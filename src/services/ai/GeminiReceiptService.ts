@@ -87,6 +87,13 @@ export class GeminiReceiptService {
    * Never includes `localhost` on physical mobile devices (where `localhost` is the phone itself).
    */
   public static getProxyCandidateBaseUrls(): string[] {
+    const isHttpsWeb =
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      window.location?.protocol === 'https:' &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1';
+
     const candidates: string[] = [];
 
     if (this.fastestProxyBaseUrl) {
@@ -95,6 +102,11 @@ export class GeminiReceiptService {
 
     for (const url of this.dynamicOrchestratorUrls) {
       candidates.push(url);
+    }
+
+    const configuredProxyUrl = ENV.AI_PROXY_URL?.trim().replace(/\/+$/, '') || '';
+    if (configuredProxyUrl.startsWith('https://')) {
+      candidates.push(configuredProxyUrl);
     }
 
     // Dynamically detect Metro host LAN IP if connected over Wi-Fi
@@ -126,8 +138,8 @@ export class GeminiReceiptService {
     candidates.push('http://192.168.178.128:3000');
     candidates.push('http://192.168.178.128');
 
-    if (ENV.AI_PROXY_URL && ENV.AI_PROXY_URL.trim().length > 0) {
-      candidates.push(ENV.AI_PROXY_URL.trim().replace(/\/+$/, ''));
+    if (configuredProxyUrl.length > 0) {
+      candidates.push(configuredProxyUrl);
     }
 
     // AWS Milan Spot fallback
@@ -141,7 +153,10 @@ export class GeminiReceiptService {
       candidates.push('http://localhost:3000');
     }
 
-    return Array.from(new Set(candidates));
+    const uniqueCandidates = Array.from(new Set(candidates));
+    return isHttpsWeb
+      ? uniqueCandidates.filter((u) => u.startsWith('https://'))
+      : uniqueCandidates;
   }
 
   /**
@@ -164,7 +179,8 @@ export class GeminiReceiptService {
             signal: controller.signal,
           });
           clearTimeout(timer);
-          if (res.ok) return baseUrl;
+          const contentType = (res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && contentType.includes('application/json')) return baseUrl;
           throw new Error('Unhealthy');
         } catch (e) {
           clearTimeout(timer);
