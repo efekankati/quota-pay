@@ -28,8 +28,8 @@
         "CFBundleAllowMixedLocalizations": true
       },
       "associatedDomains": [
-        "applinks:quota.eu",
-        "applinks:pay.quota.eu"
+        "applinks:quotapay.me",
+        "applinks:www.quotapay.me"
       ]
     },
     "android": {
@@ -54,8 +54,23 @@
           "data": [
             {
               "scheme": "https",
-              "host": "quota.eu",
+              "host": "quotapay.me",
               "pathPrefix": "/bill"
+            },
+            {
+              "scheme": "https",
+              "host": "quotapay.me",
+              "pathPrefix": "/pay"
+            },
+            {
+              "scheme": "https",
+              "host": "www.quotapay.me",
+              "pathPrefix": "/bill"
+            },
+            {
+              "scheme": "https",
+              "host": "www.quotapay.me",
+              "pathPrefix": "/pay"
             },
             {
               "scheme": "quota"

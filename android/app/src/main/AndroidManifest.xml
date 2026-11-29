@@ -33,7 +33,10 @@
       </intent-filter>
       <intent-filter android:autoVerify="true" data-generated="true">
         <action android:name="android.intent.action.VIEW"/>
-        <data android:scheme="https" android:host="quota.eu" android:pathPrefix="/bill"/>
+        <data android:scheme="https" android:host="quotapay.me" android:pathPrefix="/bill"/>
+        <data android:scheme="https" android:host="quotapay.me" android:pathPrefix="/pay"/>
+        <data android:scheme="https" android:host="www.quotapay.me" android:pathPrefix="/bill"/>
+        <data android:scheme="https" android:host="www.quotapay.me" android:pathPrefix="/pay"/>
         <data android:scheme="quota"/>
         <category android:name="android.intent.category.BROWSABLE"/>
         <category android:name="android.intent.category.DEFAULT"/>

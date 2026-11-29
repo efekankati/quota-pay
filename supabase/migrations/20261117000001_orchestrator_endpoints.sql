@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS public.orchestrator_endpoints (
 
 -- Seed default singleton row
 INSERT INTO public.orchestrator_endpoints (id, scenario, edge_url, cloud_url, updated_at)
-VALUES ('active', 'hybrid', 'http://192.168.178.128', 'http://15.160.125.0:3000', NOW())
+VALUES ('active', 'cloud_heroku', 'https://api.quotapay.me', 'https://api.quotapay.me', NOW())
 ON CONFLICT (id) DO NOTHING;
 
 -- Enable Row Level Security with public read access for mobile client discovery

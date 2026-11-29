@@ -433,7 +433,23 @@ export class DeepLinkService {
       }
     }
 
-    // 2. If a public AWS / cloud proxy server is configured (EXPO_PUBLIC_AI_PROXY_URL / EXPO_PUBLIC_API_URL),
+    // 2. When a production frontend domain is configured (EXPO_PUBLIC_DEEP_LINK_DOMAIN, e.g. quotapay.me),
+    // share guest links on that HTTPS web domain rather than the API proxy host (api.quotapay.me).
+    const configuredDomain = (ENV.DEEP_LINK_DOMAIN || '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/\/+$/, '');
+    if (
+      configuredDomain.length > 0 &&
+      configuredDomain !== 'quota.eu' &&
+      configuredDomain !== 'localhost' &&
+      configuredDomain !== '127.0.0.1' &&
+      !/^\d{1,3}(\.\d{1,3}){3}$/.test(configuredDomain)
+    ) {
+      return `https://${configuredDomain}`;
+    }
+
+    // 3. If a public AWS / cloud proxy server is configured (EXPO_PUBLIC_AI_PROXY_URL / EXPO_PUBLIC_API_URL),
     // route shared guest links directly to the server (using direct IPv4 or domain
     // to avoid router DNS search-domain hijacking on .sslip.io and browser HTTPS auto-upgrade on port 80).
     if (ENV.AI_PROXY_URL && ENV.AI_PROXY_URL.trim().length > 0) {
