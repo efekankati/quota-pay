@@ -180,6 +180,11 @@ const styles = StyleSheet.create({
     elevation: 10,
     ...(Platform.OS === 'web'
       ? ({
+          position: 'fixed',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: 80,
           height: 'auto',
           minHeight: 66,
           paddingTop: 8,
