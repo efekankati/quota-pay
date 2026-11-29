@@ -2167,6 +2167,11 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     paddingBottom: Platform.OS === 'ios' ? SPACING.xl : SPACING.md,
     borderTopWidth: 1,
+    ...(Platform.OS === 'web'
+      ? ({
+          paddingBottom: 'max(14px, env(safe-area-inset-bottom))',
+        } as any)
+      : {}),
   },
   footerSummaryRow: {
     flexDirection: 'row',
