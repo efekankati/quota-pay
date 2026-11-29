@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: quota-ai-proxy
+    runtime: docker
+    dockerfilePath: ./docker/Dockerfile.ai-proxy
+    dockerContext: .
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384
+      - key: SUPABASE_URL
+        value: https://nnamvsnorjbsruwhkker.supabase.co
+      - key: AI_MAX_BUDGET_USD
+        value: "5.00"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false

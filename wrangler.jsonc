@@ -1,6 +1,11 @@
 {
   "name": "quota-pay",
   "compatibility_date": "2026-11-29",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "quotapay.me", "custom_domain": true },
+    { "pattern": "www.quotapay.me", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application"
