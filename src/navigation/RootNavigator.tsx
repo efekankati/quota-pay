@@ -286,7 +286,16 @@ export const RootNavigator: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      <View style={styles.screenContent}>
+      <View
+        style={[
+          styles.screenContent,
+          Platform.OS === 'web' &&
+            isBottomNavVisible &&
+            ({
+              paddingBottom: 'calc(61px + max(10px, env(safe-area-inset-bottom)))',
+            } as any),
+        ]}
+      >
         {currentScreen === 'onboarding' && (
           <OnboardingScreen onComplete={() => setCurrentScreen('home')} />
         )}
