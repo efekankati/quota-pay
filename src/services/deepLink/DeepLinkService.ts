@@ -415,8 +415,26 @@ export class DeepLinkService {
    * same Wi-Fi resolve it directly to the PC.
    */
   public static getLanDevOrigin(): string {
-    // 1. If a public AWS / cloud proxy server is configured (EXPO_PUBLIC_AI_PROXY_URL),
-    // route shared guest links directly to the AWS server (using direct IPv4 or domain
+    // 1. On HTTPS web domains (e.g., https://quotapay.me, *.pages.dev, *.workers.dev),
+    // guest share links must point back to the hosted web frontend rather than the API proxy origin.
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location) {
+      const hostname = window.location.hostname || '';
+      const protocol = window.location.protocol || 'http:';
+      const isRawIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname);
+      if (
+        protocol === 'https:' &&
+        hostname &&
+        hostname !== 'localhost' &&
+        hostname !== '127.0.0.1' &&
+        !isRawIp &&
+        window.location.origin
+      ) {
+        return window.location.origin.replace(/\/+$/, '');
+      }
+    }
+
+    // 2. If a public AWS / cloud proxy server is configured (EXPO_PUBLIC_AI_PROXY_URL / EXPO_PUBLIC_API_URL),
+    // route shared guest links directly to the server (using direct IPv4 or domain
     // to avoid router DNS search-domain hijacking on .sslip.io and browser HTTPS auto-upgrade on port 80).
     if (ENV.AI_PROXY_URL && ENV.AI_PROXY_URL.trim().length > 0) {
       try {
@@ -435,17 +453,17 @@ export class DeepLinkService {
 
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location) {
       const hostname = window.location.hostname || '';
-      const port = window.location.port || defaultPort;
+      const explicitPort = window.location.port || '';
       const protocol = window.location.protocol || 'http:';
 
       // If accessed via a real domain name (not localhost and not a raw IPv4 address), keep it
       const isRawIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname);
       if (hostname && hostname !== 'localhost' && hostname !== '127.0.0.1' && !isRawIp) {
-        return `${protocol}//${hostname}${port ? `:${port}` : ''}`;
+        return `${protocol}//${hostname}${explicitPort ? `:${explicitPort}` : ''}`;
       }
 
       // Replace localhost or raw IP with the local network domain (.fritz.box) so pasted links are clickable URLs
-      return `${protocol}//${lanDomainHost}:${port}`;
+      return `${protocol}//${lanDomainHost}:${explicitPort || defaultPort}`;
     }
 
     // On native mobile (Android / iOS), inspect the live Expo Metro port if available,
