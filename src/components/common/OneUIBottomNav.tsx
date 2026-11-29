@@ -178,6 +178,14 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 6,
     elevation: 10,
+    ...(Platform.OS === 'web'
+      ? ({
+          height: 'auto',
+          minHeight: 66,
+          paddingTop: 8,
+          paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
+        } as any)
+      : {}),
   },
   tabButton: {
     flex: 1,

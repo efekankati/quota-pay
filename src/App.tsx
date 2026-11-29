@@ -27,6 +27,16 @@ export default function App() {
   const revealAnimRef = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    document.documentElement.style.backgroundColor = colors.background;
+    document.body.style.backgroundColor = colors.background;
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', colors.background);
+    }
+  }, [colors.background]);
+
+  useEffect(() => {
     StripeService.initialize().catch((err) =>
       console.warn('[Stripe] Initialization notice:', err)
     );

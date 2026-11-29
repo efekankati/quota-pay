@@ -626,6 +626,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.sm,
     gap: SPACING.sm,
+    ...(Platform.OS === 'web'
+      ? ({
+          paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
+        } as any)
+      : {}),
   },
   bottomInfo: {
     justifyContent: 'center',
