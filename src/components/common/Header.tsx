@@ -118,7 +118,7 @@ export const Header: React.FC<HeaderProps> = ({
   );
 };
 
-const statusBarHeight = Platform.OS === 'ios' ? 44 : (StatusBar.currentHeight || 24);
+const statusBarHeight = Platform.OS === 'ios' ? 44 : Platform.OS === 'web' ? 8 : (StatusBar.currentHeight || 24);
 
 const styles = StyleSheet.create({
   headerContainer: {
