@@ -364,6 +364,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 90,
+    ...(Platform.OS === 'web' ? ({ position: 'fixed' } as any) : {}),
   },
   container: {
     position: 'absolute',
@@ -374,6 +375,14 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'flex-end',
     zIndex: 95,
+    ...(Platform.OS === 'web'
+      ? ({
+          position: 'fixed',
+          bottom: 'calc(84px + env(safe-area-inset-bottom) * 0.6)',
+          right: 20,
+          zIndex: 95,
+        } as any)
+      : {}),
   },
   fabTrigger: {
     width: 58,

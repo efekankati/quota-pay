@@ -186,9 +186,9 @@ const styles = StyleSheet.create({
           bottom: 0,
           zIndex: 80,
           height: 'auto',
-          minHeight: 66,
+          minHeight: 62,
           paddingTop: 8,
-          paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
+          paddingBottom: 'max(10px, calc(env(safe-area-inset-bottom) * 0.6))',
         } as any)
       : {}),
   },

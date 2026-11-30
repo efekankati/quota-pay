@@ -110,7 +110,7 @@ export const RootNavigator: React.FC = () => {
             useBillStore.getState().upsertBill(cloudBill);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     } else if (initialUrlInfo?.claimId) {
       BillSyncService.fetchBillBySplitId(initialUrlInfo.claimId)
         .then(({ bill, participantId }) => {
@@ -122,7 +122,7 @@ export const RootNavigator: React.FC = () => {
             }
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     const unsubscribeRealtime = BillSyncService.subscribeToBillUpdates((cloudBill) => {
@@ -250,7 +250,7 @@ export const RootNavigator: React.FC = () => {
               upsertBill(cloudBill);
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
       if (billId) {
         if (!billData && !isGuest && !claimId) {
@@ -292,7 +292,7 @@ export const RootNavigator: React.FC = () => {
           Platform.OS === 'web' &&
             isBottomNavVisible &&
             ({
-              paddingBottom: 'calc(61px + max(10px, env(safe-area-inset-bottom)))',
+              paddingBottom: 'calc(62px + max(10px, env(safe-area-inset-bottom) * 0.6))',
             } as any),
         ]}
       >
