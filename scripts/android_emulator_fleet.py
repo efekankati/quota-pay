@@ -140,7 +140,21 @@ def resolve_avd_dir() -> Path:
     override = os.environ.get("ANDROID_AVD_HOME", "").strip()
     if override:
         return Path(override)
-    return Path.home() / ".android" / "avd"
+    d_avd = Path("D:/Android/avd")
+    default_avd = Path.home() / ".android" / "avd"
+    if os.name == "nt" and d_avd.exists():
+        # Prefer D:\Android\avd when Quota AVDs were relocated off a tight C: drive
+        if any(d_avd.glob("Quota_Phone_*.avd")) or not default_avd.exists():
+            return d_avd
+        try:
+            import shutil
+            c_free_gb = shutil.disk_usage(default_avd).free / (1024 ** 3)
+            d_free_gb = shutil.disk_usage(d_avd).free / (1024 ** 3)
+            if c_free_gb < 4.0 and d_free_gb > 10.0:
+                return d_avd
+        except OSError:
+            pass
+    return default_avd
 
 
 def run_cmd(
@@ -1165,9 +1179,12 @@ class AndroidEmulatorFleet:
         else:
             cmd.extend(["-gpu", gpu_mode])
 
+        emu_env = os.environ.copy()
+        emu_env["ANDROID_AVD_HOME"] = str(resolve_avd_dir())
         with (self.log_dir / f"{slot.serial}.log").open("wb") as log_fp:
             proc = subprocess.Popen(
                 cmd,
+                env=emu_env,
                 stdout=log_fp,
                 stderr=subprocess.STDOUT,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
