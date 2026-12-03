@@ -1,0 +1,2149 @@
+{
+  "run_id": "e2e-93deb68c72",
+  "started_at": "2026-11-25T15:12:30.551318+00:00",
+  "seed": 1795619550,
+  "num_guests": 9,
+  "total_diners": 10,
+  "headless_guests": true,
+  "guest_ram_mb": 896,
+  "boot_batch_size": 2,
+  "use_snapshot": true,
+  "keep_alive": false,
+  "reuse_running": false,
+  "guest_gpu": "swiftshader_indirect",
+  "apk_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\android\\app\\build\\outputs\\apk\\debug\\app-debug.apk",
+  "expected_grand_total_cents": 17900,
+  "report_json_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_10_android_phones_20261125T151230Z.json",
+  "audit_md_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_deployment_audit_20261125T151230Z.md",
+  "state_timeline_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_state_timeline_20261125T151230Z.jsonl",
+  "status": "PASSED",
+  "preflight": {
+    "accel": "WHPX(10.0.26300) is installed and usable.",
+    "total_host_ram_mb": 32561,
+    "free_host_ram_mb": 19830,
+    "requested_guest_ram_mb": 9600,
+    "estimated_host_ram_mb": 13100,
+    "exceeds_free_ram": false,
+    "ram_warning": null,
+    "total_host_commit_mb": 34843,
+    "free_host_commit_mb": 17610,
+    "estimated_host_commit_mb": 17070,
+    "exceeds_free_commit": false,
+    "commit_warning": null
+  },
+  "boot_duration_s": 190.84,
+  "install_duration_s": 1.98,
+  "bill_id": "bill_1795619831112",
+  "deep_link_url": "quota://bill/bill_1795619831112?mode=guest",
+  "randomized_allocations": {
+    "seed": 1795619550,
+    "item_4_single": "Luca",
+    "multi_qty_items": {
+      "3": [
+        "Davide",
+        "Giulia"
+      ],
+      "5": [
+        "Chiara",
+        "Matteo",
+        "Sofia"
+      ],
+      "6": [
+        "Davide",
+        "Marco"
+      ]
+    }
+  },
+  "ram_benchmark": {
+    "process_count": 10,
+    "total_working_set_mb": 14791.7,
+    "total_private_mb": 17217.7,
+    "processes": [
+      {
+        "pid": 22784,
+        "parent_pid": 28396,
+        "serial": "emulator-5554",
+        "avd": "Quota_Phone_1",
+        "name": "qemu-system-x86_64.exe",
+        "working_set_mb": 2714.8,
+        "private_mb": 3152.8
+      },
+      {
+        "pid": 24184,
+        "parent_pid": 6436,
+        "serial": "emulator-5556",
+        "avd": "Quota_Phone_2",
+        "name": "qemu-system-x86_64-headless.exe",
+        "working_set_mb": 1343.9,
+        "private_mb": 1561.7
+      },
+      {
+        "pid": 16832,
+        "parent_pid": 25744,
+        "serial": "emulator-5558",
+        "avd": "Quota_Phone_3",
+        "name": "qemu-system-x86_64-headless.exe",
+        "working_set_mb": 1336.1,
+        "private_mb": 1558.0
+      },
+      {
+        "pid": 12856,
+        "parent_pid": 29708,
+        "serial": "emulator-5560",
+        "avd": "Quota_Phone_4",
+        "name": "qemu-system-x86_64-headless.exe",
+        "working_set_mb": 1340.9,
+        "private_mb": 1550.5
+      },
+      {
+        "pid": 15000,
+        "parent_pid": 13176,
+        "serial": "emulator-5562",
+        "avd": "Quota_Phone_5",
+        "name": "qemu-system-x86_64-headless.exe",
+        "working_set_mb": 1341.7,
+        "private_mb": 1579.8
+      },
+      {
+        "pid": 27360,
+        "parent_pid": 13548,
+        "serial": "emulator-5564",
+        "avd": "Quota_Phone_6",
+        "name": "qemu-system-x86_64-headless.exe",
+        "working_set_mb": 1341.7,
+        "private_mb": 1547.0
+      },
+      {
+        "pid": 660,
+        "parent_pid": 33380,
+        "serial": "emulator-5566",
+        "avd": "Quota_Phone_7",
+        "name": "qemu-system-x86_64-headless.exe",
+        "working_set_mb": 1341.9,
+        "private_mb": 1564.2
+      },
+      {
+        "pid": 6736,
+        "parent_pid": 25428,
+        "serial": "emulator-5568",
+        "avd": "Quota_Phone_8",
+        "name": "qemu-system-x86_64-headless.exe",
+        "working_set_mb": 1341.1,
+        "private_mb": 1569.2
+      },
+      {
+        "pid": 22600,
+        "parent_pid": 31280,
+        "serial": "emulator-5570",
+        "avd": "Quota_Phone_9",
+        "name": "qemu-system-x86_64-headless.exe",
+        "working_set_mb": 1343.7,
+        "private_mb": 1561.6
+      },
+      {
+        "pid": 22464,
+        "parent_pid": 33896,
+        "serial": "emulator-5572",
+        "avd": "Quota_Phone_10",
+        "name": "qemu-system-x86_64-headless.exe",
+        "working_set_mb": 1345.9,
+        "private_mb": 1572.9
+      }
+    ],
+    "qemu_configs": {
+      "Quota_Phone_1": {
+        "avd": "Quota_Phone_1",
+        "config_ram_mb": 1536,
+        "config_heap_mb": 256,
+        "config_cores": 2,
+        "qemu_ram_mb": 1536,
+        "qemu_heap_mb": 384,
+        "sysdir": "system-images\\android-33\\default\\x86_64\\",
+        "tag_id": "default",
+        "has_clean_snapshot": true,
+        "guest_memtotal_mb": 1462.8
+      },
+      "Quota_Phone_2": {
+        "avd": "Quota_Phone_2",
+        "config_ram_mb": 896,
+        "config_heap_mb": 192,
+        "config_cores": 2,
+        "qemu_ram_mb": 896,
+        "qemu_heap_mb": 224,
+        "sysdir": "system-images\\android-33\\aosp_atd\\x86_64\\",
+        "tag_id": "aosp_atd",
+        "has_clean_snapshot": false,
+        "guest_memtotal_mb": 834.3
+      },
+      "Quota_Phone_3": {
+        "avd": "Quota_Phone_3",
+        "config_ram_mb": 896,
+        "config_heap_mb": 192,
+        "config_cores": 2,
+        "qemu_ram_mb": 896,
+        "qemu_heap_mb": 224,
+        "sysdir": "system-images\\android-33\\aosp_atd\\x86_64\\",
+        "tag_id": "aosp_atd",
+        "has_clean_snapshot": false,
+        "guest_memtotal_mb": 834.3
+      },
+      "Quota_Phone_4": {
+        "avd": "Quota_Phone_4",
+        "config_ram_mb": 896,
+        "config_heap_mb": 192,
+        "config_cores": 2,
+        "qemu_ram_mb": 896,
+        "qemu_heap_mb": 224,
+        "sysdir": "system-images\\android-33\\aosp_atd\\x86_64\\",
+        "tag_id": "aosp_atd",
+        "has_clean_snapshot": false,
+        "guest_memtotal_mb": 834.3
+      },
+      "Quota_Phone_5": {
+        "avd": "Quota_Phone_5",
+        "config_ram_mb": 896,
+        "config_heap_mb": 192,
+        "config_cores": 2,
+        "qemu_ram_mb": 896,
+        "qemu_heap_mb": 224,
+        "sysdir": "system-images\\android-33\\aosp_atd\\x86_64\\",
+        "tag_id": "aosp_atd",
+        "has_clean_snapshot": false,
+        "guest_memtotal_mb": 834.3
+      },
+      "Quota_Phone_6": {
+        "avd": "Quota_Phone_6",
+        "config_ram_mb": 896,
+        "config_heap_mb": 192,
+        "config_cores": 2,
+        "qemu_ram_mb": 896,
+        "qemu_heap_mb": 224,
+        "sysdir": "system-images\\android-33\\aosp_atd\\x86_64\\",
+        "tag_id": "aosp_atd",
+        "has_clean_snapshot": false,
+        "guest_memtotal_mb": 834.3
+      },
+      "Quota_Phone_7": {
+        "avd": "Quota_Phone_7",
+        "config_ram_mb": 896,
+        "config_heap_mb": 192,
+        "config_cores": 2,
+        "qemu_ram_mb": 896,
+        "qemu_heap_mb": 224,
+        "sysdir": "system-images\\android-33\\aosp_atd\\x86_64\\",
+        "tag_id": "aosp_atd",
+        "has_clean_snapshot": false,
+        "guest_memtotal_mb": 834.3
+      },
+      "Quota_Phone_8": {
+        "avd": "Quota_Phone_8",
+        "config_ram_mb": 896,
+        "config_heap_mb": 192,
+        "config_cores": 2,
+        "qemu_ram_mb": 896,
+        "qemu_heap_mb": 224,
+        "sysdir": "system-images\\android-33\\aosp_atd\\x86_64\\",
+        "tag_id": "aosp_atd",
+        "has_clean_snapshot": false,
+        "guest_memtotal_mb": 834.3
+      },
+      "Quota_Phone_9": {
+        "avd": "Quota_Phone_9",
+        "config_ram_mb": 896,
+        "config_heap_mb": 192,
+        "config_cores": 2,
+        "qemu_ram_mb": 896,
+        "qemu_heap_mb": 224,
+        "sysdir": "system-images\\android-33\\aosp_atd\\x86_64\\",
+        "tag_id": "aosp_atd",
+        "has_clean_snapshot": false,
+        "guest_memtotal_mb": 834.3
+      },
+      "Quota_Phone_10": {
+        "avd": "Quota_Phone_10",
+        "config_ram_mb": 896,
+        "config_heap_mb": 192,
+        "config_cores": 2,
+        "qemu_ram_mb": 896,
+        "qemu_heap_mb": 224,
+        "sysdir": "system-images\\android-33\\aosp_atd\\x86_64\\",
+        "tag_id": "aosp_atd",
+        "has_clean_snapshot": false,
+        "guest_memtotal_mb": 834.3
+      }
+    }
+  },
+  "memory_health": {
+    "total_oom_errors": 0,
+    "total_lmk_kills": 0,
+    "any_memory_issue": false,
+    "devices": {
+      "emulator-5554": {
+        "oom_error_count": 0,
+        "lmk_kill_count": 0,
+        "sample_lines": [],
+        "has_memory_issue": false,
+        "role": "organizer",
+        "guest_name": null,
+        "ram_mb": 1536
+      },
+      "emulator-5556": {
+        "oom_error_count": 0,
+        "lmk_kill_count": 0,
+        "sample_lines": [],
+        "has_memory_issue": false,
+        "role": "guest",
+        "guest_name": "Marco",
+        "ram_mb": 896
+      },
+      "emulator-5558": {
+        "oom_error_count": 0,
+        "lmk_kill_count": 0,
+        "sample_lines": [],
+        "has_memory_issue": false,
+        "role": "guest",
+        "guest_name": "Sara",
+        "ram_mb": 896
+      },
+      "emulator-5560": {
+        "oom_error_count": 0,
+        "lmk_kill_count": 0,
+        "sample_lines": [],
+        "has_memory_issue": false,
+        "role": "guest",
+        "guest_name": "Elena",
+        "ram_mb": 896
+      },
+      "emulator-5562": {
+        "oom_error_count": 0,
+        "lmk_kill_count": 0,
+        "sample_lines": [],
+        "has_memory_issue": false,
+        "role": "guest",
+        "guest_name": "Davide",
+        "ram_mb": 896
+      },
+      "emulator-5564": {
+        "oom_error_count": 0,
+        "lmk_kill_count": 0,
+        "sample_lines": [],
+        "has_memory_issue": false,
+        "role": "guest",
+        "guest_name": "Giulia",
+        "ram_mb": 896
+      },
+      "emulator-5566": {
+        "oom_error_count": 0,
+        "lmk_kill_count": 0,
+        "sample_lines": [],
+        "has_memory_issue": false,
+        "role": "guest",
+        "guest_name": "Luca",
+        "ram_mb": 896
+      },
+      "emulator-5568": {
+        "oom_error_count": 0,
+        "lmk_kill_count": 0,
+        "sample_lines": [],
+        "has_memory_issue": false,
+        "role": "guest",
+        "guest_name": "Chiara",
+        "ram_mb": 896
+      },
+      "emulator-5570": {
+        "oom_error_count": 0,
+        "lmk_kill_count": 0,
+        "sample_lines": [],
+        "has_memory_issue": false,
+        "role": "guest",
+        "guest_name": "Matteo",
+        "ram_mb": 896
+      },
+      "emulator-5572": {
+        "oom_error_count": 0,
+        "lmk_kill_count": 0,
+        "sample_lines": [],
+        "has_memory_issue": false,
+        "role": "guest",
+        "guest_name": "Sofia",
+        "ram_mb": 896
+      }
+    }
+  },
+  "remaining_emulators_after_shutdown": {},
+  "verification": {
+    "phone1_ui": {
+      "collected_text": "\u20ac179.00",
+      "status_badge": "100% SETTLED",
+      "participant_rows": [
+        {
+          "index": 0,
+          "name": "Ilaria di Piu Bella in Mondo",
+          "status": "Settled",
+          "amount": "\u20ac16.00",
+          "cents": 1600
+        },
+        {
+          "index": 1,
+          "name": "Marco",
+          "status": "Settled \u2022 GOOGLE PAY",
+          "amount": "\u20ac37.83",
+          "cents": 3783
+        },
+        {
+          "index": 2,
+          "name": "Sara",
+          "status": "Settled \u2022 SEPA IBAN",
+          "amount": "\u20ac7.84",
+          "cents": 784
+        },
+        {
+          "index": 3,
+          "name": "Elena",
+          "status": "Settled \u2022 GOOGLE PAY",
+          "amount": "\u20ac7.83",
+          "cents": 783
+        },
+        {
+          "index": 4,
+          "name": "Davide",
+          "status": "Settled \u2022 SEPA IBAN",
+          "amount": "\u20ac30.00",
+          "cents": 3000
+        },
+        {
+          "index": 5,
+          "name": "Giulia",
+          "status": "Settled \u2022 GOOGLE PAY",
+          "amount": "\u20ac14.00",
+          "cents": 1400
+        },
+        {
+          "index": 6,
+          "name": "Luca",
+          "status": "Settled \u2022 SEPA IBAN",
+          "amount": "\u20ac24.50",
+          "cents": 2450
+        },
+        {
+          "index": 7,
+          "name": "Chiara",
+          "status": "Settled \u2022 GOOGLE PAY",
+          "amount": "\u20ac9.00",
+          "cents": 900
+        },
+        {
+          "index": 8,
+          "name": "Matteo",
+          "status": "Settled \u2022 SEPA IBAN",
+          "amount": "\u20ac9.00",
+          "cents": 900
+        },
+        {
+          "index": 9,
+          "name": "Sofia",
+          "status": "Settled \u2022 GOOGLE PAY",
+          "amount": "\u20ac23.00",
+          "cents": 2300
+        }
+      ],
+      "sum_cents": 17900,
+      "diff_cents": 0
+    },
+    "supabase": {
+      "bills_row_id": "6c3a49fc-538a-480f-ae82-1da9d6b15738",
+      "bills_status": "completed",
+      "bills_total_cents": 17900,
+      "cloud_paid_sum_cents": 17900,
+      "diff_cents": 0,
+      "bill_splits_count": 0,
+      "bill_splits_sum_cents": null,
+      "bill_items_count": 0
+    }
+  },
+  "settled_bill": {
+    "id": "bill_1795619831112",
+    "title": "Trattoria Quota 10-Phone E2E",
+    "restaurantName": "Trattoria Quota 10-Phone E2E",
+    "createdAt": "2026-11-25T15:17:11.113Z",
+    "currency": "EUR",
+    "status": "settled",
+    "organizerId": "user_me",
+    "participants": [
+      {
+        "id": "user_me",
+        "name": "Ilaria di Piu Bella in Mondo",
+        "isOrganizer": true,
+        "status": "paid",
+        "paymentMethod": "card",
+        "paidAt": "2026-11-25T15:25:32.912Z",
+        "paidAmount": 16,
+        "splitId": "split_bill_1795619831112_user_me"
+      },
+      {
+        "id": "part_1795619831113_lqr3k7jh",
+        "name": "Marco",
+        "isOrganizer": false,
+        "status": "paid",
+        "splitId": "split_1795619831112_1795619831113_lqr3k7jh",
+        "paidAmount": 37.83,
+        "paidAt": "2026-11-25T15:24:31.021Z",
+        "paymentMethod": "google_pay"
+      },
+      {
+        "id": "part_1795619831113_h4jxjzch",
+        "name": "Sara",
+        "isOrganizer": false,
+        "status": "paid",
+        "splitId": "split_1795619831112_1795619831113_h4jxjzch",
+        "paidAmount": 7.84,
+        "paidAt": "2026-11-25T15:24:31.222Z",
+        "paymentMethod": "sepa_iban"
+      },
+      {
+        "id": "part_1795619831113_mq5q78",
+        "name": "Elena",
+        "isOrganizer": false,
+        "status": "paid",
+        "splitId": "split_1795619831112_1795619831113_mq5q78",
+        "paidAmount": 7.83,
+        "paidAt": "2026-11-25T15:24:32.009Z",
+        "paymentMethod": "google_pay"
+      },
+      {
+        "id": "part_1795619831113_x48ugard",
+        "name": "Davide",
+        "isOrganizer": false,
+        "status": "paid",
+        "splitId": "split_1795619831112_1795619831113_x48ugard",
+        "paidAmount": 30,
+        "paidAt": "2026-11-25T15:24:31.033Z",
+        "paymentMethod": "sepa_iban"
+      },
+      {
+        "id": "part_1795619831113_nlhayt0o",
+        "name": "Giulia",
+        "isOrganizer": false,
+        "status": "paid",
+        "splitId": "split_1795619831112_1795619831113_nlhayt0o",
+        "paidAmount": 14,
+        "paidAt": "2026-11-25T15:24:54.202Z",
+        "paymentMethod": "google_pay"
+      },
+      {
+        "id": "part_1795619831113_qj4vzgxr",
+        "name": "Luca",
+        "isOrganizer": false,
+        "status": "paid",
+        "splitId": "split_1795619831112_1795619831113_qj4vzgxr",
+        "paidAmount": 24.5,
+        "paidAt": "2026-11-25T15:24:55.050Z",
+        "paymentMethod": "sepa_iban"
+      },
+      {
+        "id": "part_1795619831113_8vhu04e",
+        "name": "Chiara",
+        "isOrganizer": false,
+        "status": "paid",
+        "splitId": "split_1795619831112_1795619831113_8vhu04e",
+        "paidAmount": 9,
+        "paidAt": "2026-11-25T15:24:54.429Z",
+        "paymentMethod": "google_pay"
+      },
+      {
+        "id": "part_1795619831113_pbkh1cjl",
+        "name": "Matteo",
+        "isOrganizer": false,
+        "status": "paid",
+        "splitId": "split_1795619831112_1795619831113_pbkh1cjl",
+        "paidAmount": 9,
+        "paidAt": "2026-11-25T15:24:54.215Z",
+        "paymentMethod": "sepa_iban"
+      },
+      {
+        "id": "part_1795619831113_jq0i0eas",
+        "name": "Sofia",
+        "isOrganizer": false,
+        "status": "paid",
+        "splitId": "split_1795619831112_1795619831113_jq0i0eas",
+        "paidAmount": 23,
+        "paidAt": "2026-11-25T15:25:15.326Z",
+        "paymentMethod": "google_pay"
+      }
+    ],
+    "items": [
+      {
+        "id": "item_1795619841488_syrr9ncy",
+        "name": "Coperto",
+        "rawText": "10 Coperto 25.00",
+        "quantity": 10,
+        "unitPrice": 2.5,
+        "totalPrice": 25,
+        "vatRate": 10,
+        "isCoperto": true,
+        "assignedParticipantIds": [
+          "user_me",
+          "part_1795619831113_lqr3k7jh",
+          "part_1795619831113_h4jxjzch",
+          "part_1795619831113_mq5q78",
+          "part_1795619831113_x48ugard",
+          "part_1795619831113_nlhayt0o",
+          "part_1795619831113_qj4vzgxr",
+          "part_1795619831113_8vhu04e",
+          "part_1795619831113_pbkh1cjl",
+          "part_1795619831113_jq0i0eas"
+        ],
+        "claimedQuantities": {}
+      },
+      {
+        "id": "item_1795619862440_fwuys5j",
+        "name": "Rigatoni all'Amatriciana",
+        "rawText": "1 Rigatoni all'Amatriciana 13.50",
+        "quantity": 1,
+        "unitPrice": 13.5,
+        "totalPrice": 13.5,
+        "vatRate": 10,
+        "isCoperto": false,
+        "assignedParticipantIds": [
+          "user_me"
+        ],
+        "claimedQuantities": {}
+      },
+      {
+        "id": "item_1795619875815_l7fmvws",
+        "name": "Tagliere Antipasto Condiviso",
+        "rawText": "1 Tagliere Antipasto Condiviso 16.00",
+        "quantity": 1,
+        "unitPrice": 16,
+        "totalPrice": 16,
+        "vatRate": 10,
+        "isCoperto": false,
+        "assignedParticipantIds": [
+          "part_1795619831113_h4jxjzch",
+          "part_1795619831113_lqr3k7jh",
+          "part_1795619831113_mq5q78"
+        ],
+        "claimedQuantities": {}
+      },
+      {
+        "id": "item_1795619892452_xots71w",
+        "name": "Spaghetti alla Carbonara",
+        "rawText": "2 Spaghetti alla Carbonara 28.00",
+        "quantity": 2,
+        "unitPrice": 14,
+        "totalPrice": 28,
+        "vatRate": 10,
+        "isCoperto": false,
+        "assignedParticipantIds": [
+          "part_1795619831113_jq0i0eas",
+          "part_1795619831113_lqr3k7jh"
+        ],
+        "claimedQuantities": {
+          "part_1795619831113_lqr3k7jh": 1,
+          "part_1795619831113_jq0i0eas": 1
+        }
+      },
+      {
+        "id": "item_1795619908954_8wz6n8j",
+        "name": "Pizza Margherita DOP",
+        "rawText": "2 Pizza Margherita DOP 23.00",
+        "quantity": 2,
+        "unitPrice": 11.5,
+        "totalPrice": 23,
+        "vatRate": 10,
+        "isCoperto": false,
+        "assignedParticipantIds": [
+          "part_1795619831113_nlhayt0o",
+          "part_1795619831113_x48ugard"
+        ],
+        "claimedQuantities": {
+          "part_1795619831113_x48ugard": 1,
+          "part_1795619831113_nlhayt0o": 1
+        }
+      },
+      {
+        "id": "item_1795619922215_atdps69n",
+        "name": "Tagliata di Manzo",
+        "rawText": "1 Tagliata di Manzo 22.00",
+        "quantity": 1,
+        "unitPrice": 22,
+        "totalPrice": 22,
+        "vatRate": 10,
+        "isCoperto": false,
+        "assignedParticipantIds": [
+          "part_1795619831113_qj4vzgxr"
+        ],
+        "claimedQuantities": {}
+      },
+      {
+        "id": "item_1795619941373_vwtbsvlh",
+        "name": "Tiramisu della Casa",
+        "rawText": "3 Tiramisu della Casa 19.50",
+        "quantity": 3,
+        "unitPrice": 6.5,
+        "totalPrice": 19.5,
+        "vatRate": 10,
+        "isCoperto": false,
+        "assignedParticipantIds": [
+          "part_1795619831113_8vhu04e",
+          "part_1795619831113_jq0i0eas",
+          "part_1795619831113_pbkh1cjl"
+        ],
+        "claimedQuantities": {
+          "part_1795619831113_pbkh1cjl": 1,
+          "part_1795619831113_8vhu04e": 1,
+          "part_1795619831113_jq0i0eas": 1
+        }
+      },
+      {
+        "id": "item_1795619957379_n4nndvg",
+        "name": "Vino Chianti Classico 1L",
+        "rawText": "2 Vino Chianti Classico 1L 32.00",
+        "quantity": 2,
+        "unitPrice": 16,
+        "totalPrice": 32,
+        "vatRate": 10,
+        "isCoperto": false,
+        "assignedParticipantIds": [
+          "part_1795619831113_lqr3k7jh",
+          "part_1795619831113_x48ugard"
+        ],
+        "claimedQuantities": {
+          "part_1795619831113_x48ugard": 1,
+          "part_1795619831113_lqr3k7jh": 1
+        }
+      }
+    ],
+    "copertoPerPerson": 2.5,
+    "tipPercentage": 0,
+    "taxSummary": {
+      "subtotal": 162.73,
+      "totalVat": 16.27,
+      "copertoTotal": 25,
+      "serviceCharge": 0,
+      "discount": 0,
+      "grandTotal": 179
+    },
+    "splitMode": "by_item",
+    "manualTotalAmount": 179,
+    "includedParticipantIds": [
+      "user_me",
+      "part_1795619831113_lqr3k7jh",
+      "part_1795619831113_h4jxjzch",
+      "part_1795619831113_mq5q78",
+      "part_1795619831113_x48ugard",
+      "part_1795619831113_nlhayt0o",
+      "part_1795619831113_qj4vzgxr",
+      "part_1795619831113_8vhu04e",
+      "part_1795619831113_pbkh1cjl",
+      "part_1795619831113_jq0i0eas"
+    ],
+    "isManual": true,
+    "organizerIban": "IT60X0542811101000000123456",
+    "organizerBankName": "Intesa Sanpaolo S.p.A.",
+    "organizerAccountHolder": "Ilaria di Piu Bella in Mondo"
+  },
+  "finished_at": "2026-11-25T15:27:47.782680+00:00",
+  "total_duration_s": 917.23,
+  "telemetry_overhead_ms": 107.307,
+  "stage_summary": [
+    {
+      "stage_id": "fleet_bootstrap",
+      "label": "1. Fleet & Metro Bootstrap",
+      "status": "PASSED",
+      "step": "host infrastructure ready",
+      "detail": "10 AVDs on ports 8091..8100 | free_ram=19830MB",
+      "duration_ms": 12979.3,
+      "retries": 0
+    },
+    {
+      "stage_id": "emulator_boot",
+      "label": "2. Emulator Boot & ADB Ready",
+      "status": "PASSED",
+      "step": "all 10 emulators ready",
+      "detail": "booted in 190.84s",
+      "duration_ms": 190835.6,
+      "retries": 0
+    },
+    {
+      "stage_id": "apk_deploy",
+      "label": "3. APK Deploy & Debug Host",
+      "status": "PASSED",
+      "step": "APK ready on 10 device(s)",
+      "detail": "prepared in 1.98s",
+      "duration_ms": 1977.3,
+      "retries": 0
+    },
+    {
+      "stage_id": "organizer_bill",
+      "label": "4. Organizer Manual Bill",
+      "status": "PASSED",
+      "step": "bill created & published to Supabase",
+      "detail": "bill_id=bill_1795619831112, total=EUR 179.00",
+      "duration_ms": 271895.2,
+      "retries": 0
+    },
+    {
+      "stage_id": "guests_join_sync",
+      "label": "5. Guests Join & Live Sync",
+      "status": "PASSED",
+      "step": "9/9 guests joined & hydrated",
+      "detail": "all 7 items + coperto synced cleanly",
+      "duration_ms": 91684.5,
+      "retries": 0
+    },
+    {
+      "stage_id": "claims_and_conflicts",
+      "label": "6. Conflict Barriers & Claims",
+      "status": "PASSED",
+      "step": "conflict tests & claims converged (100% claimed)",
+      "detail": "pre-payment total=17900c",
+      "duration_ms": 139738.9,
+      "retries": 0
+    },
+    {
+      "stage_id": "payments_settlement",
+      "label": "7. Payments & Settlement",
+      "status": "PASSED",
+      "step": "all 10 participants settled",
+      "detail": "Organizer & all guests marked paid",
+      "duration_ms": 84759.1,
+      "retries": 0
+    },
+    {
+      "stage_id": "audit_and_cleanup",
+      "label": "8. Verification, Cleanup & Report",
+      "status": "PASSED",
+      "step": "UI & Supabase verified (+/-0.00 EUR); RAM & OOM checked",
+      "detail": "remaining_emulators=0 (shut down) | host_ws=14791.7MB oom=0 lmk=0",
+      "duration_ms": 123318.2,
+      "retries": 0
+    }
+  ],
+  "device_logs": {
+    "emulator-5554": [
+      {
+        "ts": "2026-11-25T15:16:09.152107+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "ready",
+        "detail": "Landed on HomeScreen"
+      },
+      {
+        "ts": "2026-11-25T15:16:09.152314+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "step_1",
+        "detail": "Creating 10-person manual receipt with 7 line items + Italian coperto"
+      },
+      {
+        "ts": "2026-11-25T15:16:11.849579+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "fab-trigger"
+      },
+      {
+        "ts": "2026-11-25T15:16:17.147552+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "fab-manual-btn"
+      },
+      {
+        "ts": "2026-11-25T15:16:22.436858+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "home-manual-title-input='Trattoria Quota 10-Phone E2E'"
+      },
+      {
+        "ts": "2026-11-25T15:16:25.186122+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "home-manual-participant-input='Marco'"
+      },
+      {
+        "ts": "2026-11-25T15:16:27.902220+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "home-manual-add-participant-btn"
+      },
+      {
+        "ts": "2026-11-25T15:16:30.748048+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "home-manual-participant-input='Sara'"
+      },
+      {
+        "ts": "2026-11-25T15:16:33.345336+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "home-manual-add-participant-btn"
+      },
+      {
+        "ts": "2026-11-25T15:16:36.234171+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "home-manual-participant-input='Elena'"
+      },
+      {
+        "ts": "2026-11-25T15:16:38.960518+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "home-manual-add-participant-btn"
+      },
+      {
+        "ts": "2026-11-25T15:16:41.785260+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "home-manual-participant-input='Davide'"
+      },
+      {
+        "ts": "2026-11-25T15:16:44.376988+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "home-manual-add-participant-btn"
+      },
+      {
+        "ts": "2026-11-25T15:16:47.297583+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "home-manual-participant-input='Giulia'"
+      },
+      {
+        "ts": "2026-11-25T15:16:49.935227+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "home-manual-add-participant-btn"
+      },
+      {
+        "ts": "2026-11-25T15:16:52.744647+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "home-manual-participant-input='Luca'"
+      },
+      {
+        "ts": "2026-11-25T15:16:55.326452+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "home-manual-add-participant-btn"
+      },
+      {
+        "ts": "2026-11-25T15:16:58.110841+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "home-manual-participant-input='Chiara'"
+      },
+      {
+        "ts": "2026-11-25T15:17:00.760963+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "home-manual-add-participant-btn"
+      },
+      {
+        "ts": "2026-11-25T15:17:03.488379+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "home-manual-participant-input='Matteo'"
+      },
+      {
+        "ts": "2026-11-25T15:17:06.146634+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "home-manual-add-participant-btn"
+      },
+      {
+        "ts": "2026-11-25T15:17:08.996512+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "home-manual-participant-input='Sofia'"
+      },
+      {
+        "ts": "2026-11-25T15:17:11.754158+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "home-manual-add-participant-btn"
+      },
+      {
+        "ts": "2026-11-25T15:17:14.556888+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "home-manual-create-btn"
+      },
+      {
+        "ts": "2026-11-25T15:17:19.698325+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-mode-by-item"
+      },
+      {
+        "ts": "2026-11-25T15:17:24.929216+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-coperto-toggle"
+      },
+      {
+        "ts": "2026-11-25T15:17:30.019687+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-coperto-amount-input='2.50'"
+      },
+      {
+        "ts": "2026-11-25T15:17:33.055641+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "coperto_configured",
+        "detail": "Coperto = \u20ac25.00"
+      },
+      {
+        "ts": "2026-11-25T15:17:35.569293+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-add-item-btn"
+      },
+      {
+        "ts": "2026-11-25T15:17:40.705128+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-name-input=\"Rigatoni all'Amatriciana\""
+      },
+      {
+        "ts": "2026-11-25T15:17:43.225159+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-price-input='13.50'"
+      },
+      {
+        "ts": "2026-11-25T15:17:45.884112+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-submit-btn"
+      },
+      {
+        "ts": "2026-11-25T15:17:48.736331+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-add-item-btn"
+      },
+      {
+        "ts": "2026-11-25T15:17:54.073696+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-name-input='Tagliere Antipasto Condiviso'"
+      },
+      {
+        "ts": "2026-11-25T15:17:56.682620+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-price-input='16.00'"
+      },
+      {
+        "ts": "2026-11-25T15:17:59.257421+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-submit-btn"
+      },
+      {
+        "ts": "2026-11-25T15:18:02.350518+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-add-item-btn"
+      },
+      {
+        "ts": "2026-11-25T15:18:07.776101+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-name-input='Spaghetti alla Carbonara'"
+      },
+      {
+        "ts": "2026-11-25T15:18:10.495037+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-price-input='14.00'"
+      },
+      {
+        "ts": "2026-11-25T15:18:13.148698+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-qty-plus"
+      },
+      {
+        "ts": "2026-11-25T15:18:15.901485+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-submit-btn"
+      },
+      {
+        "ts": "2026-11-25T15:18:18.910857+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-add-item-btn"
+      },
+      {
+        "ts": "2026-11-25T15:18:24.171468+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-name-input='Pizza Margherita DOP'"
+      },
+      {
+        "ts": "2026-11-25T15:18:26.959195+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-price-input='11.50'"
+      },
+      {
+        "ts": "2026-11-25T15:18:29.664603+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-qty-plus"
+      },
+      {
+        "ts": "2026-11-25T15:18:32.402747+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-submit-btn"
+      },
+      {
+        "ts": "2026-11-25T15:18:35.292044+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-add-item-btn"
+      },
+      {
+        "ts": "2026-11-25T15:18:40.532938+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-name-input='Tagliata di Manzo'"
+      },
+      {
+        "ts": "2026-11-25T15:18:43.090085+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-price-input='22.00'"
+      },
+      {
+        "ts": "2026-11-25T15:18:45.673445+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-submit-btn"
+      },
+      {
+        "ts": "2026-11-25T15:18:48.633833+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-add-item-btn"
+      },
+      {
+        "ts": "2026-11-25T15:18:53.965687+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-name-input='Tiramisu della Casa'"
+      },
+      {
+        "ts": "2026-11-25T15:18:56.613324+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-price-input='6.50'"
+      },
+      {
+        "ts": "2026-11-25T15:18:59.253219+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-qty-plus"
+      },
+      {
+        "ts": "2026-11-25T15:19:02.038382+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-qty-plus"
+      },
+      {
+        "ts": "2026-11-25T15:19:04.817440+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-submit-btn"
+      },
+      {
+        "ts": "2026-11-25T15:19:07.734871+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-add-item-btn"
+      },
+      {
+        "ts": "2026-11-25T15:19:12.991487+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-name-input='Vino Chianti Classico 1L'"
+      },
+      {
+        "ts": "2026-11-25T15:19:15.564048+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "type",
+        "detail": "manual-item-price-input='16.00'"
+      },
+      {
+        "ts": "2026-11-25T15:19:18.146910+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-qty-plus"
+      },
+      {
+        "ts": "2026-11-25T15:19:20.819315+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-submit-btn"
+      },
+      {
+        "ts": "2026-11-25T15:19:26.237486+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-toggle-all-0"
+      },
+      {
+        "ts": "2026-11-25T15:19:31.545439+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-toggle-all-1"
+      },
+      {
+        "ts": "2026-11-25T15:19:36.865892+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-toggle-all-2"
+      },
+      {
+        "ts": "2026-11-25T15:19:42.746974+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-toggle-all-3"
+      },
+      {
+        "ts": "2026-11-25T15:19:48.413626+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-toggle-all-4"
+      },
+      {
+        "ts": "2026-11-25T15:19:53.869728+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-toggle-all-5"
+      },
+      {
+        "ts": "2026-11-25T15:19:59.326503+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-toggle-all-6"
+      },
+      {
+        "ts": "2026-11-25T15:20:02.156763+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-item-chip-0-0"
+      },
+      {
+        "ts": "2026-11-25T15:20:10.145289+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-qr-btn"
+      },
+      {
+        "ts": "2026-11-25T15:20:15.756266+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "qr-modal-copy-link-btn"
+      },
+      {
+        "ts": "2026-11-25T15:20:18.629559+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "qr-modal-close-btn"
+      },
+      {
+        "ts": "2026-11-25T15:20:21.647797+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "manual-generate-share-btn"
+      },
+      {
+        "ts": "2026-11-25T15:20:28.277835+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "bill_published",
+        "detail": "bill_id=bill_1795619831112 total=\u20ac179.00"
+      },
+      {
+        "ts": "2026-11-25T15:22:09.998492+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "conflict_test_1_passed",
+        "detail": "3-way overlapping claim on item 1 converged cleanly: ['part_1795619831113_h4jxjzch', 'part_1795619831113_lqr3k7jh', 'part_1795619831113_mq5q78']"
+      },
+      {
+        "ts": "2026-11-25T15:22:21.778506+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "conflict_test_2_passed",
+        "detail": "qty=2 concurrent race capped safely at 2/2: {'part_1795619831113_lqr3k7jh': 1, 'part_1795619831113_jq0i0eas': 1}"
+      },
+      {
+        "ts": "2026-11-25T15:25:36.359505+00:00",
+        "role": "organizer",
+        "guest_name": null,
+        "serial": "emulator-5554",
+        "action": "tap",
+        "detail": "summary-confirm-organizer-settlement-btn"
+      }
+    ],
+    "emulator-5556": [
+      {
+        "ts": "2026-11-25T15:21:02.358799+00:00",
+        "role": "guest",
+        "guest_name": "Marco",
+        "serial": "emulator-5556",
+        "action": "type",
+        "detail": "guest-name-input='Marco'"
+      },
+      {
+        "ts": "2026-11-25T15:21:05.944628+00:00",
+        "role": "guest",
+        "guest_name": "Marco",
+        "serial": "emulator-5556",
+        "action": "tap",
+        "detail": "guest-join-btn"
+      },
+      {
+        "ts": "2026-11-25T15:21:16.486761+00:00",
+        "role": "guest",
+        "guest_name": "Marco",
+        "serial": "emulator-5556",
+        "action": "synced_and_joined",
+        "detail": "All 7 items + coperto synced; Item 0 locked for organizer"
+      },
+      {
+        "ts": "2026-11-25T15:22:02.929684+00:00",
+        "role": "guest",
+        "guest_name": "Marco",
+        "serial": "emulator-5556",
+        "action": "tap",
+        "detail": "guest-item-claim-btn-1"
+      },
+      {
+        "ts": "2026-11-25T15:22:12.862639+00:00",
+        "role": "guest",
+        "guest_name": "Marco",
+        "serial": "emulator-5556",
+        "action": "tap",
+        "detail": "guest-item-plus-2"
+      },
+      {
+        "ts": "2026-11-25T15:23:17.091452+00:00",
+        "role": "guest",
+        "guest_name": "Marco",
+        "serial": "emulator-5556",
+        "action": "tap",
+        "detail": "guest-item-plus-6"
+      },
+      {
+        "ts": "2026-11-25T15:23:56.355237+00:00",
+        "role": "guest",
+        "guest_name": "Marco",
+        "serial": "emulator-5556",
+        "action": "share_verified",
+        "detail": "UI share=Your Share: \u20ac37.83 (3783c)"
+      },
+      {
+        "ts": "2026-11-25T15:24:24.118201+00:00",
+        "role": "guest",
+        "guest_name": "Marco",
+        "serial": "emulator-5556",
+        "action": "tap",
+        "detail": "guest-proceed-payment-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:31.825827+00:00",
+        "role": "guest",
+        "guest_name": "Marco",
+        "serial": "emulator-5556",
+        "action": "tap",
+        "detail": "payment-google-pay-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:39.931216+00:00",
+        "role": "guest",
+        "guest_name": "Marco",
+        "serial": "emulator-5556",
+        "action": "tap",
+        "detail": "alert-modal-btn-0"
+      },
+      {
+        "ts": "2026-11-25T15:24:44.435926+00:00",
+        "role": "guest",
+        "guest_name": "Marco",
+        "serial": "emulator-5556",
+        "action": "payment_completed",
+        "detail": "Paid via payment-google-pay-btn"
+      }
+    ],
+    "emulator-5558": [
+      {
+        "ts": "2026-11-25T15:21:01.979775+00:00",
+        "role": "guest",
+        "guest_name": "Sara",
+        "serial": "emulator-5558",
+        "action": "type",
+        "detail": "guest-name-input='Sara'"
+      },
+      {
+        "ts": "2026-11-25T15:21:05.566407+00:00",
+        "role": "guest",
+        "guest_name": "Sara",
+        "serial": "emulator-5558",
+        "action": "tap",
+        "detail": "guest-join-btn"
+      },
+      {
+        "ts": "2026-11-25T15:21:16.193852+00:00",
+        "role": "guest",
+        "guest_name": "Sara",
+        "serial": "emulator-5558",
+        "action": "synced_and_joined",
+        "detail": "All 7 items + coperto synced; Item 0 locked for organizer"
+      },
+      {
+        "ts": "2026-11-25T15:22:02.985933+00:00",
+        "role": "guest",
+        "guest_name": "Sara",
+        "serial": "emulator-5558",
+        "action": "tap",
+        "detail": "guest-item-claim-btn-1"
+      },
+      {
+        "ts": "2026-11-25T15:22:12.859587+00:00",
+        "role": "guest",
+        "guest_name": "Sara",
+        "serial": "emulator-5558",
+        "action": "tap",
+        "detail": "guest-item-plus-2"
+      },
+      {
+        "ts": "2026-11-25T15:23:59.125187+00:00",
+        "role": "guest",
+        "guest_name": "Sara",
+        "serial": "emulator-5558",
+        "action": "share_verified",
+        "detail": "UI share=Your Share: \u20ac7.84 (784c)"
+      },
+      {
+        "ts": "2026-11-25T15:24:23.981555+00:00",
+        "role": "guest",
+        "guest_name": "Sara",
+        "serial": "emulator-5558",
+        "action": "tap",
+        "detail": "guest-proceed-payment-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:31.767191+00:00",
+        "role": "guest",
+        "guest_name": "Sara",
+        "serial": "emulator-5558",
+        "action": "tap",
+        "detail": "payment-sepa-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:39.930283+00:00",
+        "role": "guest",
+        "guest_name": "Sara",
+        "serial": "emulator-5558",
+        "action": "tap",
+        "detail": "alert-modal-btn-0"
+      },
+      {
+        "ts": "2026-11-25T15:24:44.635344+00:00",
+        "role": "guest",
+        "guest_name": "Sara",
+        "serial": "emulator-5558",
+        "action": "payment_completed",
+        "detail": "Paid via payment-sepa-btn"
+      }
+    ],
+    "emulator-5560": [
+      {
+        "ts": "2026-11-25T15:21:03.068197+00:00",
+        "role": "guest",
+        "guest_name": "Elena",
+        "serial": "emulator-5560",
+        "action": "type",
+        "detail": "guest-name-input='Elena'"
+      },
+      {
+        "ts": "2026-11-25T15:21:06.697826+00:00",
+        "role": "guest",
+        "guest_name": "Elena",
+        "serial": "emulator-5560",
+        "action": "tap",
+        "detail": "guest-join-btn"
+      },
+      {
+        "ts": "2026-11-25T15:21:17.184893+00:00",
+        "role": "guest",
+        "guest_name": "Elena",
+        "serial": "emulator-5560",
+        "action": "synced_and_joined",
+        "detail": "All 7 items + coperto synced; Item 0 locked for organizer"
+      },
+      {
+        "ts": "2026-11-25T15:22:02.807395+00:00",
+        "role": "guest",
+        "guest_name": "Elena",
+        "serial": "emulator-5560",
+        "action": "tap",
+        "detail": "guest-item-claim-btn-1"
+      },
+      {
+        "ts": "2026-11-25T15:24:02.254828+00:00",
+        "role": "guest",
+        "guest_name": "Elena",
+        "serial": "emulator-5560",
+        "action": "share_verified",
+        "detail": "UI share=Your Share: \u20ac7.83 (783c)"
+      },
+      {
+        "ts": "2026-11-25T15:24:24.081435+00:00",
+        "role": "guest",
+        "guest_name": "Elena",
+        "serial": "emulator-5560",
+        "action": "tap",
+        "detail": "guest-proceed-payment-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:31.866249+00:00",
+        "role": "guest",
+        "guest_name": "Elena",
+        "serial": "emulator-5560",
+        "action": "tap",
+        "detail": "payment-google-pay-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:40.011973+00:00",
+        "role": "guest",
+        "guest_name": "Elena",
+        "serial": "emulator-5560",
+        "action": "tap",
+        "detail": "alert-modal-btn-0"
+      },
+      {
+        "ts": "2026-11-25T15:24:44.479492+00:00",
+        "role": "guest",
+        "guest_name": "Elena",
+        "serial": "emulator-5560",
+        "action": "payment_completed",
+        "detail": "Paid via payment-google-pay-btn"
+      }
+    ],
+    "emulator-5562": [
+      {
+        "ts": "2026-11-25T15:21:01.954689+00:00",
+        "role": "guest",
+        "guest_name": "Davide",
+        "serial": "emulator-5562",
+        "action": "type",
+        "detail": "guest-name-input='Davide'"
+      },
+      {
+        "ts": "2026-11-25T15:21:05.621009+00:00",
+        "role": "guest",
+        "guest_name": "Davide",
+        "serial": "emulator-5562",
+        "action": "tap",
+        "detail": "guest-join-btn"
+      },
+      {
+        "ts": "2026-11-25T15:21:16.238098+00:00",
+        "role": "guest",
+        "guest_name": "Davide",
+        "serial": "emulator-5562",
+        "action": "synced_and_joined",
+        "detail": "All 7 items + coperto synced; Item 0 locked for organizer"
+      },
+      {
+        "ts": "2026-11-25T15:22:55.657098+00:00",
+        "role": "guest",
+        "guest_name": "Davide",
+        "serial": "emulator-5562",
+        "action": "tap",
+        "detail": "guest-item-plus-3"
+      },
+      {
+        "ts": "2026-11-25T15:23:13.544328+00:00",
+        "role": "guest",
+        "guest_name": "Davide",
+        "serial": "emulator-5562",
+        "action": "tap",
+        "detail": "guest-item-plus-6"
+      },
+      {
+        "ts": "2026-11-25T15:24:05.216804+00:00",
+        "role": "guest",
+        "guest_name": "Davide",
+        "serial": "emulator-5562",
+        "action": "share_verified",
+        "detail": "UI share=Your Share: \u20ac30.00 (3000c)"
+      },
+      {
+        "ts": "2026-11-25T15:24:24.034365+00:00",
+        "role": "guest",
+        "guest_name": "Davide",
+        "serial": "emulator-5562",
+        "action": "tap",
+        "detail": "guest-proceed-payment-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:31.717791+00:00",
+        "role": "guest",
+        "guest_name": "Davide",
+        "serial": "emulator-5562",
+        "action": "tap",
+        "detail": "payment-sepa-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:39.763643+00:00",
+        "role": "guest",
+        "guest_name": "Davide",
+        "serial": "emulator-5562",
+        "action": "tap",
+        "detail": "alert-modal-btn-0"
+      },
+      {
+        "ts": "2026-11-25T15:24:44.447762+00:00",
+        "role": "guest",
+        "guest_name": "Davide",
+        "serial": "emulator-5562",
+        "action": "payment_completed",
+        "detail": "Paid via payment-sepa-btn"
+      }
+    ],
+    "emulator-5564": [
+      {
+        "ts": "2026-11-25T15:21:27.168611+00:00",
+        "role": "guest",
+        "guest_name": "Giulia",
+        "serial": "emulator-5564",
+        "action": "type",
+        "detail": "guest-name-input='Giulia'"
+      },
+      {
+        "ts": "2026-11-25T15:21:30.498193+00:00",
+        "role": "guest",
+        "guest_name": "Giulia",
+        "serial": "emulator-5564",
+        "action": "tap",
+        "detail": "guest-join-btn"
+      },
+      {
+        "ts": "2026-11-25T15:21:41.100699+00:00",
+        "role": "guest",
+        "guest_name": "Giulia",
+        "serial": "emulator-5564",
+        "action": "synced_and_joined",
+        "detail": "All 7 items + coperto synced; Item 0 locked for organizer"
+      },
+      {
+        "ts": "2026-11-25T15:22:59.144910+00:00",
+        "role": "guest",
+        "guest_name": "Giulia",
+        "serial": "emulator-5564",
+        "action": "tap",
+        "detail": "guest-item-plus-3"
+      },
+      {
+        "ts": "2026-11-25T15:24:08.113298+00:00",
+        "role": "guest",
+        "guest_name": "Giulia",
+        "serial": "emulator-5564",
+        "action": "share_verified",
+        "detail": "UI share=Your Share: \u20ac14.00 (1400c)"
+      },
+      {
+        "ts": "2026-11-25T15:24:47.975585+00:00",
+        "role": "guest",
+        "guest_name": "Giulia",
+        "serial": "emulator-5564",
+        "action": "tap",
+        "detail": "guest-proceed-payment-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:55.006246+00:00",
+        "role": "guest",
+        "guest_name": "Giulia",
+        "serial": "emulator-5564",
+        "action": "tap",
+        "detail": "payment-google-pay-btn"
+      },
+      {
+        "ts": "2026-11-25T15:25:02.922126+00:00",
+        "role": "guest",
+        "guest_name": "Giulia",
+        "serial": "emulator-5564",
+        "action": "tap",
+        "detail": "alert-modal-btn-0"
+      },
+      {
+        "ts": "2026-11-25T15:25:07.575617+00:00",
+        "role": "guest",
+        "guest_name": "Giulia",
+        "serial": "emulator-5564",
+        "action": "payment_completed",
+        "detail": "Paid via payment-google-pay-btn"
+      }
+    ],
+    "emulator-5566": [
+      {
+        "ts": "2026-11-25T15:21:27.357081+00:00",
+        "role": "guest",
+        "guest_name": "Luca",
+        "serial": "emulator-5566",
+        "action": "type",
+        "detail": "guest-name-input='Luca'"
+      },
+      {
+        "ts": "2026-11-25T15:21:30.666124+00:00",
+        "role": "guest",
+        "guest_name": "Luca",
+        "serial": "emulator-5566",
+        "action": "tap",
+        "detail": "guest-join-btn"
+      },
+      {
+        "ts": "2026-11-25T15:21:41.327386+00:00",
+        "role": "guest",
+        "guest_name": "Luca",
+        "serial": "emulator-5566",
+        "action": "synced_and_joined",
+        "detail": "All 7 items + coperto synced; Item 0 locked for organizer"
+      },
+      {
+        "ts": "2026-11-25T15:22:52.130210+00:00",
+        "role": "guest",
+        "guest_name": "Luca",
+        "serial": "emulator-5566",
+        "action": "tap",
+        "detail": "guest-item-claim-btn-4"
+      },
+      {
+        "ts": "2026-11-25T15:24:10.944000+00:00",
+        "role": "guest",
+        "guest_name": "Luca",
+        "serial": "emulator-5566",
+        "action": "share_verified",
+        "detail": "UI share=Your Share: \u20ac24.50 (2450c)"
+      },
+      {
+        "ts": "2026-11-25T15:24:47.898297+00:00",
+        "role": "guest",
+        "guest_name": "Luca",
+        "serial": "emulator-5566",
+        "action": "tap",
+        "detail": "guest-proceed-payment-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:55.249075+00:00",
+        "role": "guest",
+        "guest_name": "Luca",
+        "serial": "emulator-5566",
+        "action": "tap",
+        "detail": "payment-sepa-btn"
+      },
+      {
+        "ts": "2026-11-25T15:25:03.589507+00:00",
+        "role": "guest",
+        "guest_name": "Luca",
+        "serial": "emulator-5566",
+        "action": "tap",
+        "detail": "alert-modal-btn-0"
+      },
+      {
+        "ts": "2026-11-25T15:25:08.022538+00:00",
+        "role": "guest",
+        "guest_name": "Luca",
+        "serial": "emulator-5566",
+        "action": "payment_completed",
+        "detail": "Paid via payment-sepa-btn"
+      }
+    ],
+    "emulator-5568": [
+      {
+        "ts": "2026-11-25T15:21:27.620401+00:00",
+        "role": "guest",
+        "guest_name": "Chiara",
+        "serial": "emulator-5568",
+        "action": "type",
+        "detail": "guest-name-input='Chiara'"
+      },
+      {
+        "ts": "2026-11-25T15:21:30.849218+00:00",
+        "role": "guest",
+        "guest_name": "Chiara",
+        "serial": "emulator-5568",
+        "action": "tap",
+        "detail": "guest-join-btn"
+      },
+      {
+        "ts": "2026-11-25T15:21:41.463193+00:00",
+        "role": "guest",
+        "guest_name": "Chiara",
+        "serial": "emulator-5568",
+        "action": "synced_and_joined",
+        "detail": "All 7 items + coperto synced; Item 0 locked for organizer"
+      },
+      {
+        "ts": "2026-11-25T15:23:02.840751+00:00",
+        "role": "guest",
+        "guest_name": "Chiara",
+        "serial": "emulator-5568",
+        "action": "tap",
+        "detail": "guest-item-plus-5"
+      },
+      {
+        "ts": "2026-11-25T15:24:13.839633+00:00",
+        "role": "guest",
+        "guest_name": "Chiara",
+        "serial": "emulator-5568",
+        "action": "share_verified",
+        "detail": "UI share=Your Share: \u20ac9.00 (900c)"
+      },
+      {
+        "ts": "2026-11-25T15:24:47.973049+00:00",
+        "role": "guest",
+        "guest_name": "Chiara",
+        "serial": "emulator-5568",
+        "action": "tap",
+        "detail": "guest-proceed-payment-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:55.136377+00:00",
+        "role": "guest",
+        "guest_name": "Chiara",
+        "serial": "emulator-5568",
+        "action": "tap",
+        "detail": "payment-google-pay-btn"
+      },
+      {
+        "ts": "2026-11-25T15:25:03.095780+00:00",
+        "role": "guest",
+        "guest_name": "Chiara",
+        "serial": "emulator-5568",
+        "action": "tap",
+        "detail": "alert-modal-btn-0"
+      },
+      {
+        "ts": "2026-11-25T15:25:07.785284+00:00",
+        "role": "guest",
+        "guest_name": "Chiara",
+        "serial": "emulator-5568",
+        "action": "payment_completed",
+        "detail": "Paid via payment-google-pay-btn"
+      }
+    ],
+    "emulator-5570": [
+      {
+        "ts": "2026-11-25T15:21:28.036593+00:00",
+        "role": "guest",
+        "guest_name": "Matteo",
+        "serial": "emulator-5570",
+        "action": "type",
+        "detail": "guest-name-input='Matteo'"
+      },
+      {
+        "ts": "2026-11-25T15:21:31.577637+00:00",
+        "role": "guest",
+        "guest_name": "Matteo",
+        "serial": "emulator-5570",
+        "action": "tap",
+        "detail": "guest-join-btn"
+      },
+      {
+        "ts": "2026-11-25T15:21:41.782011+00:00",
+        "role": "guest",
+        "guest_name": "Matteo",
+        "serial": "emulator-5570",
+        "action": "synced_and_joined",
+        "detail": "All 7 items + coperto synced; Item 0 locked for organizer"
+      },
+      {
+        "ts": "2026-11-25T15:23:06.396680+00:00",
+        "role": "guest",
+        "guest_name": "Matteo",
+        "serial": "emulator-5570",
+        "action": "tap",
+        "detail": "guest-item-plus-5"
+      },
+      {
+        "ts": "2026-11-25T15:24:16.815092+00:00",
+        "role": "guest",
+        "guest_name": "Matteo",
+        "serial": "emulator-5570",
+        "action": "share_verified",
+        "detail": "UI share=Your Share: \u20ac9.00 (900c)"
+      },
+      {
+        "ts": "2026-11-25T15:24:48.097595+00:00",
+        "role": "guest",
+        "guest_name": "Matteo",
+        "serial": "emulator-5570",
+        "action": "tap",
+        "detail": "guest-proceed-payment-btn"
+      },
+      {
+        "ts": "2026-11-25T15:24:55.023018+00:00",
+        "role": "guest",
+        "guest_name": "Matteo",
+        "serial": "emulator-5570",
+        "action": "tap",
+        "detail": "payment-sepa-btn"
+      },
+      {
+        "ts": "2026-11-25T15:25:03.284996+00:00",
+        "role": "guest",
+        "guest_name": "Matteo",
+        "serial": "emulator-5570",
+        "action": "tap",
+        "detail": "alert-modal-btn-0"
+      },
+      {
+        "ts": "2026-11-25T15:25:07.761989+00:00",
+        "role": "guest",
+        "guest_name": "Matteo",
+        "serial": "emulator-5570",
+        "action": "payment_completed",
+        "detail": "Paid via payment-sepa-btn"
+      }
+    ],
+    "emulator-5572": [
+      {
+        "ts": "2026-11-25T15:21:49.217271+00:00",
+        "role": "guest",
+        "guest_name": "Sofia",
+        "serial": "emulator-5572",
+        "action": "type",
+        "detail": "guest-name-input='Sofia'"
+      },
+      {
+        "ts": "2026-11-25T15:21:51.854013+00:00",
+        "role": "guest",
+        "guest_name": "Sofia",
+        "serial": "emulator-5572",
+        "action": "tap",
+        "detail": "guest-join-btn"
+      },
+      {
+        "ts": "2026-11-25T15:21:59.962364+00:00",
+        "role": "guest",
+        "guest_name": "Sofia",
+        "serial": "emulator-5572",
+        "action": "synced_and_joined",
+        "detail": "All 7 items + coperto synced; Item 0 locked for organizer"
+      },
+      {
+        "ts": "2026-11-25T15:22:13.012704+00:00",
+        "role": "guest",
+        "guest_name": "Sofia",
+        "serial": "emulator-5572",
+        "action": "tap",
+        "detail": "guest-item-plus-2"
+      },
+      {
+        "ts": "2026-11-25T15:23:10.058531+00:00",
+        "role": "guest",
+        "guest_name": "Sofia",
+        "serial": "emulator-5572",
+        "action": "tap",
+        "detail": "guest-item-plus-5"
+      },
+      {
+        "ts": "2026-11-25T15:24:19.702798+00:00",
+        "role": "guest",
+        "guest_name": "Sofia",
+        "serial": "emulator-5572",
+        "action": "share_verified",
+        "detail": "UI share=Your Share: \u20ac23.00 (2300c)"
+      },
+      {
+        "ts": "2026-11-25T15:25:10.264257+00:00",
+        "role": "guest",
+        "guest_name": "Sofia",
+        "serial": "emulator-5572",
+        "action": "tap",
+        "detail": "guest-proceed-payment-btn"
+      },
+      {
+        "ts": "2026-11-25T15:25:15.689059+00:00",
+        "role": "guest",
+        "guest_name": "Sofia",
+        "serial": "emulator-5572",
+        "action": "tap",
+        "detail": "payment-google-pay-btn"
+      },
+      {
+        "ts": "2026-11-25T15:25:21.248260+00:00",
+        "role": "guest",
+        "guest_name": "Sofia",
+        "serial": "emulator-5572",
+        "action": "tap",
+        "detail": "alert-modal-btn-0"
+      },
+      {
+        "ts": "2026-11-25T15:25:23.962712+00:00",
+        "role": "guest",
+        "guest_name": "Sofia",
+        "serial": "emulator-5572",
+        "action": "payment_completed",
+        "detail": "Paid via payment-google-pay-btn"
+      }
+    ]
+  }
+}

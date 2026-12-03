@@ -307,7 +307,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
         title="Quota"
-        subtitle={t('greeting', { name: user?.fullName?.split(' ')[0] || 'Ilaria' })}
+        subtitle={t('greeting', { name: user?.fullName?.split(' ')[0] || 'Quota' })}
       />
 
       <ScrollView

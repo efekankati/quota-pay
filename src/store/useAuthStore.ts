@@ -1,10 +1,45 @@
 import { create } from 'zustand';
+import { persist, createJSONStorage } from 'zustand/middleware';
 import { BankAccount, UserProfile } from '../types/user';
-import { AuthService } from '../services/auth/AuthService';
+import {
+  AUTH_SCHEMA_VERSION,
+  AuthService,
+  AuthSession,
+  SLIDING_SESSION_TTL_MS,
+  adaptUserProfileToCurrentSchema,
+  purgeLegacyPreResetSessionsOnce,
+} from '../services/auth/AuthService';
+import {
+  hasRuntimeAuthBypassMarker,
+  persistentStateStorage,
+} from '../services/storage/persistentStorage';
+import { OtaUpdateService } from '../services/updates/OtaUpdateService';
+import { ENV } from '../config/env';
 
-interface AuthStoreState {
+export const AUTH_STORAGE_KEY = 'quota_auth_v3_storage';
+
+// Clear any pre-v3 demo/auto-signed-in keys once so the APK's Sign-In page starts active
+// until the user completes their first real registration/login.
+purgeLegacyPreResetSessionsOnce();
+
+export function isTestAuthBypassActive(): boolean {
+  const envBypass =
+    ENV.BYPASS_AUTH ||
+    process.env.EXPO_PUBLIC_BYPASS_AUTH === 'true' ||
+    process.env.EXPO_PUBLIC_BYPASS_AUTH === '1' ||
+    process.env.EXPO_PUBLIC_DISABLE_AUTH === 'true' ||
+    process.env.EXPO_PUBLIC_DISABLE_AUTH === '1';
+  return Boolean(envBypass || hasRuntimeAuthBypassMarker());
+}
+
+export interface PersistedAuthSlice {
   isAuthenticated: boolean;
   user: UserProfile | null;
+  session: AuthSession | null;
+  schemaVersion: number;
+}
+
+export interface AuthStoreState extends PersistedAuthSlice {
   otpSent: boolean;
   phonePending: string | null;
   isLoading: boolean;
@@ -13,13 +48,20 @@ interface AuthStoreState {
   // Actions
   updateProfile: (updates: Partial<UserProfile>) => Promise<{ success: boolean; error?: string }>;
   signInWithEmail: (email: string, pass: string) => Promise<{ success: boolean; error?: string }>;
-  signUpWithEmail: (email: string, pass: string, fullName: string, phone?: string) => Promise<{ success: boolean; error?: string }>;
+  signUpWithEmail: (
+    email: string,
+    pass: string,
+    fullName: string,
+    phone?: string
+  ) => Promise<{ success: boolean; error?: string }>;
   resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   sendOtp: (phone: string) => Promise<boolean>;
   verifyOtp: (code: string) => Promise<boolean>;
   signInWithApple: () => Promise<boolean>;
   signInWithGoogle: () => Promise<boolean>;
   linkOrganizerIban: (account: BankAccount) => Promise<boolean>;
+  refreshSessionSilently: () => Promise<void>;
+  adaptToMergedVersion: () => void;
   logout: () => void;
 }
 
@@ -41,151 +83,374 @@ export const DEFAULT_USER: UserProfile = {
     bankName: 'Intesa Sanpaolo S.p.A.',
     isSepaInstantSupported: true,
   },
-  createdAt: new Date().toISOString(),
+  createdAt: '2026-01-15T10:00:00.000Z',
 };
 
-export const useAuthStore = create<AuthStoreState>((set, get) => ({
-  isAuthenticated: true,
-  user: DEFAULT_USER,
-  otpSent: false,
-  phonePending: null,
-  isLoading: false,
-  error: null,
+function buildBypassAuthSlice(): PersistedAuthSlice {
+  return {
+    isAuthenticated: true,
+    user: DEFAULT_USER,
+    session: AuthService.createSession(DEFAULT_USER, 'email'),
+    schemaVersion: AUTH_SCHEMA_VERSION,
+  };
+}
 
-  updateProfile: async (updates: Partial<UserProfile>) => {
-    const currentUser = get().user || DEFAULT_USER;
-    set({ isLoading: true, error: null });
-    
-    const result = await AuthService.updateUserProfile(currentUser, updates);
-    if (result.success) {
-      set({ user: result.user, isLoading: false });
-      return { success: true };
-    } else {
-      set({ isLoading: false, error: result.error || 'Failed to update profile' });
-      return { success: false, error: result.error };
+/**
+ * Reconciles any persisted auth payload (across v3 and all future git merges / OTA updates)
+ * without ever discarding a registered user's active session or custom profile fields.
+ * When `isTestAuthBypassActive()` is enabled for automated/UI tests, returns an instant
+ * authenticated test slice without polluting persistent user storage.
+ */
+export function reconcilePersistedAuthSlice(rawPersisted: unknown): PersistedAuthSlice {
+  const candidate = (rawPersisted && typeof rawPersisted === 'object'
+    ? rawPersisted
+    : {}) as Record<string, any>;
+
+  const rawUser =
+    candidate.user && typeof candidate.user === 'object'
+      ? candidate.user
+      : candidate.session?.user && typeof candidate.session.user === 'object'
+        ? candidate.session.user
+        : null;
+
+  if (!rawUser) {
+    if (isTestAuthBypassActive()) {
+      return buildBypassAuthSlice();
     }
-  },
 
-  signInWithEmail: async (email: string, pass: string) => {
-    set({ isLoading: true, error: null });
-    const response = await AuthService.signInWithEmail({ email, password: pass });
-    if (response.success && response.user) {
-      set({
+    if (candidate.isAuthenticated === false) {
+      return {
+        isAuthenticated: false,
+        user: null,
+        session: null,
+        schemaVersion: AUTH_SCHEMA_VERSION,
+      };
+    }
+
+    const cookieBackup = AuthService.readPersistedSessionBackup();
+    if (cookieBackup?.user) {
+      return {
         isAuthenticated: true,
-        user: response.user,
-        isLoading: false,
-        error: null,
-      });
-      return { success: true };
+        user: cookieBackup.user,
+        session: cookieBackup,
+        schemaVersion: AUTH_SCHEMA_VERSION,
+      };
     }
-    const errorMsg = response.error || 'Credenziali non valide.';
-    set({ isLoading: false, error: errorMsg });
-    return { success: false, error: errorMsg };
-  },
 
-  signUpWithEmail: async (email: string, pass: string, fullName: string, phone?: string) => {
-    set({ isLoading: true, error: null });
-    const response = await AuthService.signUpWithEmail({
-      email,
-      password: pass,
-      fullName,
-      phoneNumber: phone,
-    });
-    if (response.success && response.user) {
-      set({
-        isAuthenticated: true,
-        user: response.user,
-        isLoading: false,
-        error: null,
-      });
-      return { success: true };
-    }
-    const errorMsg = response.error || 'Impossibile completare la registrazione.';
-    set({ isLoading: false, error: errorMsg });
-    return { success: false, error: errorMsg };
-  },
+    return {
+      isAuthenticated: false,
+      user: null,
+      session: null,
+      schemaVersion: AUTH_SCHEMA_VERSION,
+    };
+  }
 
-  resetPassword: async (email: string) => {
-    set({ isLoading: true, error: null });
-    const response = await AuthService.resetPassword(email);
-    set({ isLoading: false });
-    return response;
-  },
+  const adaptedUser = adaptUserProfileToCurrentSchema(rawUser);
+  const now = Date.now();
+  const rawSession =
+    candidate.session && typeof candidate.session === 'object' ? candidate.session : null;
 
-  sendOtp: async (phone: string) => {
-    set({ isLoading: true, error: null });
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    set({ otpSent: true, phonePending: phone, isLoading: false });
-    return true;
-  },
+  const adaptedSession: AuthSession = {
+    ...(rawSession || {}),
+    token: rawSession?.token || `jwt_quota_${adaptedUser.id}_${now}`,
+    refreshToken: rawSession?.refreshToken || `rt_quota_${adaptedUser.id}_${now}`,
+    expiresAt: now + SLIDING_SESSION_TTL_MS,
+    lastRenewedAt: new Date(now).toISOString(),
+    appVersion: ENV.APP_VERSION || '1.0.0',
+    schemaVersion: AUTH_SCHEMA_VERSION,
+    provider: rawSession?.provider || 'email',
+    user: adaptedUser,
+  };
 
-  verifyOtp: async (code: string) => {
-    set({ isLoading: true, error: null });
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    if (code === '123456' || code.length === 6) {
-      set({
-        isAuthenticated: true,
-        user: DEFAULT_USER,
-        otpSent: false,
-        phonePending: null,
-        isLoading: false,
-      });
-      return true;
-    }
-    set({ isLoading: false, error: 'Codice OTP non valido. Inserisci 123456.' });
-    return false;
-  },
+  AuthService.persistSessionCookieBackup(adaptedSession);
 
-  signInWithApple: async () => {
-    set({ isLoading: true, error: null });
-    const response = await AuthService.signInWithApple();
-    if (response.success && response.user) {
-      set({
-        isAuthenticated: true,
-        user: response.user,
-        isLoading: false,
-      });
-      return true;
-    }
-    set({ isLoading: false });
-    return false;
-  },
+  return {
+    isAuthenticated: candidate.isAuthenticated !== false,
+    user: adaptedUser,
+    session: adaptedSession,
+    schemaVersion: AUTH_SCHEMA_VERSION,
+  };
+}
 
-  signInWithGoogle: async () => {
-    set({ isLoading: true, error: null });
-    const response = await AuthService.signInWithGoogle();
-    if (response.success && response.user) {
-      set({
-        isAuthenticated: true,
-        user: response.user,
-        isLoading: false,
-      });
-      return true;
-    }
-    set({ isLoading: false });
-    return false;
-  },
+function getInitialFallbackSlice(): PersistedAuthSlice {
+  const backup = AuthService.readPersistedSessionBackup();
+  if (backup?.user) {
+    return {
+      isAuthenticated: true,
+      user: backup.user,
+      session: backup,
+      schemaVersion: AUTH_SCHEMA_VERSION,
+    };
+  }
+  if (isTestAuthBypassActive()) {
+    return buildBypassAuthSlice();
+  }
+  return {
+    isAuthenticated: false,
+    user: null,
+    session: null,
+    schemaVersion: AUTH_SCHEMA_VERSION,
+  };
+}
 
-  linkOrganizerIban: async (account: BankAccount) => {
-    set({ isLoading: true });
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const currentUser = get().user;
-    if (currentUser) {
-      set({
-        user: {
-          ...currentUser,
+export const useAuthStore = create<AuthStoreState>()(
+  persist(
+    (set, get) => ({
+      ...getInitialFallbackSlice(),
+      otpSent: false,
+      phonePending: null,
+      isLoading: false,
+      error: null,
+
+      updateProfile: async (updates: Partial<UserProfile>) => {
+        const currentUser = get().user;
+        if (!currentUser) {
+          return { success: false, error: 'Not signed in' };
+        }
+        set({ isLoading: true, error: null });
+
+        const result = await AuthService.updateUserProfile(currentUser, updates);
+        if (result.success) {
+          set({
+            user: result.user,
+            session: result.session || get().session,
+            isLoading: false,
+          });
+          return { success: true };
+        }
+        set({ isLoading: false, error: result.error || 'Failed to update profile' });
+        return { success: false, error: result.error };
+      },
+
+      signInWithEmail: async (email: string, pass: string) => {
+        set({ isLoading: true, error: null });
+        const response = await AuthService.signInWithEmail({ email, password: pass });
+        if (response.success && response.user) {
+          const session = response.session || AuthService.createSession(response.user, 'email');
+          set({
+            isAuthenticated: true,
+            user: response.user,
+            session,
+            schemaVersion: AUTH_SCHEMA_VERSION,
+            isLoading: false,
+            error: null,
+          });
+          return { success: true };
+        }
+        const errorMsg = response.error || 'Credenziali non valide.';
+        set({ isLoading: false, error: errorMsg });
+        return { success: false, error: errorMsg };
+      },
+
+      signUpWithEmail: async (email: string, pass: string, fullName: string, phone?: string) => {
+        set({ isLoading: true, error: null });
+        const response = await AuthService.signUpWithEmail({
+          email,
+          password: pass,
+          fullName,
+          phoneNumber: phone,
+        });
+        if (response.success && response.user) {
+          const session = response.session || AuthService.createSession(response.user, 'email');
+          set({
+            isAuthenticated: true,
+            user: response.user,
+            session,
+            schemaVersion: AUTH_SCHEMA_VERSION,
+            isLoading: false,
+            error: null,
+          });
+          return { success: true };
+        }
+        const errorMsg = response.error || 'Impossibile completare la registrazione.';
+        set({ isLoading: false, error: errorMsg });
+        return { success: false, error: errorMsg };
+      },
+
+      resetPassword: async (email: string) => {
+        set({ isLoading: true, error: null });
+        const response = await AuthService.resetPassword(email);
+        set({ isLoading: false });
+        return response;
+      },
+
+      sendOtp: async (phone: string) => {
+        set({ isLoading: true, error: null });
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        set({ otpSent: true, phonePending: phone, isLoading: false });
+        return true;
+      },
+
+      verifyOtp: async (code: string) => {
+        set({ isLoading: true, error: null });
+        const pendingPhone = get().phonePending || '+39 347 1234567';
+        const response = await AuthService.verifyPhoneOtp(pendingPhone, code);
+        if (response.success && response.user) {
+          const session = response.session || AuthService.createSession(response.user, 'phone');
+          set({
+            isAuthenticated: true,
+            user: response.user,
+            session,
+            schemaVersion: AUTH_SCHEMA_VERSION,
+            otpSent: false,
+            phonePending: null,
+            isLoading: false,
+            error: null,
+          });
+          return true;
+        }
+        set({
+          isLoading: false,
+          error: response.error || 'Codice OTP non valido. Inserisci 123456.',
+        });
+        return false;
+      },
+
+      signInWithApple: async () => {
+        set({ isLoading: true, error: null });
+        const response = await AuthService.signInWithApple();
+        if (response.success && response.user) {
+          const session = response.session || AuthService.createSession(response.user, 'apple');
+          set({
+            isAuthenticated: true,
+            user: response.user,
+            session,
+            schemaVersion: AUTH_SCHEMA_VERSION,
+            isLoading: false,
+          });
+          return true;
+        }
+        set({ isLoading: false });
+        return false;
+      },
+
+      signInWithGoogle: async () => {
+        set({ isLoading: true, error: null });
+        const response = await AuthService.signInWithGoogle();
+        if (response.success && response.user) {
+          const session = response.session || AuthService.createSession(response.user, 'google');
+          set({
+            isAuthenticated: true,
+            user: response.user,
+            session,
+            schemaVersion: AUTH_SCHEMA_VERSION,
+            isLoading: false,
+          });
+          return true;
+        }
+        set({ isLoading: false });
+        return false;
+      },
+
+      linkOrganizerIban: async (account: BankAccount) => {
+        const currentUser = get().user;
+        if (!currentUser) {
+          return false;
+        }
+        set({ isLoading: true });
+        const result = await AuthService.updateUserProfile(currentUser, {
           bankAccount: account,
           isOrganizerEligible: true,
           kycStatus: 'verified',
-        },
-        isLoading: false,
-      });
-    }
-    return true;
-  },
+        });
+        set({
+          user: result.user,
+          session: result.session || get().session,
+          isLoading: false,
+        });
+        return result.success;
+      },
 
-  logout: () => {
-    AuthService.signOut();
-    set({ isAuthenticated: false, user: null });
-  },
-}));
+      refreshSessionSilently: async () => {
+        if (isTestAuthBypassActive() && !AuthService.readPersistedSessionBackup()) {
+          if (!get().isAuthenticated) {
+            set(buildBypassAuthSlice());
+          }
+          return;
+        }
+        const { isAuthenticated, user, session } = get();
+        if (!isAuthenticated && !user) {
+          const backup = AuthService.readPersistedSessionBackup();
+          if (backup?.user) {
+            set({
+              isAuthenticated: true,
+              user: backup.user,
+              session: backup,
+              schemaVersion: AUTH_SCHEMA_VERSION,
+            });
+          }
+          return;
+        }
+        const refreshed = await AuthService.refreshAndAdaptActiveSession(user, session);
+        if (refreshed) {
+          set({
+            isAuthenticated: true,
+            user: refreshed.user,
+            session: refreshed.session,
+            schemaVersion: AUTH_SCHEMA_VERSION,
+          });
+        }
+      },
+
+      adaptToMergedVersion: () => {
+        const current = get();
+        const reconciled = reconcilePersistedAuthSlice({
+          isAuthenticated: current.isAuthenticated,
+          user: current.user,
+          session: current.session,
+          schemaVersion: current.schemaVersion,
+        });
+        set(reconciled);
+      },
+
+      logout: () => {
+        set({
+          isAuthenticated: false,
+          user: null,
+          session: null,
+          otpSent: false,
+          phonePending: null,
+          error: null,
+          schemaVersion: AUTH_SCHEMA_VERSION,
+        });
+        AuthService.signOut().catch(() => {});
+      },
+    }),
+    {
+      name: AUTH_STORAGE_KEY,
+      version: AUTH_SCHEMA_VERSION,
+      storage: createJSONStorage(() => persistentStateStorage),
+      partialize: (state): PersistedAuthSlice => {
+        // Never write synthetic E2E bypass session into persistent disk storage
+        if (isTestAuthBypassActive() && state.user?.id === DEFAULT_USER.id && !AuthService.readPersistedSessionBackup()) {
+          return {
+            isAuthenticated: false,
+            user: null,
+            session: null,
+            schemaVersion: AUTH_SCHEMA_VERSION,
+          };
+        }
+        return {
+          isAuthenticated: state.isAuthenticated,
+          user: state.user,
+          session: state.session,
+          schemaVersion: state.schemaVersion,
+        };
+      },
+      migrate: (persistedState: unknown): PersistedAuthSlice => {
+        return reconcilePersistedAuthSlice(persistedState);
+      },
+      merge: (persistedState: unknown, currentState: AuthStoreState): AuthStoreState => {
+        const reconciled = reconcilePersistedAuthSlice(persistedState);
+        return {
+          ...currentState,
+          ...reconciled,
+        };
+      },
+    }
+  )
+);
+
+OtaUpdateService.onVersionAdapted(() => {
+  useAuthStore.getState().adaptToMergedVersion();
+});

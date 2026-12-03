@@ -1,0 +1,120 @@
+{
+  "run_id": "e2e-beedcb0183",
+  "started_at": "2026-11-25T14:07:20.762738+00:00",
+  "seed": 1795615640,
+  "num_guests": 9,
+  "total_diners": 10,
+  "headless_guests": true,
+  "guest_ram_mb": 1024,
+  "boot_batch_size": 2,
+  "use_snapshot": true,
+  "keep_alive": false,
+  "reuse_running": false,
+  "guest_gpu": "swiftshader_indirect",
+  "apk_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\android\\app\\build\\outputs\\apk\\debug\\app-debug.apk",
+  "expected_grand_total_cents": 17900,
+  "report_json_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_10_android_phones_20261125T140720Z.json",
+  "audit_md_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_deployment_audit_20261125T140720Z.md",
+  "state_timeline_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_state_timeline_20261125T140720Z.jsonl",
+  "status": "FAILED",
+  "preflight": {
+    "accel": "WHPX(10.0.26300) is installed and usable.",
+    "total_host_ram_mb": 32561,
+    "free_host_ram_mb": 13744,
+    "requested_guest_ram_mb": 10752,
+    "estimated_host_ram_mb": 14252,
+    "exceeds_free_ram": true,
+    "ram_warning": "WARNING: Estimated emulator RAM (14252 MB = 10752 MB guest + overhead) exceeds available host free RAM (13744 MB of 32561 MB total). Close unused apps or lower --guests / --guest-ram-mb."
+  },
+  "error": "Emulator emulator-5558 exited unexpectedly (0):\nc4jaDvRrHS64tWOFgl3kXN+te/eF32cWL6TZMc3T1u9RZ7rYQFbXAVXexFkieg2os7o+P0uN7iod8Tov6JjdReiQe7yS0ERSC8OFk8jc0tEpog21QMXaeFF6AgpjhBrLPo5WufQXmt4lWUCDIXEywEAAQA= @unknown\nINFO         |   androidboot.qemu.avd_name=Quota_Phone_3\nINFO         |   androidboot.qemu.camera_hq_edge_processing=0\nINFO         |   androidboot.qemu.camera_protocol_ver=1\nINFO         |   androidboot.qemu.cpuvulkan.version=4202496\nINFO         |   androidboot.qemu.gltransport.drawFlushInterval=800\nINFO         |   androidboot.qemu.gltransport.name=pipe\nINFO         |   androidboot.qemu.hwcodec.avcdec=2\nINFO         |   androidboot.qemu.hwcodec.hevcdec=2\nINFO         |   androidboot.qemu.hwcodec.vpxdec=2\nINFO         |   androidboot.qemu.settings.system.screen_off_timeout=2147483647\nINFO         |   androidboot.qemu.virtiowifi=1\nINFO         |   androidboot.qemu.vsync=60\nINFO         |   androidboot.serialno=EMULATOR36X2X12X0\nINFO         |   androidboot.vbmeta.digest=c1e86741137421a70899921b4089e01ff7304ecf34b38de16f7fe1a9bcca0f4c\nINFO         |   androidboot.vbmeta.hash_alg=sha256\nINFO         |   androidboot.vbmeta.size=6208\nINFO         |   androidboot.veritymode=enforcing\nWHPX on Windows 10.0.26300 detected.\nWindows Hypervisor Platform accelerator is operational\nINFO         | Activated packet streamer for bluetooth emulation\nINFO         | Monitoring duration of emulator setup.\nINFO         | Setting display: 0 configuration to: 720x1280, dpi: 240x240 \nINFO         | setDisplayActiveConfig 0\nUSER_INFO    | Emulator is performing a full startup. This may take upto two minutes, or more.\nINFO         | Wait for emulator (pid 31680) 20 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)\n\nWARNING      | Not saving state: RAM not mapped as shared\nINFO         | Saving snapshot 'default_boot' using 3 ms\nWARNING      | Emulator client has not yet been configured.. Call configure me first!\n",
+  "remaining_emulators_after_shutdown": {},
+  "finished_at": "2026-11-25T14:08:07.668564+00:00",
+  "total_duration_s": 46.91,
+  "telemetry_overhead_ms": 8.988,
+  "stage_summary": [
+    {
+      "stage_id": "fleet_bootstrap",
+      "label": "1. Fleet & Metro Bootstrap",
+      "status": "PASSED",
+      "step": "host infrastructure ready",
+      "detail": "10 AVDs on ports 8091..8100 | free_ram=13744MB",
+      "duration_ms": 5183.9,
+      "retries": 0
+    },
+    {
+      "stage_id": "emulator_boot",
+      "label": "2. Emulator Boot & ADB Ready",
+      "status": "FAILED",
+      "step": "stage_failed",
+      "detail": "Emulator emulator-5558 exited unexpectedly (0):\nc4jaDvRrHS64tWOFgl3kXN+te/eF32cWL6TZMc3T1u9RZ7rYQFbXAVXexFkieg2os7o+P0uN7iod8Tov6JjdReiQe7yS0ERSC8OFk8jc0tEpog21QMXaeFF6AgpjhBrLPo5WufQXmt4lWUCDIXEywEAAQA= @unknown\nINFO         |   androidboot.qemu.avd_name=Quota_Phone_3\nINFO         |   androidboot.qemu.camera_hq_edge_processing=0\nINFO         |   androidboot.qemu.camera_protocol_ver=1\nINFO         |   androidboot.qemu.cpuvulkan.version=4202496\nINFO         |   androidboot.qemu.gltransport.drawFlushInterval=800\nINFO         |   androidboot.qemu.gltransport.name=pipe\nINFO         |   androidboot.qemu.hwcodec.avcdec=2\nINFO         |   androidboot.qemu.hwcodec.hevcdec=2\nINFO         |   androidboot.qemu.hwcodec.vpxdec=2\nINFO         |   androidboot.qemu.settings.system.screen_off_timeout=2147483647\nINFO         |   androidboot.qemu.virtiowifi=1\nINFO         |   androidboot.qemu.vsync=60\nINFO         |   androidboot.serialno=EMULATOR36X2X12X0\nINFO         |   androidboot.vbmeta.digest=c1e86741137421a70899921b4089e01ff7304ecf34b38de16f7fe1a9bcca0f4c\nINFO         |   androidboot.vbmeta.hash_alg=sha256\nINFO         |   androidboot.vbmeta.size=6208\nINFO         |   androidboot.veritymode=enforcing\nWHPX on Windows 10.0.26300 detected.\nWindows Hypervisor Platform accelerator is operational\nINFO         | Activated packet streamer for bluetooth emulation\nINFO         | Monitoring duration of emulator setup.\nINFO         | Setting display: 0 configuration to: 720x1280, dpi: 240x240 \nINFO         | setDisplayActiveConfig 0\nUSER_INFO    | Emulator is performing a full startup. This may take upto two minutes, or more.\nINFO         | Wait for emulator (pid 31680) 20 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)\n\nWARNING      | Not saving state: RAM not mapped as shared\nINFO         | Saving snapshot 'default_boot' using 3 ms\nWARNING      | Emulator client has not yet been configured.. Call configure me first!\n",
+      "duration_ms": 21126.3,
+      "retries": 0
+    },
+    {
+      "stage_id": "apk_deploy",
+      "label": "3. APK Deploy & Debug Host",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "organizer_bill",
+      "label": "4. Organizer Manual Bill",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "guests_join_sync",
+      "label": "5. Guests Join & Live Sync",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "claims_and_conflicts",
+      "label": "6. Conflict Barriers & Claims",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "payments_settlement",
+      "label": "7. Payments & Settlement",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "audit_and_cleanup",
+      "label": "8. Verification, Cleanup & Report",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    }
+  ],
+  "device_logs": {
+    "emulator-5554": [],
+    "emulator-5556": [],
+    "emulator-5558": [],
+    "emulator-5560": [],
+    "emulator-5562": [],
+    "emulator-5564": [],
+    "emulator-5566": [],
+    "emulator-5568": [],
+    "emulator-5570": [],
+    "emulator-5572": []
+  }
+}

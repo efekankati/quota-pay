@@ -432,6 +432,11 @@ def complete_onboarding_if_shown(driver: ExpoAgentDeviceDriver) -> None:
             if driver.find_node("fab-trigger") is not None:
                 driver.record("ready", "Landed on HomeScreen")
                 return
+            if driver.find_node("auth-google-btn") is not None:
+                driver.record("auth", "Signing in on AuthScreen")
+                driver.tap("auth-google-btn")
+                driver.wait_for_testid("fab-trigger", timeout_s=20)
+                return
             if driver.find_node("onboarding-send-otp-btn") is not None:
                 driver.record("onboarding", "Completing onboarding steps")
                 driver.tap("onboarding-send-otp-btn")
@@ -446,7 +451,7 @@ def complete_onboarding_if_shown(driver: ExpoAgentDeviceDriver) -> None:
         except Exception:
             pass
         time.sleep(1.0)
-    raise TimeoutError("Organizer app never reached HomeScreen or OnboardingScreen")
+    raise TimeoutError("Organizer app never reached HomeScreen, AuthScreen, or OnboardingScreen")
 
 
 def organizer_create_manual_bill(
@@ -654,6 +659,7 @@ def run_e2e(
     keep_alive: bool = False,
     reuse_running: bool = False,
     guest_gpu: str = "swiftshader_indirect",
+    bypass_auth: bool = True,
 ) -> Dict[str, Any]:
     validate_guest_config(num_guests, headless_guests)
     resolved_guest_ram = (
@@ -807,6 +813,7 @@ def run_e2e(
         guest_ram_mb=guest_ram_mb,
         boot_batch_size=boot_batch_size,
         guest_gpu_mode=guest_gpu,
+        bypass_auth=bypass_auth,
         on_event=_on_fleet_event,
         quiet_stdout=True,
     )
@@ -1543,6 +1550,20 @@ def main() -> int:
         action="store_true",
         help="Emit final structured summary JSON to stdout",
     )
+    auth_group = parser.add_mutually_exclusive_group()
+    auth_group.add_argument(
+        "--bypass-auth",
+        dest="bypass_auth",
+        action="store_true",
+        help="Skip Sign-In page automatically so UI tests start directly on HomeScreen (default)",
+    )
+    auth_group.add_argument(
+        "--require-auth",
+        dest="bypass_auth",
+        action="store_false",
+        help="Keep Sign-In page active during E2E to test AuthScreen",
+    )
+    parser.set_defaults(bypass_auth=True)
     args = parser.parse_args()
 
     validate_guest_config(args.guests, args.headless_guests)
@@ -1586,6 +1607,7 @@ def main() -> int:
             guest_ram_mb=resolved_guest_ram,
             boot_batch_size=args.boot_batch_size,
             guest_gpu_mode=args.guest_gpu,
+            bypass_auth=args.bypass_auth,
         )
         summary = fleet.prepare_clean_snapshots(apk, batch_size=args.boot_batch_size)
         print(json.dumps(summary, indent=2), flush=True)
@@ -1608,6 +1630,7 @@ def main() -> int:
         keep_alive=args.keep_alive,
         reuse_running=args.reuse_running,
         guest_gpu=args.guest_gpu,
+        bypass_auth=args.bypass_auth,
     )
     if not args.json:
         print(f"[e2e] ALL {1 + args.guests}-PHONE ANDROID E2E ASSERTIONS PASSED!", flush=True)

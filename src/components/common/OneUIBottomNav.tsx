@@ -180,16 +180,16 @@ const styles = StyleSheet.create({
     elevation: 10,
     ...(Platform.OS === 'web'
       ? ({
-          position: 'fixed',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: 80,
-          height: 'auto',
-          minHeight: 62,
-          paddingTop: 8,
-          paddingBottom: 'max(10px, calc(env(safe-area-inset-bottom) * 0.6))',
-        } as any)
+        position: 'fixed',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 80,
+        height: 'auto',
+        minHeight: 62,
+        paddingTop: 8,
+        paddingBottom: 'max(10px, calc(env(safe-area-inset-bottom) * 0.6))',
+      } as any)
       : {}),
   },
   tabButton: {

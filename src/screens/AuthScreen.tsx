@@ -38,11 +38,16 @@ import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 
 interface AuthScreenProps {
+  canGoBack?: boolean;
   onBack: () => void;
   onSuccess: () => void;
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => {
+export const AuthScreen: React.FC<AuthScreenProps> = ({
+  canGoBack = false,
+  onBack,
+  onSuccess,
+}) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
   const {
@@ -106,12 +111,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
       const res = await signUpWithEmail(cleanEmail, password, fullName.trim(), phone.trim());
       if (res.success) {
         successNotification();
-        showAppAlert(
-          t('profileUpdatedTitle'),
-          t('profileUpdatedDesc'),
-          [{ text: 'OK', onPress: onSuccess }],
-          'success'
-        );
+        onSuccess();
       } else {
         setFormError(res.error || 'Errore durante la registrazione');
       }
@@ -121,12 +121,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
       const res = await signInWithEmail(cleanEmail, password);
       if (res.success) {
         successNotification();
-        showAppAlert(
-          t('welcomeBackTitle'),
-          t('loginSuccessDesc'),
-          [{ text: 'OK', onPress: onSuccess }],
-          'success'
-        );
+        onSuccess();
       } else {
         setFormError(res.error || t('invalidEmailError'));
       }
@@ -176,8 +171,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
     >
       <Header
         title={mode === 'signin' ? t('authTabSignIn') : t('authTabSignUp')}
-        showBack
-        onBack={onBack}
+        showBack={canGoBack}
+        onBack={canGoBack ? onBack : undefined}
+        hideLanguageSelector={false}
       />
 
       <ScrollView
@@ -185,24 +181,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Test Notice Banner */}
-        <View
-          style={[
-            styles.bannerBox,
-            { backgroundColor: colors.surfaceElevated, borderColor: colors.accent },
-          ]}
-        >
-          <View style={styles.bannerHeader}>
-            <Sparkles size={16} color={colors.accent} />
-            <Text style={[styles.bannerTitle, { color: colors.accent }]}>
-              {t('devPreviewBannerTitle')}
-            </Text>
-          </View>
-          <Text style={[styles.bannerText, { color: colors.textSecondary }]}>
-            {t('authTestBanner')}
-          </Text>
-        </View>
-
         {/* Brand Hero */}
         <View style={styles.heroBox}>
           <Image
@@ -217,6 +195,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
           <Text style={[styles.heroSubheading, { color: colors.textSecondary }]}>
             {t('authSubtitle')}
           </Text>
+          <View
+            style={[
+              styles.sessionCookiePill,
+              { backgroundColor: colors.accentLight, borderColor: colors.accent },
+            ]}
+          >
+            <ShieldCheck size={14} color={colors.accent} />
+            <Text style={[styles.sessionCookiePillText, { color: colors.accent }]}>
+              {t(
+                'persistentSessionNotice',
+                'Stay signed in automatically across launches & updates'
+              )}
+            </Text>
+          </View>
         </View>
 
         {/* Segmented Mode Switcher */}
@@ -227,6 +219,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
           ]}
         >
           <TouchableOpacity
+            testID="auth-tab-signin"
             activeOpacity={0.8}
             onPress={() => handleTabChange('signin')}
             style={[
@@ -249,6 +242,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
           </TouchableOpacity>
 
           <TouchableOpacity
+            testID="auth-tab-signup"
             activeOpacity={0.8}
             onPress={() => handleTabChange('signup')}
             style={[
@@ -306,6 +300,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
               >
                 <UserIcon size={18} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
+                  testID="auth-fullname-input"
                   value={fullName}
                   onChangeText={setFullName}
                   placeholder={t('fullNamePlaceholder')}
@@ -329,6 +324,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
             >
               <Mail size={18} color={colors.textSecondary} style={styles.inputIcon} />
               <TextInput
+                testID="auth-email-input"
                 value={email}
                 onChangeText={setEmail}
                 placeholder={t('emailPlaceholder')}
@@ -336,6 +332,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
                 autoCapitalize="none"
                 keyboardType="email-address"
                 autoCorrect={false}
+                autoComplete="email"
                 style={[styles.inputField, { color: colors.textPrimary }]}
               />
             </View>
@@ -354,6 +351,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
               >
                 <Phone size={18} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
+                  testID="auth-phone-input"
                   value={phone}
                   onChangeText={setPhone}
                   placeholder="+39 347 1234567"
@@ -392,12 +390,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
             >
               <Lock size={18} color={colors.textSecondary} style={styles.inputIcon} />
               <TextInput
+                testID="auth-password-input"
                 value={password}
                 onChangeText={setPassword}
                 placeholder={t('passwordPlaceholder')}
                 placeholderTextColor={colors.textTertiary}
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
+                autoComplete={mode === 'signup' ? 'new-password' : 'password'}
                 style={[styles.inputField, { color: colors.textPrimary }]}
               />
               <TouchableOpacity
@@ -426,6 +426,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
               >
                 <Lock size={18} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
+                  testID="auth-confirm-password-input"
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
                   placeholder={t('confirmPasswordPlaceholder')}
@@ -449,6 +450,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
           )}
 
           <Button
+            testID="auth-submit-btn"
             title={mode === 'signin' ? t('signInAction') : t('signUpAction')}
             onPress={handleAuthSubmit}
             isLoading={isLoading}
@@ -468,6 +470,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
         {/* Social Logins */}
         <View style={styles.socialContainer}>
           <TouchableOpacity
+            testID="auth-apple-btn"
             activeOpacity={0.85}
             onPress={handleAppleLogin}
             style={[
@@ -480,6 +483,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
           </TouchableOpacity>
 
           <TouchableOpacity
+            testID="auth-google-btn"
             activeOpacity={0.85}
             onPress={handleGoogleLogin}
             style={[
@@ -505,13 +509,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBack, onSuccess }) => 
           </Text>
         </TouchableOpacity>
 
-        {/* Skip / Continue as Guest */}
-        <Button
-          title={t('authContinueGuest')}
-          onPress={onBack}
-          variant="secondary"
-          style={{ marginTop: SPACING.md }}
-        />
+        {/* Return to current signed-in session when opened from Profile */}
+        {canGoBack && (
+          <Button
+            title={t('authContinueGuest')}
+            onPress={onBack}
+            variant="secondary"
+            style={{ marginTop: SPACING.md }}
+          />
+        )}
       </ScrollView>
 
       {/* Forgot Password Modal */}
@@ -631,6 +637,20 @@ const styles = StyleSheet.create({
   heroSubheading: {
     fontSize: 14,
     textAlign: 'center',
+  },
+  sessionCookiePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  sessionCookiePillText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   tabContainer: {
     flexDirection: 'row',

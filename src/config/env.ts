@@ -2,6 +2,11 @@ export const ENV = {
   APP_ENV: process.env.EXPO_PUBLIC_APP_ENV || 'production',
   APP_NAME: process.env.EXPO_PUBLIC_APP_NAME || 'Quota',
   APP_VERSION: process.env.EXPO_PUBLIC_APP_VERSION || '1.0.0',
+  BYPASS_AUTH:
+    process.env.EXPO_PUBLIC_BYPASS_AUTH === 'true' ||
+    process.env.EXPO_PUBLIC_BYPASS_AUTH === '1' ||
+    process.env.EXPO_PUBLIC_DISABLE_AUTH === 'true' ||
+    process.env.EXPO_PUBLIC_DISABLE_AUTH === '1',
   DEFAULT_CURRENCY: process.env.EXPO_PUBLIC_DEFAULT_CURRENCY || 'EUR',
   DEFAULT_LOCALE: process.env.EXPO_PUBLIC_DEFAULT_LOCALE || 'en-US',
   
