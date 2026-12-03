@@ -87,10 +87,22 @@ export const RootNavigator: React.FC = () => {
       }
       return 'summary';
     }
-    return isAuthenticated ? 'home' : 'onboarding';
+    return isAuthenticated ? 'home' : 'auth';
   });
 
   const [history, setHistory] = useState<ScreenType[]>([]);
+
+  // Reactive session guard: keep unauthenticated organizers on AuthScreen (unless on a shared guest bill link)
+  // and transition cleanly to HomeScreen when session becomes authenticated at root.
+  useEffect(() => {
+    if (isGuestSession) return;
+    if (!isAuthenticated && currentScreen !== 'auth' && currentScreen !== 'onboarding') {
+      setHistory([]);
+      setCurrentScreen('auth');
+    } else if (isAuthenticated && currentScreen === 'auth' && history.length === 0) {
+      setCurrentScreen('home');
+    }
+  }, [isAuthenticated, isGuestSession, currentScreen, history.length]);
   const [activeBillId, setActiveBillId] = useState<string>(
     initialUrlInfo?.billId || bills[0]?.id || ''
   );
@@ -165,16 +177,22 @@ export const RootNavigator: React.FC = () => {
         setCurrentScreen(lastScreen);
         return nextHistory;
       }
-      setCurrentScreen(isGuestSession ? 'guest_claim' : 'home');
+      setCurrentScreen(
+        isGuestSession ? 'guest_claim' : isAuthenticated ? 'home' : 'auth'
+      );
       return [];
     });
-  }, [isGuestSession]);
+  }, [isGuestSession, isAuthenticated]);
 
   // Direct Home navigation (clears traveled wizard history)
   const goToHome = useCallback(() => {
     setHistory([]);
-    setCurrentScreen(Platform.OS === 'web' && isGuestSession ? 'guest_claim' : 'home');
-  }, [isGuestSession]);
+    if (Platform.OS === 'web' && isGuestSession) {
+      setCurrentScreen('guest_claim');
+    } else {
+      setCurrentScreen(isAuthenticated ? 'home' : 'auth');
+    }
+  }, [isGuestSession, isAuthenticated]);
 
   // Samsung One UI Bottom Navigation tab changer
   const handleTabChange = useCallback(
@@ -202,6 +220,9 @@ export const RootNavigator: React.FC = () => {
   // Phone hardware back button handling
   useEffect(() => {
     const handleHardwareBackPress = () => {
+      if (currentScreen === 'auth' && !isAuthenticated) {
+        return false;
+      }
       if (currentScreen !== 'home') {
         if (
           currentScreen === 'scanner' ||
@@ -227,7 +248,7 @@ export const RootNavigator: React.FC = () => {
     );
 
     return () => backHandlerSubscription.remove();
-  }, [currentScreen, goBack, goToHome]);
+  }, [currentScreen, isAuthenticated, goBack, goToHome]);
 
   // Universal Links & Deep Link Ingestion (runs once on mount)
   useEffect(() => {
@@ -290,10 +311,10 @@ export const RootNavigator: React.FC = () => {
         style={[
           styles.screenContent,
           Platform.OS === 'web' &&
-            isBottomNavVisible &&
-            ({
-              paddingBottom: 'calc(62px + max(10px, env(safe-area-inset-bottom) * 0.6))',
-            } as any),
+          isBottomNavVisible &&
+          ({
+            paddingBottom: 'calc(62px + max(10px, env(safe-area-inset-bottom) * 0.6))',
+          } as any),
         ]}
       >
         {currentScreen === 'onboarding' && (
@@ -505,9 +526,10 @@ export const RootNavigator: React.FC = () => {
 
         {currentScreen === 'auth' && (
           <AuthScreen
+            canGoBack={isAuthenticated && history.length > 0}
             onBack={goBack}
             onSuccess={() => {
-              setHistory(['home']);
+              setHistory([]);
               setCurrentScreen('home');
             }}
           />

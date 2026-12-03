@@ -100,33 +100,7 @@ interface BillStoreState {
   syncOrganizerBankDetails: (iban: string, bankName: string, accountHolder: string) => void;
 }
 
-// Universal storage adapter for web localStorage and cross-platform safety
-const universalStorage = {
-  getItem: (name: string): string | null => {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        return window.localStorage.getItem(name);
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  },
-  setItem: (name: string, value: string): void => {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        window.localStorage.setItem(name, value);
-      } catch {}
-    }
-  },
-  removeItem: (name: string): void => {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        window.localStorage.removeItem(name);
-      } catch {}
-    }
-  },
-};
+import { persistentStateStorage } from '../services/storage/persistentStorage';
 
 // Clean initial dining sessions: start fresh for genuine user receipts
 const INITIAL_BILLS: BillSession[] = [];
@@ -1545,11 +1519,11 @@ export const useBillStore = create<BillStoreState>()(
       organizerIban: currentUser?.bankAccount?.iban || 'IT60X0542811101000000123456',
       organizerBankName: currentUser?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.',
       organizerAccountHolder:
-        currentUser?.bankAccount?.accountHolder || currentUser?.fullName || 'Ilaria di Piu Bella in Mondo',
+        currentUser?.bankAccount?.accountHolder || currentUser?.fullName || 'Quota Organizer',
       participants: [
         {
-          id: 'user_me',
-          name: `${currentUser?.fullName || 'Ilaria di Piu Bella in Mondo'} (Organizer)`,
+          id: currentUser?.id || 'user_me',
+          name: `${currentUser?.fullName || 'Quota Organizer'} (Organizer)`,
           isOrganizer: true,
           status: 'paid',
           paidAmount: 22.5,
@@ -1720,7 +1694,8 @@ export const useBillStore = create<BillStoreState>()(
     }),
     {
       name: 'quota_bills_storage',
-      storage: createJSONStorage(() => universalStorage),
+      version: 1,
+      storage: createJSONStorage(() => persistentStateStorage),
       partialize: (state) => ({
         bills: state.bills.slice(0, 25).map((b) => ({
           ...b,
@@ -1728,12 +1703,14 @@ export const useBillStore = create<BillStoreState>()(
         })),
         activeBillId: state.activeBillId,
       }),
+      migrate: (persistedState: any) => persistedState || { bills: [], activeBillId: null },
       onRehydrateStorage: () => (state) => {
         if (!state?.bills) return;
+        const activeUserName = useAuthStore.getState().user?.fullName || 'Organizer';
         state.bills = state.bills.slice(0, 25).map((bill) => {
           let updatedHolder = bill.organizerAccountHolder;
           if (!updatedHolder || updatedHolder === 'Lorenzo De Angelis') {
-            updatedHolder = 'Ilaria di Piu Bella in Mondo';
+            updatedHolder = activeUserName;
           }
           const isScannedReceipt =
             !bill.isManual && Array.isArray(bill.items) && bill.items.length > 0;
@@ -1746,7 +1723,7 @@ export const useBillStore = create<BillStoreState>()(
                 p.name === 'Marco (Organizer)' ||
                 p.name === 'You (Organizer)'
               ) {
-                updatedName = 'Ilaria di Piu Bella in Mondo (Organizer)';
+                updatedName = `${activeUserName} (Organizer)`;
               }
               return { ...p, name: updatedName };
             }

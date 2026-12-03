@@ -1,0 +1,120 @@
+{
+  "run_id": "e2e-b0d1f4d775",
+  "started_at": "2026-11-25T14:10:13.374393+00:00",
+  "seed": 1795615813,
+  "num_guests": 9,
+  "total_diners": 10,
+  "headless_guests": true,
+  "guest_ram_mb": 1024,
+  "boot_batch_size": 2,
+  "use_snapshot": true,
+  "keep_alive": false,
+  "reuse_running": false,
+  "guest_gpu": "swiftshader_indirect",
+  "apk_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\android\\app\\build\\outputs\\apk\\debug\\app-debug.apk",
+  "expected_grand_total_cents": 17900,
+  "report_json_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_10_android_phones_20261125T141013Z.json",
+  "audit_md_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_deployment_audit_20261125T141013Z.md",
+  "state_timeline_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_state_timeline_20261125T141013Z.jsonl",
+  "status": "FAILED",
+  "preflight": {
+    "accel": "WHPX(10.0.26300) is installed and usable.",
+    "total_host_ram_mb": 32561,
+    "free_host_ram_mb": 19946,
+    "requested_guest_ram_mb": 10752,
+    "estimated_host_ram_mb": 14252,
+    "exceeds_free_ram": false,
+    "ram_warning": null
+  },
+  "error": "Emulator emulator-5572 exited unexpectedly (0):\nFF6AgpjhBrLPo5WufQXmt4lWUCDIXEywEAAQA= @unknown\nINFO         |   androidboot.qemu.avd_name=Quota_Phone_10\nINFO         |   androidboot.qemu.camera_hq_edge_processing=0\nINFO         |   androidboot.qemu.camera_protocol_ver=1\nINFO         |   androidboot.qemu.cpuvulkan.version=4202496\nINFO         |   androidboot.qemu.gltransport.drawFlushInterval=800\nINFO         |   androidboot.qemu.gltransport.name=pipe\nINFO         |   androidboot.qemu.hwcodec.avcdec=2\nINFO         |   androidboot.qemu.hwcodec.hevcdec=2\nINFO         |   androidboot.qemu.hwcodec.vpxdec=2\nINFO         |   androidboot.qemu.settings.system.screen_off_timeout=2147483647\nINFO         |   androidboot.qemu.virtiowifi=1\nINFO         |   androidboot.qemu.vsync=60\nINFO         |   androidboot.serialno=EMULATOR36X2X12X0\nINFO         |   androidboot.vbmeta.digest=c1e86741137421a70899921b4089e01ff7304ecf34b38de16f7fe1a9bcca0f4c\nINFO         |   androidboot.vbmeta.hash_alg=sha256\nINFO         |   androidboot.vbmeta.size=6208\nINFO         |   androidboot.veritymode=enforcing\nWHPX on Windows 10.0.26300 detected.\nINFO         | Activated packet streamer for bluetooth emulation\nWindows Hypervisor Platform accelerator is operational\nC:\\Users\\efeka\\AppData\\Local\\Android\\Sdk\\emulator\\qemu\\windows-x86_64\\qemu-system-x86_64-headless.exe: -drive if=none,index=1,id=cache,if=none,file=C:\\Users\\efeka\\.android\\avd\\..\\avd\\Quota_Phone_10.avd\\cache.img.qcow2,overlap-check=none,cache=unsafe,l2-cache-size=1048576: Could not allocate metadata caches\nWARNING      | QEMU main loop exits abnormally with code 1\nINFO         | Wait for emulator (pid 5732) 10 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)\n\nINFO         | Wait for emulator (pid 5732) 20 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)\n\n",
+  "remaining_emulators_after_shutdown": {},
+  "finished_at": "2026-11-25T14:13:13.757614+00:00",
+  "total_duration_s": 180.38,
+  "telemetry_overhead_ms": 59.679,
+  "stage_summary": [
+    {
+      "stage_id": "fleet_bootstrap",
+      "label": "1. Fleet & Metro Bootstrap",
+      "status": "PASSED",
+      "step": "host infrastructure ready",
+      "detail": "10 AVDs on ports 8091..8100 | free_ram=19946MB",
+      "duration_ms": 7196.1,
+      "retries": 0
+    },
+    {
+      "stage_id": "emulator_boot",
+      "label": "2. Emulator Boot & ADB Ready",
+      "status": "FAILED",
+      "step": "stage_failed",
+      "detail": "Emulator emulator-5572 exited unexpectedly (0):\nFF6AgpjhBrLPo5WufQXmt4lWUCDIXEywEAAQA= @unknown\nINFO         |   androidboot.qemu.avd_name=Quota_Phone_10\nINFO         |   androidboot.qemu.camera_hq_edge_processing=0\nINFO         |   androidboot.qemu.camera_protocol_ver=1\nINFO         |   androidboot.qemu.cpuvulkan.version=4202496\nINFO         |   androidboot.qemu.gltransport.drawFlushInterval=800\nINFO         |   androidboot.qemu.gltransport.name=pipe\nINFO         |   androidboot.qemu.hwcodec.avcdec=2\nINFO         |   androidboot.qemu.hwcodec.hevcdec=2\nINFO         |   androidboot.qemu.hwcodec.vpxdec=2\nINFO         |   androidboot.qemu.settings.system.screen_off_timeout=2147483647\nINFO         |   androidboot.qemu.virtiowifi=1\nINFO         |   androidboot.qemu.vsync=60\nINFO         |   androidboot.serialno=EMULATOR36X2X12X0\nINFO         |   androidboot.vbmeta.digest=c1e86741137421a70899921b4089e01ff7304ecf34b38de16f7fe1a9bcca0f4c\nINFO         |   androidboot.vbmeta.hash_alg=sha256\nINFO         |   androidboot.vbmeta.size=6208\nINFO         |   androidboot.veritymode=enforcing\nWHPX on Windows 10.0.26300 detected.\nINFO         | Activated packet streamer for bluetooth emulation\nWindows Hypervisor Platform accelerator is operational\nC:\\Users\\efeka\\AppData\\Local\\Android\\Sdk\\emulator\\qemu\\windows-x86_64\\qemu-system-x86_64-headless.exe: -drive if=none,index=1,id=cache,if=none,file=C:\\Users\\efeka\\.android\\avd\\..\\avd\\Quota_Phone_10.avd\\cache.img.qcow2,overlap-check=none,cache=unsafe,l2-cache-size=1048576: Could not allocate metadata caches\nWARNING      | QEMU main loop exits abnormally with code 1\nINFO         | Wait for emulator (pid 5732) 10 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)\n\nINFO         | Wait for emulator (pid 5732) 20 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)\n\n",
+      "duration_ms": 169255.5,
+      "retries": 0
+    },
+    {
+      "stage_id": "apk_deploy",
+      "label": "3. APK Deploy & Debug Host",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "organizer_bill",
+      "label": "4. Organizer Manual Bill",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "guests_join_sync",
+      "label": "5. Guests Join & Live Sync",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "claims_and_conflicts",
+      "label": "6. Conflict Barriers & Claims",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "payments_settlement",
+      "label": "7. Payments & Settlement",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "audit_and_cleanup",
+      "label": "8. Verification, Cleanup & Report",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    }
+  ],
+  "device_logs": {
+    "emulator-5554": [],
+    "emulator-5556": [],
+    "emulator-5558": [],
+    "emulator-5560": [],
+    "emulator-5562": [],
+    "emulator-5564": [],
+    "emulator-5566": [],
+    "emulator-5568": [],
+    "emulator-5570": [],
+    "emulator-5572": []
+  }
+}

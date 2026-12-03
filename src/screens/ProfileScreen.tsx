@@ -24,6 +24,8 @@ import {
   Mail,
   Edit3,
   LogIn,
+  LogOut,
+  ShieldCheck,
   KeyRound,
   Camera,
   Image as ImageIcon,
@@ -48,7 +50,7 @@ interface ProfileScreenProps {
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth }) => {
   const { colors, mode, toggleTheme } = useThemeStore();
-  const { user, linkOrganizerIban, updateProfile } = useAuthStore();
+  const { user, linkOrganizerIban, updateProfile, logout } = useAuthStore();
   const { t } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
 
@@ -63,10 +65,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
 
   // Profile details editing state
   const [isEditingProfile, setIsEditingProfile] = useState(false);
-  const [nameInput, setNameInput] = useState(user?.fullName || 'Ilaria di Piu Bella in Mondo');
-  const [emailInput, setEmailInput] = useState(user?.email || 'ilaria.dipiu@quota.eu');
-  const [phoneInput, setPhoneInput] = useState(user?.phoneNumber || '+39 347 8899112');
+  const [nameInput, setNameInput] = useState(user?.fullName || '');
+  const [emailInput, setEmailInput] = useState(user?.email || '');
+  const [phoneInput, setPhoneInput] = useState(user?.phoneNumber || '');
   const [profileSaving, setProfileSaving] = useState(false);
+
+  const handleConfirmLogout = () => {
+    lightImpact();
+    showAppAlert(
+      t('logOutConfirmTitle'),
+      t('logOutConfirmDesc'),
+      [
+        { text: t('cancel', 'Annulla'), style: 'cancel' },
+        {
+          text: t('logOutBtn'),
+          style: 'destructive',
+          onPress: () => {
+            logout();
+          },
+        },
+      ],
+      'warning'
+    );
+  };
 
   // Photo picker state & handlers
   const [isPhotoMenuOpen, setIsPhotoMenuOpen] = useState(false);
@@ -191,7 +212,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
     if (!ibanInput.trim()) return;
     const cleanIban = ibanInput.replace(/\s+/g, '').toUpperCase();
     const cleanBank = bankNameInput.trim() || 'Banca';
-    const holder = user?.fullName || 'Ilaria di Piu Bella in Mondo';
+    const holder = user?.fullName || 'Quota Organizer';
     await linkOrganizerIban({
       iban: cleanIban,
       accountHolder: holder,
@@ -257,22 +278,26 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
 
             <View style={styles.userInfo}>
               <Text style={[styles.userName, { color: colors.textPrimary }]}>
-                {user?.fullName || 'Ilaria di Piu Bella in Mondo'}
+                {user?.fullName || 'Quota Organizer'}
               </Text>
-              
-              <View style={styles.contactRow}>
-                <Mail size={12} color={colors.textSecondary} />
-                <Text style={[styles.userContactText, { color: colors.textSecondary }]}>
-                  {user?.email || 'ilaria.dipiu@quota.eu'}
-                </Text>
-              </View>
 
-              <View style={styles.contactRow}>
-                <Phone size={12} color={colors.textSecondary} />
-                <Text style={[styles.userContactText, { color: colors.textSecondary }]}>
-                  {user?.phoneNumber || '+39 347 1234567'}
-                </Text>
-              </View>
+              {user?.email ? (
+                <View style={styles.contactRow}>
+                  <Mail size={12} color={colors.textSecondary} />
+                  <Text style={[styles.userContactText, { color: colors.textSecondary }]}>
+                    {user.email}
+                  </Text>
+                </View>
+              ) : null}
+
+              {user?.phoneNumber ? (
+                <View style={styles.contactRow}>
+                  <Phone size={12} color={colors.textSecondary} />
+                  <Text style={[styles.userContactText, { color: colors.textSecondary }]}>
+                    {user.phoneNumber}
+                  </Text>
+                </View>
+              ) : null}
 
               <View style={[styles.verifiedBadge, { backgroundColor: colors.accentLight }]}>
                 <CheckCircle2 size={12} color={colors.accent} />
@@ -295,7 +320,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
           </View>
         </View>
 
-        {/* Account & Authentication Section (Preview for phone testing) */}
+        {/* Account & Persistent Session Section */}
         <View style={styles.sectionHeader}>
           <KeyRound size={16} color={colors.textSecondary} />
           <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
@@ -310,14 +335,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
           ]}
         >
           <View style={styles.authPreviewRow}>
-            <View style={styles.authPreviewTextCol}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <ShieldCheck size={18} color={colors.accent} />
               <Text style={[styles.authPreviewTitle, { color: colors.textPrimary }]}>
-                {t('authScreenBtn')}
-              </Text>
-              <Text style={[styles.authPreviewDesc, { color: colors.textSecondary }]}>
-                {t('authScreenSubtitle')}
+                {t('activeSessionTitle', 'Active Persistent Session')}
               </Text>
             </View>
+            <Text style={[styles.authPreviewDesc, { color: colors.textSecondary, marginTop: 4 }]}>
+              {t(
+                'activeSessionDesc',
+                'Your credentials remain securely signed in across app launches and OTA updates.'
+              )}
+            </Text>
           </View>
 
           {onOpenAuth && (
@@ -329,16 +358,36 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
               }}
               style={[
                 styles.authActionBtn,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.accent },
+                { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
               ]}
             >
               <LogIn size={16} color={colors.accent} />
-              <Text style={[styles.authActionBtnText, { color: colors.accent }]}>
-                {t('authScreenBtn')}
+              <Text style={[styles.authActionBtnText, { color: colors.textPrimary }]}>
+                {t('switchAccountBtn', 'Switch Account')}
               </Text>
-              <ChevronRight size={16} color={colors.accent} />
+              <ChevronRight size={16} color={colors.textTertiary} />
             </TouchableOpacity>
           )}
+
+          <TouchableOpacity
+            testID="profile-logout-btn"
+            activeOpacity={0.8}
+            onPress={handleConfirmLogout}
+            style={[
+              styles.authActionBtn,
+              {
+                marginTop: SPACING.sm,
+                backgroundColor: colors.crimsonLight,
+                borderColor: colors.crimson,
+              },
+            ]}
+          >
+            <LogOut size={16} color={colors.crimson} />
+            <Text style={[styles.authActionBtnText, { color: colors.crimson }]}>
+              {t('logOutBtn')}
+            </Text>
+            <ChevronRight size={16} color={colors.crimson} />
+          </TouchableOpacity>
         </View>
 
         {/* Bank & SEPA Instant Details Card */}

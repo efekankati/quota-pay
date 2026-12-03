@@ -25,6 +25,7 @@ NO_SNAPSHOT=0
 KEEP_ALIVE=0
 REUSE_RUNNING=0
 GUEST_GPU=""
+AUTH_FLAG="--bypass-auth"
 
 print_usage() {
   cat <<'EOF'
@@ -56,6 +57,8 @@ Options:
       --ui-keep-open      Keep --ui live dashboard open after run completes until Ctrl+C
       --no-tui            Disable Rich live board and print timestamped plain-text steps
       --json              Emit final structured summary JSON to stdout
+      --bypass-auth       Skip Sign-In page automatically so UI tests start on HomeScreen (default)
+      --require-auth      Keep Sign-In page active during E2E
   -h, --help              Show this help and exit
 
 Examples:
@@ -145,6 +148,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --keep-alive-on-fail)
       KEEP_ALIVE_ON_FAIL=1
+      shift
+      ;;
+    --bypass-auth)
+      AUTH_FLAG="--bypass-auth"
+      shift
+      ;;
+    --require-auth)
+      AUTH_FLAG="--require-auth"
       shift
       ;;
     --ui)
@@ -309,6 +320,7 @@ PY_ARGS=(
   --guests "${GUESTS_INT}"
   "${MODE_FLAG}"
   --apk "${RESOLVED_APK}"
+  "${AUTH_FLAG}"
 )
 if [[ -n "${SEED}" ]]; then
   PY_ARGS+=(--seed "${SEED}")

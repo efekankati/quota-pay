@@ -1,0 +1,119 @@
+{
+  "run_id": "e2e-28164f2fd2",
+  "started_at": "2026-12-03T17:17:47.051132+00:00",
+  "seed": 1796318267,
+  "num_guests": 3,
+  "total_diners": 4,
+  "headless_guests": false,
+  "guest_ram_mb": 1536,
+  "boot_batch_size": 2,
+  "use_snapshot": true,
+  "keep_alive": false,
+  "reuse_running": false,
+  "guest_gpu": "swiftshader_indirect",
+  "apk_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\android\\app\\build\\outputs\\apk\\debug\\app-debug.apk",
+  "expected_grand_total_cents": 16400,
+  "report_json_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_4_android_phones_20261203T171747Z.json",
+  "audit_md_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_deployment_audit_20261203T171747Z.md",
+  "state_timeline_path": "C:\\Users\\efeka\\.gemini\\antigravity-ide\\scratch\\quota\\reports\\e2e_state_timeline_20261203T171747Z.jsonl",
+  "status": "FAILED",
+  "preflight": {
+    "accel": "WHPX(10.0.26300) is installed and usable.",
+    "total_host_ram_mb": 32561,
+    "free_host_ram_mb": 12241,
+    "requested_guest_ram_mb": 6144,
+    "estimated_host_ram_mb": 7544,
+    "exceeds_free_ram": false,
+    "ram_warning": null,
+    "total_host_commit_mb": 36529,
+    "free_host_commit_mb": 14407,
+    "estimated_host_commit_mb": 11544,
+    "exceeds_free_commit": false,
+    "commit_warning": null
+  },
+  "boot_duration_s": 94.92,
+  "install_duration_s": 1.03,
+  "finished_at": "2026-12-03T17:20:28.147767+00:00",
+  "total_duration_s": 161.1,
+  "telemetry_overhead_ms": 11.733,
+  "stage_summary": [
+    {
+      "stage_id": "fleet_bootstrap",
+      "label": "1. Fleet & Metro Bootstrap",
+      "status": "PASSED",
+      "step": "host infrastructure ready",
+      "detail": "4 AVDs on ports 8091..8094 | free_ram=12241MB",
+      "duration_ms": 17199.0,
+      "retries": 0
+    },
+    {
+      "stage_id": "emulator_boot",
+      "label": "2. Emulator Boot & ADB Ready",
+      "status": "PASSED",
+      "step": "all 4 emulators ready",
+      "detail": "booted in 94.92s",
+      "duration_ms": 94919.2,
+      "retries": 0
+    },
+    {
+      "stage_id": "apk_deploy",
+      "label": "3. APK Deploy & Debug Host",
+      "status": "PASSED",
+      "step": "APK ready on 4 device(s)",
+      "detail": "prepared in 1.03s",
+      "duration_ms": 1026.2,
+      "retries": 0
+    },
+    {
+      "stage_id": "organizer_bill",
+      "label": "4. Organizer Manual Bill",
+      "status": "RUNNING",
+      "step": "shutdown_complete",
+      "detail": "Shutdown complete.",
+      "duration_ms": 47943.6,
+      "retries": 0
+    },
+    {
+      "stage_id": "guests_join_sync",
+      "label": "5. Guests Join & Live Sync",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "claims_and_conflicts",
+      "label": "6. Conflict Barriers & Claims",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "payments_settlement",
+      "label": "7. Payments & Settlement",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    },
+    {
+      "stage_id": "audit_and_cleanup",
+      "label": "8. Verification, Cleanup & Report",
+      "status": "PENDING",
+      "step": "waiting",
+      "detail": "",
+      "duration_ms": null,
+      "retries": 0
+    }
+  ],
+  "device_logs": {
+    "emulator-5554": [],
+    "emulator-5556": [],
+    "emulator-5558": [],
+    "emulator-5560": []
+  }
+}

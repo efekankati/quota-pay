@@ -98,6 +98,16 @@
       "expo-font",
       "expo-status-bar"
     ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enabled": true,
+      "url": "https://u.expo.dev/7f79dd2e-07c2-4a1e-8453-e57ed5a42fab",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "enableBsdiffPatchSupport": true
+    },
     "scheme": "quota",
     "extra": {
       "eas": {

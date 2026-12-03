@@ -866,6 +866,7 @@ class AndroidEmulatorFleet:
         cores: Optional[int] = None,
         boot_batch_size: int = DEFAULT_BOOT_BATCH_SIZE,
         guest_gpu_mode: str = "swiftshader_indirect",
+        bypass_auth: bool = True,
         on_event: Optional[Callable[[str, str, str], None]] = None,
         quiet_stdout: bool = False,
     ) -> None:
@@ -882,6 +883,7 @@ class AndroidEmulatorFleet:
         self.cores = cores if cores is not None else ORGANIZER_CORES
         self.boot_batch_size = max(1, int(boot_batch_size))
         self.guest_gpu_mode = guest_gpu_mode
+        self.bypass_auth = bool(bypass_auth)
         self._on_event = on_event
         self._quiet_stdout = quiet_stdout
 
@@ -1078,6 +1080,7 @@ class AndroidEmulatorFleet:
         env = os.environ.copy()
         env["CI"] = "1"
         env["EXPO_NO_TELEMETRY"] = "1"
+        env["EXPO_PUBLIC_BYPASS_AUTH"] = "true" if self.bypass_auth else "false"
         self._metro_proc = subprocess.Popen(
             cmd,
             cwd=str(self.project_root),
@@ -1362,6 +1365,40 @@ class AndroidEmulatorFleet:
         if f"localhost:{slot.proxy_port}" not in verify.stdout:
             raise RuntimeError(
                 f"Verified SharedPreferences on {slot.serial} missing localhost:{slot.proxy_port}: {verify.stdout!r}"
+            )
+        # Write or remove runtime auth-bypass marker file inside Paths.document (`files/`)
+        # so automated & visible UI tests skip AuthScreen in 0ms without rebuilding the APK.
+        if self.bypass_auth:
+            run_cmd(
+                [
+                    str(self.adb_exe),
+                    "-s",
+                    slot.serial,
+                    "shell",
+                    "run-as",
+                    PACKAGE_NAME,
+                    "sh",
+                    "-c",
+                    "mkdir -p files && printf '1' > files/quota_bypass_auth.flag",
+                ],
+                timeout=10,
+                check=False,
+            )
+        else:
+            run_cmd(
+                [
+                    str(self.adb_exe),
+                    "-s",
+                    slot.serial,
+                    "shell",
+                    "run-as",
+                    PACKAGE_NAME,
+                    "rm",
+                    "-f",
+                    "files/quota_bypass_auth.flag",
+                ],
+                timeout=10,
+                check=False,
             )
 
     def prepare_host_infrastructure(

@@ -1,8 +1,10 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { StyleSheet, View, Animated, Platform, Easing } from 'react-native';
+import { StyleSheet, View, Animated, Platform, Easing, AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useThemeStore } from './store/useThemeStore';
+import { useAuthStore } from './store/useAuthStore';
 import { StripeService } from './services/payment/StripeService';
+import { OtaUpdateService } from './services/updates/OtaUpdateService';
 import { RootNavigator } from './navigation/RootNavigator';
 import { CustomAlertModal } from './components/common/CustomAlertModal';
 import { OpeningSplashScreen } from './components/common/OpeningSplashScreen';
@@ -37,10 +39,21 @@ export default function App() {
   }, [colors.background]);
 
   useEffect(() => {
+    const cleanupOta = OtaUpdateService.initialize();
+    useAuthStore.getState().refreshSessionSilently().catch(() => {});
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        useAuthStore.getState().refreshSessionSilently().catch(() => {});
+      }
+    });
+
     StripeService.initialize().catch((err) =>
       console.warn('[Stripe] Initialization notice:', err)
     );
     return () => {
+      cleanupOta();
+      appStateSub.remove();
       revealAnimRef.current?.stop();
       contentScale.stopAnimation();
       contentScale.removeAllListeners();

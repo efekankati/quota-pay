@@ -110,33 +110,7 @@ interface LanguageStoreState {
   currentLanguageInfo: () => LanguageInfo;
 }
 
-// Universal storage adapter for web localStorage and cross-platform safety
-const universalStorage = {
-  getItem: (name: string): string | null => {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        return window.localStorage.getItem(name);
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  },
-  setItem: (name: string, value: string): void => {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        window.localStorage.setItem(name, value);
-      } catch {}
-    }
-  },
-  removeItem: (name: string): void => {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        window.localStorage.removeItem(name);
-      } catch {}
-    }
-  },
-};
+import { persistentStateStorage } from '../services/storage/persistentStorage';
 
 const getInitialLanguage = (): SupportedLanguage => {
   const urlLang = getExplicitUrlLang();
@@ -149,18 +123,16 @@ const getInitialLanguage = (): SupportedLanguage => {
     return detectDeviceSystemLanguage();
   }
 
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = window.localStorage?.getItem('quota_language_storage');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        const storedLang = parsed?.state?.language;
-        if (isValidSupportedLanguage(storedLang)) {
-          return storedLang;
-        }
+  try {
+    const stored = persistentStateStorage.getItem('quota_language_storage');
+    if (typeof stored === 'string' && stored) {
+      const parsed = JSON.parse(stored);
+      const storedLang = parsed?.state?.language;
+      if (isValidSupportedLanguage(storedLang)) {
+        return storedLang;
       }
-    } catch {}
-  }
+    }
+  } catch {}
 
   return detectDeviceSystemLanguage();
 };
@@ -252,8 +224,10 @@ export const useLanguageStore = create<LanguageStoreState>()(
     }),
     {
       name: 'quota_language_storage',
-      storage: createJSONStorage(() => universalStorage),
+      version: 1,
+      storage: createJSONStorage(() => persistentStateStorage),
       partialize: (state) => ({ language: state.language } as unknown as LanguageStoreState),
+      migrate: (persistedState: any) => persistedState || {},
       merge: (persistedState: any, currentState: LanguageStoreState): LanguageStoreState => {
         // On guest sessions, always prioritize the guest phone's current system language over stale localStorage
         if (isGuestUrlSession()) {

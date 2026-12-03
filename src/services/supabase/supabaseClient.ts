@@ -1,5 +1,7 @@
+import { Platform } from 'react-native';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { ENV } from '../../config/env';
+import { supabaseAuthStorage } from '../storage/persistentStorage';
 
 /**
  * Sanitizes the Supabase URL, auto-correcting any typos like supbase.com -> supabase.co
@@ -56,9 +58,10 @@ export const getSupabaseClient = (): SupabaseClient | null => {
       const sanitizedUrl = getCleanSupabaseUrl();
       clientInstance = createClient(sanitizedUrl, ENV.SUPABASE_ANON_KEY, {
         auth: {
+          storage: supabaseAuthStorage,
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: false,
+          detectSessionInUrl: Platform.OS === 'web',
         },
       });
       globalScope[GLOBAL_SUPABASE_KEY] = clientInstance;

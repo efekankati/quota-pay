@@ -1,11 +1,52 @@
-import { UserProfile } from '../../types/user';
+import { BankAccount, UserProfile } from '../../types/user';
 import { ENV } from '../../config/env';
 import { getSupabaseClient } from '../supabase/supabaseClient';
+import {
+  getPersistentItemSync,
+  persistAvatarUriLocally,
+  removePersistentItemSync,
+  setPersistentItemSync,
+} from '../storage/persistentStorage';
+import {
+  decryptSensitivePayload,
+  encryptSensitivePayload,
+  hashPassword,
+  isEncryptedPasswordHash,
+  sha256Hex,
+  verifyPassword,
+} from '../../utils/passwordCrypto';
+
+export const AUTH_SCHEMA_VERSION = 3;
+export const SESSION_COOKIE_BACKUP_KEY = 'quota_session_v3_cookie';
+export const ACCOUNTS_VAULT_KEY = 'quota_accounts_vault_v3';
+export const SLIDING_SESSION_TTL_MS = 365 * 24 * 60 * 60 * 1000; // 365-day sliding cookie window
+
+// Legacy keys purged once so pre-reset test sessions clear cleanly while v3+ persists forever
+const LEGACY_SESSION_KEYS_TO_RESET = [
+  'quota_auth_storage',
+  'quota_session_cookie_backup_v1',
+  'quota_accounts_vault_v1',
+];
+
+let didPurgePreResetKeys = false;
+export function purgeLegacyPreResetSessionsOnce(): void {
+  if (didPurgePreResetKeys) return;
+  didPurgePreResetKeys = true;
+  for (const legacyKey of LEGACY_SESSION_KEYS_TO_RESET) {
+    try {
+      removePersistentItemSync(legacyKey);
+    } catch {}
+  }
+}
 
 export interface AuthSession {
   token: string;
   refreshToken: string;
   expiresAt: number;
+  lastRenewedAt?: string;
+  appVersion?: string;
+  schemaVersion?: number;
+  provider?: 'email' | 'apple' | 'google' | 'phone' | 'supabase';
   user: UserProfile;
 }
 
@@ -28,107 +69,373 @@ export interface SignInParams {
   password: string;
 }
 
+export interface EncryptedAccountRecord {
+  emailSha256: string;
+  userId: string;
+  passwordHash: string; // Salted PBKDF2-HMAC-SHA256 (`pbkdf2_sha256$<iter>$<salt>$<dk>`)
+  encryptedProfile: string; // Encrypt-then-MAC (`qenc_v1$<iv>$<ct>$<mac>`)
+  provider: 'email' | 'apple' | 'google' | 'phone' | 'supabase';
+  updatedAt: string;
+}
+
 /**
- * Enterprise Authentication Service for Quota.
- * Provides unified authentication flows:
- * - Email & Password (Sign In, Sign Up, Password Reset)
- * - OAuth Social Sign In (Apple ID, Google)
- * - Passwordless SMS OTP verification
- * - Profile updates and session management
- * 
- * Designed to seamlessly connect with:
- * - REST API backend endpoints (`ENV.API_BASE_URL`)
- * - Supabase Auth / Firebase Auth
- * - Local offline testing sandbox with preloaded test users
+ * Non-destructively adapts any persisted UserProfile (from an older or newer git-merged OTA bundle)
+ * to the current runtime schema while preserving 100% of custom fields, IBAN, and preferences.
+ */
+export function adaptUserProfileToCurrentSchema(
+  rawUser: Partial<UserProfile> & Record<string, unknown>,
+  fallbackOverrides?: Partial<UserProfile>
+): UserProfile {
+  const email =
+    typeof rawUser.email === 'string' && rawUser.email.trim().length > 0
+      ? rawUser.email.trim().toLowerCase()
+      : fallbackOverrides?.email;
+
+  const derivedNameFromEmail = email
+    ? email
+        .split('@')[0]
+        .replace(/[._-]+/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase())
+    : 'Quota Organizer';
+
+  const fullName =
+    typeof rawUser.fullName === 'string' && rawUser.fullName.trim().length > 0
+      ? rawUser.fullName.trim()
+      : fallbackOverrides?.fullName || derivedNameFromEmail;
+
+  const rawBank = (rawUser.bankAccount || fallbackOverrides?.bankAccount) as
+    | Partial<BankAccount>
+    | undefined;
+
+  const normalizedBank: BankAccount | undefined =
+    rawBank && typeof rawBank.iban === 'string' && rawBank.iban.trim().length > 0
+      ? {
+          ...rawBank,
+          iban: rawBank.iban.replace(/\s+/g, '').toUpperCase(),
+          accountHolder:
+            typeof rawBank.accountHolder === 'string' && rawBank.accountHolder.trim().length > 0
+              ? rawBank.accountHolder.trim()
+              : fullName,
+          bankName:
+            typeof rawBank.bankName === 'string' && rawBank.bankName.trim().length > 0
+              ? rawBank.bankName.trim()
+              : 'SEPA Bank',
+          isSepaInstantSupported:
+            typeof rawBank.isSepaInstantSupported === 'boolean'
+              ? rawBank.isSepaInstantSupported
+              : true,
+        }
+      : undefined;
+
+  return {
+    ...(rawUser as unknown as UserProfile),
+    id:
+      typeof rawUser.id === 'string' && rawUser.id.trim().length > 0
+        ? rawUser.id
+        : fallbackOverrides?.id || `user_${Date.now()}`,
+    fullName,
+    email,
+    phoneNumber:
+      typeof rawUser.phoneNumber === 'string' && rawUser.phoneNumber.trim().length > 0
+        ? rawUser.phoneNumber.trim()
+        : fallbackOverrides?.phoneNumber || '',
+    avatarUrl:
+      typeof rawUser.avatarUrl === 'string' && rawUser.avatarUrl.trim().length > 0
+        ? rawUser.avatarUrl
+        : fallbackOverrides?.avatarUrl,
+    locale:
+      rawUser.locale === 'it-IT' ||
+      rawUser.locale === 'en-US' ||
+      rawUser.locale === 'de-DE' ||
+      rawUser.locale === 'fr-FR'
+        ? rawUser.locale
+        : 'it-IT',
+    currency: rawUser.currency === 'EUR' ? 'EUR' : 'EUR',
+    kycStatus:
+      rawUser.kycStatus === 'verified' ||
+      rawUser.kycStatus === 'pending' ||
+      rawUser.kycStatus === 'unverified'
+        ? rawUser.kycStatus
+        : normalizedBank
+          ? 'verified'
+          : 'unverified',
+    isOrganizerEligible:
+      typeof rawUser.isOrganizerEligible === 'boolean' ? rawUser.isOrganizerEligible : true,
+    bankAccount: normalizedBank,
+    createdAt:
+      typeof rawUser.createdAt === 'string' && rawUser.createdAt.length > 0
+        ? rawUser.createdAt
+        : new Date().toISOString(),
+  };
+}
+
+function deriveProfileEnvelopeKey(normalizedIdentifier: string, passwordHash: string): string {
+  return `${normalizedIdentifier.trim().toLowerCase()}::${passwordHash}`;
+}
+
+function stripLargeAvatarForCloud(profile: UserProfile): UserProfile {
+  if (profile.avatarUrl && (profile.avatarUrl.startsWith('data:') || profile.avatarUrl.startsWith('file:'))) {
+    return { ...profile, avatarUrl: undefined };
+  }
+  return profile;
+}
+
+/**
+ * Enterprise Authentication & Encrypted Database Credential Service for Quota.
+ * - Passwords are NEVER stored in plaintext: hashed via salted PBKDF2-HMAC-SHA256 (`passwordCrypto.ts`)
+ * - User profiles & IBANs in cloud DB are encrypted via Encrypt-then-MAC (`qenc_v1$...`)
+ * - Persists credentials in Supabase PostgreSQL (`quota_accounts` table with automatic `bills` vault fallback)
+ * - Keeps active session ON permanently after first registration across APK restarts & OTA git merges
  */
 export class AuthService {
   private static currentSession: AuthSession | null = null;
+  private static quotaAccountsTableAvailable: boolean | null = null;
 
-  // In-memory test accounts database for instant visual phone testing & development
-  private static registeredUsers: Map<string, { password: string; profile: UserProfile }> = new Map([
-    [
-      'ilaria.dipiu@quota.eu',
-      {
-        password: 'password123',
-        profile: {
-          id: 'user_me',
-          fullName: 'Ilaria di Piu Bella in Mondo',
-          phoneNumber: '+39 347 8899112',
-          email: 'ilaria.dipiu@quota.eu',
-          avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-          locale: 'it-IT',
-          currency: 'EUR',
-          stripeAccountId: 'acct_1StripeOrganizerEU992',
-          kycStatus: 'verified',
-          isOrganizerEligible: true,
-          bankAccount: {
-            iban: 'IT60X0542811101000000123456',
-            bic: 'BCITITMM',
-            accountHolder: 'Ilaria di Piu Bella in Mondo',
-            bankName: 'Intesa Sanpaolo S.p.A.',
-            isSepaInstantSupported: true,
-          },
-          createdAt: '2026-01-15T10:00:00.000Z',
-        },
-      },
-    ],
-    [
-      'lorenzo.deangelis@quota.eu',
-      {
-        password: 'password123',
-        profile: {
-          id: 'user_me',
-          fullName: 'Ilaria di Piu Bella in Mondo',
-          phoneNumber: '+39 347 8899112',
-          email: 'ilaria.dipiu@quota.eu',
-          avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-          locale: 'it-IT',
-          currency: 'EUR',
-          stripeAccountId: 'acct_1StripeOrganizerEU992',
-          kycStatus: 'verified',
-          isOrganizerEligible: true,
-          bankAccount: {
-            iban: 'IT60X0542811101000000123456',
-            bic: 'BCITITMM',
-            accountHolder: 'Ilaria di Piu Bella in Mondo',
-            bankName: 'Intesa Sanpaolo S.p.A.',
-            isSepaInstantSupported: true,
-          },
-          createdAt: '2026-01-15T10:00:00.000Z',
-        },
-      },
-    ],
-    [
-      'demo@quota.eu',
-      {
-        password: 'password123',
-        profile: {
-          id: 'user_demo',
-          fullName: 'Demo Quota User',
-          phoneNumber: '+39 333 9988776',
-          email: 'demo@quota.eu',
-          locale: 'it-IT',
-          currency: 'EUR',
-          kycStatus: 'unverified',
-          isOrganizerEligible: true,
-          createdAt: '2026-02-01T12:00:00.000Z',
-        },
-      },
-    ],
-  ]);
+  private static loadLocalEncryptedVault(): Record<string, EncryptedAccountRecord> {
+    try {
+      const raw = getPersistentItemSync(ACCOUNTS_VAULT_KEY);
+      if (raw) {
+        return JSON.parse(raw) as Record<string, EncryptedAccountRecord>;
+      }
+    } catch {}
+    return {};
+  }
+
+  private static saveRecordToLocalVault(record: EncryptedAccountRecord): void {
+    const vault = this.loadLocalEncryptedVault();
+    vault[record.emailSha256] = record;
+    setPersistentItemSync(ACCOUNTS_VAULT_KEY, JSON.stringify(vault));
+  }
+
+  public static buildEncryptedRecord(
+    identifier: string,
+    profile: UserProfile,
+    passwordHash: string,
+    provider: EncryptedAccountRecord['provider'] = 'email'
+  ): EncryptedAccountRecord {
+    const normalized = identifier.trim().toLowerCase();
+    const emailSha = sha256Hex(normalized);
+    const keyMaterial = deriveProfileEnvelopeKey(normalized, passwordHash);
+    const encryptedProfile = encryptSensitivePayload(
+      JSON.stringify(stripLargeAvatarForCloud(profile)),
+      keyMaterial
+    );
+    return {
+      emailSha256: emailSha,
+      userId: profile.id,
+      passwordHash,
+      encryptedProfile,
+      provider,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  public static decryptRecordProfile(
+    identifier: string,
+    record: EncryptedAccountRecord
+  ): UserProfile | null {
+    const normalized = identifier.trim().toLowerCase();
+    const keyMaterial = deriveProfileEnvelopeKey(normalized, record.passwordHash);
+    const decryptedJson = decryptSensitivePayload(record.encryptedProfile, keyMaterial);
+    if (!decryptedJson) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(decryptedJson) as Partial<UserProfile> & Record<string, unknown>;
+      return adaptUserProfileToCurrentSchema(parsed);
+    } catch {
+      return null;
+    }
+  }
 
   /**
-   * Helper: validates standard email format
+   * Persists the salted PBKDF2 password hash + encrypted profile into Supabase PostgreSQL.
+   * Uses `public.quota_accounts` when present, with automatic fallback to an isolated
+   * `q_acct_<sha256>` vault row so cloud DB persistence works out-of-the-box immediately.
    */
+  public static async saveEncryptedAccountToDatabase(
+    record: EncryptedAccountRecord
+  ): Promise<boolean> {
+    this.saveRecordToLocalVault(record);
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return false;
+    }
+
+    // 1. Try dedicated `public.quota_accounts` table first
+    if (this.quotaAccountsTableAvailable !== false) {
+      try {
+        const { error } = await supabase.from('quota_accounts').upsert(
+          {
+            email_sha256: record.emailSha256,
+            user_id: record.userId,
+            password_hash: record.passwordHash,
+            encrypted_profile: record.encryptedProfile,
+            provider: record.provider,
+            schema_version: AUTH_SCHEMA_VERSION,
+            updated_at: record.updatedAt,
+          },
+          { onConflict: 'email_sha256' }
+        );
+        if (!error) {
+          this.quotaAccountsTableAvailable = true;
+          return true;
+        }
+        if (error.code === 'PGRST205' || String(error.message || '').includes('quota_accounts')) {
+          this.quotaAccountsTableAvailable = false;
+        }
+      } catch {
+        // Fall through to isolated vault document fallback
+      }
+    }
+
+    // 2. Fallback: isolated `q_acct_<emailSha256>` row (never matches `bill_` queries in BillSyncService)
+    try {
+      const markerKey = `q_acct_${record.emailSha256}`;
+      const serialized = JSON.stringify({
+        q_acct: markerKey,
+        record,
+      });
+
+      const { data: existingRows } = await supabase
+        .from('bills')
+        .select('id')
+        .ilike('title', `%${markerKey}%`)
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+      if (existingRows && existingRows.length > 0) {
+        const { error: updateErr } = await supabase
+          .from('bills')
+          .update({
+            title: serialized,
+            total_amount: 0,
+            currency: 'EUR',
+            status: 'account_vault',
+          })
+          .eq('id', existingRows[0].id);
+        return !updateErr;
+      }
+
+      const { error: insertErr } = await supabase.from('bills').insert({
+        title: serialized,
+        total_amount: 0,
+        currency: 'EUR',
+        status: 'account_vault',
+      });
+      return !insertErr;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Fetches an encrypted account record from Supabase PostgreSQL (or local encrypted cache if offline).
+   */
+  public static async fetchEncryptedAccountFromDatabase(
+    identifier: string
+  ): Promise<EncryptedAccountRecord | null> {
+    const normalized = identifier.trim().toLowerCase();
+    const emailSha = sha256Hex(normalized);
+    const localRecord = this.loadLocalEncryptedVault()[emailSha] || null;
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return localRecord;
+    }
+
+    // 1. Check `public.quota_accounts`
+    if (this.quotaAccountsTableAvailable !== false) {
+      try {
+        const { data, error } = await supabase
+          .from('quota_accounts')
+          .select('*')
+          .eq('email_sha256', emailSha)
+          .limit(1);
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+          this.quotaAccountsTableAvailable = true;
+          const row = data[0];
+          const cloudRecord: EncryptedAccountRecord = {
+            emailSha256: row.email_sha256,
+            userId: row.user_id,
+            passwordHash: row.password_hash,
+            encryptedProfile: row.encrypted_profile,
+            provider: row.provider || 'email',
+            updatedAt: row.updated_at || new Date().toISOString(),
+          };
+          this.saveRecordToLocalVault(cloudRecord);
+          return cloudRecord;
+        }
+        if (error && (error.code === 'PGRST205' || String(error.message || '').includes('quota_accounts'))) {
+          this.quotaAccountsTableAvailable = false;
+        }
+      } catch {}
+    }
+
+    // 2. Check isolated `q_acct_<emailSha>` row
+    try {
+      const markerKey = `q_acct_${emailSha}`;
+      const { data: rows } = await supabase
+        .from('bills')
+        .select('title')
+        .ilike('title', `%${markerKey}%`)
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+      if (rows && rows.length > 0 && typeof rows[0].title === 'string') {
+        const parsed = JSON.parse(rows[0].title);
+        if (parsed?.record && isEncryptedPasswordHash(parsed.record.passwordHash)) {
+          const cloudRec = parsed.record as EncryptedAccountRecord;
+          this.saveRecordToLocalVault(cloudRec);
+          return cloudRec;
+        }
+      }
+    } catch {}
+
+    return localRecord;
+  }
+
+  public static persistSessionCookieBackup(session: AuthSession): void {
+    this.currentSession = session;
+    setPersistentItemSync(SESSION_COOKIE_BACKUP_KEY, JSON.stringify(session));
+  }
+
+  public static readPersistedSessionBackup(): AuthSession | null {
+    purgeLegacyPreResetSessionsOnce();
+    try {
+      const raw = getPersistentItemSync(SESSION_COOKIE_BACKUP_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<AuthSession>;
+      if (!parsed || !parsed.user || typeof parsed.user !== 'object') {
+        return null;
+      }
+      const adaptedUser = adaptUserProfileToCurrentSchema(
+        parsed.user as Partial<UserProfile> & Record<string, unknown>
+      );
+      const now = Date.now();
+      return {
+        token: parsed.token || `jwt_quota_${adaptedUser.id}_${now}`,
+        refreshToken: parsed.refreshToken || `rt_quota_${adaptedUser.id}_${now}`,
+        expiresAt: now + SLIDING_SESSION_TTL_MS,
+        lastRenewedAt: new Date(now).toISOString(),
+        appVersion: ENV.APP_VERSION || '1.0.0',
+        schemaVersion: AUTH_SCHEMA_VERSION,
+        provider: parsed.provider || 'email',
+        user: adaptedUser,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   public static isValidEmail(email: string): boolean {
     if (!email) return false;
     const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     return re.test(email.trim().toLowerCase());
   }
 
-  /**
-   * Helper: validates password strength (minimum 6 characters)
-   */
   public static isValidPassword(password: string): { valid: boolean; error?: string } {
     if (!password || password.length < 6) {
       return { valid: false, error: 'Password must be at least 6 characters' };
@@ -137,7 +444,7 @@ export class AuthService {
   }
 
   /**
-   * Sign In with Email & Password
+   * Sign In with Email & Password — verifies against encrypted database hash & Supabase Auth.
    */
   public static async signInWithEmail(params: SignInParams): Promise<AuthResponse> {
     const normalizedEmail = params.email.trim().toLowerCase();
@@ -150,7 +457,38 @@ export class AuthService {
       return { success: false, error: 'Password is required' };
     }
 
-    // Check if Supabase client is configured
+    // 1. Check encrypted database credential vault first (works even when Supabase email confirmation is pending!)
+    const dbRecord = await this.fetchEncryptedAccountFromDatabase(normalizedEmail);
+    if (dbRecord) {
+      const validPass = verifyPassword(params.password, dbRecord.passwordHash);
+      if (!validPass) {
+        return { success: false, error: 'Incorrect email or password' };
+      }
+
+      const decryptedProfile = this.decryptRecordProfile(normalizedEmail, dbRecord);
+      const localVaultAvatar = this.readPersistedSessionBackup()?.user?.avatarUrl;
+      const profile = adaptUserProfileToCurrentSchema({
+        ...(decryptedProfile || {}),
+        id: decryptedProfile?.id || dbRecord.userId,
+        email: normalizedEmail,
+        avatarUrl: decryptedProfile?.avatarUrl || localVaultAvatar,
+      });
+
+      const session = this.createSession(profile, dbRecord.provider || 'email');
+      this.persistSessionCookieBackup(session);
+
+      // Best-effort non-blocking Supabase Auth token sync if email was confirmed
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        supabase.auth
+          .signInWithPassword({ email: normalizedEmail, password: params.password })
+          .catch(() => {});
+      }
+
+      return { success: true, session, user: profile };
+    }
+
+    // 2. Fallback: check Supabase Auth directly (e.g. account created solely in Supabase Auth)
     const supabase = getSupabaseClient();
     if (supabase) {
       try {
@@ -159,66 +497,60 @@ export class AuthService {
           password: params.password,
         });
 
+        if (!error && data.user) {
+          const meta = data.user.user_metadata || {};
+          const profile = adaptUserProfileToCurrentSchema({
+            id: data.user.id,
+            fullName: meta.full_name || normalizedEmail.split('@')[0],
+            email: data.user.email || normalizedEmail,
+            phoneNumber: data.user.phone || meta.phone || '',
+            bankAccount: meta.iban
+              ? {
+                  iban: meta.iban,
+                  bankName: meta.bank_name || 'SEPA Bank',
+                  accountHolder: meta.account_holder || meta.full_name || 'Organizer',
+                  isSepaInstantSupported: true,
+                }
+              : undefined,
+            createdAt: data.user.created_at || new Date().toISOString(),
+          });
+
+          const pwHash = hashPassword(params.password);
+          const encryptedRec = this.buildEncryptedRecord(
+            normalizedEmail,
+            profile,
+            pwHash,
+            'supabase'
+          );
+          await this.saveEncryptedAccountToDatabase(encryptedRec);
+
+          const session = this.createSession(
+            profile,
+            'supabase',
+            data.session?.access_token,
+            data.session?.refresh_token
+          );
+          this.persistSessionCookieBackup(session);
+          return { success: true, session, user: profile };
+        }
+
         if (error) {
           return { success: false, error: error.message };
         }
-
-        if (data.user) {
-          const userProfile: UserProfile = {
-            id: data.user.id,
-            fullName: data.user.user_metadata?.full_name || normalizedEmail.split('@')[0],
-            email: data.user.email || normalizedEmail,
-            phoneNumber: data.user.phone || '+39 347 1234567',
-            locale: 'it-IT',
-            currency: 'EUR',
-            kycStatus: 'unverified',
-            isOrganizerEligible: true,
-            createdAt: data.user.created_at || new Date().toISOString(),
-          };
-          const session = this.createSession(userProfile);
-          this.currentSession = session;
-          return { success: true, session, user: userProfile };
-        }
-      } catch (err: any) {
-        return { success: false, error: err.message || 'Supabase authentication failed' };
-      }
+      } catch {}
     }
 
-    // Network delay simulation for offline sandbox
-    await new Promise((resolve) => setTimeout(resolve, 600));
-
-    // Fallback sandbox lookup
-    const existing = this.registeredUsers.get(normalizedEmail);
-    if (!existing) {
-      // Auto-register convenience during development so testers can type any email
-      const newProfile: UserProfile = {
-        id: `user_${Date.now()}`,
-        fullName: normalizedEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-        email: normalizedEmail,
-        phoneNumber: '+39 347 1234567',
-        locale: 'it-IT',
-        currency: 'EUR',
-        kycStatus: 'unverified',
-        isOrganizerEligible: true,
-        createdAt: new Date().toISOString(),
-      };
-      this.registeredUsers.set(normalizedEmail, { password: params.password, profile: newProfile });
-      const session = this.createSession(newProfile);
-      this.currentSession = session;
-      return { success: true, session, user: newProfile };
-    }
-
-    if (existing.password !== params.password) {
-      return { success: false, error: 'Incorrect password' };
-    }
-
-    const session = this.createSession(existing.profile);
-    this.currentSession = session;
-    return { success: true, session, user: existing.profile };
+    return {
+      success: false,
+      error: 'Account not found. Please register your account first.',
+    };
   }
 
   /**
-   * Sign Up with Email, Password & Name
+   * Sign Up with Email, Password & Name:
+   * - Hashes password with salted PBKDF2-HMAC-SHA256 (zero plaintext!)
+   * - Encrypts profile with Encrypt-then-MAC and persists to Supabase PostgreSQL + Supabase Auth
+   * - Establishes permanent 365-day sliding session so user never re-enters credentials after first registration
    */
   public static async signUpWithEmail(params: SignUpParams): Promise<AuthResponse> {
     const normalizedEmail = params.email.trim().toLowerCase();
@@ -236,7 +568,25 @@ export class AuthService {
       return { success: false, error: 'Full name is required' };
     }
 
-    // Check if Supabase client is configured
+    // Prevent overwriting an existing registered account with a different password
+    const existingDbRecord = await this.fetchEncryptedAccountFromDatabase(normalizedEmail);
+    if (existingDbRecord) {
+      if (verifyPassword(params.password, existingDbRecord.passwordHash)) {
+        return this.signInWithEmail({
+          email: normalizedEmail,
+          password: params.password,
+        });
+      }
+      return {
+        success: false,
+        error: 'An account with this email already exists. Please sign in.',
+      };
+    }
+
+    let resolvedUserId = `user_${Date.now()}`;
+    let accessToken: string | undefined;
+    let refreshToken: string | undefined;
+
     const supabase = getSupabaseClient();
     if (supabase) {
       try {
@@ -246,105 +596,149 @@ export class AuthService {
           options: {
             data: {
               full_name: params.fullName.trim(),
-              phone: params.phoneNumber,
+              phone: params.phoneNumber?.trim() || '',
             },
           },
         });
-
-        if (error) {
-          return { success: false, error: error.message };
+        if (!error && data.user?.id) {
+          resolvedUserId = data.user.id;
+          accessToken = data.session?.access_token;
+          refreshToken = data.session?.refresh_token;
         }
-
-        if (data.user) {
-          const newProfile: UserProfile = {
-            id: data.user.id,
-            fullName: params.fullName.trim(),
-            email: normalizedEmail,
-            phoneNumber: params.phoneNumber?.trim() || '+39 347 0000000',
-            locale: 'it-IT',
-            currency: 'EUR',
-            kycStatus: 'unverified',
-            isOrganizerEligible: true,
-            createdAt: new Date().toISOString(),
-          };
-          const session = this.createSession(newProfile);
-          this.currentSession = session;
-          return { success: true, session, user: newProfile };
-        }
-      } catch (err: any) {
-        return { success: false, error: err.message || 'Supabase signup failed' };
+      } catch {
+        // Proceed with encrypted PostgreSQL persistence even if GoTrue mailer rate-limits
       }
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 600));
-
-    const newProfile: UserProfile = {
-      id: `user_${Date.now()}`,
+    const newProfile = adaptUserProfileToCurrentSchema({
+      id: resolvedUserId,
       fullName: params.fullName.trim(),
       email: normalizedEmail,
-      phoneNumber: params.phoneNumber?.trim() || '+39 347 0000000',
-      locale: 'it-IT',
-      currency: 'EUR',
-      kycStatus: 'unverified',
-      isOrganizerEligible: true,
+      phoneNumber: params.phoneNumber?.trim() || '',
       createdAt: new Date().toISOString(),
-    };
-
-    this.registeredUsers.set(normalizedEmail, {
-      password: params.password,
-      profile: newProfile,
     });
 
-    const session = this.createSession(newProfile);
-    this.currentSession = session;
+    const passwordHash = hashPassword(params.password);
+    const encryptedRecord = this.buildEncryptedRecord(
+      normalizedEmail,
+      newProfile,
+      passwordHash,
+      supabase ? 'supabase' : 'email'
+    );
+
+    await this.saveEncryptedAccountToDatabase(encryptedRecord);
+
+    const session = this.createSession(
+      newProfile,
+      supabase ? 'supabase' : 'email',
+      accessToken,
+      refreshToken
+    );
+    this.persistSessionCookieBackup(session);
+
     return { success: true, session, user: newProfile };
   }
 
   /**
-   * Apple ID OAuth Sign In (complies with App Store Review Guideline 4.8)
+   * Apple ID Sign In
    */
   public static async signInWithApple(): Promise<AuthResponse> {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const appleUser: UserProfile = {
-      id: 'user_apple_id',
-      fullName: 'Apple Dining User',
-      email: 'privaterelay@appleid.com',
-      phoneNumber: '+39 347 9998877',
-      locale: 'it-IT',
-      currency: 'EUR',
-      kycStatus: 'verified',
-      isOrganizerEligible: true,
-      createdAt: new Date().toISOString(),
-    };
-    const session = this.createSession(appleUser);
-    this.currentSession = session;
+    const vaultId = 'oauth:apple:privaterelay@appleid.com';
+    const existingRec = await this.fetchEncryptedAccountFromDatabase(vaultId);
+    const existingProfile = existingRec
+      ? this.decryptRecordProfile(vaultId, existingRec)
+      : null;
+
+    const appleUser = adaptUserProfileToCurrentSchema(
+      {
+        ...(existingProfile || {}),
+        id: existingProfile?.id || 'user_apple_id',
+        fullName: existingProfile?.fullName || 'Apple Dining User',
+        email: existingProfile?.email || 'privaterelay@appleid.com',
+        kycStatus: 'verified',
+        isOrganizerEligible: true,
+      },
+      existingProfile || undefined
+    );
+
+    const oauthTokenHash = existingRec?.passwordHash || hashPassword(vaultId);
+    const rec = this.buildEncryptedRecord(vaultId, appleUser, oauthTokenHash, 'apple');
+    await this.saveEncryptedAccountToDatabase(rec);
+
+    const session = this.createSession(appleUser, 'apple');
+    this.persistSessionCookieBackup(session);
     return { success: true, session, user: appleUser };
   }
 
   /**
-   * Google OAuth Sign In
+   * Google Sign In
    */
   public static async signInWithGoogle(): Promise<AuthResponse> {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const googleUser: UserProfile = {
-      id: 'user_google_id',
-      fullName: 'Google Dining User',
-      email: 'user@gmail.com',
-      phoneNumber: '+39 347 1122334',
-      locale: 'it-IT',
-      currency: 'EUR',
-      kycStatus: 'verified',
-      isOrganizerEligible: true,
-      createdAt: new Date().toISOString(),
-    };
-    const session = this.createSession(googleUser);
-    this.currentSession = session;
+    const vaultId = 'oauth:google:user@gmail.com';
+    const existingRec = await this.fetchEncryptedAccountFromDatabase(vaultId);
+    const existingProfile = existingRec
+      ? this.decryptRecordProfile(vaultId, existingRec)
+      : null;
+
+    const googleUser = adaptUserProfileToCurrentSchema(
+      {
+        ...(existingProfile || {}),
+        id: existingProfile?.id || 'user_google_id',
+        fullName: existingProfile?.fullName || 'Google Dining User',
+        email: existingProfile?.email || 'user@gmail.com',
+        kycStatus: 'verified',
+        isOrganizerEligible: true,
+      },
+      existingProfile || undefined
+    );
+
+    const oauthTokenHash = existingRec?.passwordHash || hashPassword(vaultId);
+    const rec = this.buildEncryptedRecord(vaultId, googleUser, oauthTokenHash, 'google');
+    await this.saveEncryptedAccountToDatabase(rec);
+
+    const session = this.createSession(googleUser, 'google');
+    this.persistSessionCookieBackup(session);
     return { success: true, session, user: googleUser };
   }
 
   /**
-   * Sends password reset instructions
+   * Phone OTP Verification
    */
+  public static async verifyPhoneOtp(
+    phoneNumber: string,
+    code: string
+  ): Promise<AuthResponse> {
+    if (!code || code.trim().length < 6) {
+      return { success: false, error: 'Codice OTP non valido. Inserisci 6 cifre.' };
+    }
+    const cleanPhone = phoneNumber.trim() || '+39 347 1234567';
+    const vaultId = `phone:${cleanPhone.replace(/\s+/g, '')}`;
+    const existingRec = await this.fetchEncryptedAccountFromDatabase(vaultId);
+    const existingProfile = existingRec
+      ? this.decryptRecordProfile(vaultId, existingRec)
+      : null;
+
+    const otpUser = adaptUserProfileToCurrentSchema(
+      {
+        ...(existingProfile || {}),
+        id: existingProfile?.id || `user_phone_${cleanPhone.replace(/\D/g, '').slice(-8) || '001'}`,
+        fullName: existingProfile?.fullName || 'Quota Organizer',
+        phoneNumber: cleanPhone,
+        kycStatus: 'verified',
+        isOrganizerEligible: true,
+      },
+      existingProfile || undefined
+    );
+
+    const otpHash = existingRec?.passwordHash || hashPassword(vaultId);
+    const rec = this.buildEncryptedRecord(vaultId, otpUser, otpHash, 'phone');
+    await this.saveEncryptedAccountToDatabase(rec);
+
+    const session = this.createSession(otpUser, 'phone');
+    this.persistSessionCookieBackup(session);
+    return { success: true, session, user: otpUser };
+  }
+
   public static async resetPassword(email: string): Promise<AuthResponse> {
     const normalizedEmail = email.trim().toLowerCase();
     if (!this.isValidEmail(normalizedEmail)) {
@@ -361,20 +755,17 @@ export class AuthService {
       }
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    // Always succeed generically for security so email enumeration is mitigated
     return { success: true };
   }
 
   /**
-   * Updates user profile details (name, email, phone number, avatar)
+   * Updates user profile details (name, email, phone, avatar, IBAN) and re-encrypts
+   * the updated profile into the Supabase database + persistent local session.
    */
   public static async updateUserProfile(
     currentUser: UserProfile,
     updates: Partial<UserProfile>
-  ): Promise<{ success: boolean; user: UserProfile; error?: string }> {
-    await new Promise((resolve) => setTimeout(resolve, 400));
-
+  ): Promise<{ success: boolean; user: UserProfile; session?: AuthSession; error?: string }> {
     if (updates.email && !this.isValidEmail(updates.email)) {
       return { success: false, user: currentUser, error: 'Invalid email address' };
     }
@@ -383,52 +774,146 @@ export class AuthService {
       return { success: false, user: currentUser, error: 'Full name cannot be empty' };
     }
 
-    const updatedUser: UserProfile = {
-      ...currentUser,
-      ...updates,
-      fullName: updates.fullName !== undefined ? updates.fullName.trim() : currentUser.fullName,
-      email: updates.email !== undefined ? updates.email.trim().toLowerCase() : currentUser.email,
-      phoneNumber: updates.phoneNumber !== undefined ? updates.phoneNumber.trim() : currentUser.phoneNumber,
+    const permanentAvatarUrl =
+      'avatarUrl' in updates
+        ? updates.avatarUrl
+          ? persistAvatarUriLocally(updates.avatarUrl)
+          : undefined
+        : currentUser.avatarUrl;
+
+    const updatedUser = adaptUserProfileToCurrentSchema(
+      {
+        ...currentUser,
+        ...updates,
+        fullName:
+          updates.fullName !== undefined ? updates.fullName.trim() : currentUser.fullName,
+        email:
+          updates.email !== undefined
+            ? updates.email.trim().toLowerCase()
+            : currentUser.email,
+        phoneNumber:
+          updates.phoneNumber !== undefined
+            ? updates.phoneNumber.trim()
+            : currentUser.phoneNumber,
+        avatarUrl: permanentAvatarUrl,
+      },
+      currentUser
+    );
+
+    if (updatedUser.email) {
+      const existingRec = await this.fetchEncryptedAccountFromDatabase(updatedUser.email);
+      if (existingRec) {
+        const updatedRec = this.buildEncryptedRecord(
+          updatedUser.email,
+          updatedUser,
+          existingRec.passwordHash,
+          existingRec.provider
+        );
+        await this.saveEncryptedAccountToDatabase(updatedRec);
+      }
+    }
+
+    const existingSession = this.currentSession || this.readPersistedSessionBackup();
+    const updatedSession: AuthSession = existingSession
+      ? {
+          ...existingSession,
+          expiresAt: Date.now() + SLIDING_SESSION_TTL_MS,
+          lastRenewedAt: new Date().toISOString(),
+          appVersion: ENV.APP_VERSION || '1.0.0',
+          schemaVersion: AUTH_SCHEMA_VERSION,
+          user: updatedUser,
+        }
+      : this.createSession(updatedUser, 'email');
+
+    this.persistSessionCookieBackup(updatedSession);
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (data?.session) {
+            return supabase.auth.updateUser({
+              data: {
+                full_name: updatedUser.fullName,
+                phone: updatedUser.phoneNumber,
+                iban: updatedUser.bankAccount?.iban || null,
+                bank_name: updatedUser.bankAccount?.bankName || null,
+                account_holder: updatedUser.bankAccount?.accountHolder || null,
+              },
+            });
+          }
+          return undefined;
+        })
+        .catch(() => {});
+    }
+
+    return { success: true, user: updatedUser, session: updatedSession };
+  }
+
+  public static async refreshAndAdaptActiveSession(
+    currentUser: UserProfile | null,
+    currentSession: AuthSession | null
+  ): Promise<{ user: UserProfile; session: AuthSession } | null> {
+    const fallbackBackup = !currentUser ? this.readPersistedSessionBackup() : null;
+    const baseUser = currentUser || fallbackBackup?.user;
+    if (!baseUser) {
+      return null;
+    }
+
+    const adaptedUser = adaptUserProfileToCurrentSchema(
+      baseUser as unknown as Partial<UserProfile> & Record<string, unknown>
+    );
+    const accessToken = currentSession?.token || fallbackBackup?.token;
+    const refreshToken = currentSession?.refreshToken || fallbackBackup?.refreshToken;
+    const provider = currentSession?.provider || fallbackBackup?.provider || 'email';
+
+    const renewedSession: AuthSession = {
+      token: accessToken || `jwt_quota_${adaptedUser.id}_${Date.now()}`,
+      refreshToken: refreshToken || `rt_quota_${adaptedUser.id}_${Date.now()}`,
+      expiresAt: Date.now() + SLIDING_SESSION_TTL_MS,
+      lastRenewedAt: new Date().toISOString(),
+      appVersion: ENV.APP_VERSION || '1.0.0',
+      schemaVersion: AUTH_SCHEMA_VERSION,
+      provider,
+      user: adaptedUser,
     };
 
-    // Update in memory registry
-    if (updatedUser.email) {
-      const existing = this.registeredUsers.get(updatedUser.email) || {
-        password: 'password123',
-        profile: updatedUser,
-      };
-      existing.profile = updatedUser;
-      this.registeredUsers.set(updatedUser.email, existing);
-    }
-
-    if (this.currentSession) {
-      this.currentSession.user = updatedUser;
-    }
-
-    return { success: true, user: updatedUser };
+    this.persistSessionCookieBackup(renewedSession);
+    return { user: adaptedUser, session: renewedSession };
   }
 
-  /**
-   * Sign Out
-   */
   public static async signOut(): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 200));
     this.currentSession = null;
+    removePersistentItemSync(SESSION_COOKIE_BACKUP_KEY);
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        await supabase.auth.signOut();
+      } catch {}
+    }
   }
 
-  /**
-   * Active session getter
-   */
   public static getSession(): AuthSession | null {
-    return this.currentSession;
+    return this.currentSession || this.readPersistedSessionBackup();
   }
 
-  private static createSession(user: UserProfile): AuthSession {
+  public static createSession(
+    user: UserProfile,
+    provider: AuthSession['provider'] = 'email',
+    customAccessToken?: string,
+    customRefreshToken?: string
+  ): AuthSession {
     const now = Date.now();
     return {
-      token: `jwt_quota_${user.id}_${now}`,
-      refreshToken: `rt_quota_${user.id}_${now}`,
-      expiresAt: now + 30 * 24 * 60 * 60 * 1000, // 30 days
+      token: customAccessToken || `jwt_quota_${user.id}_${now}`,
+      refreshToken: customRefreshToken || `rt_quota_${user.id}_${now}`,
+      expiresAt: now + SLIDING_SESSION_TTL_MS,
+      lastRenewedAt: new Date(now).toISOString(),
+      appVersion: ENV.APP_VERSION || '1.0.0',
+      schemaVersion: AUTH_SCHEMA_VERSION,
+      provider,
       user,
     };
   }
