@@ -98,9 +98,7 @@
       "expo-font",
       "expo-status-bar"
     ],
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
+    "runtimeVersion": "1.0.0",
     "updates": {
       "enabled": true,
       "url": "https://u.expo.dev/7f79dd2e-07c2-4a1e-8453-e57ed5a42fab",
