@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet, ViewStyle } from 'react-native';
-import Svg, { Rect, Path, Circle, Polygon, G } from 'react-native-svg';
+import Svg, { Rect, Path, Circle, Polygon } from 'react-native-svg';
 import { SupportedLanguage } from '../../i18n/translations';
 
 interface FlagIconProps {

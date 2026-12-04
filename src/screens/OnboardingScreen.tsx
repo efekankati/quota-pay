@@ -6,19 +6,14 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  Alert,
   Image,
 } from 'react-native';
 import {
-  ArrowRight,
   Building,
-  CheckCircle,
   CreditCard,
   Lock,
   Phone,
   Shield,
-  Smartphone,
-  Sparkles,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';

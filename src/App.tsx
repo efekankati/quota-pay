@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { StyleSheet, View, Animated, Platform, Easing, AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useThemeStore } from './store/useThemeStore';

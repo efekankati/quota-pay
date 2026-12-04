@@ -15,13 +15,10 @@ import {
   User,
   UserPlus,
   ArrowRight,
-  ShieldCheck,
-  Sparkles,
   Check,
   Plus,
   Minus,
   Users,
-  Info,
   Clock,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
@@ -33,7 +30,7 @@ import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
-import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
+import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 
 interface GuestClaimScreenProps {

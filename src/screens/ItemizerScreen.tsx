@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -13,15 +13,9 @@ import {
 import {
   ArrowRight,
   UserPlus,
-  Users,
   X,
   Share2,
-  CheckCircle2,
-  Filter,
   Utensils,
-  Sparkles,
-  Lock,
-  FileCheck2,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';

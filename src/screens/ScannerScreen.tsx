@@ -47,7 +47,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   const { t } = useLanguageStore();
   const { createBill, setItems, updateBillMetadata, deleteBill } = useBillStore();
   const { user } = useAuthStore();
-  const { heavyImpact, lightImpact, successNotification } = useHaptics();
+  const { lightImpact } = useHaptics();
 
   // Camera reference & permissions
   const cameraRef = useRef<CameraView>(null);

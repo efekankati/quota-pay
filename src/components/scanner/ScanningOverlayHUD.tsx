@@ -6,15 +6,12 @@ import {
   Animated,
   Easing,
   TouchableOpacity,
-  Dimensions,
 } from 'react-native';
 import { CheckCircle2, Sparkles, X } from 'lucide-react-native';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useThemeStore } from '../../store/useThemeStore';
-import { RADIUS, SPACING } from '../../config/theme';
+import { SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 interface ScanningOverlayHUDProps {
   isScanning: boolean;

@@ -19,6 +19,7 @@ import json
 import os
 import random
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -124,13 +125,15 @@ def resolve_cli_topology(
             )
             raise SystemExit(2)
         exp_guests, exp_headless = SCENARIO_PRESETS[scenario]
-        if guests is not None and guests != exp_guests:
-            print(
-                f"ERROR: Cannot combine --scenario {scenario} with --guests {guests} (expected {exp_guests}).",
-                file=sys.stderr,
-                flush=True,
-            )
-            raise SystemExit(2)
+        if guests is not None:
+            if not (1 <= guests <= exp_guests):
+                print(
+                    f"ERROR: With --scenario {scenario}, --guests must be between 1 and {exp_guests} (got {guests}).",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                raise SystemExit(2)
+            return guests, exp_headless, scenario
         if headless_guests is not None and headless_guests != exp_headless:
             print(
                 f"ERROR: Cannot combine --scenario {scenario} with conflicting window mode flag.",
@@ -253,6 +256,52 @@ def _parse_euro_cents(text: str) -> Optional[int]:
     return int(round(val * 100))
 
 
+_AGENT_CLI_CMD_CACHE: Optional[List[str]] = None
+_AGENT_CLI_CACHE_LOCK = threading.Lock()
+
+
+def _resolve_agent_cli_prefix(project_root: Path, *, force_refresh: bool = False) -> Optional[List[str]]:
+    """Locate cached `@expo/agent-cli` entrypoint so subprocesses invoke `node cli.js` directly instead of spawning `npx` every call."""
+    global _AGENT_CLI_CMD_CACHE
+    with _AGENT_CLI_CACHE_LOCK:
+        if _AGENT_CLI_CMD_CACHE is not None and not force_refresh:
+            return _AGENT_CLI_CMD_CACHE
+        node_exe = shutil.which("node")
+        if not node_exe:
+            return None
+
+        local_cli = project_root / "node_modules" / "@expo" / "agent-cli" / "bin" / "cli.js"
+        if local_cli.is_file():
+            _AGENT_CLI_CMD_CACHE = [node_exe, str(local_cli)]
+            return _AGENT_CLI_CMD_CACHE
+
+        npx_roots: List[Path] = []
+        if os.name == "nt":
+            local_app_data = os.environ.get("LOCALAPPDATA")
+            if local_app_data:
+                npx_roots.append(Path(local_app_data) / "npm-cache" / "_npx")
+        npx_roots.append(Path.home() / ".npm" / "_npx")
+
+        newest_cli: Optional[Path] = None
+        newest_mtime = -1.0
+        for npx_root in npx_roots:
+            if not npx_root.is_dir():
+                continue
+            for candidate in npx_root.glob("*/node_modules/@expo/agent-cli/bin/cli.js"):
+                try:
+                    mtime = candidate.stat().st_mtime
+                except OSError:
+                    continue
+                if mtime > newest_mtime:
+                    newest_mtime = mtime
+                    newest_cli = candidate
+
+        if newest_cli is not None:
+            _AGENT_CLI_CMD_CACHE = [node_exe, str(newest_cli)]
+            return _AGENT_CLI_CMD_CACHE
+        return None
+
+
 class ExpoAgentDeviceDriver:
     """Drives one specific Android Emulator via ANDROID_SERIAL + @expo/agent-cli --port <proxy_port>."""
 
@@ -290,7 +339,8 @@ class ExpoAgentDeviceDriver:
             print(f"[e2e][{self.slot.serial}][{tag}] {action}: {detail}", flush=True)
 
     def _run_agent_cli(self, args: List[str], timeout_s: int = 45) -> Tuple[int, Dict[str, Any], str]:
-        cmd = [self._npx, "--yes", "@expo/agent-cli", *args]
+        cached_prefix = _resolve_agent_cli_prefix(self.fleet.project_root)
+        cmd = [*(cached_prefix or [self._npx, "--yes", "@expo/agent-cli"]), *args]
         env = os.environ.copy()
         env["ANDROID_SERIAL"] = self.slot.serial
         env["ANDROID_HOME"] = str(self.fleet.sdk)
@@ -309,6 +359,8 @@ class ExpoAgentDeviceDriver:
             errors="replace",
             timeout=timeout_s,
         )
+        if cached_prefix is None and proc.returncode == 0:
+            _resolve_agent_cli_prefix(self.fleet.project_root, force_refresh=True)
         stdout = (proc.stdout or "").strip()
         stderr = (proc.stderr or "").strip()
         parsed: Dict[str, Any] = {}
@@ -349,15 +401,10 @@ class ExpoAgentDeviceDriver:
                 return payload
             last_err = f"{payload or stderr}"
             if attempt < retries - 1:
-                time.sleep(1.5)
+                time.sleep(0.4)
         raise RuntimeError(f"runtime:tree failed ({rc}) on {self.slot.serial}: {last_err}")
 
     def find_node(self, test_id: str) -> Optional[Dict[str, Any]]:
-        payload = self.tree(all_nodes=True, all_screens=True)
-        for node in _flatten_tree_nodes(payload):
-            if node.get("testID") == test_id:
-                return node
-        # Fallback targeted query if truncated in global tree
         try:
             sub = self.tree(test_id=test_id, all_nodes=True, all_screens=True)
             for node in _flatten_tree_nodes(sub):
@@ -365,6 +412,10 @@ class ExpoAgentDeviceDriver:
                     return node
         except RuntimeError:
             pass
+        payload = self.tree(all_nodes=True, all_screens=True)
+        for node in _flatten_tree_nodes(payload):
+            if node.get("testID") == test_id:
+                return node
         return None
 
     def get_node_text(self, test_id: str) -> str:
@@ -384,7 +435,7 @@ class ExpoAgentDeviceDriver:
                 parts.append(txt)
         return " | ".join(parts)
 
-    def wait_for_testid(self, test_id: str, timeout_s: float = 45.0, poll_s: float = 0.8) -> Dict[str, Any]:
+    def wait_for_testid(self, test_id: str, timeout_s: float = 45.0, poll_s: float = 0.25) -> Dict[str, Any]:
         deadline = time.time() + timeout_s
         last_err: Optional[str] = None
         while time.time() < deadline:
@@ -419,7 +470,7 @@ class ExpoAgentDeviceDriver:
                 return payload
             last_err = json.dumps(payload) if payload else stderr
             if attempt < retries - 1:
-                time.sleep(1.0)
+                time.sleep(0.35)
         raise RuntimeError(f"runtime:tap '{test_id}' failed on {self.slot.serial}: {last_err}")
 
     def type_text(self, test_id: str, text: str, *, submit: bool = False, retries: int = 5) -> Dict[str, Any]:
@@ -445,7 +496,7 @@ class ExpoAgentDeviceDriver:
                 return payload
             last_err = json.dumps(payload) if payload else stderr
             if attempt < retries - 1:
-                time.sleep(1.0)
+                time.sleep(0.35)
         raise RuntimeError(f"runtime:type '{test_id}' failed on {self.slot.serial}: {last_err}")
 
     def eval_js(self, expression: str, timeout_s: str = "10s", retries: int = 4) -> Any:
@@ -473,7 +524,7 @@ class ExpoAgentDeviceDriver:
             if payload.get("threw"):
                 break
             if attempt < retries - 1:
-                time.sleep(1.2)
+                time.sleep(0.35)
         raise RuntimeError(f"runtime:eval failed ({rc}) on {self.slot.serial}: {last_err}")
 
     def read_store_bill(self, bill_id: str) -> Optional[Dict[str, Any]]:
@@ -522,15 +573,17 @@ def complete_onboarding_if_shown(driver: ExpoAgentDeviceDriver) -> None:
     deadline = time.time() + 60.0
     while time.time() < deadline:
         try:
-            if driver.find_node("fab-trigger") is not None:
+            tree_payload = driver.tree(all_nodes=True, all_screens=True)
+            test_ids = {n.get("testID") for n in _flatten_tree_nodes(tree_payload) if n.get("testID")}
+            if "fab-trigger" in test_ids:
                 driver.record("ready", "Landed on HomeScreen")
                 return
-            if driver.find_node("auth-google-btn") is not None:
+            if "auth-google-btn" in test_ids:
                 driver.record("auth", "Signing in on AuthScreen")
                 driver.tap("auth-google-btn")
                 driver.wait_for_testid("fab-trigger", timeout_s=20)
                 return
-            if driver.find_node("onboarding-send-otp-btn") is not None:
+            if "onboarding-send-otp-btn" in test_ids:
                 driver.record("onboarding", "Completing onboarding steps")
                 driver.tap("onboarding-send-otp-btn")
                 driver.wait_for_testid("onboarding-verify-otp-btn", timeout_s=15)
@@ -543,7 +596,7 @@ def complete_onboarding_if_shown(driver: ExpoAgentDeviceDriver) -> None:
                 return
         except Exception:
             pass
-        time.sleep(1.0)
+        time.sleep(0.3)
     raise TimeoutError("Organizer app never reached HomeScreen, AuthScreen, or OnboardingScreen")
 
 
@@ -568,7 +621,7 @@ def organizer_create_manual_bill(
     for name in active_guest_names:
         org.type_text("home-manual-participant-input", name)
         org.tap("home-manual-add-participant-btn")
-        time.sleep(0.25)
+        time.sleep(0.08)
 
     org.tap("home-manual-create-btn")
     org.wait_for_testid("manual-mode-by-item", timeout_s=20)
@@ -579,7 +632,7 @@ def organizer_create_manual_bill(
     org.tap("manual-coperto-toggle")
     org.wait_for_testid("manual-coperto-amount-input", timeout_s=15)
     org.type_text("manual-coperto-amount-input", f"{COPERTO_PER_PERSON_EUR:.2f}")
-    time.sleep(0.3)
+    time.sleep(0.1)
     coperto_txt = org.get_node_text("manual-coperto-total-text")
     assert _parse_euro_cents(coperto_txt) == expected_coperto_cents, (
         f"Unexpected coperto total text: {coperto_txt} (expected {expected_coperto_cents}c)"
@@ -594,16 +647,16 @@ def organizer_create_manual_bill(
         org.type_text("manual-item-price-input", f"{spec['unit_price']:.2f}")
         for _ in range(spec["qty"] - 1):
             org.tap("manual-item-qty-plus")
-            time.sleep(0.15)
+            time.sleep(0.05)
         org.tap("manual-item-submit-btn")
-        time.sleep(0.25)
+        time.sleep(0.08)
 
     # Clear default all-diners assignments on items 0..6, then assign item 0 exclusively to Organizer
     for spec in RECEIPT_ITEMS_SPEC:
         idx = spec["index"]
         org.wait_for_testid(f"manual-item-toggle-all-{idx}", timeout_s=10)
         org.tap(f"manual-item-toggle-all-{idx}")
-        time.sleep(0.2)
+        time.sleep(0.06)
 
     org.tap("manual-item-chip-0-0")
 
@@ -618,7 +671,7 @@ def organizer_create_manual_bill(
         footer_org = org.get_node_text("manual-footer-organizer-share")
         if _parse_euro_cents(footer_org) == 1600:
             break
-        time.sleep(0.3)
+        time.sleep(0.15)
     if _parse_euro_cents(footer_org) != 1600:
         diag = org.eval_js(
             "(() => { const s = globalThis.__QUOTA_BILL_STORE__?.getState(); "
@@ -635,7 +688,7 @@ def organizer_create_manual_bill(
     org.wait_for_testid("qr-modal-copy-link-btn", timeout_s=10)
     org.tap("qr-modal-copy-link-btn")
     org.tap("qr-modal-close-btn")
-    time.sleep(0.3)
+    time.sleep(0.1)
 
     org.tap("manual-generate-share-btn")
     org.wait_for_testid("summary-collected-text", timeout_s=45)
@@ -698,7 +751,7 @@ def pick_receipt_photo_via_uiautomator(
                 check=False,
             )
             if dump_proc.returncode != 0:
-                time.sleep(0.6)
+                time.sleep(0.25)
                 continue
 
             cat_proc = run_cmd(
@@ -708,14 +761,14 @@ def pick_receipt_photo_via_uiautomator(
             )
             xml_str = (cat_proc.stdout or "").strip()
             if not xml_str.startswith("<"):
-                time.sleep(0.6)
+                time.sleep(0.25)
                 continue
             last_xml = xml_str
 
             try:
                 root = ET.fromstring(xml_str)
             except ET.ParseError:
-                time.sleep(0.5)
+                time.sleep(0.25)
                 continue
 
             nodes = list(root.iter("node"))
@@ -736,7 +789,7 @@ def pick_receipt_photo_via_uiautomator(
                     timeout=10,
                     check=True,
                 )
-                time.sleep(0.9)
+                time.sleep(0.35)
                 continue
 
             if tapped_photo and PACKAGE_NAME in packages and not any(
@@ -766,7 +819,7 @@ def pick_receipt_photo_via_uiautomator(
                     timeout=10,
                     check=True,
                 )
-                time.sleep(0.9)
+                time.sleep(0.35)
                 continue
 
             # 2. Multi-select confirmation button (Done / Add / Select) after tapping thumbnail
@@ -796,9 +849,9 @@ def pick_receipt_photo_via_uiautomator(
                         timeout=10,
                         check=True,
                     )
-                    time.sleep(1.0)
+                    time.sleep(0.4)
                     continue
-                time.sleep(0.6)
+                time.sleep(0.25)
                 continue
 
             # 3. Direct match on injected filename `quota_e2e_receipt`
@@ -843,7 +896,7 @@ def pick_receipt_photo_via_uiautomator(
                                 check=True,
                             )
                             opened_folder = True
-                            time.sleep(1.0)
+                            time.sleep(0.4)
                             break
                 if opened_folder:
                     continue
@@ -871,10 +924,10 @@ def pick_receipt_photo_via_uiautomator(
                     check=True,
                 )
                 tapped_photo = True
-                time.sleep(1.5)
+                time.sleep(0.45)
                 continue
 
-            time.sleep(0.7)
+            time.sleep(0.3)
 
         raise TimeoutError(
             f"Timed out automating native Android Photo Picker on {slot.serial} "
@@ -1041,10 +1094,12 @@ def wait_for_table_convergence(
     org: ExpoAgentDeviceDriver, bill_id: str, predicate, description: str, timeout_s: float = 30.0
 ) -> Dict[str, Any]:
     deadline = time.time() + timeout_s
-    last_bill = None
+    last_bill = org.read_store_bill(bill_id)
+    if last_bill and predicate(last_bill):
+        return last_bill
     while time.time() < deadline:
         org.eval_js(f"globalThis.__QUOTA_BILL_SYNC__?.fetchBillFromCloud({json.dumps(bill_id)}).then(b => b && globalThis.__QUOTA_BILL_STORE__?.getState()?.upsertBill(b))")
-        time.sleep(0.8)
+        time.sleep(0.25)
         last_bill = org.read_store_bill(bill_id)
         if last_bill and predicate(last_bill):
             return last_bill
@@ -1671,7 +1726,7 @@ def run_e2e(
                     for f in as_completed(futs):
                         f.result()
 
-                time.sleep(2.5)
+                time.sleep(0.6)
                 bill_after_qty = wait_for_table_convergence(
                     org_driver,
                     bill_id,
@@ -1694,11 +1749,13 @@ def run_e2e(
             else:
                 bill_after_qty = bill_after_shared
 
-            for drv in guest_by_name.values():
-                drv.eval_js(
-                    f"globalThis.__QUOTA_BILL_SYNC__?.fetchBillFromCloud({json.dumps(bill_id)}).then(b => b && globalThis.__QUOTA_BILL_STORE__?.getState()?.upsertBill(b))"
-                )
-            time.sleep(1.0)
+            sync_expr = (
+                f"globalThis.__QUOTA_BILL_SYNC__?.fetchBillFromCloud({json.dumps(bill_id)})"
+                ".then(b => b && globalThis.__QUOTA_BILL_STORE__?.getState()?.upsertBill(b))"
+            )
+            with ThreadPoolExecutor(max_workers=len(guest_by_name)) as pool:
+                list(pool.map(lambda drv: drv.eval_js(sync_expr), guest_by_name.values()))
+            time.sleep(0.25)
 
             p_id_by_name = {p["name"]: p["id"] for p in bill_after_qty["participants"]}
             covered_pids = set()
@@ -1732,13 +1789,13 @@ def run_e2e(
                         chosen = _pick_guest()
                         dynamic_allocations.setdefault(str(idx), []).append(chosen)
                         guest_by_name[chosen].tap(f"guest-item-plus-{idx}")
-                        time.sleep(0.8)
+                        time.sleep(0.2)
                 else:
                     if len(it.get("assignedParticipantIds") or []) == 0:
                         chosen = _pick_guest()
                         dynamic_allocations.setdefault(str(idx), []).append(chosen)
                         guest_by_name[chosen].tap(f"guest-item-claim-btn-{idx}")
-                        time.sleep(0.8)
+                        time.sleep(0.2)
 
             # Ensure every guest has at least 1 claimed item even if a custom receipt has fewer units than diners
             if uncovered_guests:
@@ -1750,7 +1807,7 @@ def run_e2e(
                         chosen = uncovered_guests.pop(0)
                         dynamic_allocations.setdefault(f"{share_fallback_idx}_shared", []).append(chosen)
                         guest_by_name[chosen].tap(f"guest-item-claim-btn-{share_fallback_idx}")
-                        time.sleep(0.8)
+                        time.sleep(0.2)
 
             report["randomized_allocations"] = {
                 "seed": seed,

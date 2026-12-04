@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { ShieldCheck, Info } from 'lucide-react-native';
+import { ShieldCheck } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { RADIUS, SPACING } from '../../config/theme';

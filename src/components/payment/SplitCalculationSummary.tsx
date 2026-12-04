@@ -10,7 +10,7 @@ import {
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { UserShareBreakdown } from '../../types/bill';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { RADIUS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { X } from 'lucide-react-native';
 

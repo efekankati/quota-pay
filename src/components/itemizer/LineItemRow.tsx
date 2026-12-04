@@ -1,11 +1,11 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Check, Plus, Minus, Users } from 'lucide-react-native';
+import { Check, Plus, Minus } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { LineItem, Participant } from '../../types/bill';
 import { Avatar } from '../common/Avatar';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { RADIUS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 interface LineItemRowProps {

@@ -544,7 +544,6 @@ export const useBillStore = create<BillStoreState>()(
           : updatedParticipants.map((p) => p.id);
 
         // Recalculate automatic Coperto distribution divided into covers count or seated diners
-        const copertoItem = bill.items.find((item) => item.isCoperto);
         const updatedItems = bill.items.map((item) => {
           if (item.isCoperto) {
             const nextQty = bill.isManual

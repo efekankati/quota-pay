@@ -18,13 +18,10 @@ import {
   Phone,
   Eye,
   EyeOff,
-  Sparkles,
   ShieldCheck,
-  ArrowRight,
   X,
   CheckCircle2,
   Info,
-  ChevronLeft,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';

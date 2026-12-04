@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { ChevronRight, Users, UtensilsCrossed, Share2, QrCode } from 'lucide-react-native';
-import * as Clipboard from 'expo-clipboard';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useBillStore } from '../../store/useBillStore';
@@ -24,7 +23,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
   const { getBillShareBreakdown } = useBillStore();
-  const { lightImpact, mediumImpact, successNotification } = useHaptics();
+  const { lightImpact, mediumImpact } = useHaptics();
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
 
   const grandTotal = bill.taxSummary.grandTotal;

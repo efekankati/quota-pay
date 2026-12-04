@@ -22,19 +22,8 @@ export class ReceiptParser {
   // Regex for Subtotal (IT "SUBTOTALE", TR "ARA TOPLAM", DE "ZWISCHENSUMME", FR "SOUS-TOTAL", ES "SUBTOTAL")
   private static readonly REGEX_SUBTOTAL = /\b(?:SUBTOTALE|ARA\s*TOPLAM|ZWISCHENSUMME|SOUS-TOTAL|SUBTOTAL|TOTALE\s*PARZIALE|IMPONIBILE)[:\s]*(?:[€$₺£]\s*)?([0-9]{1,4}[.,][0-9]{2})\b/i;
 
-  // Regex for Discounts
-  private static readonly REGEX_DISCOUNT = /\b(?:SCONTO|INDIRIM|İNDİRİM|RABATT|REMISE|DESCUENTO|DISCOUNT|OFFERTA|PROMO|ABBUONO)[:\s]*-?(?:[€$₺£]\s*)?([0-9]{1,4}[.,][0-9]{2})\b/i;
-
   // Regex for VAT / Tax lines (IT "IVA", TR "KDV", DE "MWST", FR "TVA", ES "IVA", EN "VAT/TAX")
   private static readonly REGEX_IVA = /\b(?:IVA|KDV|MWST|TVA|VAT|TAX|ALIQUOTA)\s*(?:AL)?\s*([0-9]{1,2})%\s*[:\-]?\s*(?:[€$₺£]\s*)?([0-9]{1,4}[.,][0-9]{2})/i;
-
-  // Regex for standard item lines: [Quantity/Prefix] [Description] [Price]
-  // Examples:
-  // "2 PIZZA MARGHERITA 16,00"
-  // "COPERTO 4 X 2,50 10,00"
-  // "1 ACQUA NATURALE 0.75L 3,00"
-  // "TAGLIATA DI MANZO € 24,00"
-  private static readonly REGEX_ITEM_LINE = /^(?:([0-9]{1,2})\s*[xX]?\s+)?(.+?)\s+(?:(?:([0-9]{1,2})\s*[xX]\s*)?(?:€\s*)?([0-9]{1,3}[.,][0-9]{2})\s+)?(?:€\s*)?([0-9]{1,4}[.,][0-9]{2})\s*$/i;
 
   // Receipt lines to skip (metadata, payment methods, fiscal memory codes)
   private static readonly IGNORED_KEYWORDS = [

@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { loadStripe, Stripe, PaymentRequest } from '@stripe/stripe-js';
+import { loadStripe, Stripe } from '@stripe/stripe-js';
 import { ENV } from '../../config/env';
 import { usePaymentStore } from '../../store/usePaymentStore';
 import {
@@ -31,7 +31,6 @@ export interface PaymentSheetResult {
  */
 export class StripeService {
   private static stripePromise: Promise<Stripe | null> | null = null;
-  private static activePaymentRequest: PaymentRequest | null = null;
   private static isInitialized = false;
 
   /**
@@ -225,7 +224,6 @@ export class StripeService {
           requestPayerEmail: true,
         });
 
-        this.activePaymentRequest = pr;
         const canPay = await pr.canMakePayment();
 
         if (!canPay) {

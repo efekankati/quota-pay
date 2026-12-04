@@ -6,23 +6,17 @@ import {
   ScrollView,
   RefreshControl,
   TouchableOpacity,
-  Modal,
   TextInput,
-  ActivityIndicator,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
   Plus,
   Sparkles,
-  Utensils,
   X,
   Receipt,
-  Camera,
   ChevronRight,
   ChevronDown,
   Check,
-  Image as ImageIcon,
-  Users,
   Crown,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';

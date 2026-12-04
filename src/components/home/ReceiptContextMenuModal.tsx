@@ -3,9 +3,7 @@ import {
   View,
   Text,
   StyleSheet,
-  Modal,
   TouchableOpacity,
-  TouchableWithoutFeedback,
   Image,
 } from 'react-native';
 import {
@@ -24,7 +22,7 @@ import { useLanguageStore } from '../../store/useLanguageStore';
 import { BillSession } from '../../types/bill';
 import { Badge } from '../common/Badge';
 import { FloatingBottomModal } from '../common/FloatingBottomModal';
-import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useReceiptBlobUrl } from '../../utils/imageMemoryManager';
 

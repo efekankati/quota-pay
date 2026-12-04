@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet, TouchableOpacity, Text } from 'react-native';
-import { Camera, Plus, Receipt } from 'lucide-react-native';
+import { Camera, Receipt } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';

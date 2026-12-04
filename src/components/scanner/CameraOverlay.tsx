@@ -21,7 +21,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
   isScanning,
 }) => {
   const { colors } = useThemeStore();
-  const { heavyImpact, lightImpact } = useHaptics();
+  const { lightImpact } = useHaptics();
 
   return (
     <View pointerEvents="box-none" style={styles.controlsContainer}>

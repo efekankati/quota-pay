@@ -17,17 +17,14 @@ import {
   CheckCircle2,
   Users,
   UtensilsCrossed,
-  Sparkles,
-  CreditCard,
   MessageCircle,
 } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
-import { BillSession, Participant } from '../../types/bill';
+import { BillSession } from '../../types/bill';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { ShareService } from '../../services/share/ShareService';
-import { showAppAlert } from '../../store/useAlertStore';
 import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
@@ -43,7 +40,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
   onClose,
 }) => {
   const { colors } = useThemeStore();
-  const { t } = useLanguageStore();
+  useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
 
   if (!bill) return null;
