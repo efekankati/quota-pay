@@ -59,6 +59,22 @@
       height: 100%;
       flex: 1;
     }
+
+    /* Accessible keyboard focus ring (WCAG 2.1 AA / EAA) */
+    a:focus-visible,
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    select:focus-visible,
+    [role="button"]:focus-visible,
+    [role="link"]:focus-visible,
+    [role="tab"]:focus-visible,
+    [role="checkbox"]:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 2px solid #00D589 !important;
+      outline-offset: 2px !important;
+      border-radius: 6px;
+    }
   </style>
 </head>
 

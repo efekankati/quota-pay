@@ -29,6 +29,8 @@ import { Button } from '../components/common/Button';
 import { Header } from '../components/common/Header';
 import { AppleBrandIcon } from '../components/common/AppleBrandIcon';
 import { GoogleBrandIcon } from '../components/common/GoogleBrandIcon';
+import { LegalFooter } from '../components/common/LegalFooter';
+import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
 import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
@@ -37,12 +39,14 @@ interface AuthScreenProps {
   canGoBack?: boolean;
   onBack: () => void;
   onSuccess: () => void;
+  onOpenLegal?: (page: LegalPageTarget) => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   canGoBack = false,
   onBack,
   onSuccess,
+  onOpenLegal,
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
@@ -64,6 +68,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [phone, setPhone] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   // Forgot password modal
   const [isForgotPasswordVisible, setIsForgotPasswordVisible] = useState(false);
@@ -100,6 +105,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       }
       if (password !== confirmPassword) {
         setFormError(t('passwordsDontMatch'));
+        return;
+      }
+      if (!acceptedTerms) {
+        setFormError(
+          t(
+            'termsRequiredError',
+            'Please accept the Terms & Conditions and Privacy Policy to create an account.'
+          )
+        );
         return;
       }
 
@@ -209,6 +223,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         {/* Segmented Mode Switcher */}
         <View
+          accessibilityRole="tablist"
           style={[
             styles.tabContainer,
             { backgroundColor: colors.surface, borderColor: colors.border },
@@ -216,6 +231,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         >
           <TouchableOpacity
             testID="auth-tab-signin"
+            accessibilityRole="tab"
+            accessibilityState={{ selected: mode === 'signin' }}
             activeOpacity={0.8}
             onPress={() => handleTabChange('signin')}
             style={[
@@ -239,6 +256,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           <TouchableOpacity
             testID="auth-tab-signup"
+            accessibilityRole="tab"
+            accessibilityState={{ selected: mode === 'signup' }}
             activeOpacity={0.8}
             onPress={() => handleTabChange('signup')}
             style={[
@@ -264,12 +283,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         {/* Form Error Banner */}
         {formError ? (
           <View
+            nativeID="auth-form-error"
+            accessibilityLiveRegion="polite"
             style={[
               styles.errorBanner,
               { backgroundColor: colors.crimsonLight, borderColor: colors.crimson },
             ]}
           >
-            <Info size={16} color={colors.crimson} />
+            <Info size={16} color={colors.crimson} aria-hidden={true} />
             <Text style={[styles.errorBannerText, { color: colors.crimson }]}>
               {formError}
             </Text>
@@ -321,6 +342,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <Mail size={18} color={colors.textSecondary} style={styles.inputIcon} />
               <TextInput
                 testID="auth-email-input"
+                accessibilityLabel={t('emailLabel')}
+                {...(Platform.OS === 'web' && formError ? ({ 'aria-describedby': 'auth-form-error' } as any) : {})}
                 value={email}
                 onChangeText={setEmail}
                 placeholder={t('emailPlaceholder')}
@@ -337,7 +360,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           {mode === 'signup' && (
             <View style={styles.inputGroup}>
               <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                {t('phoneLabel')}
+                {t('phoneLabel')} ({t('optionalLabel', 'Optional')})
               </Text>
               <View
                 style={[
@@ -345,9 +368,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                 ]}
               >
-                <Phone size={18} color={colors.textSecondary} style={styles.inputIcon} />
+                <Phone size={18} color={colors.textSecondary} style={styles.inputIcon} aria-hidden={true} />
                 <TextInput
                   testID="auth-phone-input"
+                  accessibilityLabel={`${t('phoneLabel')} (${t('optionalLabel', 'Optional')})`}
                   value={phone}
                   onChangeText={setPhone}
                   placeholder="+39 347 1234567"
@@ -387,6 +411,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <Lock size={18} color={colors.textSecondary} style={styles.inputIcon} />
               <TextInput
                 testID="auth-password-input"
+                accessibilityLabel={t('passwordLabel')}
+                {...(Platform.OS === 'web' && formError ? ({ 'aria-describedby': 'auth-form-error' } as any) : {})}
                 value={password}
                 onChangeText={setPassword}
                 placeholder={t('passwordPlaceholder')}
@@ -398,6 +424,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               />
               <TouchableOpacity
                 onPress={() => setShowPassword(!showPassword)}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  showPassword
+                    ? t('hidePassword', 'Hide password')
+                    : t('showPassword', 'Show password')
+                }
                 style={styles.eyeBtn}
               >
                 {showPassword ? (
@@ -423,6 +455,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <Lock size={18} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
                   testID="auth-confirm-password-input"
+                  accessibilityLabel={t('confirmPasswordLabel')}
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
                   placeholder={t('confirmPasswordPlaceholder')}
@@ -433,6 +466,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 />
                 <TouchableOpacity
                   onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showConfirmPassword
+                      ? t('hidePassword', 'Hide password')
+                      : t('showPassword', 'Show password')
+                  }
                   style={styles.eyeBtn}
                 >
                   {showConfirmPassword ? (
@@ -442,6 +481,56 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   )}
                 </TouchableOpacity>
               </View>
+            </View>
+          )}
+
+          {mode === 'signup' && (
+            <View style={styles.consentCheckboxRow}>
+              <TouchableOpacity
+                testID="auth-terms-checkbox"
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: acceptedTerms }}
+                accessibilityLabel={t(
+                  'acceptTermsCheckboxLabel',
+                  'I accept the Terms & Conditions and acknowledge the Privacy Policy'
+                )}
+                onPress={() => {
+                  lightImpact();
+                  setAcceptedTerms((v) => !v);
+                }}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <View
+                  style={[
+                    styles.checkboxBox,
+                    {
+                      borderColor: acceptedTerms ? colors.accent : colors.border,
+                      backgroundColor: acceptedTerms ? colors.accent : colors.surfaceElevated,
+                    },
+                  ]}
+                >
+                  {acceptedTerms && <CheckCircle2 size={14} color="#000000" aria-hidden={true} />}
+                </View>
+              </TouchableOpacity>
+              <Text style={[styles.consentCheckboxText, { color: colors.textSecondary }]}>
+                {t('acceptTermsPrefix', 'I agree to the')}{' '}
+                <Text
+                  accessibilityRole="link"
+                  onPress={() => onOpenLegal?.('terms')}
+                  style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '700' }}
+                >
+                  {t('legal_terms', 'Terms & Conditions')}
+                </Text>{' '}
+                {t('andWord', 'and')}{' '}
+                <Text
+                  accessibilityRole="link"
+                  onPress={() => onOpenLegal?.('privacy')}
+                  style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '700' }}
+                >
+                  {t('legal_privacy', 'Privacy Policy')}
+                </Text>
+                .
+              </Text>
             </View>
           )}
 
@@ -514,6 +603,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             style={{ marginTop: SPACING.md }}
           />
         )}
+
+        {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
       </ScrollView>
 
       {/* Forgot Password Modal */}
@@ -821,5 +912,26 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     marginBottom: SPACING.lg,
+  },
+  consentCheckboxRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginTop: SPACING.xs,
+    marginBottom: SPACING.xs,
+  },
+  checkboxBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  consentCheckboxText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 19,
   },
 });

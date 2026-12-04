@@ -31,6 +31,8 @@ import { FloatingActionMenu } from '../components/home/FloatingActionMenu';
 import { FloatingBottomModal } from '../components/common/FloatingBottomModal';
 import { ReceiptContextMenuModal } from '../components/home/ReceiptContextMenuModal';
 import { Button } from '../components/common/Button';
+import { LegalFooter } from '../components/common/LegalFooter';
+import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
 import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
@@ -57,6 +59,7 @@ interface HomeScreenProps {
   onOpenItemizer?: (billId: string) => void;
   onOpenManualBuilder?: (billId: string) => void;
   onOpenVerification?: (billId: string) => void;
+  onOpenLegal?: (page: LegalPageTarget) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -67,6 +70,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenItemizer,
   onOpenManualBuilder,
   onOpenVerification,
+  onOpenLegal,
 }) => {
   const { colors } = useThemeStore();
   const { bills, createBill, setActiveBill, updateBillMetadata, setItems, deleteBill } = useBillStore();
@@ -390,6 +394,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             />
           )}
         </View>
+
+        {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
       </ScrollView>
 
       {/* Floating Context Window for Scanned Receipts */}

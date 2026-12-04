@@ -34,6 +34,7 @@ export function usePaymentSheet(billId: string, participantId: string) {
     heavyImpact();
 
     try {
+      await StripeService.initialize();
       const idempotencyKey = StripeService.generateIdempotencyKey(billId, participantId);
       const amountInCents = Math.round(share.totalDue * 100);
 
@@ -94,6 +95,7 @@ export function usePaymentSheet(billId: string, participantId: string) {
     heavyImpact();
 
     try {
+      await StripeService.initialize();
       const idempotencyKey = StripeService.generateIdempotencyKey(billId, participantId);
       const amountInCents = Math.round(share.totalDue * 100);
 

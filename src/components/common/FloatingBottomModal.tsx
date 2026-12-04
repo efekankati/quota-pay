@@ -44,6 +44,18 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
   const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !visible) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        Keyboard.dismiss();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [visible, onClose]);
+
+  useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
@@ -170,6 +182,8 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
           <TouchableOpacity
             style={styles.backdropTouch}
             activeOpacity={1}
+            accessibilityRole="button"
+            accessibilityLabel="Close dialog"
             onPress={() => {
               Keyboard.dismiss();
               onClose();
@@ -179,6 +193,7 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
 
         {/* Floating Card: shoots up smoothly from the bottom and shifts above the keyboard */}
         <Animated.View
+          {...(Platform.OS === 'web' ? ({ role: 'dialog', 'aria-modal': 'true' } as any) : {})}
           style={[
             styles.floatingCard,
             {

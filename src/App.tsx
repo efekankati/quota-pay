@@ -3,29 +3,32 @@ import { StyleSheet, View, Animated, Platform, Easing, AppState } from 'react-na
 import { StatusBar } from 'expo-status-bar';
 import { useThemeStore } from './store/useThemeStore';
 import { useAuthStore } from './store/useAuthStore';
-import { StripeService } from './services/payment/StripeService';
 import { OtaUpdateService } from './services/updates/OtaUpdateService';
 import { RootNavigator } from './navigation/RootNavigator';
 import { CustomAlertModal } from './components/common/CustomAlertModal';
 import { OpeningSplashScreen } from './components/common/OpeningSplashScreen';
 
+const LEGAL_DIRECT_PATHS = ['/privacy', '/terms', '/cookies', '/refunds', '/legal', '/contact'];
+
 export default function App() {
   const { mode, colors } = useThemeStore();
-  const isDirectGuestWebLink =
+  const pathname = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location?.pathname || '' : '';
+  const isDirectWebEntry =
     Platform.OS === 'web' &&
     typeof window !== 'undefined' &&
     Boolean(
       window.location?.search?.includes('bill=') ||
         window.location?.search?.includes('claim=') ||
         window.location?.search?.includes('split=') ||
-        window.location?.pathname?.includes('/pay/') ||
-        window.location?.pathname?.includes('/bill/')
+        pathname.includes('/pay/') ||
+        pathname.includes('/bill/') ||
+        LEGAL_DIRECT_PATHS.some((p) => pathname === p || pathname === `${p}/`)
     );
 
-  const [isSplashVisible, setIsSplashVisible] = useState(!isDirectGuestWebLink);
+  const [isSplashVisible, setIsSplashVisible] = useState(!isDirectWebEntry);
 
   // Home dashboard spatial depth scale (0.96 -> 1.0 during reveal phase)
-  const contentScale = useRef(new Animated.Value(isDirectGuestWebLink ? 1.0 : 0.96)).current;
+  const contentScale = useRef(new Animated.Value(isDirectWebEntry ? 1.0 : 0.96)).current;
   const revealAnimRef = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
@@ -48,9 +51,6 @@ export default function App() {
       }
     });
 
-    StripeService.initialize().catch((err) =>
-      console.warn('[Stripe] Initialization notice:', err)
-    );
     return () => {
       cleanupOta();
       appStateSub.remove();

@@ -47,6 +47,7 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
 
   return (
     <View
+      {...(Platform.OS === 'web' ? ({ role: 'navigation', 'aria-label': t('mainNavigationLabel', 'Primary Navigation') } as any) : {})}
       style={[
         styles.container,
         {
@@ -59,6 +60,9 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
       <TouchableOpacity
         activeOpacity={0.7}
         onPress={() => handlePress('home')}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: activeTab === 'home' }}
+        accessibilityLabel={t('homeNav')}
         style={styles.tabButton}
       >
         <View style={styles.iconContainer}>
@@ -66,6 +70,7 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
             size={24}
             color={activeTab === 'home' ? colors.accent : colors.textTertiary}
             strokeWidth={activeTab === 'home' ? 2.6 : 2}
+            aria-hidden={true}
           />
         </View>
         <Text
@@ -85,6 +90,9 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
       <TouchableOpacity
         activeOpacity={0.7}
         onPress={() => handlePress('quotas')}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: activeTab === 'quotas' }}
+        accessibilityLabel={t('quotasNav')}
         style={styles.tabButton}
       >
         <View style={styles.iconContainer}>
@@ -111,6 +119,9 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
       <TouchableOpacity
         activeOpacity={0.7}
         onPress={() => handlePress('profile')}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: activeTab === 'profile' }}
+        accessibilityLabel={t('profileNav')}
         style={styles.tabButton}
       >
         <View style={styles.iconContainer}>
@@ -131,6 +142,7 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
                 source={{ uri: user.avatarUrl }}
                 style={{ width: 26, height: 26, borderRadius: 13 }}
                 resizeMode="cover"
+                accessibilityLabel={user?.fullName || t('profileNav')}
               />
             ) : (
               <Text

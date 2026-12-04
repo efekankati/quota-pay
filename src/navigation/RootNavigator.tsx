@@ -18,7 +18,16 @@ import { GuestClaimScreen } from '../screens/GuestClaimScreen';
 import { BillVerificationScreen } from '../screens/BillVerificationScreen';
 import { AuthScreen } from '../screens/AuthScreen';
 import { ManualBillBuilderScreen } from '../screens/ManualBillBuilderScreen';
+import { LegalPageScreen } from '../screens/LegalPageScreen';
 import { OneUIBottomNav, MainTabType } from '../components/common/OneUIBottomNav';
+import { CookieConsentBanner, LegalPageTarget } from '../components/common/CookieConsentBanner';
+
+export type LegalScreenType =
+  | 'legal_privacy'
+  | 'legal_terms'
+  | 'legal_cookies'
+  | 'legal_refunds'
+  | 'legal_notice';
 
 export type ScreenType =
   | 'onboarding'
@@ -32,7 +41,46 @@ export type ScreenType =
   | 'profile'
   | 'guest_claim'
   | 'auth'
-  | 'manual_builder';
+  | 'manual_builder'
+  | LegalScreenType;
+
+const LEGAL_SCREEN_TO_PAGE: Record<LegalScreenType, LegalPageTarget> = {
+  legal_privacy: 'privacy',
+  legal_terms: 'terms',
+  legal_cookies: 'cookies',
+  legal_refunds: 'refunds',
+  legal_notice: 'legal',
+};
+
+const PAGE_TO_LEGAL_SCREEN: Record<LegalPageTarget, LegalScreenType> = {
+  privacy: 'legal_privacy',
+  terms: 'legal_terms',
+  cookies: 'legal_cookies',
+  refunds: 'legal_refunds',
+  legal: 'legal_notice',
+};
+
+const LEGAL_SCREEN_PATHS: Record<LegalScreenType, string> = {
+  legal_privacy: '/privacy',
+  legal_terms: '/terms',
+  legal_cookies: '/cookies',
+  legal_refunds: '/refunds',
+  legal_notice: '/legal',
+};
+
+const parseLegalPath = (pathname?: string): LegalScreenType | null => {
+  if (!pathname) return null;
+  const clean = pathname.replace(/\/+$/, '').toLowerCase() || '/';
+  if (clean === '/privacy') return 'legal_privacy';
+  if (clean === '/terms') return 'legal_terms';
+  if (clean === '/cookies') return 'legal_cookies';
+  if (clean === '/refunds') return 'legal_refunds';
+  if (clean === '/legal' || clean === '/contact') return 'legal_notice';
+  return null;
+};
+
+const isLegalScreen = (screen: ScreenType): screen is LegalScreenType =>
+  screen in LEGAL_SCREEN_TO_PAGE;
 
 export const RootNavigator: React.FC = () => {
   const { isAuthenticated } = useAuthStore();
@@ -73,6 +121,10 @@ export const RootNavigator: React.FC = () => {
   );
 
   const [currentScreen, setCurrentScreen] = useState<ScreenType>(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const legalRoute = parseLegalPath(window.location?.pathname);
+      if (legalRoute) return legalRoute;
+    }
     if (initialUrlInfo?.billId || initialUrlInfo?.claimId) {
       if (initialUrlInfo.isGuest || initialUrlInfo.claimId) {
         const persistedScreen = savedGuestTabSession.screen;
@@ -92,10 +144,10 @@ export const RootNavigator: React.FC = () => {
 
   const [history, setHistory] = useState<ScreenType[]>([]);
 
-  // Reactive session guard: keep unauthenticated organizers on AuthScreen (unless on a shared guest bill link)
+  // Reactive session guard: keep unauthenticated organizers on AuthScreen (unless on a shared guest bill link or legal page)
   // and transition cleanly to HomeScreen when session becomes authenticated at root.
   useEffect(() => {
-    if (isGuestSession) return;
+    if (isGuestSession || isLegalScreen(currentScreen)) return;
     if (!isAuthenticated && currentScreen !== 'auth' && currentScreen !== 'onboarding') {
       setHistory([]);
       setCurrentScreen('auth');
@@ -162,14 +214,60 @@ export const RootNavigator: React.FC = () => {
 
   // Push navigation
   const navigateTo = useCallback((screen: ScreenType) => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (isLegalScreen(screen)) {
+        const targetPath = LEGAL_SCREEN_PATHS[screen];
+        if (window.location?.pathname !== targetPath) {
+          window.history.pushState(null, '', targetPath);
+        }
+      } else if (parseLegalPath(window.location?.pathname)) {
+        window.history.pushState(null, '', '/');
+      }
+    }
     setCurrentScreen((prev) => {
       setHistory((hist) => [...hist, prev]);
       return screen;
     });
   }, []);
 
+  const openLegalPage = useCallback(
+    (page: LegalPageTarget) => {
+      const targetScreen = PAGE_TO_LEGAL_SCREEN[page];
+      if (isLegalScreen(currentScreen)) {
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          const targetPath = LEGAL_SCREEN_PATHS[targetScreen];
+          if (window.location?.pathname !== targetPath) {
+            window.history.pushState(null, '', targetPath);
+          }
+        }
+        setCurrentScreen(targetScreen);
+        return;
+      }
+      navigateTo(targetScreen);
+    },
+    [currentScreen, navigateTo]
+  );
+
+  // Sync browser back/forward on legal paths
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const legalRoute = parseLegalPath(window.location?.pathname);
+      if (legalRoute) {
+        setCurrentScreen(legalRoute);
+      } else if (isLegalScreen(currentScreen)) {
+        setCurrentScreen(isGuestSession ? 'guest_claim' : isAuthenticated ? 'home' : 'auth');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [currentScreen, isAuthenticated, isGuestSession]);
+
   // Pop navigation / Back action
   const goBack = useCallback(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && parseLegalPath(window.location?.pathname)) {
+      window.history.pushState(null, '', '/');
+    }
     setHistory((prev) => {
       if (prev.length > 0) {
         const nextHistory = [...prev];
@@ -308,6 +406,7 @@ export const RootNavigator: React.FC = () => {
   return (
     <View style={styles.container}>
       <View
+        {...(Platform.OS === 'web' ? ({ role: 'main' } as any) : {})}
         style={[
           styles.screenContent,
           Platform.OS === 'web' &&
@@ -342,6 +441,7 @@ export const RootNavigator: React.FC = () => {
             }}
             onOpenSettings={() => navigateTo('profile')}
             onOpenQuotas={() => navigateTo('quotas')}
+            onOpenLegal={openLegalPage}
           />
         )}
 
@@ -371,6 +471,7 @@ export const RootNavigator: React.FC = () => {
           <ProfileScreen
             onBack={goToHome}
             onOpenAuth={() => navigateTo('auth')}
+            onOpenLegal={openLegalPage}
           />
         )}
 
@@ -441,6 +542,7 @@ export const RootNavigator: React.FC = () => {
             billId={activeBillId}
             participantId={activeParticipantId}
             isGuest={isGuestSession}
+            onOpenLegal={openLegalPage}
             onBack={() => {
               if (isGuestSession) {
                 DeepLinkService.saveGuestTabSession(activeBillId, {
@@ -496,6 +598,7 @@ export const RootNavigator: React.FC = () => {
           <GuestClaimScreen
             billId={activeBillId}
             initialParticipantId={activeParticipantId}
+            onOpenLegal={openLegalPage}
             onProceedToPayment={(bId, pId) => {
               setActiveBillId(bId);
               setActiveParticipantId(pId);
@@ -528,10 +631,19 @@ export const RootNavigator: React.FC = () => {
           <AuthScreen
             canGoBack={isAuthenticated && history.length > 0}
             onBack={goBack}
+            onOpenLegal={openLegalPage}
             onSuccess={() => {
               setHistory([]);
               setCurrentScreen('home');
             }}
+          />
+        )}
+
+        {isLegalScreen(currentScreen) && (
+          <LegalPageScreen
+            page={LEGAL_SCREEN_TO_PAGE[currentScreen]}
+            onBack={goBack}
+            onSelectPage={openLegalPage}
           />
         )}
       </View>
@@ -543,6 +655,9 @@ export const RootNavigator: React.FC = () => {
           onTabChange={handleTabChange}
         />
       )}
+
+      {/* GDPR / Garante Privacy Cookie & Storage Banner */}
+      <CookieConsentBanner onOpenLegal={openLegalPage} />
     </View>
   );
 };

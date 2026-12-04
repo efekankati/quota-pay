@@ -26,6 +26,8 @@ import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
 import { Avatar } from '../components/common/Avatar';
+import { LegalFooter } from '../components/common/LegalFooter';
+import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
@@ -37,6 +39,7 @@ interface GuestClaimScreenProps {
   onProceedToPayment: (billId: string, participantId: string) => void;
   onOpenSummary?: (billId: string, participantId?: string) => void;
   onBackToApp?: () => void;
+  onOpenLegal?: (page: LegalPageTarget) => void;
 }
 
 type GuestFilter = 'all' | 'available' | 'mine';
@@ -47,6 +50,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   onProceedToPayment,
   onOpenSummary,
   onBackToApp,
+  onOpenLegal,
 }) => {
   const { colors } = useThemeStore();
   const { t, syncWithSystemLanguage } = useLanguageStore();
@@ -1090,6 +1094,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         )}
       </View>
     )}
+
+    {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
   </ScrollView>
 
   {/* Floating Bottom Settlement Bar (when diner is selected) */}
