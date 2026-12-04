@@ -5,14 +5,12 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
-  TouchableWithoutFeedback,
   Animated,
   Platform,
-  Share,
   BackHandler,
 } from 'react-native';
 import Svg, { Rect, Path } from 'react-native-svg';
-import { Copy, Check, X, QrCode, Sparkles, ExternalLink } from 'lucide-react-native';
+import { Copy, Check, X, QrCode } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
@@ -21,7 +19,7 @@ import { BrightnessService } from '../../services/brightness/BrightnessService';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { BillSyncService } from '../../services/sync/BillSyncService';
 import { generateQrMatrix } from '../../utils/qrCodeGenerator';
-import { RADIUS, SPACING, SHADOWS, TYPOGRAPHY } from '../../config/theme';
+import { RADIUS, SPACING, SHADOWS } from '../../config/theme';
 import { BillSession } from '../../types/bill';
 
 interface QrShareModalProps {
@@ -75,7 +73,7 @@ export const QrShareModal: React.FC<QrShareModalProps> = ({
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Generate SVG Path for QR Code Matrix
-  const { matrix, svgPath, moduleCount } = useMemo(() => {
+  const { svgPath, moduleCount } = useMemo(() => {
     try {
       const mat = generateQrMatrix(targetValue || 'https://quotapay.eu', 'M');
       const count = mat.length;
@@ -89,10 +87,10 @@ export const QrShareModal: React.FC<QrShareModalProps> = ({
         }
       }
 
-      return { matrix: mat, svgPath: pathStr, moduleCount: count };
+      return { svgPath: pathStr, moduleCount: count };
     } catch (err) {
       console.warn('QR Code generation notice:', err);
-      return { matrix: [], svgPath: '', moduleCount: 25 };
+      return { svgPath: '', moduleCount: 25 };
     }
   }, [targetValue]);
 

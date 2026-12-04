@@ -2259,8 +2259,15 @@ class AndroidEmulatorFleet:
         self._wait_for_slots_shutdown(self.slots)
 
         running = list_connected_emulators(self.adb_exe)
-        for serial in sorted(running.keys()):
-            run_cmd([str(self.adb_exe), "-s", serial, "emu", "kill"], timeout=15, check=False)
+        if running:
+            serials = sorted(running.keys())
+            with ThreadPoolExecutor(max_workers=min(len(serials), 10)) as pool:
+                list(
+                    pool.map(
+                        lambda s: run_cmd([str(self.adb_exe), "-s", s, "emu", "kill"], timeout=15, check=False),
+                        serials,
+                    )
+                )
 
         if self._metro_proc and self._metro_proc.poll() is None:
             if os.name == "nt":

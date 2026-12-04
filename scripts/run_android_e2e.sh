@@ -39,8 +39,8 @@ Usage:
   scripts/run_android_e2e.sh --guests <N> [--headless-guests | --show-all-windows] [--analyze-receipt [IMAGE] | --manual] [options]
 
 Device Topologies (--scenario):
-  --scenario 4-visible    1 Organizer + 3 Guests — all 4 emulator windows visible (default images)
-  --scenario 10-headless  1 Organizer (visible) + 9 Guests (headless AOSP ATD, -no-window)
+  --scenario 4-visible    1 Organizer + up to 3 Guests — all emulator windows visible (default: 3 guests)
+  --scenario 10-headless  1 Organizer (visible) + up to 9 Guests (headless AOSP ATD, default: 9 guests)
 
 Bill Creation Modes (mutually exclusive):
   --analyze-receipt [PATH]  Auto-ensure AI proxy, push receipt image to emulator-5554 gallery,
@@ -88,8 +88,8 @@ reject_input() {
     echo "ERROR: ${reason}"
     echo ""
     echo "Accepted topologies & bill-creation modes:"
-    echo "  - --scenario 4-visible [--analyze-receipt [IMAGE] | --manual]"
-    echo "  - --scenario 10-headless [--analyze-receipt [IMAGE] | --manual]"
+    echo "  - --scenario 4-visible [--guests <1..3>] [--analyze-receipt [IMAGE] | --manual]"
+    echo "  - --scenario 10-headless [--guests <1..9>] [--analyze-receipt [IMAGE] | --manual]"
     echo "  - Legacy: --guests <1..9> --headless-guests  OR  --guests <1..3> --show-all-windows"
     echo "Input rejected without launching any emulator."
   } >&2
@@ -335,22 +335,25 @@ if [[ -n "${SCENARIO}" ]]; then
   if [[ "${SCENARIO}" == "4-visible" ]]; then
     EXP_GUESTS=3
     EXP_HEADLESS=0
-    MODE_DESC="scenario 4-visible (1 Organizer + 3 visible guests)"
+    SCENARIO_LABEL="scenario 4-visible (1 Organizer + up to 3 visible guests)"
   else
     EXP_GUESTS=9
     EXP_HEADLESS=1
-    MODE_DESC="scenario 10-headless (1 Organizer visible + 9 headless ATD guests)"
+    SCENARIO_LABEL="scenario 10-headless (1 Organizer visible + up to 9 headless ATD guests)"
   fi
   if [[ -n "${GUESTS}" ]]; then
-    if ! [[ "${GUESTS}" =~ ^[0-9]+$ ]] || [[ "$((10#${GUESTS}))" -ne "${EXP_GUESTS}" ]]; then
-      reject_input "Cannot combine --scenario ${SCENARIO} with --guests '${GUESTS}' (expected ${EXP_GUESTS})."
+    if ! [[ "${GUESTS}" =~ ^[0-9]+$ ]] || [[ "$((10#${GUESTS}))" -lt 1 ]] || [[ "$((10#${GUESTS}))" -gt "${EXP_GUESTS}" ]]; then
+      reject_input "With --scenario ${SCENARIO}, --guests must be between 1 and ${EXP_GUESTS} (got '${GUESTS}')."
     fi
+    GUESTS_INT="$((10#${GUESTS}))"
+  else
+    GUESTS_INT="${EXP_GUESTS}"
   fi
   if [[ -n "${HEADLESS_GUESTS}" && "${HEADLESS_GUESTS}" -ne "${EXP_HEADLESS}" ]]; then
     reject_input "Cannot combine --scenario ${SCENARIO} with conflicting window flag."
   fi
-  GUESTS_INT="${EXP_GUESTS}"
-  PY_TOPOLOGY_ARGS+=(--scenario "${SCENARIO}")
+  MODE_DESC="${SCENARIO_LABEL} [guests=${GUESTS_INT}]"
+  PY_TOPOLOGY_ARGS+=(--scenario "${SCENARIO}" --guests "${GUESTS_INT}")
 else
   if [[ -z "${GUESTS}" ]]; then
     reject_input "Provide either --scenario <4-visible|10-headless> or -g / --guests <N>."

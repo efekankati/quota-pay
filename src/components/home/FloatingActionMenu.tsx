@@ -4,17 +4,16 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  TouchableWithoutFeedback,
   Animated,
   Platform,
   Easing,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { Plus, Camera, Image as ImageIcon, Utensils, X } from 'lucide-react-native';
+import { Plus, Camera, Image as ImageIcon, Utensils } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useHaptics } from '../../hooks/useHaptics';
-import { RADIUS, SPACING } from '../../config/theme';
+import { RADIUS } from '../../config/theme';
 
 interface FloatingActionMenuProps {
   onCameraPress: () => void;

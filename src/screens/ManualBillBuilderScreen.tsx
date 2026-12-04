@@ -8,7 +8,6 @@ import {
   TouchableOpacity,
   Modal,
   Platform,
-  Alert,
   Image,
   KeyboardAvoidingView,
 } from 'react-native';
@@ -20,14 +19,8 @@ import {
   Trash2,
   Edit2,
   Check,
-  CheckCircle2,
-  Share2,
   ArrowRight,
-  ShieldCheck,
   Zap,
-  Sparkles,
-  Info,
-  DollarSign,
   X,
   UserPlus,
   Crown,
@@ -50,7 +43,6 @@ import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { showAppAlert } from '../store/useAlertStore';
 import { RADIUS, SPACING, TYPOGRAPHY, SHADOWS } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
-import { LineItem, Participant } from '../types/bill';
 import {
   base64ToBlobUrl,
   revokeBlobUrl,
@@ -78,9 +70,9 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   onBack,
   onProceedToSummary,
 }) => {
-  const { colors, mode } = useThemeStore();
+  const { colors } = useThemeStore();
   const { t } = useLanguageStore();
-  const { user } = useAuthStore();
+  useAuthStore();
   const { lightImpact, mediumImpact, successNotification } = useHaptics();
 
   const {
@@ -100,7 +92,6 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     toggleItemAssignment,
     assignAllParticipantsToItem,
     getBillShareBreakdown,
-    markParticipantPaid,
   } = useBillStore();
 
   const bill = bills.find((b) => b.id === billId) || bills[0];

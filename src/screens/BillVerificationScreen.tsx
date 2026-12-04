@@ -21,9 +21,7 @@ import {
   Minus,
   X,
   UtensilsCrossed,
-  Receipt,
   Sparkles,
-  Info,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';

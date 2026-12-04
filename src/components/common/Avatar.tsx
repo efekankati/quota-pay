@@ -2,7 +2,6 @@ import React from 'react';
 import { View, Text, StyleSheet, Image } from 'react-native';
 import { Check, Clock } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
-import { RADIUS } from '../../config/theme';
 import { ParticipantPaymentStatus } from '../../types/bill';
 
 interface AvatarProps {

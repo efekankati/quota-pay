@@ -12,7 +12,6 @@ import { QuotaBrandIcon } from './QuotaBrandIcon';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
-import { RADIUS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 export type MainTabType = 'home' | 'quotas' | 'profile';

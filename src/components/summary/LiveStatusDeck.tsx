@@ -1,13 +1,13 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, FlatList, Platform } from 'react-native';
-import { Bell, CheckCircle2, Clock, Send } from 'lucide-react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
+import { Send } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { BillSession, Participant } from '../../types/bill';
 import { useBillStore } from '../../store/useBillStore';
 import { Avatar } from '../common/Avatar';
 import { Badge } from '../common/Badge';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { RADIUS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 interface LiveStatusDeckProps {

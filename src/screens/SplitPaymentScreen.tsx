@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   Platform,
-  Alert,
   TouchableOpacity,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -23,7 +22,7 @@ import { usePaymentSheet } from '../hooks/usePaymentSheet';
 import { useHaptics } from '../hooks/useHaptics';
 import { showAppAlert, useAlertStore } from '../store/useAlertStore';
 import { BillSyncService } from '../services/sync/BillSyncService';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
+import { RADIUS, SPACING } from '../config/theme';
 
 interface SplitPaymentScreenProps {
   billId: string;
