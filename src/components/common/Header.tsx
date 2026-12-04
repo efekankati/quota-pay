@@ -35,7 +35,7 @@ export const Header: React.FC<HeaderProps> = ({
   hideThemeToggle = false,
 }) => {
   const { colors, mode, toggleTheme } = useThemeStore();
-  const { currentLanguageInfo } = useLanguageStore();
+  const { currentLanguageInfo, t } = useLanguageStore();
   const { lightImpact } = useHaptics();
   const [isLangModalVisible, setIsLangModalVisible] = useState(false);
 
@@ -45,7 +45,10 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <View style={[styles.headerContainer, { backgroundColor: colors.background, borderBottomColor: colors.borderSubtle }]}>
+    <View
+      {...(Platform.OS === 'web' ? ({ role: 'banner' } as any) : {})}
+      style={[styles.headerContainer, { backgroundColor: colors.background, borderBottomColor: colors.borderSubtle }]}
+    >
       <View style={styles.contentRow}>
         {showBack && onBack ? (
           <View style={styles.leftSlot}>
@@ -55,15 +58,16 @@ export const Header: React.FC<HeaderProps> = ({
                 onBack();
               }}
               style={[styles.iconButton, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
-              accessibilityLabel="Indietro"
+              accessibilityRole="button"
+              accessibilityLabel={t('backButtonLabel', 'Back')}
             >
-              <ChevronLeft size={22} color={colors.textPrimary} />
+              <ChevronLeft size={22} color={colors.textPrimary} aria-hidden={true} />
             </TouchableOpacity>
           </View>
         ) : null}
 
         <View style={[styles.titleCenter, !showBack && { alignItems: 'flex-start', paddingHorizontal: 0 }]}>
-          <Text style={[styles.titleText, { color: colors.textPrimary }]} numberOfLines={1}>
+          <Text accessibilityRole="header" style={[styles.titleText, { color: colors.textPrimary }]} numberOfLines={1}>
             {title}
           </Text>
           {subtitle ? (
@@ -82,7 +86,8 @@ export const Header: React.FC<HeaderProps> = ({
                   setIsLangModalVisible(true);
                 }}
                 style={[styles.langPillButton, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
-                accessibilityLabel="Language"
+                accessibilityRole="button"
+                accessibilityLabel={t('selectLanguageLabel', 'Select Language')}
               >
                 <FlagIcon code={currentLanguageInfo().code} size={18} />
                 <Text style={[styles.langPillCode, { color: colors.textPrimary }]}>
@@ -95,12 +100,13 @@ export const Header: React.FC<HeaderProps> = ({
               <TouchableOpacity
                 onPress={handleToggleTheme}
                 style={[styles.iconButton, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
-                accessibilityLabel="Theme"
+                accessibilityRole="button"
+                accessibilityLabel={mode === 'dark' ? t('switchToLightMode', 'Switch to light mode') : t('switchToDarkMode', 'Switch to dark mode')}
               >
                 {mode === 'dark' ? (
-                  <Sun size={18} color={colors.amber} />
+                  <Sun size={18} color={colors.amber} aria-hidden={true} />
                 ) : (
-                  <Moon size={18} color={colors.blue} />
+                  <Moon size={18} color={colors.blue} aria-hidden={true} />
                 )}
               </TouchableOpacity>
             )}

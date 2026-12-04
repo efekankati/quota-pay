@@ -39,6 +39,8 @@ import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
 import { Button } from '../components/common/Button';
 import { FloatingBottomModal } from '../components/common/FloatingBottomModal';
+import { LegalFooter } from '../components/common/LegalFooter';
+import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
 import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
@@ -46,9 +48,10 @@ import { useHaptics } from '../hooks/useHaptics';
 interface ProfileScreenProps {
   onBack?: () => void;
   onOpenAuth?: () => void;
+  onOpenLegal?: (page: LegalPageTarget) => void;
 }
 
-export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth }) => {
+export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth, onOpenLegal }) => {
   const { colors, mode, toggleTheme } = useThemeStore();
   const { user, linkOrganizerIban, updateProfile, logout } = useAuthStore();
   const { t } = useLanguageStore();
@@ -299,23 +302,27 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
                 </View>
               ) : null}
 
-              <View style={[styles.verifiedBadge, { backgroundColor: colors.accentLight }]}>
-                <CheckCircle2 size={12} color={colors.accent} />
-                <Text style={[styles.verifiedText, { color: colors.accent }]}>
-                  {t('verifiedAccount')}
-                </Text>
-              </View>
+              {user?.kycStatus === 'verified' && (
+                <View style={[styles.verifiedBadge, { backgroundColor: colors.accentLight }]}>
+                  <CheckCircle2 size={12} color={colors.accent} aria-hidden={true} />
+                  <Text style={[styles.verifiedText, { color: colors.accent }]}>
+                    {t('verifiedAccount')}
+                  </Text>
+                </View>
+              )}
             </View>
 
             <TouchableOpacity
               activeOpacity={0.8}
               onPress={handleOpenEditProfile}
+              accessibilityRole="button"
+              accessibilityLabel={t('editProfileBtn', 'Edit Profile')}
               style={[
                 styles.editProfileIconBtn,
                 { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
               ]}
             >
-              <Edit3 size={16} color={colors.accent} />
+              <Edit3 size={16} color={colors.accent} aria-hidden={true} />
             </TouchableOpacity>
           </View>
         </View>
@@ -410,11 +417,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
                 {t('bankLabel')}
               </Text>
               <Text style={[styles.bankName, { color: colors.textPrimary }]}>
-                {user?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.'}
+                {user?.bankAccount?.bankName || t('bankNotConfigured', 'Not configured')}
               </Text>
             </View>
 
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t('editIban')}
               onPress={() => {
                 lightImpact();
                 setIsEditingIban(true);
@@ -431,9 +440,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
           </View>
 
           <View style={[styles.ibanDisplayBox, { backgroundColor: colors.background, borderColor: colors.borderSubtle }]}>
-            <CreditCard size={18} color={colors.accent} />
+            <CreditCard size={18} color={colors.accent} aria-hidden={true} />
             <Text style={[styles.ibanMono, { color: colors.textPrimary }]}>
-              {user?.bankAccount?.iban || 'IT60X0542811101000000123456'}
+              {user?.bankAccount?.iban || t('ibanNotConfigured', 'Add your IBAN to show P2P bank instructions')}
             </Text>
           </View>
 
@@ -476,6 +485,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
             </View>
 
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={mode === 'dark' ? t('lightMode') : t('darkMode')}
               onPress={() => {
                 lightImpact();
                 toggleTheme();
@@ -491,6 +502,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
             </TouchableOpacity>
           </View>
         </View>
+
+        {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} />}
       </ScrollView>
 
       {/* Photo Picker Menu Modal */}
