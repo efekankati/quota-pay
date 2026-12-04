@@ -22,7 +22,7 @@
 ### Cookie Consent, Third-Party Script Gating & Data Minimization
 - **`src/store/useConsentStore.ts` (Created):** Persists web privacy/storage consent under `quota_cookie_consent_v1` with `preferencesAllowed`, `paymentSdksAllowed`, and `hasDecided` flags.
 - **`src/components/common/CookieConsentBanner.tsx` (Created):** GDPR / Garante Privacy compliant banner & Customize modal featuring equally prominent **Reject All**, **Customize**, and **Accept All** buttons, Escape-key close support, `role="dialog"`, and `aria-modal`.
-- **`src/App.tsx` & `src/screens/SplitPaymentScreen.tsx` (Modified):** Removed eager `StripeService.initialize()` from app startup (`App.tsx`) so `@stripe/stripe-js` is no longer loaded on landing/auth pages; moved initialization to `SplitPaymentScreen` only when checkout is opened (and gated behind `paymentSdksAllowed` consent on web).
+- **`src/App.tsx`, `src/screens/SplitPaymentScreen.tsx` & `src/hooks/usePaymentSheet.ts` (Modified):** Removed eager `StripeService.initialize()` from app startup (`App.tsx`) so `@stripe/stripe-js` is never loaded on landing/auth pages; preloading on checkout is gated behind `paymentSdksAllowed` consent on web, and when declined, Stripe.js initializes strictly on-demand only when the user explicitly clicks a card/wallet payment button (`usePaymentSheet.ts`).
 - **`src/screens/AuthScreen.tsx` (Modified):**
   - Labeled `Phone` explicitly as **(Optional)** during registration.
   - Added an **unchecked-by-default** required checkbox accepting Terms & Conditions and acknowledging the Privacy Policy before completing email signup (`testID="auth-terms-checkbox"`).
