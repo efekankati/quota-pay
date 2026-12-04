@@ -20,6 +20,7 @@ import {
   EyeOff,
   ShieldCheck,
   X,
+  CheckCircle2,
   Info,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
