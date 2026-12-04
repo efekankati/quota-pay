@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   Modal,
+  Platform,
   View,
   Text,
   StyleSheet,
@@ -25,6 +26,17 @@ export const CustomAlertModal: React.FC = () => {
   const { colors, mode } = useThemeStore();
   const { lightImpact } = useHaptics();
   const { width } = useWindowDimensions();
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !isVisible) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        hideAlert();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isVisible, hideAlert]);
 
   if (!isVisible || !options) return null;
 
@@ -106,6 +118,9 @@ export const CustomAlertModal: React.FC = () => {
 
         {/* Modal Card Content */}
         <View
+          {...(Platform.OS === 'web'
+            ? ({ role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'alert-modal-title' } as any)
+            : {})}
           style={[
             styles.alertCard,
             {
@@ -116,10 +131,15 @@ export const CustomAlertModal: React.FC = () => {
           ]}
         >
           {/* Animated Icon Circle */}
-          <View style={styles.iconContainer}>{renderIcon()}</View>
+          <View style={styles.iconContainer} accessibilityElementsHidden={true}>{renderIcon()}</View>
 
           {/* Title & Message */}
-          <Text testID="alert-modal-title" style={[styles.title, { color: colors.textPrimary }]}>
+          <Text
+            nativeID="alert-modal-title"
+            testID="alert-modal-title"
+            accessibilityRole="header"
+            style={[styles.title, { color: colors.textPrimary }]}
+          >
             {options?.title || ''}
           </Text>
 
@@ -141,6 +161,8 @@ export const CustomAlertModal: React.FC = () => {
                 <TouchableOpacity
                   key={`${btn.text}_${index}`}
                   testID={`alert-modal-btn-${index}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={btn.text}
                   activeOpacity={0.8}
                   onPress={() => handleButtonPress(btn)}
                   style={[

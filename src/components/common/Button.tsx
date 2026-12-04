@@ -43,7 +43,7 @@ export const Button: React.FC<ButtonProps> = ({
   icon,
   testID,
 }) => {
-  const { colors } = useThemeStore();
+  const { colors, mode } = useThemeStore();
   const { lightImpact } = useHaptics();
 
   const handlePress = () => {
@@ -58,7 +58,7 @@ export const Button: React.FC<ButtonProps> = ({
       case 'primary':
         return {
           container: { backgroundColor: colors.accent },
-          text: { color: '#000000', fontWeight: '700' },
+          text: { color: mode === 'dark' ? '#000000' : '#FFFFFF', fontWeight: '700' },
         };
       case 'secondary':
         return {
@@ -103,6 +103,9 @@ export const Button: React.FC<ButtonProps> = ({
   return (
     <TouchableOpacity
       testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: disabled || isLoading, busy: isLoading }}
       activeOpacity={0.8}
       onPress={handlePress}
       disabled={disabled || isLoading}
@@ -116,7 +119,11 @@ export const Button: React.FC<ButtonProps> = ({
       {isLoading ? (
         <ActivityIndicator
           size="small"
-          color={variant === 'applePay' || variant === 'satispay' ? '#FFFFFF' : '#000000'}
+          color={
+            variant === 'applePay' || variant === 'satispay' || (variant === 'primary' && mode === 'light')
+              ? '#FFFFFF'
+              : '#000000'
+          }
         />
       ) : (
         <>

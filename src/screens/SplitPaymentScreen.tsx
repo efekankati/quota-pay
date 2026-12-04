@@ -14,7 +14,11 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { useConsentStore } from '../store/useConsentStore';
+import { StripeService } from '../services/payment/StripeService';
 import { Header } from '../components/common/Header';
+import { LegalFooter } from '../components/common/LegalFooter';
+import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { SplitCalculationSummary } from '../components/payment/SplitCalculationSummary';
 import { ApplePayButton } from '../components/payment/ApplePayButton';
 import { GooglePayButton } from '../components/payment/GooglePayButton';
@@ -31,6 +35,7 @@ interface SplitPaymentScreenProps {
   isGuest?: boolean;
   onBack: () => void;
   onPaymentSuccess: (billId: string) => void;
+  onOpenLegal?: (page: LegalPageTarget) => void;
 }
 
 export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
@@ -39,23 +44,30 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
   isGuest = false,
   onBack,
   onPaymentSuccess,
+  onOpenLegal,
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
   const { bills, setTipPercentage, setTipCustomAmount, upsertBill } = useBillStore();
   const { user } = useAuthStore();
+  const { paymentSdksAllowed } = useConsentStore();
   const { isVisible: isAlertVisible } = useAlertStore();
   const { successNotification } = useHaptics();
   const [ibanCopied, setIbanCopied] = useState(false);
   const ibanCopyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   React.useEffect(() => {
+    if (Platform.OS !== 'web' || paymentSdksAllowed) {
+      StripeService.initialize().catch((err) =>
+        console.warn('[Stripe] Checkout initialization notice:', err)
+      );
+    }
     return () => {
       if (ibanCopyTimerRef.current) {
         clearTimeout(ibanCopyTimerRef.current);
       }
     };
-  }, []);
+  }, [paymentSdksAllowed]);
   const {
     isProcessing,
     errorMessage,
@@ -382,13 +394,34 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
           </View>
         </View>
 
-        {/* Compliance Footer */}
+        {/* Compliance & Checkout Legal Notice */}
         <View style={styles.complianceRow}>
-          <ShieldCheck size={16} color={colors.textTertiary} />
-          <Text style={[styles.complianceNote, { color: colors.textTertiary }]}>
-            {t('securityBadgeText')}
+          <ShieldCheck size={16} color={colors.textSecondary} aria-hidden={true} />
+          <Text style={[styles.complianceNote, { color: colors.textSecondary }]}>
+            {t('securityBadgeText')}{' '}
+            {onOpenLegal ? (
+              <>
+                <Text
+                  accessibilityRole="link"
+                  onPress={() => onOpenLegal('terms')}
+                  style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '600' }}
+                >
+                  {t('legal_terms', 'Terms')}
+                </Text>
+                {' · '}
+                <Text
+                  accessibilityRole="link"
+                  onPress={() => onOpenLegal('refunds')}
+                  style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '600' }}
+                >
+                  {t('legal_refunds', 'Refunds')}
+                </Text>
+              </>
+            ) : null}
           </Text>
         </View>
+
+        {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
       </ScrollView>
     </View>
   );
