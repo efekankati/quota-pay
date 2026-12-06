@@ -14,11 +14,14 @@ systemctl start docker
 systemctl enable crond
 systemctl start crond
 
-# Install Docker Compose v2 plugin (curl-minimal is pre-installed on AL2023)
+# Install Docker Compose v2 & Buildx plugins (curl-minimal is pre-installed on AL2023)
 mkdir -p /usr/local/lib/docker/cli-plugins
 curl -SL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64" \
   -o /usr/local/lib/docker/cli-plugins/docker-compose
 chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+curl -SL "https://github.com/docker/buildx/releases/download/v0.21.1/buildx-v0.21.1.linux-amd64" \
+  -o /usr/local/lib/docker/cli-plugins/docker-buildx
+chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
 
 # Add 2GB swap file on t3.small so multi-stage Expo Web + TypeScript Docker builds never OOM
 if [ ! -f /swapfile ]; then

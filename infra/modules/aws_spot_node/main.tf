@@ -50,6 +50,8 @@ resource "aws_instance" "spot_node" {
     encrypted             = true
   }
 
+  user_data_replace_on_change = true
+
   user_data = templatefile("${path.module}/user_data.sh", {
     compose_target    = var.compose_target
     services          = join(" ", var.services)
