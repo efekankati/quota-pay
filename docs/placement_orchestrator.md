@@ -128,3 +128,57 @@ This runs:
 4. Automatic serialization to `infra/terraform.tfvars.json`.
 5. Dynamic generation of `docker/.env.placement`.
 6. Terraform validation (`terraform validate`) and dry-run execution planning (`terraform plan`).
+
+---
+
+## 6. Live `quota-figaro-orchestrator` Control-Plane Integration (`FIGARO_MODE=http`)
+
+While `mock` mode validates the placement pipeline offline, live algorithmic placement and multi-agent verification are served by the standalone **`quota-figaro-orchestrator`** control plane (wrapping `The-D-Team-PoliMI/figaro-offline` strictly read-only under `vendor/figaro-offline`).
+
+### 6.1 Connection Flow (`FIGARO_MODE=http`)
+
+```mermaid
+sequenceDiagram
+    participant QP as QuotaPay (FigaroConnector / AgenticOrchestrator)
+    participant QFO as quota-figaro-orchestrator (127.0.0.1:5050)
+    participant ENG as Resource Analysis & Multi-Agent Review
+    participant TF as TerraformActuator (infra/main.tf)
+
+    QP->>QP: collect_live_telemetry() (Proxmox, AWS Spot, AI ledger)
+    QP->>QFO: POST http://127.0.0.1:5050/solve {telemetry, constraints}
+    QFO->>ENG: evaluate_systemfile() + M/G/1 sizing + optional DQN /action
+    ENG->>ENG: run_multi_agent_review() (Latency, Cost/FinOps, Reliability)
+    ENG-->>QFO: Validated PlacementDecisionOutput + ResourceAnalysisReport
+    QFO-->>QP: 200 OK JSON (PlacementDecision)
+    QP->>QP: FigaroPlacementAdapter.parse_output() -> PlacementPlan
+    QP->>TF: export_tfvars_json() & generate_placement_env()
+    TF->>TF: terraform validate -> plan -> apply & sync_edge_upstreams()
+```
+
+### 6.2 Environment Configuration
+
+Configure QuotaPay's `FigaroConnector` (`src/orchestrator/figaro_connector.py`) to delegate placement solving to the local `quota-figaro-orchestrator` HTTP server:
+
+```powershell
+$env:FIGARO_MODE = "http"
+$env:FIGARO_HTTP_URL = "http://127.0.0.1:5050/solve"
+```
+
+When `FIGARO_MODE=http` is set, both `FigaroConnector.solve()` and `AgenticOrchestrator.plan_from_prompt()` (`src/orchestrator/agent_orchestrator.py`) forward `ClusterTelemetrySnapshot` and `OptimizationConstraints` as JSON via `POST http://127.0.0.1:5050/solve`.
+
+### 6.3 Control-Plane Endpoints & Pipeline
+
+`quota-figaro-orchestrator` (`orchestrator/server.py`, built on Python stdlib `ThreadingHTTPServer`) exposes:
+- `GET /health` — Confirms control-plane readiness, `vendor/figaro-offline` presence, and available application systemfile profiles (defaulting to `profiles/quotapay.json`).
+- `POST /solve` — Executes the full single-application pipeline (`evaluate_systemfile` + `run_multi_agent_review`), writes audit artifacts under `outputs/latest_solve`, and returns a `PlacementDecision` JSON payload directly compatible with `FigaroPlacementAdapter.parse_output()`.
+- `POST /analyze` & `POST /analyze-all` — Runs resource sizing analysis and multi-agent verification for one profile or all benchmark profiles, writing Markdown and JSON reports under `reports/`.
+
+### 6.4 Driving `TerraformActuator`
+
+Once `FigaroPlacementAdapter.parse_output()` normalizes the `/solve` JSON response into a typed `PlacementPlan` (`src/orchestrator/schema.py`), QuotaPay's `TerraformActuator` (`src/orchestrator/actuator.py`) executes infrastructure actuation with **zero changes to `infra/main.tf` or `docker/`**:
+1. `export_tfvars_json(plan)` writes `infra/terraform.tfvars.json` matching `variable "placement_plan"`.
+2. `generate_placement_env(plan)` writes `docker/.env.placement` with scenario-specific `AI_PROXY_UPSTREAM` and `FRONTEND_UPSTREAM` targets.
+3. `validate()`, `plan()`, `apply()`, and `sync_edge_upstreams()` reconcile AWS Spot (`eu-south-1`) and Proxmox VE (`pve`) nodes to match the verified placement decision.
+
+For the full engineering audit of upstream `figaro-offline` bottlenecks and why `quota-figaro-orchestrator` wraps it externally via this lightweight HTTP boundary, see [FIGARO_OFFLINE_OPTIMIZATION_REPORT.md](file:///c:/Users/efeka/.gemini/antigravity-ide/scratch/quota/docs/FIGARO_OFFLINE_OPTIMIZATION_REPORT.md).
+
