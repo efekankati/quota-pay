@@ -1,0 +1,154 @@
+app_id: quota-pay
+env: dev
+description: "Quota Pay — Hybrid Proxmox Edge & AWS Spot Receipt OCR Platform"
+repo_url: "https://github.com/efekankati/quota-pay.git"
+git_branch: "main"
+remote_app_dir: "/opt/quota-pay"
+edge_compose: "docker/docker-compose.edge.yml"
+cloud_compose: "docker/docker-compose.cloud.yml"
+max_latency_ms: 500.0
+dotenv_file: ".env"
+
+services:
+  - name: quota-ingress
+    port: 80
+    protocol: tcp
+    expose_public: true
+    healthcheck_path: "/ingress-health"
+    placement_constraints: ["proxmox", "aws"]
+    default_tier: edge
+    cpu_cores: 1
+    memory_mb: 256
+    aliases: ["ingress", "caddy", "gateway"]
+
+  - name: quota-web-frontend
+    port: 8080
+    protocol: tcp
+    expose_public: false
+    placement_constraints: ["proxmox", "aws"]
+    default_tier: edge
+    cpu_cores: 1
+    memory_mb: 512
+    aliases: ["frontend", "web", "web-frontend"]
+
+  - name: quota-ai-proxy
+    port: 3000
+    protocol: tcp
+    expose_public: true
+    healthcheck_path: "/api/health"
+    placement_constraints: ["proxmox", "aws"]
+    default_tier: cloud
+    cpu_cores: 2
+    memory_mb: 1024
+    aliases: ["ai-proxy", "ai", "backend"]
+
+infra:
+  aws_region: "eu-south-1"
+  aws_profile: "efekankati"
+  aws_spot_max_price: 0.015
+  aws_spot_hourly_rate_usd: 0.005
+  proxmox_host: "192.168.178.125"
+  proxmox_endpoint: "https://192.168.178.125:8006/"
+  proxmox_node: "pve"
+  proxmox_insecure: true
+  proxmox_virtualization_type: "lxc"
+  proxmox_available_cores: 4
+  proxmox_available_memory_mb: 2048
+  default_edge_ip: "192.168.178.128"
+  default_cloud_ip: "15.160.125.0"
+
+env_passthrough:
+  NODE_ENV: "production"
+  NODE_OPTIONS: "--max-old-space-size=512"
+  PORT: "3000"
+  AWS_REGION: "${AWS_REGION:-eu-south-1}"
+  DOMAIN_NAME: "${DOMAIN_NAME:-:80}"
+  GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+  SUPABASE_URL: "${SUPABASE_URL:-https://nnamvsnorjbsruwhkker.supabase.co}"
+  SUPABASE_ANON_KEY: "${SUPABASE_ANON_KEY:-}"
+  SUPABASE_SERVICE_ROLE_KEY: "${SUPABASE_SERVICE_ROLE_KEY:-}"
+  AI_MAX_BUDGET_USD: "${AI_MAX_BUDGET_USD:-5.00}"
+  SPOT_HOURLY_RATE_USD: "${SPOT_HOURLY_RATE_USD:-0.005}"
+
+budget:
+  max_hourly_usd: 0.015
+  max_total_usd: 5.00
+  allow_cloud_burst: true
+  ttl_minutes: 240
+  spot_hourly_rate_usd: 0.005
+  cost_probes:
+    - name: local-ai-status
+      type: http_json
+      url: "${AI_STATUS_URL:-http://127.0.0.1:3000/api/ai/status}"
+      cost_json_path: "estimated_cost_usd"
+      timeout_sec: 2.0
+    - name: supabase-ai-token-ledger
+      type: supabase_ledger
+      url: "${SUPABASE_URL}/rest/v1/ai_token_ledger?id=eq.global&select=total_tokens,estimated_cost_usd,is_paused"
+      headers:
+        apikey: "${SUPABASE_ANON_KEY}"
+        Authorization: "Bearer ${SUPABASE_ANON_KEY}"
+        Accept: "application/json"
+      cost_json_path: "estimated_cost_usd"
+      timeout_sec: 4.0
+
+hooks:
+  dotenv_bindings:
+    - name: root-dotenv
+      path: ".env"
+      scenario_bindings:
+        all_edge:
+          EXPO_PUBLIC_AI_PROXY_URL: "http://{edge_ip}"
+        hybrid:
+          EXPO_PUBLIC_AI_PROXY_URL: "http://{cloud_ip}:3000"
+        cloud_burst:
+          EXPO_PUBLIC_AI_PROXY_URL: "http://{cloud_ip}:3000"
+
+    - name: docker-placement-env
+      path: "docker/.env.placement"
+      bindings:
+        PLACEMENT_SCENARIO: "{scenario}"
+        FRONTEND_UPSTREAM: "quota-web-frontend:8080"
+        DOMAIN_NAME: "${DOMAIN_NAME:-:80}"
+        GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+        SUPABASE_URL: "${SUPABASE_URL:-https://nnamvsnorjbsruwhkker.supabase.co}"
+        SUPABASE_ANON_KEY: "${SUPABASE_ANON_KEY:-}"
+        AI_MAX_BUDGET_USD: "${AI_MAX_BUDGET_USD:-5.00}"
+        SPOT_HOURLY_RATE_USD: "${SPOT_HOURLY_RATE_USD:-0.005}"
+        AWS_REGION: "${AWS_REGION:-eu-south-1}"
+      scenario_bindings:
+        all_edge:
+          AI_PROXY_UPSTREAM: "quota-ai-proxy:3000"
+        hybrid:
+          AI_PROXY_UPSTREAM: "{cloud_ip}:3000"
+        cloud_burst:
+          AI_PROXY_UPSTREAM: "quota-ai-proxy:3000"
+
+  webhook_registry:
+    - name: supabase-orchestrator-endpoints
+      url: "${SUPABASE_URL}/rest/v1/orchestrator_endpoints"
+      method: POST
+      required_env: ["SUPABASE_URL", "SUPABASE_ANON_KEY"]
+      headers:
+        apikey: "${SUPABASE_ANON_KEY}"
+        Authorization: "Bearer ${SUPABASE_ANON_KEY}"
+        Content-Type: "application/json"
+        Prefer: "resolution=merge-duplicates"
+      payload:
+        id: "active"
+        scenario: "{scenario}"
+        edge_url: "http://{edge_ip}"
+        cloud_url: "http://{cloud_ip}:3000"
+        updated_at: "{updated_at}"
+
+  proxmox_lxc_sync:
+    enabled: true
+    container_id: 101
+    remote_app_dir: "/opt/quota-pay"
+    env_file: "docker/.env.placement"
+    compose_file: "docker-compose.edge.yml"
+    compose_subdir: "docker"
+    edge_services: ["quota-ingress", "quota-web-frontend", "quota-ai-proxy"]
+    hybrid_services: ["quota-ingress", "quota-web-frontend"]
+    stop_services_on_hybrid: ["quota-edge-ai-proxy"]
+    stop_on_cloud_burst: true

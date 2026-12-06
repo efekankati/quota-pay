@@ -30,6 +30,7 @@ docker/.env.placement
 *.tsbuildinfo
 
 # Terraform & FinOps Runtime Logs
+.tf-agent/
 .terraform/
 **/.terraform/*
 *.tfstate
