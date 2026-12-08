@@ -574,6 +574,25 @@ export class DeepLinkService {
   }
 
   /**
+   * Returns true if the incoming URL is an OAuth redirect callback (e.g.
+   * `quota://auth/callback`, `https://quotapay.me/auth/callback`, or `http://localhost:8081/auth/callback`)
+   * so it is never misrouted as a bill-claim deep link.
+   */
+  public static isAuthCallbackUrl(url: string | null | undefined): boolean {
+    if (!url || typeof url !== 'string') return false;
+    try {
+      const normalized = url
+        .replace(/^quota:\/\/auth(\/|$)/i, 'https://quota.eu/auth$1')
+        .replace(/^quota:\/\//i, 'https://quota.eu/');
+      const parsed = new URL(normalized);
+      const cleanPath = parsed.pathname.replace(/\/+$/, '').toLowerCase();
+      return cleanPath === '/auth/callback' || cleanPath.endsWith('/auth/callback');
+    } catch {
+      return /(?:^|\/)auth\/callback(?:[?#]|$)/i.test(url);
+    }
+  }
+
+  /**
    * Parses incoming URL from web query parameters, cold boot, or deep link.
    * Accepts standard /pay/[splitId] format as well as &d= and legacy query parameters.
    */
@@ -585,7 +604,9 @@ export class DeepLinkService {
     lang?: SupportedLanguage | null;
   } {
     try {
-      if (!url) return { billId: null, claimId: null, isGuest: false, billData: null, lang: null };
+      if (!url || DeepLinkService.isAuthCallbackUrl(url)) {
+        return { billId: null, claimId: null, isGuest: false, billData: null, lang: null };
+      }
 
       // Handle custom scheme: quota://bill/123?claim=456 or quota://pay/split_123
       const cleanUrl = url

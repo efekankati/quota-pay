@@ -351,6 +351,10 @@ export const RootNavigator: React.FC = () => {
   // Universal Links & Deep Link Ingestion (runs once on mount)
   useEffect(() => {
     const handleUrl = (event: { url: string }) => {
+      if (DeepLinkService.isAuthCallbackUrl(event.url)) {
+        useAuthStore.getState().completeOAuthFromUrl(event.url).catch(() => {});
+        return;
+      }
       const { billId, claimId, isGuest, billData, lang } = DeepLinkService.parseBillUrl(event.url);
       if (lang) {
         useLanguageStore.getState().setLanguage(lang);
