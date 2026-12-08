@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { Platform } from 'react-native';
 import { BankAccount, UserProfile } from '../types/user';
 import {
   AUTH_SCHEMA_VERSION,
@@ -13,6 +14,7 @@ import {
   hasRuntimeAuthBypassMarker,
   persistentStateStorage,
 } from '../services/storage/persistentStorage';
+import { getSupabaseClient } from '../services/supabase/supabaseClient';
 import { OtaUpdateService } from '../services/updates/OtaUpdateService';
 import { ENV } from '../config/env';
 
@@ -58,7 +60,14 @@ export interface AuthStoreState extends PersistedAuthSlice {
   sendOtp: (phone: string) => Promise<boolean>;
   verifyOtp: (code: string) => Promise<boolean>;
   signInWithApple: () => Promise<boolean>;
-  signInWithGoogle: () => Promise<boolean>;
+  signInWithGoogle: () => Promise<{
+    success: boolean;
+    cancelled?: boolean;
+    pendingRedirect?: boolean;
+    error?: string;
+  }>;
+  completeOAuthFromUrl: (url: string) => Promise<{ success: boolean; error?: string }>;
+  initializeAuthListener: () => () => void;
   linkOrganizerIban: (account: BankAccount) => Promise<boolean>;
   refreshSessionSilently: () => Promise<void>;
   adaptToMergedVersion: () => void;
@@ -335,11 +344,135 @@ export const useAuthStore = create<AuthStoreState>()(
             session,
             schemaVersion: AUTH_SCHEMA_VERSION,
             isLoading: false,
+            error: null,
           });
-          return true;
+          return { success: true };
         }
-        set({ isLoading: false });
-        return false;
+        if (response.pendingRedirect) {
+          // Web browser is redirecting to Google; keep loading state cleanly
+          return { success: false, pendingRedirect: true };
+        }
+        if (response.cancelled) {
+          set({ isLoading: false, error: null });
+          return { success: false, cancelled: true };
+        }
+        const errorMsg = response.error || 'Google Sign-In failed.';
+        set({ isLoading: false, error: errorMsg });
+        return { success: false, error: errorMsg };
+      },
+
+      completeOAuthFromUrl: async (url: string) => {
+        set({ isLoading: true, error: null });
+        const response = await AuthService.completeOAuthFromUrl(url);
+        if (response.success && response.user) {
+          const session = response.session || AuthService.createSession(response.user, 'google');
+          set({
+            isAuthenticated: true,
+            user: response.user,
+            session,
+            schemaVersion: AUTH_SCHEMA_VERSION,
+            isLoading: false,
+            error: null,
+          });
+          return { success: true };
+        }
+        set({ isLoading: false, error: response.error || null });
+        return { success: false, error: response.error };
+      },
+
+      initializeAuthListener: () => {
+        const supabase = getSupabaseClient();
+        let active = true;
+
+        // On Web, handle OAuth callback return (?code=... or #access_token=... on /auth/callback)
+        if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.href) {
+          const href = window.location.href;
+          const pathname = window.location.pathname || '';
+          const hasOAuthParams =
+            pathname.includes('/auth/callback') ||
+            href.includes('code=') ||
+            href.includes('access_token=') ||
+            href.includes('error_description=');
+
+          if (hasOAuthParams) {
+            AuthService.completeOAuthFromUrl(href)
+              .then((res) => {
+                if (!active) return;
+                if (res.success && res.user) {
+                  const session =
+                    res.session || AuthService.createSession(res.user, 'google');
+                  set({
+                    isAuthenticated: true,
+                    user: res.user,
+                    session,
+                    schemaVersion: AUTH_SCHEMA_VERSION,
+                    isLoading: false,
+                    error: null,
+                  });
+                } else {
+                  set({ isLoading: false, error: res.error || null });
+                }
+                try {
+                  if (window.history?.replaceState) {
+                    window.history.replaceState({}, '', '/');
+                  }
+                } catch {}
+              })
+              .catch(() => {
+                if (active) set({ isLoading: false });
+              });
+          }
+        }
+
+        if (!supabase) {
+          return () => {
+            active = false;
+          };
+        }
+
+        const { data: authListener } = supabase.auth.onAuthStateChange(
+          async (event, sbSession) => {
+            if (!active) return;
+            if (
+              (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') &&
+              sbSession?.user
+            ) {
+              const current = get();
+              const provider =
+                (sbSession.user.app_metadata?.provider as string | undefined) || '';
+              if (!current.isAuthenticated || (provider === 'google' && current.user?.id !== sbSession.user.id)) {
+                const synced = await AuthService.syncSupabaseUserToQuotaAccount(
+                  sbSession.user,
+                  sbSession
+                );
+                if (active && synced.success && synced.user) {
+                  set({
+                    isAuthenticated: true,
+                    user: synced.user,
+                    session: synced.session || current.session,
+                    schemaVersion: AUTH_SCHEMA_VERSION,
+                    isLoading: false,
+                    error: null,
+                  });
+                }
+              }
+            } else if (event === 'SIGNED_OUT') {
+              if (active && get().session?.provider === 'google') {
+                set({
+                  isAuthenticated: false,
+                  user: null,
+                  session: null,
+                  isLoading: false,
+                });
+              }
+            }
+          }
+        );
+
+        return () => {
+          active = false;
+          authListener?.subscription?.unsubscribe();
+        };
       },
 
       linkOrganizerIban: async (account: BankAccount) => {
@@ -376,6 +509,16 @@ export const useAuthStore = create<AuthStoreState>()(
               isAuthenticated: true,
               user: backup.user,
               session: backup,
+              schemaVersion: AUTH_SCHEMA_VERSION,
+            });
+            return;
+          }
+          const sbHydrated = await AuthService.hydrateFromSupabaseSession();
+          if (sbHydrated?.success && sbHydrated.user) {
+            set({
+              isAuthenticated: true,
+              user: sbHydrated.user,
+              session: sbHydrated.session || AuthService.createSession(sbHydrated.user, 'google'),
               schemaVersion: AUTH_SCHEMA_VERSION,
             });
           }

@@ -62,6 +62,7 @@ export const getSupabaseClient = (): SupabaseClient | null => {
           persistSession: true,
           autoRefreshToken: true,
           detectSessionInUrl: Platform.OS === 'web',
+          flowType: 'pkce',
         },
       });
       globalScope[GLOBAL_SUPABASE_KEY] = clientInstance;

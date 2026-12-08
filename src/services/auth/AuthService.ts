@@ -1,3 +1,7 @@
+import { Platform } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import { makeRedirectUri } from 'expo-auth-session';
+import type { Session as SupabaseSession, User as SupabaseUser } from '@supabase/supabase-js';
 import { BankAccount, UserProfile } from '../../types/user';
 import { ENV } from '../../config/env';
 import { getSupabaseClient } from '../supabase/supabaseClient';
@@ -15,6 +19,14 @@ import {
   sha256Hex,
   verifyPassword,
 } from '../../utils/passwordCrypto';
+
+try {
+  if (typeof WebBrowser?.maybeCompleteAuthSession === 'function') {
+    WebBrowser.maybeCompleteAuthSession();
+  }
+} catch {
+  // Ignore in non-browser / Node test environments
+}
 
 export const AUTH_SCHEMA_VERSION = 3;
 export const SESSION_COOKIE_BACKUP_KEY = 'quota_session_v3_cookie';
@@ -55,6 +67,58 @@ export interface AuthResponse {
   session?: AuthSession;
   user?: UserProfile;
   error?: string;
+  cancelled?: boolean;
+  pendingRedirect?: boolean;
+}
+
+export interface OAuthCallbackParams {
+  code: string | null;
+  accessToken: string | null;
+  refreshToken: string | null;
+  error: string | null;
+  errorDescription: string | null;
+}
+
+/**
+ * Parses PKCE (`?code=...`), implicit (`#access_token=...&refresh_token=...`),
+ * and error parameters from an OAuth redirect URL.
+ */
+export function parseOAuthCallbackParams(url: string): OAuthCallbackParams {
+  const empty: OAuthCallbackParams = {
+    code: null,
+    accessToken: null,
+    refreshToken: null,
+    error: null,
+    errorDescription: null,
+  };
+  if (!url || typeof url !== 'string') return empty;
+
+  try {
+    const queryIdx = url.indexOf('?');
+    const hashIdx = url.indexOf('#');
+
+    const queryPart =
+      queryIdx !== -1
+        ? url.slice(queryIdx + 1, hashIdx !== -1 && hashIdx > queryIdx ? hashIdx : undefined)
+        : '';
+    const hashPart = hashIdx !== -1 ? url.slice(hashIdx + 1) : '';
+
+    const queryParams = new URLSearchParams(queryPart);
+    const hashParams = new URLSearchParams(hashPart);
+
+    const getParam = (key: string): string | null =>
+      queryParams.get(key) || hashParams.get(key) || null;
+
+    return {
+      code: getParam('code'),
+      accessToken: getParam('access_token'),
+      refreshToken: getParam('refresh_token'),
+      error: getParam('error'),
+      errorDescription: getParam('error_description'),
+    };
+  } catch {
+    return empty;
+  }
 }
 
 export interface SignUpParams {
@@ -671,34 +735,244 @@ export class AuthService {
   }
 
   /**
-   * Google Sign In
+   * Returns a deterministic OAuth callback URI for Web (`https://quotapay.me/auth/callback`
+   * or `http://localhost:8081/auth/callback`) and Native (`quota://auth/callback`),
+   * never falling back to `exp://` in standalone APK builds.
    */
-  public static async signInWithGoogle(): Promise<AuthResponse> {
-    const vaultId = 'oauth:google:user@gmail.com';
+  public static getGoogleOAuthRedirectUri(): string {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.location?.origin) {
+        return `${window.location.origin.replace(/\/+$/, '')}/auth/callback`;
+      }
+      return 'https://quotapay.me/auth/callback';
+    }
+
+    const scheme = ENV.STRIPE_URL_SCHEME || 'quota';
+    try {
+      const uri = makeRedirectUri({
+        scheme,
+        path: 'auth/callback',
+      });
+      if (uri && !uri.startsWith('exp://') && uri.startsWith(`${scheme}://`)) {
+        return uri;
+      }
+    } catch {
+      // Fallback below
+    }
+    return `${scheme}://auth/callback`;
+  }
+
+  /**
+   * Hydrates/upserts a Supabase-authenticated Google user into `quota_accounts`
+   * and our persistent 365-day sliding session store.
+   */
+  public static async syncSupabaseUserToQuotaAccount(
+    supabaseUser: SupabaseUser,
+    supabaseSession?: Pick<SupabaseSession, 'access_token' | 'refresh_token'> | null
+  ): Promise<AuthResponse> {
+    const meta = (supabaseUser.user_metadata || {}) as Record<string, any>;
+    const normalizedEmail = (supabaseUser.email || meta.email || '').trim().toLowerCase();
+    const vaultId = normalizedEmail || `oauth:google:${supabaseUser.id}`;
+
     const existingRec = await this.fetchEncryptedAccountFromDatabase(vaultId);
     const existingProfile = existingRec
       ? this.decryptRecordProfile(vaultId, existingRec)
       : null;
 
+    const derivedName =
+      meta.full_name ||
+      meta.name ||
+      existingProfile?.fullName ||
+      (normalizedEmail ? normalizedEmail.split('@')[0] : 'Google User');
+
+    const avatarUrl =
+      typeof meta.avatar_url === 'string' && meta.avatar_url.trim().length > 0
+        ? meta.avatar_url.trim()
+        : typeof meta.picture === 'string' && meta.picture.trim().length > 0
+          ? meta.picture.trim()
+          : existingProfile?.avatarUrl;
+
     const googleUser = adaptUserProfileToCurrentSchema(
       {
         ...(existingProfile || {}),
-        id: existingProfile?.id || 'user_google_id',
-        fullName: existingProfile?.fullName || 'Google Dining User',
-        email: existingProfile?.email || 'user@gmail.com',
-        kycStatus: 'verified',
+        id: supabaseUser.id || existingProfile?.id || `user_google_${Date.now()}`,
+        fullName: derivedName,
+        email: normalizedEmail || existingProfile?.email,
+        phoneNumber: supabaseUser.phone || meta.phone || existingProfile?.phoneNumber || '',
+        avatarUrl,
+        kycStatus: existingProfile?.kycStatus || 'verified',
         isOrganizerEligible: true,
+        createdAt: supabaseUser.created_at || existingProfile?.createdAt || new Date().toISOString(),
       },
       existingProfile || undefined
     );
 
-    const oauthTokenHash = existingRec?.passwordHash || hashPassword(vaultId);
+    const oauthTokenHash =
+      existingRec?.passwordHash || hashPassword(`oauth:google:${supabaseUser.id}:${vaultId}`);
     const rec = this.buildEncryptedRecord(vaultId, googleUser, oauthTokenHash, 'google');
     await this.saveEncryptedAccountToDatabase(rec);
 
-    const session = this.createSession(googleUser, 'google');
+    const session = this.createSession(
+      googleUser,
+      'google',
+      supabaseSession?.access_token,
+      supabaseSession?.refresh_token
+    );
     this.persistSessionCookieBackup(session);
     return { success: true, session, user: googleUser };
+  }
+
+  /**
+   * Completes a Supabase OAuth flow from a callback URL containing either
+   * `?code=...` (PKCE) or `#access_token=...&refresh_token=...` (implicit).
+   */
+  public static async completeOAuthFromUrl(url: string): Promise<AuthResponse> {
+    const params = parseOAuthCallbackParams(url);
+
+    if (params.error || params.errorDescription) {
+      const rawMsg = params.errorDescription || params.error || 'OAuth authentication failed';
+      try {
+        return { success: false, error: decodeURIComponent(rawMsg.replace(/\+/g, ' ')) };
+      } catch {
+        return { success: false, error: rawMsg };
+      }
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return { success: false, error: 'Supabase is not configured.' };
+    }
+
+    if (params.code) {
+      const { data, error } = await supabase.auth.exchangeCodeForSession(params.code);
+      if (error || !data?.user) {
+        return {
+          success: false,
+          error: error?.message || 'Failed to complete Google sign-in.',
+        };
+      }
+      return this.syncSupabaseUserToQuotaAccount(data.user, data.session);
+    }
+
+    if (params.accessToken && params.refreshToken) {
+      const { data, error } = await supabase.auth.setSession({
+        access_token: params.accessToken,
+        refresh_token: params.refreshToken,
+      });
+      if (error || !data?.user) {
+        return {
+          success: false,
+          error: error?.message || 'Failed to establish Google session.',
+        };
+      }
+      return this.syncSupabaseUserToQuotaAccount(data.user, data.session);
+    }
+
+    // Fallback: check if Supabase already hydrated the session (e.g. detectSessionInUrl on web)
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session?.user) {
+        return this.syncSupabaseUserToQuotaAccount(data.session.user, data.session);
+      }
+    } catch {}
+
+    return { success: false, error: 'No OAuth credentials were returned by Google.' };
+  }
+
+  /**
+   * Hydrates local Quota session from an active Supabase OAuth session (used on web OAuth return).
+   */
+  public static async hydrateFromSupabaseSession(): Promise<AuthResponse | null> {
+    const supabase = getSupabaseClient();
+    if (!supabase) return null;
+
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error || !data?.session?.user) {
+        return null;
+      }
+      return await this.syncSupabaseUserToQuotaAccount(data.session.user, data.session);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Google Sign In via Supabase OAuth (`signInWithOAuth`).
+   * - Web: redirects browser to Google OAuth and hydrates session on callback return.
+   * - Native (Android APK / iOS): opens `WebBrowser.openAuthSessionAsync` with `quota://auth/callback`.
+   */
+  public static async signInWithGoogle(): Promise<AuthResponse> {
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return {
+        success: false,
+        error: 'Google Sign-In is unavailable in offline mode.',
+      };
+    }
+
+    const redirectTo = this.getGoogleOAuthRedirectUri();
+
+    try {
+      if (Platform.OS === 'web') {
+        const { data, error } = await supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo,
+            queryParams: {
+              access_type: 'offline',
+              prompt: 'select_account',
+            },
+          },
+        });
+
+        if (error) {
+          return { success: false, error: error.message };
+        }
+
+        if (data?.url && typeof window !== 'undefined' && window.location) {
+          // Supabase normally redirects automatically on web; ensure navigation if needed
+          window.location.assign(data.url);
+        }
+
+        return { success: false, pendingRedirect: true };
+      }
+
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo,
+          skipBrowserRedirect: true,
+          queryParams: {
+            prompt: 'select_account',
+          },
+        },
+      });
+
+      if (error || !data?.url) {
+        return {
+          success: false,
+          error: error?.message || 'Unable to initialize Google Sign-In.',
+        };
+      }
+
+      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+
+      if (result.type === 'cancel' || result.type === 'dismiss') {
+        return { success: false, cancelled: true };
+      }
+
+      if (result.type === 'success' && result.url) {
+        return await this.completeOAuthFromUrl(result.url);
+      }
+
+      return { success: false, error: 'Google Sign-In did not complete.' };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Google Sign-In failed.',
+      };
+    }
   }
 
   /**

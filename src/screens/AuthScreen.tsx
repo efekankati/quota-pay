@@ -10,6 +10,7 @@ import {
   Platform,
   Modal,
   Image,
+  ActivityIndicator,
 } from 'react-native';
 import {
   Mail,
@@ -78,6 +79,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   // Error feedback state
   const [formError, setFormError] = useState<string | null>(null);
+  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
 
   const handleTabChange = (newMode: 'signin' | 'signup') => {
     lightImpact();
@@ -149,11 +151,33 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   const handleGoogleLogin = async () => {
+    if (isLoading || isGoogleSubmitting) return;
+    setFormError(null);
+
+    if (mode === 'signup' && !acceptedTerms) {
+      setFormError(
+        t(
+          'termsRequiredError',
+          'Please accept the Terms & Conditions and Privacy Policy to create an account.'
+        )
+      );
+      return;
+    }
+
     lightImpact();
-    const ok = await signInWithGoogle();
-    if (ok) {
-      successNotification();
-      onSuccess();
+    setIsGoogleSubmitting(true);
+    try {
+      const res = await signInWithGoogle();
+      if (res.success) {
+        successNotification();
+        onSuccess();
+      } else if (!res.cancelled && !res.pendingRedirect && res.error) {
+        setFormError(
+          res.error || t('googleSignInError', 'Unable to sign in with Google. Please try again.')
+        );
+      }
+    } finally {
+      setIsGoogleSubmitting(false);
     }
   };
 
@@ -570,14 +594,31 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           <TouchableOpacity
             testID="auth-google-btn"
+            accessible={true}
+            focusable={true}
+            accessibilityRole="button"
+            accessibilityLabel={t('continueGoogle')}
+            accessibilityState={{
+              disabled: isLoading || isGoogleSubmitting,
+              busy: isGoogleSubmitting,
+            }}
             activeOpacity={0.85}
+            disabled={isLoading || isGoogleSubmitting}
             onPress={handleGoogleLogin}
             style={[
               styles.socialBtn,
-              { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.border,
+                opacity: isLoading || isGoogleSubmitting ? 0.65 : 1,
+              },
             ]}
           >
-            <GoogleBrandIcon size={20} />
+            {isGoogleSubmitting ? (
+              <ActivityIndicator size="small" color={colors.textPrimary} />
+            ) : (
+              <GoogleBrandIcon size={20} />
+            )}
             <Text style={[styles.socialGoogleText, { color: colors.textPrimary }]}>
               {t('continueGoogle')}
             </Text>

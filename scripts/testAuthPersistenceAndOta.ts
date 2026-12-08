@@ -11,6 +11,7 @@ NodeModule._load = function (request: string, parent: unknown, isMain: boolean) 
   if (request === 'react-native') {
     return {
       Platform: { OS: 'android' },
+      NativeModules: {},
       AppState: {
         currentState: 'active',
         addEventListener: () => ({ remove: () => {} }),
@@ -20,6 +21,24 @@ NodeModule._load = function (request: string, parent: unknown, isMain: boolean) 
   if (request === 'expo-modules-core') {
     return {
       requireOptionalNativeModule: () => null,
+    };
+  }
+  if (request === 'expo-web-browser') {
+    return {
+      maybeCompleteAuthSession: () => ({ type: 'dismiss' }),
+      openAuthSessionAsync: async () => ({ type: 'cancel' }),
+    };
+  }
+  if (request === 'expo-auth-session') {
+    return {
+      makeRedirectUri: ({ scheme, path: p }: { scheme?: string; path?: string }) =>
+        `${scheme || 'quota'}://${p || 'auth/callback'}`,
+    };
+  }
+  if (request === 'expo-constants') {
+    return {
+      default: { expoConfig: {} },
+      expoConfig: {},
     };
   }
   return originalLoad.call(this, request, parent, isMain);
@@ -240,7 +259,102 @@ async function runSuite(): Promise<void> {
     );
     console.log('  ✅ PASSED!\n');
 
-    console.log('🎉 ALL 7 ENCRYPTED CREDENTIALS, SESSION & BYPASS TESTS PASSED!');
+    // [TEST 8] Google OAuth Callback Parsing, User Hydration & Persistence + DeepLinkService Guard
+    console.log('[TEST 8] Google OAuth callback parsing, hydration, persistence & DeepLink guard...');
+    const { parseOAuthCallbackParams, AuthService } = authServiceMod;
+    const { DeepLinkService } = await import('../src/services/deepLink/DeepLinkService');
+
+    // 8a. PKCE (?code=...)
+    const pkceParsed = parseOAuthCallbackParams(
+      'quota://auth/callback?code=pkce_code_12345&state=xyz'
+    );
+    assertCondition(
+      pkceParsed.code === 'pkce_code_12345' && pkceParsed.accessToken === null && pkceParsed.error === null,
+      'PKCE callback URL must extract ?code='
+    );
+
+    // 8b. Implicit (#access_token=...&refresh_token=...)
+    const implicitParsed = parseOAuthCallbackParams(
+      'https://quotapay.me/auth/callback#access_token=at_999&refresh_token=rt_888&token_type=bearer'
+    );
+    assertCondition(
+      implicitParsed.accessToken === 'at_999' &&
+        implicitParsed.refreshToken === 'rt_888' &&
+        implicitParsed.code === null,
+      'Implicit callback URL must extract #access_token and #refresh_token'
+    );
+
+    // 8c. OAuth error / cancel params
+    const errParsed = parseOAuthCallbackParams(
+      'quota://auth/callback?error=access_denied&error_description=User+cancelled+login'
+    );
+    assertCondition(
+      errParsed.error === 'access_denied' && errParsed.errorDescription === 'User cancelled login',
+      'Error callback URL must extract error and error_description'
+    );
+
+    // 8d. Redirect URI determinism (never exp://)
+    const nativeRedirect = AuthService.getGoogleOAuthRedirectUri();
+    assertCondition(
+      nativeRedirect === 'quota://auth/callback' && !nativeRedirect.startsWith('exp://'),
+      `Native redirect URI must be quota://auth/callback, got ${nativeRedirect}`
+    );
+
+    // 8e. DeepLinkService ignores auth/callback without breaking bill-claim links
+    assertCondition(
+      DeepLinkService.isAuthCallbackUrl('quota://auth/callback?code=abc') &&
+        DeepLinkService.isAuthCallbackUrl('https://quotapay.me/auth/callback#access_token=xyz'),
+      'DeepLinkService must recognize auth/callback URLs'
+    );
+    const ignoredAuthLink = DeepLinkService.parseBillUrl('quota://auth/callback?code=abc&bill=123');
+    assertCondition(
+      ignoredAuthLink.billId === null && ignoredAuthLink.claimId === null && !ignoredAuthLink.isGuest,
+      'auth/callback URLs must never be misrouted as bill-claim deep links'
+    );
+    const validBillLink = DeepLinkService.parseBillUrl('https://quotapay.me/?bill=bill_99&claim=part_2');
+    assertCondition(
+      validBillLink.billId === 'bill_99' && validBillLink.claimId === 'part_2' && validBillLink.isGuest,
+      'Valid bill-claim deep links must continue to parse normally'
+    );
+
+    // 8f. Google user hydration into useAuthStore + persistence across reload
+    const hydratedGoogle = await AuthService.syncSupabaseUserToQuotaAccount(
+      {
+        id: 'google_uid_42',
+        email: 'Efekan.Google@gmail.com',
+        created_at: '2026-12-08T00:00:00.000Z',
+        user_metadata: {
+          full_name: 'Efekan Google',
+          avatar_url: 'https://lh3.googleusercontent.com/a/avatar.png',
+        },
+      } as any,
+      { access_token: 'sb_at_google', refresh_token: 'sb_rt_google' }
+    );
+    assertCondition(
+      hydratedGoogle.success &&
+        hydratedGoogle.user?.email === 'efekan.google@gmail.com' &&
+        hydratedGoogle.user?.fullName === 'Efekan Google' &&
+        hydratedGoogle.session?.provider === 'google',
+      'Google user must hydrate into Quota account & session'
+    );
+    useAuthStore.setState({
+      isAuthenticated: true,
+      user: hydratedGoogle.user!,
+      session: hydratedGoogle.session!,
+      schemaVersion: 3,
+    });
+    storageMod.clearMemoryStorageCacheForTests();
+    await (useAuthStore as any).persist.rehydrate();
+    assertCondition(
+      useAuthStore.getState().isAuthenticated === true &&
+        useAuthStore.getState().user?.email === 'efekan.google@gmail.com' &&
+        useAuthStore.getState().session?.provider === 'google',
+      'Google-authenticated user must persist across app reloads'
+    );
+    useAuthStore.getState().logout();
+    console.log('  ✅ PASSED!\n');
+
+    console.log('🎉 ALL 8 ENCRYPTED CREDENTIALS, GOOGLE OAUTH, SESSION & BYPASS TESTS PASSED!');
   } finally {
     try {
       fs.rmSync(tempDir, { recursive: true, force: true });

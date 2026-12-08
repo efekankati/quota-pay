@@ -43,6 +43,7 @@ export default function App() {
 
   useEffect(() => {
     const cleanupOta = OtaUpdateService.initialize();
+    const cleanupAuth = useAuthStore.getState().initializeAuthListener();
     useAuthStore.getState().refreshSessionSilently().catch(() => {});
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
@@ -53,6 +54,7 @@ export default function App() {
 
     return () => {
       cleanupOta();
+      cleanupAuth();
       appStateSub.remove();
       revealAnimRef.current?.stop();
       contentScale.stopAnimation();
