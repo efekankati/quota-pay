@@ -43,6 +43,19 @@ const getLegalContent = (
         lastUpdated: 'Last updated: [TODO: EFFECTIVE_DATE]',
         sections: [
           {
+            heading: 'Google User Data & OAuth Disclosure',
+            paragraphs: [
+              'When you choose to sign in with Google on Quota Pay, our application accesses and processes Google user data strictly as described below:',
+            ],
+            bullets: [
+              'Data Accessed: Quota Pay requests only basic non-sensitive Google OAuth scopes: your Google account email, profile (display name and profile picture), and openid identifier.',
+              'How Data Is Used: Strictly for user authentication, account creation, and displaying your name and avatar inside shared bill-splitting sessions.',
+              'Data Storage & Sharing: Stored securely in Supabase; never sold or shared with third-party advertisers; receipt images are processed solely for OCR line-item extraction and not used for unrelated purposes.',
+              'Data Retention & Deletion: Retained while your account is active; you may request account and data deletion at any time via in-app Profile settings or by emailing support@quotapay.me.',
+              'Google API Services User Data Policy: Quota Pay’s use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.',
+            ],
+          },
+          {
             heading: '1. Data Controller & Contact Information',
             paragraphs: [
               'The Data Controller responsible for personal data processed through Quota Pay (quotapay.me and companion mobile apps) is [TODO: LEGAL_ENTITY_NAME] ([TODO: LEGAL_FORM_E_G_SRL]), with registered office at [TODO: REGISTERED_ADDRESS], VAT / Tax ID: [TODO: VAT_OR_TAX_ID].',

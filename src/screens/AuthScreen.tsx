@@ -222,14 +222,58 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             source={require('../../assets/quota-logo.png')}
             style={styles.logoImage}
             resizeMode="contain"
-            accessibilityLabel="Quota"
+            accessibilityLabel="Quota Pay"
           />
           <Text style={[styles.heroHeading, { color: colors.textPrimary }]}>
-            {t('authTitle')}
+            {Platform.OS === 'web' ? 'Quota Pay' : t('authTitle')}
           </Text>
           <Text style={[styles.heroSubheading, { color: colors.textSecondary }]}>
             {t('authSubtitle')}
           </Text>
+          {Platform.OS === 'web' && !canGoBack && (
+            <View
+              style={[
+                styles.webLandingCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.webLandingTitle, { color: colors.textPrimary }]}>
+                Smart Receipt Splitting for Groups &amp; Tables
+              </Text>
+              <Text style={[styles.webLandingDesc, { color: colors.textSecondary }]}>
+                Scan any receipt with AI OCR, split dishes item-by-item with automatic Italian
+                coperto &amp; tax handling, and share a real-time table link so everyone settles
+                their exact share.
+              </Text>
+              <TouchableOpacity
+                testID="web-landing-google-cta"
+                accessible={true}
+                focusable={true}
+                accessibilityRole="button"
+                accessibilityLabel="Sign in / Continue with Google"
+                disabled={isLoading || isGoogleSubmitting}
+                onPress={handleGoogleLogin}
+                style={[
+                  styles.socialBtn,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.accent,
+                    marginTop: SPACING.sm,
+                    opacity: isLoading || isGoogleSubmitting ? 0.65 : 1,
+                  },
+                ]}
+              >
+                {isGoogleSubmitting ? (
+                  <ActivityIndicator size="small" color={colors.textPrimary} />
+                ) : (
+                  <GoogleBrandIcon size={20} />
+                )}
+                <Text style={[styles.socialGoogleText, { color: colors.textPrimary }]}>
+                  Sign in / Continue with Google
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
           <View
             style={[
               styles.sessionCookiePill,
@@ -765,6 +809,24 @@ const styles = StyleSheet.create({
   },
   heroSubheading: {
     fontSize: 14,
+    textAlign: 'center',
+  },
+  webLandingCard: {
+    width: '100%',
+    marginTop: SPACING.md,
+    padding: SPACING.md,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    gap: 8,
+  },
+  webLandingTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  webLandingDesc: {
+    fontSize: 13,
+    lineHeight: 19,
     textAlign: 'center',
   },
   sessionCookiePill: {
