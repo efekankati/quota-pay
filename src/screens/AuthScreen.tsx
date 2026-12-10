@@ -218,7 +218,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         {/* Brand Hero */}
         <View style={styles.heroBox}>
           <Image
-            source={require('../../assets/quota-logo.png')}
+            source={require('../../assets/quota-mark.png')}
             style={styles.logoImage}
             resizeMode="contain"
             accessibilityLabel="Quota Pay"
@@ -738,8 +738,8 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xl,
   },
   logoImage: {
-    width: 60,
-    height: 60,
+    width: 56,
+    height: 56,
     marginBottom: SPACING.sm,
   },
   heroHeading: {

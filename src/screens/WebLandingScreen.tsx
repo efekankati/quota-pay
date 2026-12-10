@@ -118,7 +118,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
           <View style={styles.topBarInner}>
             <View style={styles.brandRow}>
               <Image
-                source={require('../../assets/quota-logo.png')}
+                source={require('../../assets/quota-mark.png')}
                 style={styles.brandLogo}
                 resizeMode="contain"
                 accessibilityLabel="Quota Pay"
@@ -561,8 +561,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   brandLogo: {
-    width: 30,
-    height: 30,
+    width: 34,
+    height: 34,
   },
   brandName: {
     fontSize: 17,
