@@ -122,8 +122,7 @@ export const LegalFooter: React.FC<LegalFooterProps> = ({ onOpenLegal, compact =
       </View>
 
       <Text style={[styles.metaText, { color: colors.textTertiary }]}>
-        © {new Date().getFullYear()} Quota Pay · [TODO: LEGAL_ENTITY_NAME] · P.IVA [TODO: VAT_OR_TAX_ID] ·{' '}
-        [TODO: REGISTERED_ADDRESS] · [TODO: SUPPORT_EMAIL]
+        © {new Date().getFullYear()} Quota Pay · support@quotapay.me
       </Text>
     </View>
   );
