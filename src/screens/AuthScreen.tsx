@@ -19,7 +19,6 @@ import {
   Phone,
   Eye,
   EyeOff,
-  ShieldCheck,
   X,
   CheckCircle2,
   Info,
@@ -230,20 +229,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <Text style={[styles.heroSubheading, { color: colors.textSecondary }]}>
             {t('authSubtitle')}
           </Text>
-          <View
-            style={[
-              styles.sessionCookiePill,
-              { backgroundColor: colors.accentLight, borderColor: colors.accent },
-            ]}
-          >
-            <ShieldCheck size={14} color={colors.accent} />
-            <Text style={[styles.sessionCookiePillText, { color: colors.accent }]}>
-              {t(
-                'persistentSessionNotice',
-                'Stay signed in automatically across launches & updates'
-              )}
-            </Text>
-          </View>
         </View>
 
         {/* Segmented Mode Switcher */}
@@ -766,20 +751,6 @@ const styles = StyleSheet.create({
   heroSubheading: {
     fontSize: 14,
     textAlign: 'center',
-  },
-  sessionCookiePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: SPACING.md,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
-  },
-  sessionCookiePillText: {
-    fontSize: 11,
-    fontWeight: '700',
   },
   tabContainer: {
     flexDirection: 'row',

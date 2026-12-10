@@ -13,6 +13,7 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
+import { NotificationBell } from '../components/common/NotificationBell';
 import { TableCard } from '../components/home/TableCard';
 import { ReceiptContextMenuModal } from '../components/home/ReceiptContextMenuModal';
 import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
@@ -25,6 +26,8 @@ interface QuotasScreenProps {
   onOpenItemizer?: (billId: string) => void;
   onOpenManualBuilder?: (billId: string) => void;
   onOpenVerification?: (billId: string) => void;
+  onOpenSettings?: () => void;
+  onOpenIbanSetup?: () => void;
 }
 
 export const QuotasScreen: React.FC<QuotasScreenProps> = ({
@@ -33,6 +36,8 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   onOpenItemizer,
   onOpenManualBuilder,
   onOpenVerification,
+  onOpenSettings,
+  onOpenIbanSetup,
 }) => {
   const { colors } = useThemeStore();
   const { bills, setActiveBill, deleteBill, getBillShareBreakdown } = useBillStore();
@@ -148,6 +153,16 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       <Header
         title={t('allQuotasTitle')}
         subtitle={t('allQuotasSubtitle', { count: validBills.length })}
+        rightAction={
+          <NotificationBell
+            onNavigateToIban={onOpenIbanSetup || onOpenSettings}
+            onNavigateToProfile={onOpenSettings}
+            onNavigateToBill={(id) => {
+              setActiveBill(id);
+              onOpenBillDetails(id);
+            }}
+          />
+        }
       />
 
       <FlatList

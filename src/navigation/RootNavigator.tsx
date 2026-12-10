@@ -187,6 +187,7 @@ export const RootNavigator: React.FC = () => {
   const [activeParticipantId, setActiveParticipantId] = useState<string>(
     initialUrlInfo?.claimId || savedGuestTabSession.participantId || 'user_me'
   );
+  const [openIbanTrigger, setOpenIbanTrigger] = useState(0);
 
   // Fetch deep-linked living bill from Supabase cloud on mount & subscribe with strict cleanup
   useEffect(() => {
@@ -262,6 +263,11 @@ export const RootNavigator: React.FC = () => {
       return screen;
     });
   }, []);
+
+  const openIbanSetup = useCallback(() => {
+    setOpenIbanTrigger((n) => n + 1);
+    navigateTo('profile');
+  }, [navigateTo]);
 
   const openLegalPage = useCallback(
     (page: LegalPageTarget) => {
@@ -491,6 +497,7 @@ export const RootNavigator: React.FC = () => {
             onOpenSettings={() => navigateTo('profile')}
             onOpenQuotas={() => navigateTo('quotas')}
             onOpenLegal={openLegalPage}
+            onOpenIbanSetup={openIbanSetup}
           />
         )}
 
@@ -513,6 +520,8 @@ export const RootNavigator: React.FC = () => {
               setActiveBillId(id);
               navigateTo('verification');
             }}
+            onOpenSettings={() => navigateTo('profile')}
+            onOpenIbanSetup={openIbanSetup}
           />
         )}
 
@@ -521,6 +530,11 @@ export const RootNavigator: React.FC = () => {
             onBack={goToHome}
             onOpenAuth={() => navigateTo('auth')}
             onOpenLegal={openLegalPage}
+            onOpenBillDetails={(id) => {
+              setActiveBillId(id);
+              navigateTo('summary');
+            }}
+            openIbanTrigger={openIbanTrigger}
           />
         )}
 
