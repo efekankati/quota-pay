@@ -51,8 +51,8 @@ const getLegalContent = (
               'Data Accessed: Quota Pay requests only basic non-sensitive Google OAuth scopes: your Google account email, profile (display name and profile picture), and openid identifier.',
               'How Data Is Used: Strictly for user authentication, account creation, and displaying your name and avatar inside shared bill-splitting sessions.',
               'Data Storage & Sharing: Stored securely in Supabase; never sold or shared with third-party advertisers; receipt images are processed solely for OCR line-item extraction and not used for unrelated purposes.',
-              'Data Retention & Deletion: Retained while your account is active; you may request account and data deletion at any time via in-app Profile settings or by emailing support@quotapay.me.',
-              'Google API Services User Data Policy: Quota Pay’s use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.',
+              'Data Retention & Deletion: Retained while your account is active and deleted within 30 days of a verified deletion request; you may request account and data deletion at any time via in-app Profile settings or by emailing support@quotapay.me.',
+              'Google API Services User Data Policy & AI NCII Compliance: Quota Pay’s use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements. Quota Pay is strictly a restaurant receipt bill-splitting tool. It does not generate, alter, or process images of people, and it does not use Google APIs for AI-generated Non-Consensual Intimate Imagery (AI NCII) or AI/ML model training.',
             ],
           },
           {

@@ -474,7 +474,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                   <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>
                     Optional Google Sign-In:
                   </Text>{' '}
-                  used strictly for account authentication and syncing saved sessions—never sold or shared with advertisers.
+                  used strictly for account authentication and syncing saved sessions—never sold or shared with advertisers. Quota Pay is strictly a restaurant receipt bill-splitting tool. It does not generate, alter, or process images of people, and it does not use Google APIs for AI-generated Non-Consensual Intimate Imagery (AI NCII) or AI/ML model training.
                 </Text>
               </View>
 
