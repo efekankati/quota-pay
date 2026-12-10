@@ -82,18 +82,13 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
     });
   };
 
-  const webLinkProps = (href: string, target: LegalPageTarget) =>
-    Platform.OS === 'web'
-      ? ({
-          href,
-          hrefAttrs: {
-            onClick: (e: any) => {
-              e?.preventDefault?.();
-              onOpenLegal(target);
-            },
-          },
-        } as any)
-      : {};
+  const webLinkProps = (href: string) =>
+    Platform.OS === 'web' ? ({ href } as any) : {};
+
+  const handleLegalPress = (e: any, target: LegalPageTarget) => {
+    e?.preventDefault?.();
+    onOpenLegal(target);
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -147,8 +142,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 
               <TouchableOpacity
                 accessibilityRole="link"
-                {...webLinkProps('https://quotapay.me/privacy/', 'privacy')}
-                onPress={() => onOpenLegal('privacy')}
+                {...webLinkProps('/privacy')}
+                onPress={(e) => handleLegalPress(e, 'privacy')}
                 style={styles.navLink}
               >
                 <Text style={[styles.navLinkText, { color: colors.textSecondary }]}>
@@ -158,8 +153,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 
               <TouchableOpacity
                 accessibilityRole="link"
-                {...webLinkProps('https://quotapay.me/terms/', 'terms')}
-                onPress={() => onOpenLegal('terms')}
+                {...webLinkProps('/terms')}
+                onPress={(e) => handleLegalPress(e, 'terms')}
                 style={styles.navLink}
               >
                 <Text style={[styles.navLinkText, { color: colors.textSecondary }]}>
@@ -485,8 +480,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 
               <TouchableOpacity
                 accessibilityRole="link"
-                {...webLinkProps('https://quotapay.me/privacy/', 'privacy')}
-                onPress={() => onOpenLegal('privacy')}
+                {...webLinkProps('/privacy')}
+                onPress={(e) => handleLegalPress(e, 'privacy')}
                 style={styles.trustLinkBtn}
               >
                 <Text style={[styles.trustLinkText, { color: colors.accent }]}>
@@ -505,8 +500,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
               <View style={styles.footerLinksRow}>
                 <TouchableOpacity
                   accessibilityRole="link"
-                  {...webLinkProps('https://quotapay.me/privacy/', 'privacy')}
-                  onPress={() => onOpenLegal('privacy')}
+                  {...webLinkProps('/privacy')}
+                  onPress={(e) => handleLegalPress(e, 'privacy')}
                   style={styles.footerLinkBtn}
                 >
                   <Text style={[styles.footerLinkText, { color: colors.textSecondary }]}>
@@ -516,8 +511,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 
                 <TouchableOpacity
                   accessibilityRole="link"
-                  {...webLinkProps('https://quotapay.me/terms/', 'terms')}
-                  onPress={() => onOpenLegal('terms')}
+                  {...webLinkProps('/terms')}
+                  onPress={(e) => handleLegalPress(e, 'terms')}
                   style={styles.footerLinkBtn}
                 >
                   <Text style={[styles.footerLinkText, { color: colors.textSecondary }]}>

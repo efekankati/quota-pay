@@ -40,7 +40,7 @@ const getLegalContent = (
       return {
         title: 'Privacy Policy (GDPR / Italian Privacy Code)',
         subtitle: 'How Quota Pay collects, processes, shares, and retains your personal data.',
-        lastUpdated: 'Last updated: [TODO: EFFECTIVE_DATE]',
+        lastUpdated: 'Last updated: December 8, 2026',
         sections: [
           {
             heading: 'Google User Data & OAuth Disclosure',
@@ -58,8 +58,8 @@ const getLegalContent = (
           {
             heading: '1. Data Controller & Contact Information',
             paragraphs: [
-              'The Data Controller responsible for personal data processed through Quota Pay (quotapay.me and companion mobile apps) is [TODO: LEGAL_ENTITY_NAME] ([TODO: LEGAL_FORM_E_G_SRL]), with registered office at [TODO: REGISTERED_ADDRESS], VAT / Tax ID: [TODO: VAT_OR_TAX_ID].',
-              'Contact email: [TODO: SUPPORT_EMAIL] · Certified Email (PEC): [TODO: PEC_EMAIL] · Data Protection Officer (if appointed): [TODO: DPO_EMAIL].',
+              'The Data Controller responsible for personal data processed through Quota Pay (https://quotapay.me and companion mobile apps) is Quota Pay.',
+              'Contact email: support@quotapay.me.',
             ],
           },
           {
@@ -68,7 +68,7 @@ const getLegalContent = (
               'Based on the technical behavior of Quota Pay, we process only the categories of data entered or triggered by your use of the service:',
             ],
             bullets: [
-              'Account & Profile Data: Full name, email address, password credentials (managed via Supabase Auth), optional phone number, and optional user-selected avatar.',
+              'Account & Profile Data: Full name, email address, authentication credentials (managed via Supabase Auth and optional Google OAuth), optional phone number, and optional user-selected or Google profile avatar.',
               'Payout & Payment Metadata: Optional organizer IBAN and Satispay tag entered in your profile or bill setup so participants know where to settle shares; payment method selected, split amount, and participant payment status.',
               'Receipt & Bill Data: Receipt/invoice images uploaded by you for OCR extraction, plus extracted merchant name, currency, dates, tax/line items, and participant names added to a split.',
               'Technical, Session & Preference Data: Authentication session tokens (quota_auth_v3_storage, quota_session_v3_cookie, sb-*-auth-token), encrypted local account cache (quota_accounts_vault_v3), active bill state (quota_bills_storage, quota_guest_session_<billId>), OTA update metadata (quota_ota_runtime_meta_v1), and browser language/theme settings.',
@@ -81,7 +81,7 @@ const getLegalContent = (
             ],
             bullets: [
               'Performance of a Contract (Art. 6(1)(b)): Creating your account, parsing uploaded receipts, generating split links, synchronizing bill state, and facilitating checkout instructions.',
-              'Compliance with Legal Obligations (Art. 6(1)(c)): Accounting, tax, anti-fraud, or mandatory regulatory requests applicable to [TODO: LEGAL_ENTITY_NAME].',
+              'Compliance with Legal Obligations (Art. 6(1)(c)): Accounting, tax, anti-fraud, or mandatory regulatory requests applicable to Quota Pay.',
               'Legitimate Interests (Art. 6(1)(f)): Protecting account security, preventing abuse, validating IBAN checksums locally, and maintaining runtime reliability.',
               'Consent (Art. 6(1)(a)): Storing optional interface preferences and preloading third-party payment SDKs (Stripe.js) on web browsers where required.',
             ],
@@ -98,20 +98,20 @@ const getLegalContent = (
               'Stripe (Payment Checkout SDK — loaded lazily at checkout): Handles card/digital wallet checkout sessions and Stripe fraud signals when you initiate card payment.',
               'Satispay / External Messaging Links (WhatsApp, Telegram): External deep links or share URLs opened only when explicitly clicked by the user.',
               'Expo Updates (Native Mobile): Delivers over-the-air runtime bundle updates on Android/iOS.',
-              'International Transfers: Where any sub-processor transfers data outside the EEA, transfers rely on EU Standard Contractual Clauses (SCCs) or applicable adequacy decisions (such as the EU-U.S. Data Privacy Framework where certified). [TODO: VERIFY_DPA_AND_DATA_RESIDENCY_WITH_PROVIDERS].',
+              'International Transfers: Where any sub-processor transfers data outside the EEA, transfers rely on EU Standard Contractual Clauses (SCCs) or applicable adequacy decisions (such as the EU-U.S. Data Privacy Framework where certified).',
             ],
           },
           {
             heading: '5. Data Retention Periods',
             paragraphs: [
-              'Account and bill records remain stored while your account is active and for [TODO: RETENTION_PERIOD_DAYS_OR_MONTHS] after deletion request, unless longer retention is required by Italian/EU civil or tax law. Browser authentication cookies expire after 365 days or upon sign-out. Guest tab state in sessionStorage clears when you close the browser tab.',
+              'Account and bill records remain stored while your account is active and are deleted within 30 days of a verified deletion request, unless longer retention is required by Italian/EU civil or tax law. Browser authentication cookies expire after 365 days or upon sign-out. Guest tab state in sessionStorage clears when you close the browser tab.',
             ],
           },
           {
             heading: '6. Your Rights under GDPR & Right to Lodge a Complaint',
             paragraphs: [
               'Under Articles 15–22 of Regulation (EU) 2016/679 (GDPR), you have the right to request access to your personal data, rectification of inaccurate data, erasure ("right to be forgotten"), restriction of processing, data portability, objection to processing, and withdrawal of consent at any time.',
-              'To exercise these rights, write to [TODO: SUPPORT_EMAIL] or [TODO: DPO_EMAIL]. You also have the right to lodge a complaint with the Italian Data Protection Authority (Garante per la protezione dei dati personali, Piazza Venezia 11, 00187 Roma, www.garanteprivacy.it) or your local EU supervisory authority.',
+              'To exercise these rights, write to support@quotapay.me. You also have the right to lodge a complaint with the Italian Data Protection Authority (Garante per la protezione dei dati personali, Piazza Venezia 11, 00187 Roma, www.garanteprivacy.it) or your local EU supervisory authority.',
             ],
           },
         ],
@@ -121,18 +121,18 @@ const getLegalContent = (
       return {
         title: 'Terms & Conditions of Service',
         subtitle: 'Rules governing access to Quota Pay and split-bill tools.',
-        lastUpdated: 'Last updated: [TODO: EFFECTIVE_DATE]',
+        lastUpdated: 'Last updated: December 8, 2026',
         sections: [
           {
             heading: '1. Service Scope & Operator Information',
             paragraphs: [
-              'Quota Pay is operated by [TODO: LEGAL_ENTITY_NAME], registered at [TODO: REGISTERED_ADDRESS], VAT / Tax ID [TODO: VAT_OR_TAX_ID] ("Operator"). Quota Pay provides digital tools to scan receipts, divide expenses among participants, generate shareable split links, and display payment options.',
+              'Quota Pay (https://quotapay.me) provides digital tools to scan restaurant receipts with AI OCR, divide expenses item-by-item (including Italian coperto and VAT), generate shareable split links, and display settlement options.',
             ],
           },
           {
             heading: '2. Payment Facilitation & No Banking License Notice',
             paragraphs: [
-              'Unless expressly stated otherwise, Quota Pay is not a bank, credit institution, or electronic money issuer. Peer-to-peer SEPA IBAN transfers and Satispay redirects occur directly between participants and organizers outside Quota Pay’s custody. Card and wallet transactions processed via Stripe are subject to Stripe’s terms and merchant onboarding requirements ([TODO: CONFIRM_STRIPE_CONNECT_OR_MERCHANT_OF_RECORD_ROLE]).',
+              'Quota Pay is not a bank, credit institution, or electronic money issuer. Peer-to-peer SEPA IBAN transfers and Satispay redirects occur directly between participants and organizers outside Quota Pay’s custody. Card and wallet transactions processed via Stripe are subject to Stripe’s terms of service and applicable payment-network rules.',
             ],
           },
           {
@@ -152,14 +152,14 @@ const getLegalContent = (
           {
             heading: '5. Intellectual Property & Limitation of Liability',
             paragraphs: [
-              'All Quota Pay software, interface components, and branding remain the property of [TODO: LEGAL_ENTITY_NAME] or its licensors. To the maximum extent permitted by applicable law, Quota Pay is provided "as is" without guarantees of uninterrupted availability.',
+              'All Quota Pay software, interface components, and branding remain the property of Quota Pay or its licensors. To the maximum extent permitted by applicable law, Quota Pay is provided "as is" without guarantees of uninterrupted availability.',
               'Nothing in these Terms excludes or limits liability for fraud, willful misconduct, gross negligence, or mandatory statutory rights granted to consumers under the Italian Consumer Code (D.Lgs. 206/2005) and EU law.',
             ],
           },
           {
             heading: '6. Governing Law & Jurisdiction',
             paragraphs: [
-              'These Terms are governed by the laws of [TODO: GOVERNING_LAW_COUNTRY] (for consumers residing in the EU, mandatory consumer protection rules of their country of habitual residence remain unaffected). Any dispute not subject to mandatory consumer forum jurisdiction shall be submitted to the courts of [TODO: GOVERNING_COURT_CITY].',
+              'These Terms are governed by the laws of Italy and applicable European Union consumer protection laws (mandatory consumer protection rules of your country of habitual residence in the EU remain unaffected). For support or legal inquiries, contact support@quotapay.me.',
             ],
           },
         ],
@@ -169,7 +169,7 @@ const getLegalContent = (
       return {
         title: 'Cookie & Local Storage Policy',
         subtitle: 'Complete inventory of cookies, localStorage, and sessionStorage used by Quota Pay.',
-        lastUpdated: 'Last updated: [TODO: EFFECTIVE_DATE]',
+        lastUpdated: 'Last updated: December 8, 2026',
         sections: [
           {
             heading: '1. Overview (ePrivacy & Garante Privacy Compliance)',
@@ -222,32 +222,32 @@ const getLegalContent = (
       return {
         title: 'Refund & Cancellation Policy',
         subtitle: 'Fee disclosures, peer-to-peer settlements, and EU 14-day withdrawal rights.',
-        lastUpdated: 'Last updated: [TODO: EFFECTIVE_DATE]',
+        lastUpdated: 'Last updated: December 8, 2026',
         sections: [
           {
             heading: '1. Platform Pricing & Fee Model',
             paragraphs: [
-              '[TODO: PLATFORM_FEE_DISCLOSURE_OR_FREE_TIER — Specify clearly whether Quota Pay charges a platform service fee, subscription fee, or is currently offered free of platform charges while standard Stripe/payment network fees may apply].',
+              'Quota Pay is currently offered free of platform service charges or subscription fees. Standard payment-network or Stripe processing fees may apply only where a participant elects to pay via a card or digital wallet checkout flow.',
             ],
           },
           {
             heading: '2. Peer-to-Peer Transfers vs. Processed Charges',
             paragraphs: [
               'Manual SEPA bank transfers (IBAN) and Satispay P2P tag payments happen directly between you and the bill organizer outside Quota Pay’s custody. To reverse or adjust a direct bank or Satispay transfer, you must contact the bill organizer directly or your bank/payment provider.',
-              'For card or wallet charges processed via Stripe, refunds for duplicate payments, calculation errors, or unauthorized charges can be requested by contacting both the organizer and [TODO: SUPPORT_EMAIL] with the bill ID and transaction reference.',
+              'For card or wallet charges processed via Stripe, refunds for duplicate payments, calculation errors, or unauthorized charges can be requested by contacting both the organizer and support@quotapay.me with the bill ID and transaction reference.',
             ],
           },
           {
             heading: '3. EU 14-Day Right of Withdrawal (Codice del Consumo Art. 52–59)',
             paragraphs: [
-              'If you purchase a paid digital service or subscription directly from [TODO: LEGAL_ENTITY_NAME] as an EU consumer, you generally have the right to withdraw within 14 calendar days without giving any reason.',
+              'If you purchase any paid digital service directly from Quota Pay as an EU consumer, you generally have the right to withdraw within 14 calendar days without giving any reason.',
               'Withdrawal Exception Notice: Under Art. 59(1)(a) and (o) of the Italian Consumer Code (D.Lgs. 206/2005) and EU Directive 2011/83/EU, the right of withdrawal does not apply once a service or digital payment execution has been fully performed after your prior express request and acknowledgment that you lose the right of withdrawal upon full performance.',
             ],
           },
           {
             heading: '4. Account Cancellation & Dispute Resolution',
             paragraphs: [
-              'You may stop using Quota Pay or request account closure at any time via [TODO: SUPPORT_EMAIL]. EU consumers may also seek out-of-court dispute resolution through certified Alternative Dispute Resolution (ADR) bodies in Italy/EU.',
+              'You may stop using Quota Pay or request account closure at any time via support@quotapay.me. EU consumers may also seek out-of-court dispute resolution through certified Alternative Dispute Resolution (ADR) bodies in Italy/EU.',
             ],
           },
         ],
@@ -257,31 +257,25 @@ const getLegalContent = (
     default:
       return {
         title: 'Business Details & Legal Notice',
-        subtitle: 'Mandatory operator identification under EU E-Commerce Directive & Italian law.',
-        lastUpdated: 'Last updated: [TODO: EFFECTIVE_DATE]',
+        subtitle: 'Service identification, support contacts, and regulatory notices for Quota Pay.',
+        lastUpdated: 'Last updated: December 8, 2026',
         sections: [
           {
-            heading: 'Operator & Company Information',
+            heading: 'Operator & Service Information',
             paragraphs: [
-              'Pursuant to Directive 2000/31/EC, Italian D.Lgs. 70/2003, and Art. 2250 of the Italian Civil Code:',
+              'Quota Pay is a web and mobile receipt-splitting application accessible at https://quotapay.me:',
             ],
             bullets: [
-              'Legal Entity / Operator Name: [TODO: LEGAL_ENTITY_NAME]',
-              'Legal Form: [TODO: LEGAL_FORM_E_G_SRL]',
-              'Registered Office Address: [TODO: REGISTERED_ADDRESS]',
-              'VAT Number (Partita IVA) / Tax ID: [TODO: VAT_OR_TAX_ID]',
-              'Company Registration / Fiscal Code: [TODO: COMPANY_REGISTRATION_NUMBER]',
-              'REA Number & Chamber of Commerce: [TODO: REA_NUMBER_AND_CHAMBER]',
-              'Share Capital (if applicable): [TODO: SHARE_CAPITAL_EUR]',
-              'Customer Support Email: [TODO: SUPPORT_EMAIL]',
-              'Certified Email (PEC): [TODO: PEC_EMAIL]',
-              'Data Protection Officer (DPO): [TODO: DPO_EMAIL]',
+              'Application & Brand Name: Quota Pay',
+              'Primary Website: https://quotapay.me',
+              'Customer Support & Privacy Email: support@quotapay.me',
+              'Applicable Jurisdictions: Italy & European Union',
             ],
           },
           {
             heading: 'Regulatory & Accessibility Contact',
             paragraphs: [
-              'For legal notices, GDPR data subject requests, intellectual property inquiries, or accessibility feedback under the European Accessibility Act (Directive (EU) 2019/882), contact [TODO: SUPPORT_EMAIL] or [TODO: PEC_EMAIL].',
+              'For legal notices, GDPR data subject requests, account deletion requests, intellectual property inquiries, or accessibility feedback under the European Accessibility Act (Directive (EU) 2019/882), contact support@quotapay.me.',
             ],
           },
         ],
