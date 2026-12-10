@@ -24,6 +24,7 @@ import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
+import { NotificationBell } from '../components/common/NotificationBell';
 import { Avatar } from '../components/common/Avatar';
 import { BalanceCard } from '../components/home/BalanceCard';
 import { TableCard } from '../components/home/TableCard';
@@ -60,6 +61,7 @@ interface HomeScreenProps {
   onOpenManualBuilder?: (billId: string) => void;
   onOpenVerification?: (billId: string) => void;
   onOpenLegal?: (page: LegalPageTarget) => void;
+  onOpenIbanSetup?: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -71,6 +73,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenManualBuilder,
   onOpenVerification,
   onOpenLegal,
+  onOpenIbanSetup,
 }) => {
   const { colors } = useThemeStore();
   const { bills, createBill, setActiveBill, updateBillMetadata, setItems, deleteBill } = useBillStore();
@@ -306,6 +309,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <Header
         title="Quota Pay"
         subtitle={t('greeting', { name: user?.fullName?.split(' ')[0] || 'Quota' })}
+        rightAction={
+          <NotificationBell
+            onNavigateToIban={onOpenIbanSetup || onOpenSettings}
+            onNavigateToProfile={onOpenSettings}
+            onNavigateToBill={(id) => {
+              setActiveBill(id);
+              onOpenBillDetails(id);
+            }}
+          />
+        }
       />
 
       <ScrollView

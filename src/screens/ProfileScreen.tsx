@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import {
   Building,
-  CheckCircle2,
   ChevronRight,
   CreditCard,
   Moon,
@@ -36,6 +35,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
+import { NotificationBell } from '../components/common/NotificationBell';
 import { Button } from '../components/common/Button';
 import { FloatingBottomModal } from '../components/common/FloatingBottomModal';
 import { LegalFooter } from '../components/common/LegalFooter';
@@ -48,9 +48,17 @@ interface ProfileScreenProps {
   onBack?: () => void;
   onOpenAuth?: () => void;
   onOpenLegal?: (page: LegalPageTarget) => void;
+  onOpenBillDetails?: (billId: string) => void;
+  openIbanTrigger?: number;
 }
 
-export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth, onOpenLegal }) => {
+export const ProfileScreen: React.FC<ProfileScreenProps> = ({
+  onBack,
+  onOpenAuth,
+  onOpenLegal,
+  onOpenBillDetails,
+  openIbanTrigger,
+}) => {
   const { colors, mode, toggleTheme } = useThemeStore();
   const { user, linkOrganizerIban, updateProfile, logout } = useAuthStore();
   const { t } = useLanguageStore();
@@ -64,6 +72,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
   const [bankNameInput, setBankNameInput] = useState(
     user?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.'
   );
+
+  useEffect(() => {
+    if (openIbanTrigger && openIbanTrigger > 0) {
+      setIbanInput(user?.bankAccount?.iban || '');
+      setBankNameInput(user?.bankAccount?.bankName || '');
+      setIsEditingIban(true);
+    }
+  }, [openIbanTrigger, user?.bankAccount?.iban, user?.bankAccount?.bankName]);
 
   // Profile details editing state
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -233,6 +249,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
         title={t('profileTitle')}
         showBack={false}
         hideLanguageSelector={false}
+        rightAction={
+          <NotificationBell
+            onNavigateToIban={() => {
+              lightImpact();
+              setIbanInput(user?.bankAccount?.iban || '');
+              setBankNameInput(user?.bankAccount?.bankName || '');
+              setIsEditingIban(true);
+            }}
+            onNavigateToProfile={handleOpenEditProfile}
+            onNavigateToBill={(id) => {
+              useBillStore.getState().setActiveBill(id);
+              onOpenBillDetails?.(id);
+            }}
+          />
+        }
       />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -300,15 +331,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenAuth
                   </Text>
                 </View>
               ) : null}
-
-              {user?.kycStatus === 'verified' && (
-                <View style={[styles.verifiedBadge, { backgroundColor: colors.accentLight }]}>
-                  <CheckCircle2 size={12} color={colors.accent} aria-hidden={true} />
-                  <Text style={[styles.verifiedText, { color: colors.accent }]}>
-                    {t('verifiedAccount')}
-                  </Text>
-                </View>
-              )}
             </View>
 
             <TouchableOpacity
@@ -841,20 +863,6 @@ const styles = StyleSheet.create({
   },
   userContactText: {
     fontSize: 12,
-  },
-  verifiedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: RADIUS.full,
-    alignSelf: 'flex-start',
-    marginTop: 4,
-  },
-  verifiedText: {
-    fontSize: 11,
-    fontWeight: '700',
   },
   editProfileIconBtn: {
     width: 36,
