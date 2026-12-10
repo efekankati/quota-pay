@@ -33,13 +33,21 @@ export default function App() {
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    document.documentElement.style.colorScheme = mode;
     document.documentElement.style.backgroundColor = colors.background;
     document.body.style.backgroundColor = colors.background;
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) {
-      themeMeta.setAttribute('content', colors.background);
+    const themeMetas = document.querySelectorAll('meta[name="theme-color"]');
+    if (themeMetas.length > 0) {
+      themeMetas.forEach((meta) => {
+        meta.setAttribute('content', colors.background);
+      });
+    } else {
+      const meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      meta.setAttribute('content', colors.background);
+      document.head.appendChild(meta);
     }
-  }, [colors.background]);
+  }, [mode, colors.background]);
 
   useEffect(() => {
     const cleanupOta = OtaUpdateService.initialize();
