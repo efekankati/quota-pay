@@ -31,19 +31,12 @@ export const LegalFooter: React.FC<LegalFooterProps> = ({ onOpenLegal, compact =
     >
       <View style={styles.linksRow}>
         <TouchableOpacity
-          onPress={() => onOpenLegal('privacy')}
+          onPress={(e: any) => {
+            e?.preventDefault?.();
+            onOpenLegal('privacy');
+          }}
           accessibilityRole="link"
-          {...(Platform.OS === 'web'
-            ? ({
-                href: '/privacy',
-                hrefAttrs: {
-                  onClick: (e: any) => {
-                    e?.preventDefault?.();
-                    onOpenLegal('privacy');
-                  },
-                },
-              } as any)
-            : {})}
+          {...(Platform.OS === 'web' ? ({ href: '/privacy' } as any) : {})}
           accessibilityLabel={t('legal_privacy', 'Privacy Policy')}
           style={styles.linkBtn}
         >
@@ -53,19 +46,12 @@ export const LegalFooter: React.FC<LegalFooterProps> = ({ onOpenLegal, compact =
         </TouchableOpacity>
 
         <TouchableOpacity
-          onPress={() => onOpenLegal('terms')}
+          onPress={(e: any) => {
+            e?.preventDefault?.();
+            onOpenLegal('terms');
+          }}
           accessibilityRole="link"
-          {...(Platform.OS === 'web'
-            ? ({
-                href: '/terms',
-                hrefAttrs: {
-                  onClick: (e: any) => {
-                    e?.preventDefault?.();
-                    onOpenLegal('terms');
-                  },
-                },
-              } as any)
-            : {})}
+          {...(Platform.OS === 'web' ? ({ href: '/terms' } as any) : {})}
           accessibilityLabel={t('legal_terms', 'Terms & Conditions')}
           style={styles.linkBtn}
         >

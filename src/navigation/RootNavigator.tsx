@@ -272,11 +272,14 @@ export const RootNavigator: React.FC = () => {
   const openLegalPage = useCallback(
     (page: LegalPageTarget) => {
       const targetScreen = PAGE_TO_LEGAL_SCREEN[page];
+      if (currentScreen === targetScreen) {
+        return;
+      }
       if (isLegalScreen(currentScreen)) {
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
           const targetPath = LEGAL_SCREEN_PATHS[targetScreen];
           if (window.location?.pathname !== targetPath) {
-            window.history.pushState(null, '', targetPath);
+            window.history.replaceState(null, '', targetPath);
           }
         }
         setCurrentScreen(targetScreen);
@@ -317,7 +320,7 @@ export const RootNavigator: React.FC = () => {
       typeof window !== 'undefined' &&
       (parseLegalPath(window.location?.pathname) || isWebLoginPath(window.location?.pathname))
     ) {
-      window.history.pushState(null, '', '/');
+      window.history.replaceState(null, '', '/');
     }
     setHistory((prev) => {
       if (prev.length > 0) {
