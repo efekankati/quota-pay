@@ -17,6 +17,7 @@ import { ProfileScreen } from '../screens/ProfileScreen';
 import { GuestClaimScreen } from '../screens/GuestClaimScreen';
 import { BillVerificationScreen } from '../screens/BillVerificationScreen';
 import { AuthScreen } from '../screens/AuthScreen';
+import { WebLandingScreen } from '../screens/WebLandingScreen';
 import { ManualBillBuilderScreen } from '../screens/ManualBillBuilderScreen';
 import { LegalPageScreen } from '../screens/LegalPageScreen';
 import { OneUIBottomNav, MainTabType } from '../components/common/OneUIBottomNav';
@@ -40,6 +41,7 @@ export type ScreenType =
   | 'summary'
   | 'profile'
   | 'guest_claim'
+  | 'web_landing'
   | 'auth'
   | 'manual_builder'
   | LegalScreenType;
@@ -81,6 +83,12 @@ const parseLegalPath = (pathname?: string): LegalScreenType | null => {
 
 const isLegalScreen = (screen: ScreenType): screen is LegalScreenType =>
   screen in LEGAL_SCREEN_TO_PAGE;
+
+const getUnauthenticatedEntryScreen = (): ScreenType =>
+  Platform.OS === 'web' ? 'web_landing' : 'auth';
+
+const isWebLoginPath = (pathname?: string): boolean =>
+  Boolean(pathname && pathname.replace(/\/+$/, '').toLowerCase() === '/login');
 
 export const RootNavigator: React.FC = () => {
   const { isAuthenticated } = useAuthStore();
@@ -139,19 +147,37 @@ export const RootNavigator: React.FC = () => {
       }
       return 'summary';
     }
+    if (!isAuthenticated && Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (isWebLoginPath(window.location?.pathname)) {
+        return 'auth';
+      }
+      return 'web_landing';
+    }
     return isAuthenticated ? 'home' : 'auth';
   });
 
   const [history, setHistory] = useState<ScreenType[]>([]);
 
-  // Reactive session guard: keep unauthenticated organizers on AuthScreen (unless on a shared guest bill link or legal page)
-  // and transition cleanly to HomeScreen when session becomes authenticated at root.
+  // Reactive session guard: keep unauthenticated organizers on WebLandingScreen/AuthScreen
+  // (unless on a shared guest bill link or legal page) and transition cleanly to HomeScreen when authenticated.
   useEffect(() => {
     if (isGuestSession || isLegalScreen(currentScreen)) return;
-    if (!isAuthenticated && currentScreen !== 'auth' && currentScreen !== 'onboarding') {
+    if (
+      !isAuthenticated &&
+      currentScreen !== 'auth' &&
+      currentScreen !== 'web_landing' &&
+      currentScreen !== 'onboarding'
+    ) {
       setHistory([]);
-      setCurrentScreen('auth');
-    } else if (isAuthenticated && currentScreen === 'auth' && history.length === 0) {
+      setCurrentScreen(getUnauthenticatedEntryScreen());
+    } else if (
+      isAuthenticated &&
+      (currentScreen === 'auth' || currentScreen === 'web_landing') &&
+      history.length === 0
+    ) {
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && isWebLoginPath(window.location?.pathname)) {
+        window.history.replaceState(null, '', '/');
+      }
       setCurrentScreen('home');
     }
   }, [isAuthenticated, isGuestSession, currentScreen, history.length]);
@@ -220,7 +246,14 @@ export const RootNavigator: React.FC = () => {
         if (window.location?.pathname !== targetPath) {
           window.history.pushState(null, '', targetPath);
         }
-      } else if (parseLegalPath(window.location?.pathname)) {
+      } else if (screen === 'auth') {
+        if (!isWebLoginPath(window.location?.pathname)) {
+          window.history.pushState(null, '', '/login');
+        }
+      } else if (
+        parseLegalPath(window.location?.pathname) ||
+        isWebLoginPath(window.location?.pathname)
+      ) {
         window.history.pushState(null, '', '/');
       }
     }
@@ -255,8 +288,16 @@ export const RootNavigator: React.FC = () => {
       const legalRoute = parseLegalPath(window.location?.pathname);
       if (legalRoute) {
         setCurrentScreen(legalRoute);
-      } else if (isLegalScreen(currentScreen)) {
-        setCurrentScreen(isGuestSession ? 'guest_claim' : isAuthenticated ? 'home' : 'auth');
+      } else if (!isAuthenticated && isWebLoginPath(window.location?.pathname)) {
+        setCurrentScreen('auth');
+      } else if (isLegalScreen(currentScreen) || currentScreen === 'auth') {
+        setCurrentScreen(
+          isGuestSession
+            ? 'guest_claim'
+            : isAuthenticated
+              ? 'home'
+              : getUnauthenticatedEntryScreen()
+        );
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -265,7 +306,11 @@ export const RootNavigator: React.FC = () => {
 
   // Pop navigation / Back action
   const goBack = useCallback(() => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && parseLegalPath(window.location?.pathname)) {
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      (parseLegalPath(window.location?.pathname) || isWebLoginPath(window.location?.pathname))
+    ) {
       window.history.pushState(null, '', '/');
     }
     setHistory((prev) => {
@@ -276,7 +321,7 @@ export const RootNavigator: React.FC = () => {
         return nextHistory;
       }
       setCurrentScreen(
-        isGuestSession ? 'guest_claim' : isAuthenticated ? 'home' : 'auth'
+        isGuestSession ? 'guest_claim' : isAuthenticated ? 'home' : getUnauthenticatedEntryScreen()
       );
       return [];
     });
@@ -288,7 +333,7 @@ export const RootNavigator: React.FC = () => {
     if (Platform.OS === 'web' && isGuestSession) {
       setCurrentScreen('guest_claim');
     } else {
-      setCurrentScreen(isAuthenticated ? 'home' : 'auth');
+      setCurrentScreen(isAuthenticated ? 'home' : getUnauthenticatedEntryScreen());
     }
   }, [isGuestSession, isAuthenticated]);
 
@@ -352,7 +397,7 @@ export const RootNavigator: React.FC = () => {
   useEffect(() => {
     const handleUrl = (event: { url: string }) => {
       if (DeepLinkService.isAuthCallbackUrl(event.url)) {
-        useAuthStore.getState().completeOAuthFromUrl(event.url).catch(() => {});
+        useAuthStore.getState().completeOAuthFromUrl(event.url).catch(() => { });
         return;
       }
       const { billId, claimId, isGuest, billData, lang } = DeepLinkService.parseBillUrl(event.url);
@@ -631,9 +676,16 @@ export const RootNavigator: React.FC = () => {
           />
         )}
 
+        {currentScreen === 'web_landing' && (
+          <WebLandingScreen
+            onSignIn={() => navigateTo('auth')}
+            onOpenLegal={openLegalPage}
+          />
+        )}
+
         {currentScreen === 'auth' && (
           <AuthScreen
-            canGoBack={isAuthenticated && history.length > 0}
+            canGoBack={Platform.OS === 'web' || (isAuthenticated && history.length > 0)}
             onBack={goBack}
             onOpenLegal={openLegalPage}
             onSuccess={() => {

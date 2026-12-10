@@ -304,7 +304,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
-        title="Quota"
+        title="Quota Pay"
         subtitle={t('greeting', { name: user?.fullName?.split(' ')[0] || 'Quota' })}
       />
 
