@@ -68,7 +68,10 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
   onSignIn,
   onOpenLegal,
 }) => {
-  const { colors } = useThemeStore();
+  const { colors, mode } = useThemeStore();
+  const isDark = mode === 'dark';
+  const accentFg = isDark ? '#000000' : '#FFFFFF';
+  const accentBorder = isDark ? 'rgba(0, 213, 137, 0.28)' : 'rgba(4, 120, 87, 0.25)';
   const { width } = useWindowDimensions();
   const isDesktop = width >= 820;
 
@@ -103,12 +106,19 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
           {...(Platform.OS === 'web' ? ({ role: 'banner' } as any) : {})}
           style={[
             styles.topBar,
+            {
+              borderBottomColor: isDark
+                ? 'rgba(255, 255, 255, 0.07)'
+                : colors.borderSubtle,
+            },
             Platform.OS === 'web'
               ? ({
                   position: 'sticky',
                   top: 0,
                   zIndex: 50,
-                  backgroundColor: 'rgba(10, 11, 14, 0.80)',
+                  backgroundColor: isDark
+                    ? 'rgba(10, 11, 14, 0.80)'
+                    : 'rgba(248, 250, 252, 0.86)',
                   backdropFilter: 'blur(12px)',
                   WebkitBackdropFilter: 'blur(12px)',
                 } as any)
@@ -169,7 +179,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 onPress={onSignIn}
                 style={[styles.signInBtn, { backgroundColor: colors.accent }]}
               >
-                <Text style={styles.signInBtnText}>Sign In</Text>
+                <Text style={[styles.signInBtnText, { color: accentFg }]}>Sign In</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -189,7 +199,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 <View
                   style={[
                     styles.heroPill,
-                    { backgroundColor: colors.accentLight, borderColor: 'rgba(0, 213, 137, 0.28)' },
+                    { backgroundColor: colors.accentLight, borderColor: accentBorder },
                   ]}
                 >
                   <Sparkles size={13} color={colors.accent} aria-hidden={true} />
@@ -223,8 +233,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     onPress={onSignIn}
                     style={[styles.primaryCta, { backgroundColor: colors.accent }]}
                   >
-                    <Text style={styles.primaryCtaText}>Get Started</Text>
-                    <ArrowRight size={16} color="#000000" strokeWidth={2.5} aria-hidden={true} />
+                    <Text style={[styles.primaryCtaText, { color: accentFg }]}>Get Started</Text>
+                    <ArrowRight size={16} color={accentFg} strokeWidth={2.5} aria-hidden={true} />
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -234,7 +244,9 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     style={[
                       styles.secondaryCta,
                       {
-                        backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                        backgroundColor: isDark
+                          ? 'rgba(255, 255, 255, 0.04)'
+                          : colors.surface,
                         borderColor: colors.border,
                       },
                     ]}
@@ -254,10 +266,15 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     styles.ambientGlow,
                     Platform.OS === 'web'
                       ? ({
-                          backgroundImage:
-                            'radial-gradient(circle, rgba(0, 213, 137, 0.16) 0%, rgba(0, 213, 137, 0) 70%)',
+                          backgroundImage: isDark
+                            ? 'radial-gradient(circle, rgba(0, 213, 137, 0.16) 0%, rgba(0, 213, 137, 0) 70%)'
+                            : 'radial-gradient(circle, rgba(4, 120, 87, 0.10) 0%, rgba(4, 120, 87, 0) 70%)',
                         } as any)
-                      : { backgroundColor: 'rgba(0, 213, 137, 0.08)' },
+                      : {
+                          backgroundColor: isDark
+                            ? 'rgba(0, 213, 137, 0.08)'
+                            : 'rgba(4, 120, 87, 0.06)',
+                        },
                   ]}
                 />
 
@@ -267,6 +284,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     {
                       backgroundColor: colors.surface,
                       borderColor: colors.border,
+                      shadowOpacity: isDark ? 0.35 : 0.1,
                     },
                   ]}
                 >
@@ -434,7 +452,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                       <View
                         style={[
                           styles.stepIconWrap,
-                          { backgroundColor: colors.accentLight, borderColor: 'rgba(0, 213, 137, 0.28)' },
+                          { backgroundColor: colors.accentLight, borderColor: accentBorder },
                         ]}
                       >
                         <Icon size={18} color={colors.accent} aria-hidden={true} />

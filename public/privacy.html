@@ -7,10 +7,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Privacy Policy — Quota Pay</title>
   <meta name="description" content="Privacy Policy and Google User Data & OAuth Disclosure for Quota Pay (quotapay.me)." />
-  <meta name="theme-color" content="#0A0B0E" />
+  <meta name="theme-color" content="#0A0B0E" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#F8FAFC" media="(prefers-color-scheme: light)" />
   <style>
     :root {
-      color-scheme: dark;
+      color-scheme: light dark;
       --bg: #0A0B0E;
       --surface: #131822;
       --surface-elevated: #1B2230;
@@ -20,6 +21,21 @@
       --muted: #94A3B8;
       --accent: #00D589;
       --blue: #3B82F6;
+      --header-bg: rgba(10, 11, 14, 0.85);
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #F8FAFC;
+        --surface: #FFFFFF;
+        --surface-elevated: #F1F5F9;
+        --border: #CBD5E1;
+        --border-subtle: #E2E8F0;
+        --text: #0F172A;
+        --muted: #475569;
+        --accent: #047857;
+        --blue: #2563EB;
+        --header-bg: rgba(248, 250, 252, 0.88);
+      }
     }
     * { box-sizing: border-box; }
     body {
@@ -33,7 +49,7 @@
       position: sticky;
       top: 0;
       z-index: 20;
-      background: rgba(10, 11, 14, 0.85);
+      background: var(--header-bg);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border-subtle);
