@@ -20,11 +20,11 @@ export interface GeminiReceiptResult {
 }
 
 const DEFAULT_FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
   'gemini-3.5-flash',
   'gemini-3.1-flash-lite',
   'gemini-flash-latest',
-  'gemini-3.5-flash-lite',
 ];
 
 const LANGUAGE_NAMES: Record<string, string> = {
@@ -40,8 +40,8 @@ const GEMINI_VISION_TIMEOUT_MS = 25000;
 const GEMINI_TRANSLATE_TIMEOUT_MS = 8000;
 
 export class ServerGeminiProxy {
-  // Pre-seeded with gemini-3.8-flash so the hot path skips ListModels round-trip latency
-  private static cachedWorkingModel: string | null = 'gemini-3.8-flash';
+  // Pre-seeded with gemini-3.5-flash-lite so the hot path skips ListModels round-trip latency
+  private static cachedWorkingModel: string | null = 'gemini-3.5-flash-lite';
   private static cachedAvailableModels: string[] = [...DEFAULT_FALLBACK_MODELS];
 
   public static getServerApiKey(): string {
