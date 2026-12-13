@@ -7,6 +7,7 @@ import { OtaUpdateService } from './services/updates/OtaUpdateService';
 import { RootNavigator } from './navigation/RootNavigator';
 import { CustomAlertModal } from './components/common/CustomAlertModal';
 import { OpeningSplashScreen } from './components/common/OpeningSplashScreen';
+import { checkForApkUpdate } from './utils/apkUpdater';
 
 const LEGAL_DIRECT_PATHS = ['/privacy', '/terms', '/cookies', '/refunds', '/legal', '/contact'];
 
@@ -51,6 +52,9 @@ export default function App() {
 
   useEffect(() => {
     const cleanupOta = OtaUpdateService.initialize();
+    if (Platform.OS === 'android') {
+      void checkForApkUpdate();
+    }
     const cleanupAuth = useAuthStore.getState().initializeAuthListener();
     useAuthStore.getState().refreshSessionSilently().catch(() => {});
 

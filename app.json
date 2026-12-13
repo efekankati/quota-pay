@@ -37,7 +37,7 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0A0B0E"
       },
-      "package": "eu.quota.app",
+      "package": "eu.quotapay.app",
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.READ_EXTERNAL_STORAGE",
@@ -45,7 +45,8 @@
         "android.permission.INTERNET",
         "android.permission.VIBRATE",
         "com.google.android.gms.permission.AD_ID",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
       "intentFilters": [
         {
