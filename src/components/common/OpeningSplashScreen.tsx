@@ -404,7 +404,7 @@ const styles = StyleSheet.create({
           height: '100vh',
         } as any)
       : {}),
-    backgroundColor: '#0A0B0E',
+    backgroundColor: '#062415',
     zIndex: 99999,
     elevation: 99999,
     justifyContent: 'center',

@@ -70,8 +70,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 }) => {
   const { colors, mode } = useThemeStore();
   const isDark = mode === 'dark';
-  const accentFg = isDark ? '#000000' : '#FFFFFF';
-  const accentBorder = isDark ? 'rgba(0, 213, 137, 0.28)' : 'rgba(4, 120, 87, 0.25)';
+  const accentFg = isDark ? '#062415' : '#FFFFFF';
+  const accentBorder = isDark ? 'rgba(0, 179, 89, 0.35)' : 'rgba(0, 179, 89, 0.28)';
   const { width } = useWindowDimensions();
   const isDesktop = width >= 820;
 
@@ -108,7 +108,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
             styles.topBar,
             {
               borderBottomColor: isDark
-                ? 'rgba(255, 255, 255, 0.07)'
+                ? 'rgba(128, 205, 163, 0.16)'
                 : colors.borderSubtle,
             },
             Platform.OS === 'web'
@@ -117,7 +117,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                   top: 0,
                   zIndex: 50,
                   backgroundColor: isDark
-                    ? 'rgba(10, 11, 14, 0.80)'
+                    ? 'rgba(6, 36, 21, 0.85)'
                     : 'rgba(248, 250, 252, 0.86)',
                   backdropFilter: 'blur(12px)',
                   WebkitBackdropFilter: 'blur(12px)',
@@ -245,7 +245,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                       styles.secondaryCta,
                       {
                         backgroundColor: isDark
-                          ? 'rgba(255, 255, 255, 0.04)'
+                          ? 'rgba(128, 205, 163, 0.08)'
                           : colors.surface,
                         borderColor: colors.border,
                       },
@@ -267,13 +267,13 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     Platform.OS === 'web'
                       ? ({
                           backgroundImage: isDark
-                            ? 'radial-gradient(circle, rgba(0, 213, 137, 0.16) 0%, rgba(0, 213, 137, 0) 70%)'
-                            : 'radial-gradient(circle, rgba(4, 120, 87, 0.10) 0%, rgba(4, 120, 87, 0) 70%)',
+                            ? 'radial-gradient(circle, rgba(0, 179, 89, 0.18) 0%, rgba(0, 179, 89, 0) 70%)'
+                            : 'radial-gradient(circle, rgba(0, 179, 89, 0.10) 0%, rgba(0, 179, 89, 0) 70%)',
                         } as any)
                       : {
                           backgroundColor: isDark
-                            ? 'rgba(0, 213, 137, 0.08)'
-                            : 'rgba(4, 120, 87, 0.06)',
+                            ? 'rgba(0, 179, 89, 0.10)'
+                            : 'rgba(0, 179, 89, 0.06)',
                         },
                   ]}
                 />
@@ -316,10 +316,10 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                       <View
                         style={[
                           styles.statusBadge,
-                          { backgroundColor: colors.amberLight },
+                          { backgroundColor: colors.coralLight },
                         ]}
                       >
-                        <Text style={[styles.statusBadgeText, { color: colors.amber }]}>
+                        <Text style={[styles.statusBadgeText, { color: colors.coral }]}>
                           IN PROGRESS
                         </Text>
                       </View>
@@ -426,7 +426,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
               onLayout={(e) => setHowItWorksY(e.nativeEvent.layout.y)}
               style={styles.howItWorksSection}
             >
-              <Text style={[styles.sectionEyebrow, { color: colors.accent }]}>
+              <Text style={[styles.sectionEyebrow, { color: colors.coral }]}>
                 HOW QUOTA PAY WORKS
               </Text>
               <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
