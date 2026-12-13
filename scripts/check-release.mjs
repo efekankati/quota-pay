@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = process.cwd();
+const APPLY = process.argv.includes('--apply');
+
+function runGit(cmd) {
+  return execSync(cmd, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+
+function getBaseRef() {
+  try {
+    const tag = runGit('git describe --tags --abbrev=0');
+    if (tag) return { ref: tag, label: `tag ${tag}` };
+  } catch {
+    // No git tags found; fall back to last 20 commits.
+  }
+
+  try {
+    const count = Number(runGit('git rev-list --count HEAD'));
+    if (count > 20) {
+      return { ref: 'HEAD~20', label: 'last 20 commits' };
+    }
+    const rootCommit = runGit('git rev-list --max-parents=0 HEAD').split(/\r?\n/)[0];
+    return { ref: rootCommit, label: `initial commit (${count} commits)` };
+  } catch {
+    return null;
+  }
+}
+
+function bumpSemver(version, type) {
+  const parts = String(version || '1.0.0').split('.').map((n) => Number(n) || 0);
+  while (parts.length < 3) parts.push(0);
+  const [major, minor, patch] = parts;
+  if (type === 'MINOR') return `${major}.${minor + 1}.0`;
+  if (type === 'PATCH') return `${major}.${minor}.${patch + 1}`;
+  return `${major}.${minor}.${patch}`;
+}
+
+function isDocOrTestOrScript(file) {
+  const normalized = file.replace(/\\/g, '/').toLowerCase();
+  if (normalized.endsWith('.md') || normalized.endsWith('.mdx') || normalized.endsWith('.txt')) {
+    return true;
+  }
+  return (
+    normalized.startsWith('docs/') ||
+    normalized.startsWith('scripts/') ||
+    normalized.startsWith('e2e/') ||
+    normalized.startsWith('__tests__/') ||
+    normalized.startsWith('tests/') ||
+    normalized.includes('.test.') ||
+    normalized.includes('.spec.')
+  );
+}
+
+function isMobileSource(file) {
+  const normalized = file.replace(/\\/g, '/');
+  return normalized.startsWith('src/') || normalized.startsWith('app/') || normalized === 'App.tsx';
+}
+
+function hasPackageDependencyChange(baseRef) {
+  try {
+    const diff = runGit(`git diff ${baseRef}..HEAD -- package.json`);
+    return /^\+[ \t]*"dependencies"|\+[ \t]*"[^"]+":\s*"[~^0-9]/m.test(diff);
+  } catch {
+    return false;
+  }
+}
+
+function decideBump(files, commits, baseRef) {
+  const nonTrivialFiles = files.filter((f) => !isDocOrTestOrScript(f));
+  const nonTrivialCommits = commits.filter((line) => {
+    const subject = line.replace(/^[0-9a-f]+\s+/i, '');
+    return !/^(chore|docs|style)(\([^)]+\))?:/i.test(subject);
+  });
+
+  if (nonTrivialFiles.length === 0 || nonTrivialCommits.length === 0) {
+    return {
+      decision: 'SKIP',
+      reason: 'Only docs, markdown, tests, scripts, or chore/docs/style commits changed.',
+    };
+  }
+
+  const hasFeatOnMobile = commits.some((line) => {
+    const subject = line.replace(/^[0-9a-f]+\s+/i, '');
+    return /^feat(\([^)]+\))?:/i.test(subject);
+  }) && files.some((f) => isMobileSource(f) || f === 'app.json');
+
+  const depsChanged = files.includes('package.json') && hasPackageDependencyChange(baseRef);
+  const appJsonChanged = files.includes('app.json');
+
+  if (hasFeatOnMobile || depsChanged || appJsonChanged) {
+    const reasons = [];
+    if (hasFeatOnMobile) reasons.push('feat: commit touching mobile app code');
+    if (depsChanged) reasons.push('package.json dependency changes');
+    if (appJsonChanged) reasons.push('app.json configuration changes');
+    return {
+      decision: 'MINOR',
+      reason: `Detected ${reasons.join(' and ')}.`,
+    };
+  }
+
+  const hasFixCommit = commits.some((line) => {
+    const subject = line.replace(/^[0-9a-f]+\s+/i, '');
+    return /^fix(\([^)]+\))?:/i.test(subject);
+  });
+
+  const hasAppSrcChanges = files.some((f) => isMobileSource(f));
+
+  if (hasFixCommit || hasAppSrcChanges) {
+    return {
+      decision: 'PATCH',
+      reason: hasFixCommit
+        ? 'Detected fix: commit in release range.'
+        : 'Detected source code changes under app/ or src/.',
+    };
+  }
+
+  return {
+    decision: 'SKIP',
+    reason: 'No mobile app source or release-relevant changes detected.',
+  };
+}
+
+function main() {
+  const base = getBaseRef();
+  if (!base) {
+    console.error('Unable to determine git history range.');
+    process.exit(1);
+  }
+
+  const diffOutput = runGit(`git diff --name-only ${base.ref}..HEAD`);
+  const files = diffOutput ? diffOutput.split(/\r?\n/).filter(Boolean) : [];
+
+  const logOutput = runGit(`git log --oneline ${base.ref}..HEAD`);
+  const commits = logOutput ? logOutput.split(/\r?\n/).filter(Boolean) : [];
+
+  const appJsonPath = path.join(ROOT, 'app.json');
+  const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
+  const currentVersion = appJson?.expo?.version ?? '1.0.0';
+  const currentVersionCode = Number(appJson?.expo?.android?.versionCode ?? 1);
+
+  const { decision, reason } = decideBump(files, commits, base.ref);
+  const proposedVersion = bumpSemver(currentVersion, decision);
+  const proposedVersionCode = decision === 'SKIP' ? currentVersionCode : currentVersionCode + 1;
+
+  console.log(`Range: ${base.label}..HEAD (${commits.length} commits, ${files.length} files)`);
+  console.log(`Decision: ${decision}`);
+  console.log(`Reason: ${reason}`);
+  console.log(`Version: ${currentVersion} -> ${proposedVersion}`);
+  console.log(`Android versionCode: ${currentVersionCode} -> ${proposedVersionCode}`);
+  console.log('Commits:');
+  if (commits.length === 0) {
+    console.log('  (none)');
+  } else {
+    for (const commit of commits) {
+      console.log(`  - ${commit}`);
+    }
+  }
+
+  if (APPLY && decision !== 'SKIP') {
+    appJson.expo.version = proposedVersion;
+    appJson.expo.android = appJson.expo.android || {};
+    appJson.expo.android.versionCode = proposedVersionCode;
+    fs.writeFileSync(appJsonPath, `${JSON.stringify(appJson, null, 2)}\n`, 'utf8');
+
+    const appVersionPath = path.join(ROOT, 'app-version.json');
+    const appVersionPayload = {
+      versionCode: proposedVersionCode,
+      versionName: proposedVersion,
+      apkUrl: `https://quotapay.me/downloads/quota-v${proposedVersion}.apk`,
+      notes: commits.slice(0, 5).map((c) => c.replace(/^[0-9a-f]+\s+/i, '')).join('\n'),
+    };
+    fs.writeFileSync(appVersionPath, `${JSON.stringify(appVersionPayload, null, 2)}\n`, 'utf8');
+    console.log('\nApplied bump to app.json and updated app-version.json.');
+  } else if (APPLY && decision === 'SKIP') {
+    console.log('\n--apply skipped because decision is SKIP.');
+  }
+}
+
+main();
