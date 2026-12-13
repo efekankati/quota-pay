@@ -13,8 +13,8 @@
     "web:test": "node -e \"process.env.EXPO_PUBLIC_BYPASS_AUTH='true'; require('child_process').spawn('npx', ['expo', 'start', '--web'], {stdio:'inherit', shell:true})\"",
     "typecheck": "tsc --noEmit",
     "release:check": "node scripts/check-release.mjs",
-    "ota:preview": "npx eas-cli@latest update --channel preview-cloud --environment preview --non-interactive",
-    "ota:production": "npx eas-cli@latest update --channel production --environment production --non-interactive",
+    "ota:preview": "npx eas-cli@latest update --channel preview-cloud --environment preview --auto --non-interactive",
+    "ota:production": "npx eas-cli@latest update --channel production --environment production --auto --non-interactive",
     "test:ocr": "tsc scripts/testReceiptParser.ts --ignoreConfig --ignoreDeprecations 6.0 --outDir .dist_test --module commonjs --target es2020 --moduleResolution node --esModuleInterop && node .dist_test/scripts/testReceiptParser.js",
     "test:auth": "tsc scripts/testAuthPersistenceAndOta.ts --types node --ignoreConfig --outDir .dist_test --module commonjs --target es2020 --moduleResolution bundler --esModuleInterop --skipLibCheck && node .dist_test/scripts/testAuthPersistenceAndOta.js",
     "i18n:sync": "tsc scripts/syncTranslations.ts --types node --ignoreConfig --ignoreDeprecations 6.0 --outDir .dist_test --module commonjs --target es2020 --moduleResolution node --esModuleInterop && node .dist_test/scripts/syncTranslations.js"
