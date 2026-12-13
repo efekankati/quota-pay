@@ -5,13 +5,15 @@ import {
   StyleSheet,
   Animated,
   Dimensions,
+  Image,
   Pressable,
   Platform,
   Easing,
   BackHandler,
 } from 'react-native';
 import Svg, { Defs, RadialGradient, Stop, Circle } from 'react-native-svg';
-import { QuotaLogo } from './QuotaLogo';
+import { useThemeStore } from '../../store/useThemeStore';
+import { FONT_FAMILIES } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -47,6 +49,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
   onFinish,
   onRevealStart,
 }) => {
+  const { mode, colors } = useThemeStore();
   const { lightImpact } = useHaptics();
 
   // Root splash overlay opacity (100% opaque until Phase 3 dissolve)
@@ -302,6 +305,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
       style={[
         styles.overlay,
         {
+          backgroundColor: colors.background,
           opacity: overlayOpacity,
         },
       ]}
@@ -309,7 +313,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
       accessible={false}
     >
       <Pressable style={styles.pressableContainer} onPress={handleSkip}>
-        {/* Vermilion-Orange Radial Glow (#FF5A1F / #FF6B2C) sitting directly on #140C08 */}
+        {/* Vermilion-Orange Radial Glow (#FF5A1F / #FF6B2C) matching active theme */}
         <Animated.View
           style={[
             styles.glowContainer,
@@ -326,9 +330,9 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
           <Svg width={glowSize} height={glowSize} viewBox={`0 0 ${glowSize} ${glowSize}`}>
             <Defs>
               <RadialGradient id="quotaLaunchGlow" cx="50%" cy="50%" rx="50%" ry="50%">
-                <Stop offset="0%" stopColor="#FF6B2C" stopOpacity="0.48" />
-                <Stop offset="42%" stopColor="#FF5A1F" stopOpacity="0.24" />
-                <Stop offset="75%" stopColor="#FF6B2C" stopOpacity="0.06" />
+                <Stop offset="0%" stopColor={colors.accent} stopOpacity={mode === 'dark' ? '0.48' : '0.32'} />
+                <Stop offset="42%" stopColor="#FF5A1F" stopOpacity={mode === 'dark' ? '0.24' : '0.16'} />
+                <Stop offset="75%" stopColor={colors.accent} stopOpacity="0.06" />
                 <Stop offset="100%" stopColor="#FF5A1F" stopOpacity="0" />
               </RadialGradient>
             </Defs>
@@ -352,7 +356,17 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
               },
             ]}
           >
-            <QuotaLogo variant="dark" size={Math.round(emblemWidth * 0.72)} />
+            <Image
+              source={require('../../../assets/quota-mark.png')}
+              style={{
+                width: emblemWidth,
+                height: emblemHeight,
+                backgroundColor: 'transparent',
+              }}
+              resizeMode="contain"
+              fadeDuration={0}
+              accessibilityLabel="Quota Emblem"
+            />
           </Animated.View>
 
           {/* Staggered "Quota Pay" Typography */}
@@ -366,8 +380,8 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
             ]}
           >
             <View style={styles.wordmarkRow}>
-              <Text style={styles.wordmarkQuota}>Quota</Text>
-              <Text style={styles.wordmarkPay}>Pay</Text>
+              <Text style={[styles.wordmarkQuota, { color: colors.textPrimary }]}>Quota</Text>
+              <Text style={[styles.wordmarkPay, { color: colors.accent }]}>Pay</Text>
             </View>
           </Animated.View>
         </View>
@@ -440,15 +454,17 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   wordmarkQuota: {
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: 38,
-    fontWeight: '800',
+    fontWeight: '700',
     color: '#FFFFFF',
-    letterSpacing: -0.8,
+    letterSpacing: -0.9,
   },
   wordmarkPay: {
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: 38,
-    fontWeight: '800',
+    fontWeight: '700',
     color: '#FF6B2C',
-    letterSpacing: -0.8,
+    letterSpacing: -0.9,
   },
 });
