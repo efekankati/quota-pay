@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { StyleSheet, View, Animated, Platform, Easing, AppState } from 'react-native';
+import { StyleSheet, View, Animated, Platform, Easing, AppState, Alert } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import { useThemeStore } from './store/useThemeStore';
@@ -82,22 +82,47 @@ export default function App() {
 
   useEffect(() => {
     const cleanupOta = OtaUpdateService.initialize();
-    if (!__DEV__ && Platform.OS !== 'web') {
-      void (async () => {
-        try {
-          if (!Updates.isEnabled) return;
-          const update = await Updates.checkForUpdateAsync();
-          if (update.isAvailable) {
-            const fetched = await Updates.fetchUpdateAsync();
-            if (fetched.isNew) {
-              await Updates.reloadAsync();
-            }
+    let isCheckingExpoUpdate = false;
+    let hasPromptedExpoUpdate = false;
+
+    const checkAndPromptExpoUpdate = async () => {
+      if (__DEV__ || Platform.OS === 'web' || isCheckingExpoUpdate || hasPromptedExpoUpdate) {
+        return;
+      }
+      isCheckingExpoUpdate = true;
+      try {
+        if (!Updates.isEnabled) return;
+        const update = await Updates.checkForUpdateAsync();
+        if (update.isAvailable) {
+          const fetched = await Updates.fetchUpdateAsync();
+          if (fetched.isNew) {
+            hasPromptedExpoUpdate = true;
+            Alert.alert(
+              'Update Available',
+              'A new version of QuotaPay is ready. Restart now to apply?',
+              [
+                { text: 'Later', style: 'cancel' },
+                {
+                  text: 'Restart Now',
+                  onPress: () => {
+                    void Updates.reloadAsync().catch((err) => {
+                      console.warn('[OTA] Failed to reload after update:', err);
+                    });
+                  },
+                },
+              ]
+            );
           }
-        } catch (err) {
-          console.warn('[OTA] Failed to check or apply Expo update on launch:', err);
         }
-      })();
-    }
+      } catch (err) {
+        console.warn('[OTA] Failed to check or fetch Expo update:', err);
+      } finally {
+        isCheckingExpoUpdate = false;
+      }
+    };
+
+    void checkAndPromptExpoUpdate();
+
     if (Platform.OS === 'android') {
       void checkForApkUpdate();
     }
@@ -107,6 +132,7 @@ export default function App() {
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         useAuthStore.getState().refreshSessionSilently().catch(() => {});
+        void checkAndPromptExpoUpdate();
       }
     });
 
