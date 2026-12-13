@@ -302,10 +302,10 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
               {
                 marginBottom: SPACING.sm,
                 backgroundColor: item.isCoperto
-                  ? 'rgba(16, 185, 129, 0.05)'
+                  ? 'rgba(255, 90, 31, 0.06)'
                   : colors.surface,
                 borderColor: item.isCoperto
-                  ? 'rgba(16, 185, 129, 0.25)'
+                  ? 'rgba(255, 90, 31, 0.28)'
                   : colors.border,
               },
             ]}
@@ -564,9 +564,9 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                   styles.copertoToggleRow,
                   {
                     backgroundColor: newItemIsCoperto
-                      ? 'rgba(16, 185, 129, 0.1)'
+                      ? 'rgba(255, 90, 31, 0.12)'
                       : colors.surfaceElevated,
-                    borderColor: newItemIsCoperto ? '#10B981' : colors.borderSubtle,
+                    borderColor: newItemIsCoperto ? colors.accent : colors.borderSubtle,
                   },
                 ]}
               >
@@ -574,8 +574,8 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                   style={[
                     styles.checkboxCircle,
                     {
-                      backgroundColor: newItemIsCoperto ? '#10B981' : 'transparent',
-                      borderColor: newItemIsCoperto ? '#10B981' : colors.textTertiary,
+                      backgroundColor: newItemIsCoperto ? colors.accent : 'transparent',
+                      borderColor: newItemIsCoperto ? colors.accent : colors.textTertiary,
                     },
                   ]}
                 >
@@ -862,7 +862,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   copertoTag: {
-    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    backgroundColor: 'rgba(255, 90, 31, 0.15)',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -870,7 +870,7 @@ const styles = StyleSheet.create({
   copertoTagText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#10B981',
+    color: '#FF5A1F',
   },
   itemSubText: {
     fontSize: 12,

@@ -379,18 +379,18 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         <View
           style={[
             styles.organizerSettledCard,
-            { backgroundColor: 'rgba(16, 185, 129, 0.08)', borderColor: '#10B981' },
+            { backgroundColor: 'rgba(255, 90, 31, 0.08)', borderColor: '#FF5A1F' },
           ]}
         >
           <View style={styles.settledHeaderRow}>
             <View style={styles.settledBadge}>
-              <CheckCircle2 size={16} color="#10B981" />
+              <CheckCircle2 size={16} color="#FF5A1F" />
               <Text style={styles.settledBadgeText}>
                 {t('guestOrganizerPaidBanner', { amount: `€${organizerPaidAmount.toFixed(2)}` })}
               </Text>
             </View>
             <View style={styles.lockBadge}>
-              <Lock size={12} color="#10B981" />
+              <Lock size={12} color="#FF5A1F" />
               <Text style={styles.lockBadgeText}>{t('guestOrganizerShareLocked')}</Text>
             </View>
           </View>
@@ -536,7 +536,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                         {p.name}
                       </Text>
                       {p.status === 'paid' && (
-                        <CheckCircle2 size={13} color="#10B981" />
+                        <CheckCircle2 size={13} color="#FF5A1F" />
                       )}
                     </TouchableOpacity>
                   ))}
@@ -561,8 +561,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 </Text>
                 {isCurrentDinerPaid ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
-                    <Lock size={12} color="#10B981" />
-                    <Text style={[styles.activeDinerPrompt, { color: '#10B981', fontWeight: '600' }]}>
+                    <Lock size={12} color="#FF5A1F" />
+                    <Text style={[styles.activeDinerPrompt, { color: '#FF5A1F', fontWeight: '600' }]}>
                       {t('paidAndSettledStatus')} • {t('guestOrganizerShareLocked')}
                     </Text>
                   </View>
@@ -645,17 +645,17 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                         {
                           backgroundColor:
                             currentDiner.status === 'paid'
-                              ? 'rgba(16, 185, 129, 0.12)'
+                              ? 'rgba(255, 90, 31, 0.12)'
                               : 'rgba(245, 158, 11, 0.12)',
                           borderColor:
-                            currentDiner.status === 'paid' ? '#10B981' : colors.amber,
+                            currentDiner.status === 'paid' ? '#FF5A1F' : colors.amber,
                         },
                       ]}
                     >
                       {currentDiner.status === 'paid' ? (
                         <>
-                          <CheckCircle2 size={15} color="#10B981" />
-                          <Text style={[styles.equalStatusText, { color: '#10B981' }]}>
+                          <CheckCircle2 size={15} color="#FF5A1F" />
+                          <Text style={[styles.equalStatusText, { color: '#FF5A1F' }]}>
                             {t('paidAndSettledStatus')}
                           </Text>
                         </>
@@ -852,8 +852,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                         styles.itemCard,
                         styles.itemCardLocked,
                         {
-                          backgroundColor: 'rgba(16, 185, 129, 0.05)',
-                          borderColor: 'rgba(16, 185, 129, 0.25)',
+                          backgroundColor: 'rgba(255, 90, 31, 0.05)',
+                          borderColor: 'rgba(255, 90, 31, 0.25)',
                         },
                       ]}
                     >
@@ -869,8 +869,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                             {item.name}
                           </Text>
                           <View style={styles.lockedBadgeRow}>
-                            <CheckCircle2 size={12} color="#10B981" />
-                            <Text style={[styles.lockedBadgeText, { color: '#10B981' }]}>
+                            <CheckCircle2 size={12} color="#FF5A1F" />
+                            <Text style={[styles.lockedBadgeText, { color: '#FF5A1F' }]}>
                               {lockLabel}
                             </Text>
                           </View>
@@ -920,7 +920,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
 
                         {/* Partial other diners claim status */}
                         {hasPartialOtherClaims && (
-                          <Text style={[styles.partialOrganizerText, { color: '#10B981' }]}>
+                          <Text style={[styles.partialOrganizerText, { color: '#FF5A1F' }]}>
                             {t('claimedOfQtyAvailable', {
                               claimed: otherDinersClaimed,
                               qty: item.quantity,
@@ -1127,14 +1127,14 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               style={[
                 styles.payCtaBtn,
                 {
-                  backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                  borderColor: '#10B981',
+                  backgroundColor: 'rgba(255, 90, 31, 0.15)',
+                  borderColor: '#FF5A1F',
                   borderWidth: 1,
                 },
               ]}
             >
-              <CheckCircle2 size={18} color="#10B981" />
-              <Text style={[styles.payCtaBtnText, { color: '#10B981' }]} numberOfLines={1}>
+              <CheckCircle2 size={18} color="#FF5A1F" />
+              <Text style={[styles.payCtaBtnText, { color: '#FF5A1F' }]} numberOfLines={1}>
                 {t('paidAndSettledStatus')}
               </Text>
             </View>
@@ -1216,13 +1216,13 @@ const styles = StyleSheet.create({
   settledBadgeText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#10B981',
+    color: '#FF5A1F',
   },
   lockBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    backgroundColor: 'rgba(255, 90, 31, 0.15)',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: RADIUS.full,
@@ -1230,7 +1230,7 @@ const styles = StyleSheet.create({
   lockBadgeText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#10B981',
+    color: '#FF5A1F',
   },
   settledDescription: {
     fontSize: 13,

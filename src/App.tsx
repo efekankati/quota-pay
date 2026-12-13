@@ -15,16 +15,7 @@ export default function App() {
   const { mode, colors } = useThemeStore();
   const pathname = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location?.pathname || '' : '';
   const isDirectWebEntry =
-    Platform.OS === 'web' &&
-    typeof window !== 'undefined' &&
-    Boolean(
-      window.location?.search?.includes('bill=') ||
-        window.location?.search?.includes('claim=') ||
-        window.location?.search?.includes('split=') ||
-        pathname.includes('/pay/') ||
-        pathname.includes('/bill/') ||
-        LEGAL_DIRECT_PATHS.some((p) => pathname === p || pathname === `${p}/`)
-    );
+    Platform.OS === 'web';
 
   const [isSplashVisible, setIsSplashVisible] = useState(!isDirectWebEntry);
 
@@ -37,6 +28,44 @@ export default function App() {
     document.documentElement.style.colorScheme = mode;
     document.documentElement.style.backgroundColor = colors.background;
     document.body.style.backgroundColor = colors.background;
+    if (!document.getElementById('quotapay-web-theme-css')) {
+      const style = document.createElement('style');
+      style.id = 'quotapay-web-theme-css';
+      style.textContent = `
+        body {
+          font-family: "Inter", system-ui, -apple-system, sans-serif;
+          -webkit-font-smoothing: antialiased;
+          -moz-osx-font-smoothing: grayscale;
+        }
+        [role="button"], button, a {
+          transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.24s ease;
+        }
+        [role="button"]:hover, button:hover {
+          transform: translateY(-1px);
+        }
+        [role="button"]:active, button:active {
+          transform: translateY(0) scale(0.985);
+        }
+        input:focus, textarea:focus {
+          outline: none;
+        }
+        @keyframes qpPageIn {
+          from { opacity: 0; transform: translateY(6px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        #root > div {
+          animation: qpPageIn 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          [role="button"], button, a, #root > div {
+            transition: none !important;
+            animation: none !important;
+            transform: none !important;
+          }
+        }
+      `;
+      document.head.appendChild(style);
+    }
     const themeMetas = document.querySelectorAll('meta[name="theme-color"]');
     if (themeMetas.length > 0) {
       themeMetas.forEach((meta) => {

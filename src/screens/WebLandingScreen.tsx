@@ -70,8 +70,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 }) => {
   const { colors, mode } = useThemeStore();
   const isDark = mode === 'dark';
-  const accentFg = isDark ? '#062415' : '#FFFFFF';
-  const accentBorder = isDark ? 'rgba(0, 179, 89, 0.35)' : 'rgba(0, 179, 89, 0.28)';
+  const accentFg = isDark ? '#140C08' : '#FFFFFF';
+  const accentBorder = isDark ? 'rgba(255, 107, 44, 0.35)' : 'rgba(255, 90, 31, 0.28)';
   const { width } = useWindowDimensions();
   const isDesktop = width >= 820;
 
@@ -267,13 +267,13 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     Platform.OS === 'web'
                       ? ({
                           backgroundImage: isDark
-                            ? 'radial-gradient(circle, rgba(0, 179, 89, 0.18) 0%, rgba(0, 179, 89, 0) 70%)'
-                            : 'radial-gradient(circle, rgba(0, 179, 89, 0.10) 0%, rgba(0, 179, 89, 0) 70%)',
+                            ? 'radial-gradient(circle, rgba(255, 90, 31, 0.18) 0%, rgba(255, 90, 31, 0) 70%)'
+                            : 'radial-gradient(circle, rgba(255, 90, 31, 0.10) 0%, rgba(255, 90, 31, 0) 70%)',
                         } as any)
                       : {
                           backgroundColor: isDark
-                            ? 'rgba(0, 179, 89, 0.10)'
-                            : 'rgba(0, 179, 89, 0.06)',
+                            ? 'rgba(255, 90, 31, 0.10)'
+                            : 'rgba(255, 90, 31, 0.06)',
                         },
                   ]}
                 />
