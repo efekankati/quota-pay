@@ -64,6 +64,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     bill?.participants[0]?.id || 'user_me'
   );
   const [activeFilter, setActiveFilter] = useState<ItemFilter>('all');
+  const [isProportionalFees, setIsProportionalFees] = useState(false);
   const [isAddDinerModalOpen, setIsAddDinerModalOpen] = useState(false);
   const [newDinerName, setNewDinerName] = useState('');
   const [newDinerPhone, setNewDinerPhone] = useState('');
@@ -90,6 +91,22 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
 
   const shareBreakdown = getBillShareBreakdown(bill.id, selectedParticipantId);
   const grandTotal = bill.taxSummary.grandTotal;
+
+  // Proportional fee / coperto / tip calculation based on claimed item subtotal
+  const extraFeesTotal =
+    (bill.taxSummary.copertoTotal || 0) +
+    (bill.taxSummary.serviceCharge || 0);
+  const totalNonCopertoSubtotal = bill.items.reduce(
+    (sum, it) => (it.isCoperto ? sum : sum + it.totalPrice),
+    0
+  );
+  const displayedCopertoShare =
+    isProportionalFees && totalNonCopertoSubtotal > 0 && extraFeesTotal > 0
+      ? Math.round(extraFeesTotal * (shareBreakdown.itemsShare / totalNonCopertoSubtotal) * 100) / 100
+      : shareBreakdown.copertoShare;
+  const displayedTotalDue = isProportionalFees
+    ? Math.round((shareBreakdown.itemsShare + displayedCopertoShare) * 100) / 100
+    : shareBreakdown.totalDue;
 
   // Organizer consumed share vs remaining to collect from table
   const organizerParticipant =
@@ -244,6 +261,39 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
         dinerCount={bill.participants.length}
         copertoPerPerson={bill.copertoPerPerson}
       />
+
+      {/* Proportional vs Equal Fee Split Toggle */}
+      {extraFeesTotal > 0 && (
+        <View style={[styles.feeToggleRow, { borderBottomColor: colors.borderSubtle }]}>
+          <Text style={[styles.feeToggleLabel, { color: colors.textSecondary }]}>
+            Coperto &amp; fees (€{extraFeesTotal.toFixed(2)})
+          </Text>
+          <TouchableOpacity
+            testID="itemizer-proportional-fees-toggle"
+            activeOpacity={0.8}
+            onPress={() => {
+              lightImpact();
+              setIsProportionalFees((prev) => !prev);
+            }}
+            style={[
+              styles.feeTogglePill,
+              {
+                backgroundColor: isProportionalFees ? colors.accent : colors.surfaceElevated,
+                borderColor: isProportionalFees ? colors.accent : colors.border,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.feeTogglePillText,
+                { color: isProportionalFees ? '#FFFFFF' : colors.textPrimary },
+              ]}
+            >
+              {isProportionalFees ? 'Proportional' : 'Equal Split'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Filter Tabs (All / Remaining to Split / My Items) */}
       <View style={[styles.filterBar, { borderBottomColor: colors.borderSubtle }]}>
@@ -411,13 +461,13 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                 })}
           </Text>
           <Text testID="itemizer-organizer-share" style={[styles.bottomPrice, { color: colors.accent }]} numberOfLines={1}>
-            €{shareBreakdown.totalDue.toFixed(2)}
+            €{displayedTotalDue.toFixed(2)}
           </Text>
-          {shareBreakdown.copertoShare > 0 ? (
+          {displayedCopertoShare > 0 ? (
             <Text style={[styles.bottomSubtext, { color: colors.accent }]} numberOfLines={1}>
               {t('itemizerBreakdownSubtitle', {
                 items: `€${shareBreakdown.itemsShare.toFixed(2)}`,
-                coperto: `€${shareBreakdown.copertoShare.toFixed(2)}`,
+                coperto: `€${displayedCopertoShare.toFixed(2)}`,
               })}
             </Text>
           ) : isOrganizerSelected ? (
@@ -439,8 +489,8 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             }}
             style={[styles.organizerProceedBtn, { backgroundColor: colors.accent }]}
           >
-            <Share2 size={18} color="#000000" strokeWidth={2.5} />
-            <Text style={styles.organizerProceedBtnText} numberOfLines={1}>
+            <Share2 size={18} color="#FFFFFF" strokeWidth={2.5} />
+            <Text style={[styles.organizerProceedBtnText, { color: '#FFFFFF' }]} numberOfLines={1}>
               {t('shareTableLink')}
             </Text>
           </TouchableOpacity>
@@ -774,5 +824,27 @@ const styles = StyleSheet.create({
   reverifyBtnText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  feeToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+  },
+  feeToggleLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  feeTogglePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  feeTogglePillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
   },
 });

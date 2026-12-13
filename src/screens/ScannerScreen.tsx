@@ -398,6 +398,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
               {/* Flash Toggle */}
               {isPermissionGranted && (
                 <TouchableOpacity
+                  testID="scanner-torch-toggle-btn"
                   onPress={() => {
                     lightImpact();
                     toggleFlash();
@@ -405,14 +406,15 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                   style={[
                     styles.headerActionBtn,
                     {
-                      backgroundColor: flashMode === 'on' ? colors.accent : 'rgba(0,0,0,0.6)',
-                      borderColor: flashMode === 'on' ? colors.accent : 'rgba(255,255,255,0.2)',
+                      backgroundColor: flashMode === 'on' ? '#FF5A1F' : 'rgba(0,0,0,0.6)',
+                      borderColor: flashMode === 'on' ? '#FF5A1F' : 'rgba(255,255,255,0.2)',
                     },
                   ]}
-                  accessibilityLabel="Flash"
+                  accessibilityLabel="Toggle Torch"
+                  accessibilityState={{ checked: flashMode === 'on' }}
                 >
                   {flashMode === 'on' ? (
-                    <Flashlight size={18} color="#000000" />
+                    <Flashlight size={18} color="#FFFFFF" />
                   ) : (
                     <FlashlightOff size={18} color="#FFFFFF" />
                   )}

@@ -6,7 +6,9 @@ import {
   ScrollView,
   TouchableOpacity,
   Platform,
+  Share,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import {
   CheckCircle2,
   QrCode,
@@ -14,6 +16,7 @@ import {
   Trash2,
   ShieldCheck,
   Clock,
+  FileText,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
@@ -259,6 +262,44 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     await ShareService.shareTableLink(bill, devUrl);
   };
 
+  const handleShareItemizedSummary = async () => {
+    successNotification();
+    const lines = bill.participants.map((p) => {
+      const breakdown = getBillShareBreakdown(bill.id, p.id);
+      const count = bill.items.reduce((acc, it) => {
+        if (it.isCoperto) return acc;
+        const qty = it.claimedQuantities?.[p.id] ?? (it.assignedParticipantIds.includes(p.id) ? 1 : 0);
+        return acc + (qty > 0 ? qty : 0);
+      }, 0);
+      const isOrg = Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
+      const settled = bill.isManual ? p.status === 'paid' : isOrg || p.status === 'paid';
+      return `• ${p.name}: ${count} item${count === 1 ? '' : 's'} — €${breakdown.totalDue.toFixed(2)} (${settled ? 'Paid' : 'Pending'})`;
+    });
+
+    const summaryText = [
+      `QuotaPay · ${bill.restaurantName} (Total: €${grandTotal.toFixed(2)})`,
+      ...lines,
+      universalLink ? `Split link: ${universalLink}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      await Clipboard.setStringAsync(summaryText);
+    } catch {}
+
+    if (Platform.OS === 'web') {
+      showAppAlert('Summary Copied', 'Itemized breakdown copied to clipboard.', [{ text: 'OK' }], 'success');
+      return;
+    }
+
+    try {
+      await Share.share({ message: summaryText });
+    } catch {
+      showAppAlert('Summary Copied', 'Itemized breakdown copied to clipboard.', [{ text: 'OK' }], 'success');
+    }
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
@@ -422,6 +463,28 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 minimumFontScale={0.75}
               >
                 {t('shareTableLink')}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="summary-copy-breakdown-btn"
+              onPress={handleShareItemizedSummary}
+              style={[
+                styles.smallActionBtn,
+                {
+                  backgroundColor: colors.accent,
+                  borderColor: colors.accent,
+                },
+              ]}
+            >
+              <FileText size={13} color="#FFFFFF" style={{ flexShrink: 0 }} />
+              <Text
+                style={[styles.smallActionText, { color: '#FFFFFF' }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                Summary
               </Text>
             </TouchableOpacity>
 
