@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { StyleSheet, View, Animated, Platform, Easing, AppState, Alert } from 'react-native';
+import { StyleSheet, View, Animated, Platform, Easing, AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import { useThemeStore } from './store/useThemeStore';
@@ -7,6 +7,7 @@ import { useAuthStore } from './store/useAuthStore';
 import { OtaUpdateService } from './services/updates/OtaUpdateService';
 import { RootNavigator } from './navigation/RootNavigator';
 import { CustomAlertModal } from './components/common/CustomAlertModal';
+import { OtaUpdateModal } from './components/common/OtaUpdateModal';
 import { OpeningSplashScreen } from './components/common/OpeningSplashScreen';
 import { checkForApkUpdate } from './utils/apkUpdater';
 
@@ -19,6 +20,12 @@ export default function App() {
     Platform.OS === 'web';
 
   const [isSplashVisible, setIsSplashVisible] = useState(!isDirectWebEntry);
+  const [isOtaModalVisible, setIsOtaModalVisible] = useState(false);
+  const [isDownloadingOta, setIsDownloadingOta] = useState(false);
+  const isCheckingOtaRef = useRef(false);
+  const hasDismissedOtaRef = useRef(false);
+  const isOtaModalVisibleRef = useRef(false);
+  isOtaModalVisibleRef.current = isOtaModalVisible;
 
   // Home dashboard spatial depth scale (0.96 -> 1.0 during reveal phase)
   const contentScale = useRef(new Animated.Value(isDirectWebEntry ? 1.0 : 0.96)).current;
@@ -80,69 +87,56 @@ export default function App() {
     }
   }, [mode, colors.background]);
 
+  const handleApproveOtaUpdate = useCallback(() => {
+    if (isDownloadingOta) return;
+    setIsDownloadingOta(true);
+    void (async () => {
+      try {
+        const fetched = await Updates.fetchUpdateAsync();
+        if (fetched.isNew) {
+          await Updates.reloadAsync();
+        } else {
+          setIsOtaModalVisible(false);
+        }
+      } catch (err) {
+        console.warn('[OTA] Failed to download or reload Expo update:', err);
+        setIsOtaModalVisible(false);
+      } finally {
+        setIsDownloadingOta(false);
+      }
+    })();
+  }, [isDownloadingOta]);
+
+  const handleDismissOtaUpdate = useCallback(() => {
+    if (isDownloadingOta) return;
+    hasDismissedOtaRef.current = true;
+    setIsOtaModalVisible(false);
+  }, [isDownloadingOta]);
+
   useEffect(() => {
     const cleanupOta = OtaUpdateService.initialize();
-    let isCheckingExpoUpdate = false;
-    let isDownloadingExpoUpdate = false;
-    let isPromptOpen = false;
-    let hasDismissedPrompt = false;
 
     const checkAndPromptExpoUpdate = async () => {
       if (
         __DEV__ ||
         Platform.OS === 'web' ||
-        isCheckingExpoUpdate ||
-        isDownloadingExpoUpdate ||
-        isPromptOpen ||
-        hasDismissedPrompt
+        isCheckingOtaRef.current ||
+        isOtaModalVisibleRef.current ||
+        hasDismissedOtaRef.current
       ) {
         return;
       }
-      isCheckingExpoUpdate = true;
+      isCheckingOtaRef.current = true;
       try {
         if (!Updates.isEnabled) return;
         const check = await Updates.checkForUpdateAsync();
-        if (check.isAvailable && !isPromptOpen) {
-          isPromptOpen = true;
-          Alert.alert(
-            'Update Available',
-            'A new version of QuotaPay is available. Download and restart to apply?',
-            [
-              {
-                text: 'Later',
-                style: 'cancel',
-                onPress: () => {
-                  isPromptOpen = false;
-                  hasDismissedPrompt = true;
-                },
-              },
-              {
-                text: 'Download & Restart',
-                onPress: () => {
-                  isPromptOpen = false;
-                  if (isDownloadingExpoUpdate) return;
-                  isDownloadingExpoUpdate = true;
-                  void (async () => {
-                    try {
-                      const fetched = await Updates.fetchUpdateAsync();
-                      if (fetched.isNew) {
-                        await Updates.reloadAsync();
-                      }
-                    } catch (err) {
-                      console.warn('[OTA] Failed to download or reload Expo update:', err);
-                    } finally {
-                      isDownloadingExpoUpdate = false;
-                    }
-                  })();
-                },
-              },
-            ]
-          );
+        if (check.isAvailable && !isOtaModalVisibleRef.current) {
+          setIsOtaModalVisible(true);
         }
       } catch (err) {
         console.warn('[OTA] Failed to check for Expo update:', err);
       } finally {
-        isCheckingExpoUpdate = false;
+        isCheckingOtaRef.current = false;
       }
     };
 
@@ -207,6 +201,12 @@ export default function App() {
         <RootNavigator />
       </Animated.View>
       <CustomAlertModal />
+      <OtaUpdateModal
+        visible={isOtaModalVisible}
+        isDownloading={isDownloadingOta}
+        onApprove={handleApproveOtaUpdate}
+        onDismiss={handleDismissOtaUpdate}
+      />
       {isSplashVisible && (
         <OpeningSplashScreen
           onFinish={handleSplashFinish}
