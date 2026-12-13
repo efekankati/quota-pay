@@ -45,7 +45,7 @@ const STEPS: StepItem[] = [
  */
 const StepArcSpinner: React.FC<{ size?: number; color?: string }> = ({
   size = 18,
-  color = '#00D589',
+  color = '#00B359',
 }) => {
   const spinAnim = useRef(new Animated.Value(0)).current;
 
@@ -445,8 +445,8 @@ const styles = StyleSheet.create({
     width: 130,
     height: 130,
     borderRadius: 65,
-    backgroundColor: 'rgba(0, 213, 137, 0.2)',
-    shadowColor: '#00D589',
+    backgroundColor: 'rgba(0, 179, 89, 0.2)',
+    shadowColor: '#00B359',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.8,
     shadowRadius: 36,
@@ -456,12 +456,12 @@ const styles = StyleSheet.create({
     width: 76,
     height: 76,
     borderRadius: 22,
-    backgroundColor: '#131822',
+    backgroundColor: '#0A301D',
     borderWidth: 1.5,
-    borderColor: 'rgba(0, 213, 137, 0.4)',
+    borderColor: 'rgba(0, 179, 89, 0.4)',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#00D589',
+    shadowColor: '#00B359',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.7,
     shadowRadius: 18,
@@ -474,7 +474,7 @@ const styles = StyleSheet.create({
   brandLettermark: {
     fontSize: 38,
     fontWeight: '900',
-    color: '#00D589',
+    color: '#00B359',
     textShadowColor: 'rgba(0, 213, 137, 0.5)',
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 12,
@@ -501,7 +501,7 @@ const styles = StyleSheet.create({
   progressBarStageText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#00D589',
+    color: '#00B359',
     letterSpacing: 0.8,
   },
   progressBarPercentText: {
@@ -564,7 +564,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   stepLabelActive: {
-    color: '#00D589',
+    color: '#00B359',
     fontWeight: '700',
   },
   stepLabelPending: {
