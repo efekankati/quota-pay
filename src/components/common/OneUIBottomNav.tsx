@@ -8,7 +8,7 @@ import {
   Platform,
 } from 'react-native';
 import { Home } from 'lucide-react-native';
-import { QuotaBrandIcon } from './QuotaBrandIcon';
+import { QuotaLogo } from './QuotaLogo';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
@@ -97,11 +97,10 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
         style={styles.tabButton}
       >
         <View style={styles.iconContainer}>
-          <QuotaBrandIcon
-            size={22}
-            color={activeTab === 'quotas' ? colors.textPrimary : colors.textTertiary}
-            cutColor={colors.accent}
-            strokeWidth={2.2}
+          <QuotaLogo
+            size={24}
+            color={activeTab === 'quotas' ? colors.accent : colors.textTertiary}
+            strokeWidth={activeTab === 'quotas' ? 3.2 : 2.5}
           />
         </View>
         <Text

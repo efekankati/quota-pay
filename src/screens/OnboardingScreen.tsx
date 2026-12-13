@@ -6,7 +6,6 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  Image,
 } from 'react-native';
 import {
   Building,
@@ -21,6 +20,7 @@ import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Button } from '../components/common/Button';
 import { Header } from '../components/common/Header';
+import { QuotaLogo } from '../components/common/QuotaLogo';
 import { AppleBrandIcon } from '../components/common/AppleBrandIcon';
 import { GoogleBrandIcon } from '../components/common/GoogleBrandIcon';
 import { showAppAlert } from '../store/useAlertStore';
@@ -109,12 +109,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete }
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Brand Hero */}
         <View style={styles.heroSection}>
-          <Image
-            source={require('../../assets/quota-logo.png')}
-            style={styles.heroLogoImage}
-            resizeMode="contain"
-            accessibilityLabel="Quota Pay"
-          />
+          <QuotaLogo variant="badge" size={64} style={styles.heroLogoImage} />
           <Text style={[styles.heroTagline, { color: colors.textSecondary }]}>
             {t('tagline')}
           </Text>

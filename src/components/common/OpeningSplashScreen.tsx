@@ -5,13 +5,13 @@ import {
   StyleSheet,
   Animated,
   Dimensions,
-  Image,
   Pressable,
   Platform,
   Easing,
   BackHandler,
 } from 'react-native';
 import Svg, { Defs, RadialGradient, Stop, Circle } from 'react-native-svg';
+import { QuotaLogo } from './QuotaLogo';
 import { useHaptics } from '../../hooks/useHaptics';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -352,17 +352,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
               },
             ]}
           >
-            <Image
-              source={require('../../../assets/quota-emblem.png')}
-              style={{
-                width: emblemWidth,
-                height: emblemHeight,
-                backgroundColor: 'transparent',
-              }}
-              resizeMode="contain"
-              fadeDuration={0}
-              accessibilityLabel="Quota Emblem"
-            />
+            <QuotaLogo variant="dark" size={Math.round(emblemWidth * 0.72)} />
           </Animated.View>
 
           {/* Staggered "Quota Pay" Typography */}
