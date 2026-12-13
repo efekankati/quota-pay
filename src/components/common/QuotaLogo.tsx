@@ -1,7 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, ViewStyle } from 'react-native';
-import Svg, { Circle, Path, G } from 'react-native-svg';
-import { useThemeStore } from '../../store/useThemeStore';
+import { View, Image, StyleSheet, ViewStyle } from 'react-native';
 
 export type QuotaLogoVariant = 'auto' | 'dark' | 'light' | 'badge';
 
@@ -14,43 +12,29 @@ interface QuotaLogoProps {
 }
 
 /**
- * Canonical QuotaPay Original "Q" Brand Icon
- * Exact original geometric Q (circular ring + 45-degree angled tail),
- * recolored to the #FF5A1F / #FF6B2C burnt-orange & #140C08 / #EEF0F2 palette.
+ * Canonical QuotaPay Brand Logo
+ * Uses the sculpted 3D swirl "Q" emblem (recolored to #FF5A1F burnt orange & #140C08 espresso).
+ * - badge: rounded-square #140C08 tile containing the sculpted Q mark
+ * - auto / dark / light: transparent sculpted Q mark sized cleanly
  */
 export const QuotaLogo: React.FC<QuotaLogoProps> = ({
   size = 24,
   variant = 'auto',
-  color,
-  strokeWidth = 3,
   style,
 }) => {
-  const { mode } = useThemeStore();
-  const resolvedVariant: 'dark' | 'light' | 'badge' =
-    variant === 'auto' ? (mode === 'dark' ? 'dark' : 'light') : variant;
+  const isBadge = variant === 'badge';
+  const markSize = isBadge ? Math.round(size * 0.72) : size;
 
-  const markColor =
-    color ?? (resolvedVariant === 'dark' ? '#FF6B2C' : '#FF5A1F');
-
-  const markSize = resolvedVariant === 'badge' ? Math.round(size * 0.64) : size;
-
-  const svgMark = (
-    <Svg width={markSize} height={markSize} viewBox="0 0 32 32" fill="none">
-      <G
-        stroke={markColor}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        {/* Main circular body of the Q */}
-        <Circle cx="15" cy="14" r="9" />
-        {/* Distinctive dynamic angled tail */}
-        <Path d="M17.5 16.5L25 24" />
-      </G>
-    </Svg>
+  const imageMark = (
+    <Image
+      source={require('../../../assets/quota-mark.png')}
+      style={{ width: markSize, height: markSize }}
+      resizeMode="contain"
+      accessibilityLabel="QuotaPay"
+    />
   );
 
-  if (resolvedVariant === 'badge') {
+  if (isBadge) {
     const borderRadius = Math.round(size * 0.28);
     return (
       <View
@@ -65,24 +49,29 @@ export const QuotaLogo: React.FC<QuotaLogoProps> = ({
         ]}
         accessibilityLabel="QuotaPay"
       >
-        {svgMark}
+        {imageMark}
       </View>
     );
   }
 
   return (
-    <View style={style} accessibilityLabel="QuotaPay">
-      {svgMark}
+    <View style={[styles.inlineContainer, { width: size, height: size }, style]} accessibilityLabel="QuotaPay">
+      {imageMark}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
+  inlineContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   badgeContainer: {
     backgroundColor: '#140C08',
     borderWidth: 1,
     borderColor: '#4D352B',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
 });
