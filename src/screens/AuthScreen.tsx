@@ -33,7 +33,7 @@ import { GoogleBrandIcon } from '../components/common/GoogleBrandIcon';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
+import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 
 interface AuthScreenProps {
@@ -332,7 +332,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <View
           style={[
             styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            SHADOWS.card,
+            { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
           ]}
         >
           {mode === 'signup' && (
@@ -540,7 +541,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     },
                   ]}
                 >
-                  {acceptedTerms && <CheckCircle2 size={14} color="#000000" aria-hidden={true} />}
+                  {acceptedTerms && <CheckCircle2 size={14} color="#FFFFFF" aria-hidden={true} />}
                 </View>
               </TouchableOpacity>
               <Text style={[styles.consentCheckboxText, { color: colors.textSecondary }]}>
@@ -746,9 +747,11 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   bannerTitle: {
+    fontFamily: FONT_FAMILIES.mono,
     fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+    fontWeight: '500',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
   },
   bannerText: {
     fontSize: 12,
@@ -764,18 +767,22 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   heroHeading: {
-    ...TYPOGRAPHY.titleLarge,
-    fontWeight: '900',
+    fontFamily: FONT_FAMILIES.serif,
+    fontSize: 30,
+    lineHeight: 35,
+    fontWeight: '400',
+    letterSpacing: -0.6,
     textAlign: 'center',
     marginBottom: 4,
   },
   heroSubheading: {
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: 14,
     textAlign: 'center',
   },
   tabContainer: {
     flexDirection: 'row',
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.full,
     borderWidth: 1,
     padding: 4,
     marginBottom: SPACING.lg,
@@ -784,7 +791,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 10,
     alignItems: 'center',
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.full,
   },
   tabBtnActive: {
     borderWidth: 1,
@@ -826,9 +833,11 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   inputLabel: {
+    fontFamily: FONT_FAMILIES.mono,
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
+    fontWeight: '500',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
     marginBottom: 6,
   },
   forgotPasswordText: {
@@ -864,9 +873,11 @@ const styles = StyleSheet.create({
     height: 1,
   },
   dividerText: {
+    fontFamily: FONT_FAMILIES.mono,
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
+    fontWeight: '500',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
   },
   socialContainer: {
     gap: 10,
@@ -876,8 +887,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 50,
-    borderRadius: RADIUS.lg,
+    height: 48,
+    borderRadius: RADIUS.full,
     borderWidth: 1,
     gap: 10,
   },

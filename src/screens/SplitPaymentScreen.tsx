@@ -233,7 +233,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
           >
             <View style={styles.copertoNoticeRow}>
               <View style={[styles.copertoIconBadge, { backgroundColor: colors.accent }]}>
-                <UtensilsCrossed size={16} color="#000000" strokeWidth={2.5} />
+                <UtensilsCrossed size={16} color="#FFFFFF" strokeWidth={2.5} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.copertoNoticeTitle, { color: colors.accent }]}>
@@ -383,8 +383,8 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                 </>
               ) : (
                 <>
-                  <Copy size={14} color="#000000" strokeWidth={2.4} />
-                  <Text style={[styles.copyIbanBtnText, { color: '#000000' }]}>
+                  <Copy size={14} color="#FFFFFF" strokeWidth={2.4} />
+                  <Text style={[styles.copyIbanBtnText, { color: '#FFFFFF' }]}>
                     {t('copyIbanBtn')}
                   </Text>
                 </>

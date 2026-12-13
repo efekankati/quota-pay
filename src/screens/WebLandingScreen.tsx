@@ -20,7 +20,7 @@ import {
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
+import { FONT_FAMILIES, RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
 
 interface WebLandingScreenProps {
   onSignIn: () => void;
@@ -602,14 +602,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   signInBtn: {
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: SPACING.md + 2,
     paddingVertical: 8,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.full,
   },
   signInBtnText: {
-    color: '#000000',
+    color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   mainBody: {
     paddingHorizontal: SPACING.lg,
@@ -651,21 +651,23 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.md,
   },
   heroPillText: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 11.5,
+    fontWeight: '500',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
   },
   heroHeadline: {
-    ...TYPOGRAPHY.displayMedium,
-    fontSize: 32,
+    fontFamily: FONT_FAMILIES.serif,
+    fontSize: 34,
     lineHeight: 38,
-    fontWeight: '900',
+    fontWeight: '400',
     letterSpacing: -0.8,
     marginBottom: SPACING.md,
   },
   heroHeadlineDesktop: {
-    fontSize: 40,
-    lineHeight: 46,
+    fontSize: 44,
+    lineHeight: 48,
   },
   heroSubtitle: {
     fontSize: 15,
@@ -685,17 +687,17 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: SPACING.xl,
     paddingVertical: 13,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.full,
   },
   primaryCtaText: {
-    color: '#000000',
-    fontSize: 15,
-    fontWeight: '800',
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
   },
   secondaryCta: {
     paddingHorizontal: SPACING.lg,
     paddingVertical: 13,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.full,
     borderWidth: 1,
   },
   secondaryCtaText: {

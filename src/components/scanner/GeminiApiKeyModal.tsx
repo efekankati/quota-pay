@@ -254,12 +254,12 @@ export const GeminiApiKeyModal: React.FC<GeminiApiKeyModalProps> = ({
           >
             <Check
               size={18}
-              color={inputKey.trim() ? '#000000' : colors.textTertiary}
+              color={inputKey.trim() ? '#FFFFFF' : colors.textTertiary}
             />
             <Text
               style={[
                 styles.saveBtnText,
-                { color: inputKey.trim() ? '#000000' : colors.textTertiary },
+                { color: inputKey.trim() ? '#FFFFFF' : colors.textTertiary },
               ]}
             >
               {t('saveAndContinue')}

@@ -41,7 +41,7 @@ import { FloatingBottomModal } from '../components/common/FloatingBottomModal';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
+import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 
 interface ProfileScreenProps {
@@ -305,7 +305,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
               {/* Camera Action Badge */}
               <View style={[styles.avatarCameraBadge, { backgroundColor: colors.accent, borderColor: colors.surface }]}>
-                <Camera size={11} color="#000000" strokeWidth={2.8} />
+                <Camera size={11} color="#FFFFFF" strokeWidth={2.8} />
               </View>
             </TouchableOpacity>
 
@@ -851,8 +851,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   userName: {
-    ...TYPOGRAPHY.titleMedium,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.serif,
+    fontSize: 22,
+    lineHeight: 27,
+    fontWeight: '400',
+    letterSpacing: -0.4,
     marginBottom: 4,
   },
   contactRow: {

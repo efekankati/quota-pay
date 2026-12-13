@@ -113,13 +113,13 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
 
             {/* Address Bar */}
             <View style={styles.addressBar}>
-              <Lock size={12} color="#10B981" />
+              <Lock size={12} color={colors.accent} />
               <Text style={styles.addressText} numberOfLines={1}>
                 {devUrl}
               </Text>
               <TouchableOpacity onPress={handleCopy} style={styles.miniCopyBtn}>
                 {copied ? (
-                  <CheckCircle2 size={12} color="#10B981" />
+                  <CheckCircle2 size={12} color={colors.accent} />
                 ) : (
                   <Copy size={12} color="#94A3B8" />
                 )}
@@ -152,10 +152,10 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
               </Text>
 
               {/* Organizer Covered Badge */}
-              <View style={[styles.organizerCoveredBox, { backgroundColor: 'rgba(16, 185, 129, 0.12)', borderColor: '#10B981' }]}>
-                <CheckCircle2 size={16} color="#10B981" />
+              <View style={[styles.organizerCoveredBox, { backgroundColor: colors.accentSoft, borderColor: colors.accent }]}>
+                <CheckCircle2 size={16} color={colors.accent} />
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.organizerCoveredTitle, { color: '#10B981' }]}>
+                  <Text style={[styles.organizerCoveredTitle, { color: colors.accentSoftInk }]}>
                     Covered by {organizer.name}
                   </Text>
                   <Text style={[styles.organizerCoveredDesc, { color: colors.textSecondary }]}>
@@ -215,10 +215,10 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                       styles.itemRowMock,
                       {
                         backgroundColor: isClaimedByOrganizer
-                          ? 'rgba(16, 185, 129, 0.05)'
+                          ? colors.accentLight
                           : colors.surfaceElevated,
                         borderColor: isClaimedByOrganizer
-                          ? 'rgba(16, 185, 129, 0.3)'
+                          ? colors.accent
                           : colors.borderSubtle,
                       },
                     ]}
@@ -227,7 +227,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                       <Text style={[styles.itemMockName, { color: colors.textPrimary }]}>
                         {item.quantity > 1 ? `${item.quantity}x ` : ''}{item.name}
                       </Text>
-                      <Text style={[styles.itemMockSub, { color: isClaimedByOrganizer ? '#10B981' : colors.textTertiary }]}>
+                      <Text style={[styles.itemMockSub, { color: isClaimedByOrganizer ? colors.accentSoftInk : colors.textTertiary }]}>
                         {isClaimedByOrganizer
                           ? `🔒 Already paid by organizer (${organizer.name})`
                           : '✓ Available to claim'}
@@ -250,11 +250,11 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
               onPress={handleOpenBrowser}
               style={[styles.openBrowserBtn, { backgroundColor: colors.accent }]}
             >
-              <Globe size={18} color="#000000" />
+              <Globe size={18} color="#FFFFFF" />
               <Text style={styles.openBrowserBtnText}>
                 Open in Browser to Test
               </Text>
-              <ExternalLink size={15} color="#000000" />
+              <ExternalLink size={15} color="#FFFFFF" />
             </TouchableOpacity>
 
             <View style={styles.secondaryBtnRow}>
@@ -264,8 +264,8 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                 style={[
                   styles.footerBtn,
                   {
-                    backgroundColor: copied ? '#10B981' : colors.surfaceElevated,
-                    borderColor: copied ? '#10B981' : colors.borderSubtle,
+                    backgroundColor: copied ? colors.accent : colors.surfaceElevated,
+                    borderColor: copied ? colors.accent : colors.borderSubtle,
                   },
                 ]}
               >
@@ -474,7 +474,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
   },
   openBrowserBtnText: {
-    color: '#000000',
+    color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '800',
   },

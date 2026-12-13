@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { DownloadCloud } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
-import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
 
 interface OtaUpdateModalProps {
   visible: boolean;
@@ -149,14 +149,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tagText: {
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontFamily: FONT_FAMILIES.mono,
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.1,
+    fontWeight: '500',
+    letterSpacing: 0.9,
   },
   title: {
-    ...TYPOGRAPHY.titleLarge,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.serif,
+    fontSize: 24,
+    lineHeight: 29,
+    fontWeight: '400',
+    letterSpacing: -0.4,
     marginBottom: SPACING.xs + 2,
   },
   description: {

@@ -155,8 +155,8 @@ export const NudgeDrawer: React.FC<NudgeDrawerProps> = ({
               onPress={handleNativeShare}
               style={[styles.channelItem, { backgroundColor: colors.accent }]}
             >
-              <Share2 size={20} color="#000000" />
-              <Text style={[styles.channelText, { color: '#000000' }]}>
+              <Share2 size={20} color="#FFFFFF" />
+              <Text style={[styles.channelText, { color: '#FFFFFF' }]}>
                 {t('shareTableLink')}
               </Text>
             </TouchableOpacity>

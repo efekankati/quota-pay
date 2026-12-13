@@ -6,7 +6,7 @@ import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 interface CardProps {
   children: React.ReactNode;
   style?: ViewStyle;
-  variant?: 'elevated' | 'flat' | 'accent';
+  variant?: 'elevated' | 'flat' | 'accent' | 'darkBand';
 }
 
 export const Card: React.FC<CardProps> = ({
@@ -19,9 +19,11 @@ export const Card: React.FC<CardProps> = ({
   const getBackgroundColor = () => {
     switch (variant) {
       case 'accent':
-        return colors.accentLight;
+        return colors.accentSoft;
       case 'flat':
-        return colors.surfaceMuted;
+        return colors.surfaceElevated;
+      case 'darkBand':
+        return colors.darkBand;
       case 'elevated':
       default:
         return colors.surface;
@@ -32,8 +34,10 @@ export const Card: React.FC<CardProps> = ({
     switch (variant) {
       case 'accent':
         return colors.accent;
+      case 'darkBand':
+        return colors.darkBandBorder;
       default:
-        return colors.border;
+        return colors.borderSubtle;
     }
   };
 
@@ -41,7 +45,7 @@ export const Card: React.FC<CardProps> = ({
     <View
       style={[
         styles.baseCard,
-        SHADOWS.card,
+        variant === 'elevated' && SHADOWS.card,
         {
           backgroundColor: getBackgroundColor(),
           borderColor: getBorderColor(),
@@ -57,7 +61,7 @@ export const Card: React.FC<CardProps> = ({
 const styles = StyleSheet.create({
   baseCard: {
     borderRadius: RADIUS.lg,
-    padding: SPACING.lg,
+    padding: SPACING.xl,
     borderWidth: 1,
   },
 });

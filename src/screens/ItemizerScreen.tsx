@@ -502,7 +502,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             onPress={handleOrganizerConfirmAndShare}
             style={[styles.organizerProceedBtn, { backgroundColor: colors.accent }]}
           >
-            <Share2 size={18} color="#000000" strokeWidth={2.5} />
+            <Share2 size={18} color="#FFFFFF" strokeWidth={2.5} />
             <Text style={styles.organizerProceedBtnText} numberOfLines={1}>
               {t('iAlreadyPaidShare')}
             </Text>
@@ -518,7 +518,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             style={[styles.payProceedBtn, { backgroundColor: colors.accent }]}
           >
             <Text style={styles.payProceedBtnText} numberOfLines={1}>{t('payShareCta')}</Text>
-            <ArrowRight size={18} color="#000000" strokeWidth={2.5} />
+            <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
           </TouchableOpacity>
         )}
       </View>
@@ -732,24 +732,24 @@ const styles = StyleSheet.create({
     flex: 1,
     flexShrink: 1,
     height: 48,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: SPACING.sm,
+    paddingHorizontal: SPACING.md,
   },
   organizerProceedBtnText: {
-    color: '#000000',
-    fontSize: 12,
-    fontWeight: '800',
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
     flexShrink: 1,
   },
   payProceedBtn: {
     flex: 1,
     flexShrink: 1,
     height: 48,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -757,9 +757,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
   },
   payProceedBtnText: {
-    color: '#000000',
+    color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     flexShrink: 1,
   },
   modalBackdrop: {

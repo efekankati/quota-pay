@@ -8,7 +8,7 @@ import {
   TextStyle,
 } from 'react-native';
 import { useThemeStore } from '../../store/useThemeStore';
-import { RADIUS, SPACING } from '../../config/theme';
+import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 export type ButtonVariant =
@@ -57,18 +57,41 @@ export const Button: React.FC<ButtonProps> = ({
     switch (variant) {
       case 'primary':
         return {
-          container: { backgroundColor: colors.accent },
-          text: { color: mode === 'dark' ? '#000000' : '#FFFFFF', fontWeight: '700' },
+          container: {
+            backgroundColor: colors.accent,
+            ...SHADOWS.glowAccent,
+          },
+          text: {
+            color: '#FFFFFF',
+            fontFamily: FONT_FAMILIES.sansMedium,
+            fontWeight: '600',
+          },
         };
       case 'secondary':
         return {
-          container: { backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border },
-          text: { color: colors.textPrimary, fontWeight: '600' },
+          container: {
+            backgroundColor: colors.glass,
+            borderWidth: 1,
+            borderColor: colors.border,
+          },
+          text: {
+            color: colors.textPrimary,
+            fontFamily: FONT_FAMILIES.sansMedium,
+            fontWeight: '500',
+          },
         };
       case 'outline':
         return {
-          container: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: colors.border },
-          text: { color: colors.textPrimary, fontWeight: '600' },
+          container: {
+            backgroundColor: 'transparent',
+            borderWidth: 1,
+            borderColor: colors.border,
+          },
+          text: {
+            color: colors.textPrimary,
+            fontFamily: FONT_FAMILIES.sansMedium,
+            fontWeight: '500',
+          },
         };
       case 'applePay':
         return {
@@ -93,7 +116,7 @@ export const Button: React.FC<ButtonProps> = ({
       default:
         return {
           container: { backgroundColor: colors.accent },
-          text: { color: '#000000', fontWeight: '700' },
+          text: { color: '#FFFFFF', fontWeight: '600' },
         };
     }
   };
@@ -120,9 +143,9 @@ export const Button: React.FC<ButtonProps> = ({
         <ActivityIndicator
           size="small"
           color={
-            variant === 'applePay' || variant === 'satispay' || (variant === 'primary' && mode === 'light')
+            variant === 'applePay' || variant === 'satispay' || variant === 'primary'
               ? '#FFFFFF'
-              : '#000000'
+              : colors.textPrimary
           }
         />
       ) : (
@@ -139,16 +162,17 @@ export const Button: React.FC<ButtonProps> = ({
 
 const styles = StyleSheet.create({
   baseButton: {
-    height: 52,
-    borderRadius: RADIUS.md,
+    height: 48,
+    borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: SPACING.lg,
+    paddingHorizontal: SPACING.xl,
     gap: SPACING.sm,
   },
   baseText: {
-    fontSize: 16,
+    fontFamily: FONT_FAMILIES.sansMedium,
+    fontSize: 15,
     letterSpacing: -0.2,
   },
   disabledButton: {

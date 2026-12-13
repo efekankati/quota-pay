@@ -42,22 +42,22 @@ export const PaymentTestModeBanner: React.FC<PaymentTestModeBannerProps> = ({ am
       style={[
         styles.container,
         {
-          backgroundColor: isTestMode ? 'rgba(16, 185, 129, 0.08)' : 'rgba(245, 158, 11, 0.08)',
-          borderColor: isTestMode ? '#10B981' : '#F59E0B',
+          backgroundColor: isTestMode ? colors.accentLight : colors.amberLight,
+          borderColor: isTestMode ? colors.accent : colors.amber,
         },
       ]}
     >
       <View style={styles.headerRow}>
         <View style={styles.titleWithIcon}>
           {isTestMode ? (
-            <CheckCircle2 size={18} color="#10B981" strokeWidth={2.5} />
+            <CheckCircle2 size={18} color={colors.accent} strokeWidth={2.5} />
           ) : (
-            <ShieldAlert size={18} color="#F59E0B" strokeWidth={2.5} />
+            <ShieldAlert size={18} color={colors.amber} strokeWidth={2.5} />
           )}
           <Text
             style={[
               styles.statusTitle,
-              { color: isTestMode ? '#10B981' : '#F59E0B' },
+              { color: isTestMode ? colors.accent : colors.amber },
             ]}
           >
             {isTestMode ? t('testModeActiveTitle') : t('simulatedModeTitle')}
@@ -69,7 +69,7 @@ export const PaymentTestModeBanner: React.FC<PaymentTestModeBannerProps> = ({ am
           activeOpacity={0.7}
           style={[
             styles.toggleBtn,
-            { backgroundColor: isTestMode ? '#EF4444' : '#10B981' },
+            { backgroundColor: isTestMode ? colors.crimson : colors.accent },
           ]}
         >
           <Text style={styles.toggleBtnText}>
@@ -88,17 +88,17 @@ export const PaymentTestModeBanner: React.FC<PaymentTestModeBannerProps> = ({ am
           
           {/* Protocol / Tunnel Check */}
           <View style={styles.diagRow}>
-            <Globe size={14} color={isHttps ? '#10B981' : '#F59E0B'} />
+            <Globe size={14} color={isHttps ? colors.accent : colors.amber} />
             <Text style={[styles.diagText, { color: colors.textPrimary }]}>
               Host: <Text style={styles.monoText}>{tunnelDomain || 'localhost'}</Text>
             </Text>
             <View
               style={[
                 styles.badge,
-                { backgroundColor: isHttps ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)' },
+                { backgroundColor: isHttps ? colors.accentLight : colors.crimsonLight },
               ]}
             >
-              <Text style={{ fontSize: 10, fontWeight: '700', color: isHttps ? '#10B981' : '#EF4444' }}>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: isHttps ? colors.accent : colors.crimson }}>
                 {isHttps ? 'HTTPS ✓' : 'HTTP (Tunnel Required)'}
               </Text>
             </View>
@@ -106,14 +106,14 @@ export const PaymentTestModeBanner: React.FC<PaymentTestModeBannerProps> = ({ am
 
           {/* Browser Wallet Detection */}
           <View style={styles.diagRow}>
-            <Smartphone size={14} color={applePaySupported || googlePaySupported ? '#10B981' : colors.textTertiary} />
+            <Smartphone size={14} color={applePaySupported || googlePaySupported ? colors.accent : colors.textTertiary} />
             <Text style={[styles.diagText, { color: colors.textPrimary }]}>
               Apple Pay: <Text style={styles.statusLabel}>{applePaySupported ? 'Ready ✓' : 'Standby'}</Text> • 
               Google Pay: <Text style={styles.statusLabel}>{googlePaySupported ? 'Ready ✓' : 'Standby'}</Text>
             </Text>
             <TouchableOpacity onPress={handleRefreshCheck} disabled={isCheckingSupport} style={styles.refreshIconBtn}>
               {isCheckingSupport ? (
-                <ActivityIndicator size={12} color="#10B981" />
+                <ActivityIndicator size={12} color={colors.accent} />
               ) : (
                 <RefreshCw size={13} color={colors.textSecondary} />
               )}

@@ -132,7 +132,7 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
           ]}
         >
           {isClaimedBySelected && (
-            <Check size={14} color="#000000" strokeWidth={3} />
+            <Check size={14} color="#FFFFFF" strokeWidth={3} />
           )}
         </View>
       )}
@@ -226,7 +226,7 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
               >
                 <Plus
                   size={14}
-                  color={canIncrement ? '#000000' : colors.textTertiary}
+                  color={canIncrement ? '#FFFFFF' : colors.textTertiary}
                   strokeWidth={2.5}
                 />
               </TouchableOpacity>
