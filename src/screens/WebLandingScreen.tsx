@@ -19,6 +19,7 @@ import {
   ArrowRight,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
+import { QuotaLogo } from '../components/common/QuotaLogo';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { FONT_FAMILIES, RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
 
@@ -117,8 +118,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                   top: 0,
                   zIndex: 50,
                   backgroundColor: isDark
-                    ? 'rgba(6, 36, 21, 0.85)'
-                    : 'rgba(248, 250, 252, 0.86)',
+                    ? 'rgba(20, 12, 8, 0.85)'
+                    : 'rgba(238, 240, 242, 0.86)',
                   backdropFilter: 'blur(12px)',
                   WebkitBackdropFilter: 'blur(12px)',
                 } as any)
@@ -127,14 +128,9 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
         >
           <View style={styles.topBarInner}>
             <View style={styles.brandRow}>
-              <Image
-                source={require('../../assets/quota-mark.png')}
-                style={styles.brandLogo}
-                resizeMode="contain"
-                accessibilityLabel="Quota Pay"
-              />
+              <QuotaLogo size={26} />
               <Text style={[styles.brandName, { color: colors.textPrimary }]}>
-                Quota Pay
+                QuotaPay
               </Text>
             </View>
 

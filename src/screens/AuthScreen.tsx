@@ -11,7 +11,7 @@ import {
   Modal,
   ActivityIndicator,
 } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { QuotaLogo } from '../components/common/QuotaLogo';
 import {
   Mail,
   Lock,
@@ -217,33 +217,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       >
         {/* Brand Hero */}
         <View style={styles.heroBox}>
-          <View
-            style={[
-              styles.logoImage,
-              {
-                borderRadius: 16,
-                backgroundColor: colors.accentLight,
-                borderWidth: 1,
-                borderColor: colors.accent,
-                alignItems: 'center',
-                justifyContent: 'center',
-              },
-            ]}
-            accessibilityLabel="Quota Pay"
-          >
-            <Svg width={28} height={31} viewBox="0 0 20 22" fill="none">
-              <Path
-                d="M3 1.5C3 0.671573 3.67157 0 4.5 0H15.5C16.3284 0 17 0.671573 17 1.5V19.6L14.5 18L12 19.6L10 18.2L8 19.6L5.5 18L3 19.6V1.5Z"
-                fill={colors.accent}
-              />
-              <Path
-                d="M4.2 14.8L15.8 5.2"
-                stroke={colors.background}
-                strokeWidth={2.2}
-                strokeLinecap="round"
-              />
-            </Svg>
-          </View>
+          <QuotaLogo variant="badge" size={56} style={{ marginBottom: SPACING.sm }} />
           <Text style={[styles.heroHeading, { color: colors.textPrimary }]}>
             {Platform.OS === 'web' ? 'Quota Pay' : t('authTitle')}
           </Text>
