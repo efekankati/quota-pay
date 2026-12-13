@@ -98,10 +98,9 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
       >
         <View style={styles.iconContainer}>
           <QuotaLogo
-            size={22}
-            color={activeTab === 'quotas' ? colors.textPrimary : colors.textTertiary}
-            cutColor={colors.accent}
-            strokeWidth={2.2}
+            size={24}
+            color={activeTab === 'quotas' ? colors.accent : colors.textTertiary}
+            strokeWidth={activeTab === 'quotas' ? 3.2 : 2.5}
           />
         </View>
         <Text

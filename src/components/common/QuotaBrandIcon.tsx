@@ -4,7 +4,6 @@ import { QuotaLogo } from './QuotaLogo';
 interface QuotaBrandIconProps {
   size?: number;
   color?: string;
-  cutColor?: string;
   strokeWidth?: number;
 }
 
@@ -14,14 +13,12 @@ interface QuotaBrandIconProps {
 export const QuotaBrandIcon: React.FC<QuotaBrandIconProps> = ({
   size = 24,
   color,
-  cutColor = '#FF5A1F',
-  strokeWidth = 2.2,
+  strokeWidth = 3,
 }) => {
   return (
     <QuotaLogo
       size={size}
       color={color}
-      cutColor={cutColor}
       strokeWidth={strokeWidth}
     />
   );

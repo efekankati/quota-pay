@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet, ViewStyle } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Path, G } from 'react-native-svg';
 import { useThemeStore } from '../../store/useThemeStore';
 
 export type QuotaLogoVariant = 'auto' | 'dark' | 'light' | 'badge';
@@ -9,48 +9,44 @@ interface QuotaLogoProps {
   size?: number;
   variant?: QuotaLogoVariant;
   color?: string;
-  cutColor?: string;
   strokeWidth?: number;
   style?: ViewStyle;
 }
 
 /**
- * Canonical Inline QuotaPay Split-Receipt Emblem (quotapay.me)
- * - dark: #FFFFFF ticket + #FF5A1F slash (for #140C08 / #1B1311 surfaces)
- * - light: #0F1115 ticket + #FF5A1F slash (for #EEF0F2 / #FFFFFF surfaces)
- * - badge: #140C08 rounded-square tile with #FFFFFF ticket + #FF5A1F slash
+ * Canonical QuotaPay Original "Q" Brand Icon
+ * Exact original geometric Q (circular ring + 45-degree angled tail),
+ * recolored to the #FF5A1F / #FF6B2C burnt-orange & #140C08 / #EEF0F2 palette.
  */
 export const QuotaLogo: React.FC<QuotaLogoProps> = ({
   size = 24,
   variant = 'auto',
   color,
-  cutColor = '#FF5A1F',
-  strokeWidth = 2.2,
+  strokeWidth = 3,
   style,
 }) => {
   const { mode } = useThemeStore();
   const resolvedVariant: 'dark' | 'light' | 'badge' =
     variant === 'auto' ? (mode === 'dark' ? 'dark' : 'light') : variant;
 
-  const ticketColor =
-    color ?? (resolvedVariant === 'light' ? '#0F1115' : '#FFFFFF');
+  const markColor =
+    color ?? (resolvedVariant === 'dark' ? '#FF6B2C' : '#FF5A1F');
 
-  const markSize = resolvedVariant === 'badge' ? Math.round(size * 0.56) : size;
-  const markHeight = Math.round(markSize * 1.1);
+  const markSize = resolvedVariant === 'badge' ? Math.round(size * 0.64) : size;
 
   const svgMark = (
-    <Svg width={markSize} height={markHeight} viewBox="0 0 20 22" fill="none">
-      <Path
-        d="M3 1.5C3 0.67 3.67 0 4.5 0H15.5C16.33 0 17 0.67 17 1.5V19.6L14.5 18L12 19.6L10 18.2L8 19.6L5.5 18L3 19.6V1.5Z"
-        fill={ticketColor}
-        opacity={0.95}
-      />
-      <Path
-        d="M4.2 14.8L15.8 5.2"
-        stroke={cutColor}
+    <Svg width={markSize} height={markSize} viewBox="0 0 32 32" fill="none">
+      <G
+        stroke={markColor}
         strokeWidth={strokeWidth}
         strokeLinecap="round"
-      />
+        strokeLinejoin="round"
+      >
+        {/* Main circular body of the Q */}
+        <Circle cx="15" cy="14" r="9" />
+        {/* Distinctive dynamic angled tail */}
+        <Path d="M17.5 16.5L25 24" />
+      </G>
     </Svg>
   );
 
