@@ -18,7 +18,7 @@ interface CardSpec {
   render: () => string;
 }
 
-const LOGO_SVG = `<svg viewBox="0 0 20 22" fill="none" aria-hidden="true"><path d="M3 1.5C3 0.67 3.67 0 4.5 0H15.5C16.33 0 17 0.67 17 1.5V19.6L14.5 18L12 19.6L10 18.2L8 19.6L5.5 18L3 19.6V1.5Z" fill="currentColor" opacity="0.92"/><path d="M4.2 14.8L15.8 5.2" stroke="rgba(0,0,0,0.35)" stroke-width="2.1" stroke-linecap="round"/></svg>`;
+const LOGO_SVG = `<svg viewBox="0 0 20 22" fill="none" aria-hidden="true"><path d="M3 1.5C3 0.67 3.67 0 4.5 0H15.5C16.33 0 17 0.67 17 1.5V19.6L14.5 18L12 19.6L10 18.2L8 19.6L5.5 18L3 19.6V1.5Z" fill="currentColor" opacity="0.95"/><path class="q-logo-cut" d="M4.2 14.8L15.8 5.2" stroke="#FF5A1F" stroke-width="2.2" stroke-linecap="round"/></svg>`;
 
 const CARDS: CardSpec[] = [
   {
@@ -628,6 +628,9 @@ canvas.qp-fx {
 .q-nav { position: absolute; left: 4.4cqw; right: 4.4cqw; top: 4cqw; display: flex; justify-content: space-between; align-items: center; z-index: 2; }
 .q-brand { display: inline-flex; align-items: center; gap: 1.2cqw; font-family: var(--sans); font-weight: 500; font-size: 4.2cqw; letter-spacing: -0.03em; }
 .q-brand svg { width: 4.2cqw; height: 4.2cqw; flex-shrink: 0; }
+.card-groceries .q-logo-cut { stroke: #D9430F; }
+.card-dinner .q-logo-cut, .card-drinks .q-logo-cut, .card-trip .q-logo-cut, .card-brunch .q-logo-cut { stroke: #FFB06A; }
+.card-shared .q-logo-cut { stroke: #FF5A1F; }
 .q-stages { display: inline-flex; align-items: center; gap: 3.2cqw; font-family: var(--sans); font-weight: 500; font-size: 1.32cqw; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.85; }
 .q-stages .active { padding: 0.55cqw 1.3cqw; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.6); }
 
@@ -980,6 +983,10 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
     let off = 0;
     let initialized = false;
 
+    const cardVis = CARDS.map(() => 1);
+    const cardScale = CARDS.map(() => 1);
+    let vel = 0;
+
     const measure = () => {
       const firstCard = cardEls[0];
       if (!firstCard) return;
@@ -1001,6 +1008,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 
       if (!initialized && cw > 0) {
         off = window.innerWidth / 2 - 0.62 * cw;
+        vel = reducedMotion ? 0 : -0.075 * window.innerWidth;
         initialized = true;
       }
     };
@@ -1015,7 +1023,6 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
     let dragging = false;
     let lastPointerX = 0;
     let lastPointerT = 0;
-    let vel = 0;
 
     const onEnter = () => { isHovering = true; };
     const onLeave = () => { isHovering = false; };
@@ -1145,7 +1152,18 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
           const cardEl = cardEls[i];
           const codeEl = codeEls[i];
 
-          cardEl.style.transform = `translate3d(${x}px, 0, 0)`;
+          // Smoothly ease incoming cards as they enter from the right edge of the belt
+          const viewW = beltRect.width || window.innerWidth;
+          const enterSpan = Math.max(1, cw * 0.45);
+          const rawEnter = reducedMotion ? 1 : Math.max(0, Math.min(1, (viewW - x) / enterSpan));
+          const targetVis = 0.25 + 0.75 * rawEnter;
+          const targetScale = reducedMotion ? 1 : 0.965 + 0.035 * rawEnter;
+          const damp = 1 - Math.exp(-8 * dt);
+          cardVis[i] += (targetVis - cardVis[i]) * damp;
+          cardScale[i] += (targetScale - cardScale[i]) * damp;
+
+          cardEl.style.transform = `translate3d(${x}px, 0, 0) scale(${cardScale[i].toFixed(4)})`;
+          cardEl.style.opacity = cardVis[i].toFixed(3);
           if (cut > 0) {
             cardEl.style.clipPath = `inset(0 0 0 ${cut}px round 0 1.6vw 1.6vw 0)`;
             const mask = `linear-gradient(90deg, transparent ${cut}px, #000 ${cut + 26}px)`;
@@ -1176,11 +1194,9 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
           const targetEuro = cardData.total * (crossingCut / cw);
           if (activeCardIdx !== crossingIdx) {
             activeCardIdx = crossingIdx;
-            displayedEuro = targetEuro;
             badgeSplitRef.current.textContent = cardData.splitLabel;
-          } else {
-            displayedEuro += (targetEuro - displayedEuro) * Math.min(1, dt * 14);
           }
+          displayedEuro += (targetEuro - displayedEuro) * (1 - Math.exp(-12 * dt));
           badgeAmtRef.current.textContent = `€${displayedEuro.toFixed(2)}`;
         }
 
@@ -1246,10 +1262,10 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
         <nav className="qp-nav" aria-label="Primary">
           <a className="qp-logo" href="#top" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
             <svg width="20" height="22" viewBox="0 0 20 22" fill="none" aria-hidden="true">
-              <path d="M3 1.5C3 0.671573 3.67157 0 4.5 0H15.5C16.3284 0 17 0.671573 17 1.5V19.6L14.5 18L12 19.6L10 18.2L8 19.6L5.5 18L3 19.6V1.5Z" fill="currentColor" opacity="0.92" />
-              <path d="M4.2 14.8L15.8 5.2" stroke="var(--bg)" strokeWidth="2.1" strokeLinecap="round" />
+              <path d="M3 1.5C3 0.671573 3.67157 0 4.5 0H15.5C16.3284 0 17 0.671573 17 1.5V19.6L14.5 18L12 19.6L10 18.2L8 19.6L5.5 18L3 19.6V1.5Z" fill="currentColor" opacity="0.95" />
+              <path d="M4.2 14.8L15.8 5.2" stroke="var(--hot)" strokeWidth="2.2" strokeLinecap="round" />
             </svg>
-            <span>QuotaPay</span>
+            <span>Quota<span style={{ color: 'var(--hot)' }}>Pay</span></span>
           </a>
 
           <div className="qp-nav-links">
