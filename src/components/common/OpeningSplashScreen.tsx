@@ -325,18 +325,18 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
         >
           <Svg width={glowSize} height={glowSize} viewBox={`0 0 ${glowSize} ${glowSize}`}>
             <Defs>
-              <RadialGradient id="emeraldLaunchGlow" cx="50%" cy="50%" rx="50%" ry="50%">
-                <Stop offset="0%" stopColor="#00E676" stopOpacity="0.45" />
-                <Stop offset="42%" stopColor="#10B981" stopOpacity="0.24" />
-                <Stop offset="75%" stopColor="#00E676" stopOpacity="0.06" />
-                <Stop offset="100%" stopColor="#10B981" stopOpacity="0" />
+              <RadialGradient id="quotaLaunchGlow" cx="50%" cy="50%" rx="50%" ry="50%">
+                <Stop offset="0%" stopColor="#FF6B2C" stopOpacity="0.48" />
+                <Stop offset="42%" stopColor="#FF5A1F" stopOpacity="0.24" />
+                <Stop offset="75%" stopColor="#FF6B2C" stopOpacity="0.06" />
+                <Stop offset="100%" stopColor="#FF5A1F" stopOpacity="0" />
               </RadialGradient>
             </Defs>
             <Circle
               cx={glowSize / 2}
               cy={glowSize / 2}
               r={glowSize / 2}
-              fill="url(#emeraldLaunchGlow)"
+              fill="url(#quotaLaunchGlow)"
             />
           </Svg>
         </Animated.View>
@@ -404,7 +404,7 @@ const styles = StyleSheet.create({
           height: '100vh',
         } as any)
       : {}),
-    backgroundColor: '#062415',
+    backgroundColor: '#140C08',
     zIndex: 99999,
     elevation: 99999,
     justifyContent: 'center',
@@ -458,7 +458,7 @@ const styles = StyleSheet.create({
   wordmarkPay: {
     fontSize: 38,
     fontWeight: '800',
-    color: '#00E676',
+    color: '#FF6B2C',
     letterSpacing: -0.8,
   },
 });

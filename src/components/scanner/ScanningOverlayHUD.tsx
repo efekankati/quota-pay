@@ -6,6 +6,7 @@ import {
   Animated,
   Easing,
   TouchableOpacity,
+  Platform,
 } from 'react-native';
 import { CheckCircle2, Sparkles, X } from 'lucide-react-native';
 import { useLanguageStore } from '../../store/useLanguageStore';
@@ -45,7 +46,7 @@ const STEPS: StepItem[] = [
  */
 const StepArcSpinner: React.FC<{ size?: number; color?: string }> = ({
   size = 18,
-  color = '#00B359',
+  color = '#FF5A1F',
 }) => {
   const spinAnim = useRef(new Animated.Value(0)).current;
 
@@ -55,7 +56,7 @@ const StepArcSpinner: React.FC<{ size?: number; color?: string }> = ({
         toValue: 1,
         duration: 850,
         easing: Easing.linear,
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== 'web',
       })
     );
     animation.start();
@@ -94,7 +95,8 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   onCancel,
 }) => {
   const { t } = useLanguageStore();
-  const { colors } = useThemeStore();
+  const { colors, mode } = useThemeStore();
+  const isLightMode = mode === 'light';
   const { lightImpact, successNotification } = useHaptics();
 
   // Stable ref for haptics & callbacks so effects never re-run due to function recreation
@@ -275,21 +277,29 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   });
 
   return (
-    <Animated.View style={[styles.fullscreenBackdrop, { opacity: fadeAnim }]}>
+    <Animated.View
+      style={[
+        styles.fullscreenBackdrop,
+        { backgroundColor: colors.background, opacity: fadeAnim },
+      ]}
+    >
       {/* Top Header Row with Title and optional Cancel */}
       <View style={styles.topBar}>
         <View style={{ width: 40 }} />
-        <Text style={styles.screenHeading}>
+        <Text style={[styles.screenHeading, { color: colors.textPrimary }]}>
           {t('processingReceiptTitle')}
         </Text>
         {onCancel ? (
           <TouchableOpacity
             activeOpacity={0.7}
             onPress={onCancel}
-            style={styles.cancelButton}
+            style={[
+              styles.cancelButton,
+              isLightMode && { backgroundColor: 'rgba(15, 17, 21, 0.08)' },
+            ]}
             accessibilityLabel={t('cancel')}
           >
-            <X size={20} color="#94A3B8" />
+            <X size={20} color={colors.textSecondary} />
           </TouchableOpacity>
         ) : (
           <View style={{ width: 40 }} />
@@ -299,19 +309,37 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
       {/* Center Branded App Glowing Squircle */}
       <View style={styles.logoSection}>
         {/* Ambient Radial Aura Glow */}
-        <View style={styles.ambientGlow} />
+        <View
+          style={[
+            styles.ambientGlow,
+            {
+              backgroundColor: 'rgba(255, 90, 31, 0.18)',
+              shadowColor: colors.accent,
+            },
+          ]}
+        />
 
         <Animated.View
           style={[
             styles.squircleBadge,
             {
+              backgroundColor: colors.surface,
+              borderColor: 'rgba(255, 90, 31, 0.45)',
+              shadowColor: colors.accent,
               transform: [{ scale: pulseAnim }],
             },
           ]}
         >
           {/* Neon inner icon */}
           <View style={styles.badgeInnerIconBox}>
-            <Text style={[styles.brandLettermark, { color: colors.accent }]}>Q</Text>
+            <Text
+              style={[
+                styles.brandLettermark,
+                { color: colors.accent, textShadowColor: 'rgba(255, 90, 31, 0.45)' },
+              ]}
+            >
+              Q
+            </Text>
             <Sparkles size={14} color={colors.accent} style={styles.badgeSparkle} />
           </View>
         </Animated.View>
@@ -328,12 +356,17 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                   total: 6,
                 })}
           </Text>
-          <Text style={styles.progressBarPercentText}>
+          <Text style={[styles.progressBarPercentText, { color: colors.textPrimary }]}>
             {progressPercent}%
           </Text>
         </View>
 
-        <View style={styles.progressTrack}>
+        <View
+          style={[
+            styles.progressTrack,
+            isLightMode && { backgroundColor: 'rgba(15, 17, 21, 0.1)' },
+          ]}
+        >
           <Animated.View
             style={[
               styles.progressFill,
@@ -341,8 +374,19 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                 width: progressWidthInterpolate,
                 backgroundColor: colors.accent,
               },
+              Platform.OS === 'web'
+                ? ({ boxShadow: '0 0 12px rgba(255, 90, 31, 0.65)' } as any)
+                : {
+                    shadowColor: colors.accent,
+                    shadowOffset: { width: 0, height: 0 },
+                    shadowOpacity: 0.7,
+                    shadowRadius: 8,
+                    elevation: 4,
+                  },
             ]}
-          />
+          >
+            <View style={styles.scannerEdgeTip} />
+          </Animated.View>
         </View>
       </View>
 
@@ -364,7 +408,12 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                 ) : isActive ? (
                   <StepArcSpinner size={18} color={colors.accent} />
                 ) : (
-                  <View style={styles.pendingCircle} />
+                  <View
+                    style={[
+                      styles.pendingCircle,
+                      isLightMode && { borderColor: 'rgba(15, 17, 21, 0.2)' },
+                    ]}
+                  />
                 )}
               </View>
 
@@ -372,9 +421,9 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
               <Text
                 style={[
                   styles.stepLabel,
-                  isFinished && styles.stepLabelCompleted,
+                  isFinished && [styles.stepLabelCompleted, { color: colors.textPrimary }],
                   isActive && [styles.stepLabelActive, { color: colors.accent }],
-                  isPending && styles.stepLabelPending,
+                  isPending && [styles.stepLabelPending, { color: colors.textTertiary }],
                 ]}
                 numberOfLines={1}
               >
@@ -387,7 +436,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
 
       {/* Explanatory Context Subtitle at bottom */}
       <View style={styles.footerSection}>
-        <Text style={styles.footerExplanation}>
+        <Text style={[styles.footerExplanation, { color: colors.textSecondary }]}>
           {t('processingExplanation')}
         </Text>
       </View>
@@ -520,6 +569,20 @@ const styles = StyleSheet.create({
   progressFill: {
     height: '100%',
     borderRadius: 3,
+    position: 'relative',
+  },
+  scannerEdgeTip: {
+    position: 'absolute',
+    right: 0,
+    top: -2,
+    bottom: -2,
+    width: 6,
+    borderRadius: 3,
+    backgroundColor: '#FFF3E6',
+    shadowColor: '#FF5A1F',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 1,
+    shadowRadius: 8,
   },
 
   /* Steps Container */
