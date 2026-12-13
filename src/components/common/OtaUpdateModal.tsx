@@ -1,0 +1,203 @@
+import React from 'react';
+import {
+  Modal,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  Platform,
+} from 'react-native';
+import { DownloadCloud } from 'lucide-react-native';
+import { useThemeStore } from '../../store/useThemeStore';
+import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
+
+interface OtaUpdateModalProps {
+  visible: boolean;
+  isDownloading: boolean;
+  onApprove: () => void;
+  onDismiss: () => void;
+}
+
+export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
+  visible,
+  isDownloading,
+  onApprove,
+  onDismiss,
+}) => {
+  const { colors } = useThemeStore();
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={() => {
+        if (!isDownloading) onDismiss();
+      }}
+    >
+      <View style={styles.backdrop}>
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+            },
+            SHADOWS.floating,
+          ]}
+        >
+          <View style={styles.tagRow}>
+            <View
+              style={[
+                styles.iconBadge,
+                { backgroundColor: colors.accentLight, borderColor: 'rgba(255, 90, 31, 0.35)' },
+              ]}
+            >
+              <DownloadCloud size={15} color={colors.accent} strokeWidth={2.3} />
+            </View>
+            <Text style={[styles.tagText, { color: colors.accent }]}>
+              OTA UPDATE
+            </Text>
+          </View>
+
+          <Text style={[styles.title, { color: colors.textPrimary }]}>
+            Update Available
+          </Text>
+
+          <Text style={[styles.description, { color: colors.textSecondary }]}>
+            A new version of QuotaPay is ready. Nothing is downloaded until you approve below.
+          </Text>
+
+          <View style={styles.actionsRow}>
+            <TouchableOpacity
+              testID="ota-modal-later-btn"
+              activeOpacity={0.75}
+              disabled={isDownloading}
+              onPress={onDismiss}
+              style={[
+                styles.laterBtn,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.border,
+                  opacity: isDownloading ? 0.5 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.laterBtnText, { color: colors.textPrimary }]}>
+                Later
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="ota-modal-approve-btn"
+              activeOpacity={0.85}
+              disabled={isDownloading}
+              onPress={onApprove}
+              style={[
+                styles.approveBtn,
+                {
+                  backgroundColor: '#FF5A1F',
+                  opacity: isDownloading ? 0.85 : 1,
+                },
+              ]}
+            >
+              {isDownloading ? (
+                <View style={styles.loadingRow}>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <Text style={styles.approveBtnText}>Downloading...</Text>
+                </View>
+              ) : (
+                <Text style={styles.approveBtnText}>Download &amp; Update</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: SPACING.xl,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 392,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    padding: SPACING.xl,
+  },
+  tagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  iconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: RADIUS.xs + 2,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tagText: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.1,
+  },
+  title: {
+    ...TYPOGRAPHY.titleLarge,
+    fontWeight: '700',
+    marginBottom: SPACING.xs + 2,
+  },
+  description: {
+    ...TYPOGRAPHY.bodyMedium,
+    lineHeight: 20,
+    marginBottom: SPACING.xl,
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  laterBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.md,
+  },
+  laterBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  approveBtn: {
+    flex: 1.45,
+    height: 46,
+    borderRadius: RADIUS.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.lg,
+  },
+  approveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+});
