@@ -284,11 +284,11 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               backgroundColor: colors.accent,
               paddingHorizontal: 20,
               paddingVertical: 12,
-              borderRadius: RADIUS.xl,
+              borderRadius: RADIUS.full,
               marginTop: 12,
             }}
           >
-            <Text style={{ color: '#000000', fontWeight: '700' }}>
+            <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>
               {t('addItemBtn')}
             </Text>
           </TouchableOpacity>
@@ -498,14 +498,14 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 <Text
                   style={[
                     styles.joinBtnText,
-                    { color: typedName.trim() ? '#000000' : colors.textTertiary },
+                    { color: typedName.trim() ? '#FFFFFF' : colors.textTertiary },
                   ]}
                 >
                   {t('guestJoinBtn')}
                 </Text>
                 <ArrowRight
                   size={16}
-                  color={typedName.trim() ? '#000000' : colors.textTertiary}
+                  color={typedName.trim() ? '#FFFFFF' : colors.textTertiary}
                 />
               </TouchableOpacity>
             </View>
@@ -1057,9 +1057,9 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                             {isClaimedByMe ? (
                               <>
                                 {isCurrentDinerPaid || isSharedLockedByPaidCoClaimer ? (
-                                  <Lock size={13} color="#000000" strokeWidth={2.5} />
+                                  <Lock size={13} color="#FFFFFF" strokeWidth={2.5} />
                                 ) : (
-                                  <Check size={14} color="#000000" strokeWidth={3} />
+                                  <Check size={14} color="#FFFFFF" strokeWidth={3} />
                                 )}
                                 <Text style={styles.singleSelectBtnTextActive}>{t('claimedBadge')}</Text>
                               </>
@@ -1159,7 +1159,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               <Text
                 style={[
                   styles.payCtaBtnText,
-                  { color: shareBreakdown.totalDue > 0 ? '#000000' : colors.textTertiary },
+                  { color: shareBreakdown.totalDue > 0 ? '#FFFFFF' : colors.textTertiary },
                 ]}
                 numberOfLines={1}
               >
@@ -1169,7 +1169,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               </Text>
               <ArrowRight
                 size={18}
-                color={shareBreakdown.totalDue > 0 ? '#000000' : colors.textTertiary}
+                color={shareBreakdown.totalDue > 0 ? '#FFFFFF' : colors.textTertiary}
                 strokeWidth={2.5}
               />
             </TouchableOpacity>
@@ -1513,8 +1513,8 @@ const styles = StyleSheet.create({
   },
   singleSelectBtnTextActive: {
     fontSize: 12,
-    fontWeight: '700',
-    color: '#000000',
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   singleSelectBtnTextInactive: {
     fontSize: 12,

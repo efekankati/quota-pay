@@ -541,15 +541,15 @@ const styles = StyleSheet.create({
   grantBtn: {
     width: '100%',
     paddingVertical: SPACING.md + 2,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: SPACING.md,
   },
   grantBtnText: {
-    color: '#000000',
-    fontSize: 16,
-    fontWeight: '800',
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '600',
   },
   settingsBtn: {
     flexDirection: 'row',

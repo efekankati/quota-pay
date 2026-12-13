@@ -18,7 +18,7 @@ import {
 } from 'lucide-react-native';
 import { useAlertStore, AlertButton } from '../../store/useAlertStore';
 import { useThemeStore } from '../../store/useThemeStore';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { FONT_FAMILIES, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 export const CustomAlertModal: React.FC = () => {
@@ -155,7 +155,7 @@ export const CustomAlertModal: React.FC = () => {
               const isCancel = btn.style === 'cancel';
               const isDestructive = btn.style === 'destructive';
               const isPrimary = !isCancel && (index === buttons.length - 1 || buttons.length === 1);
-              const primaryTextColor = mode === 'dark' ? '#000000' : '#FFFFFF';
+              const primaryTextColor = '#FFFFFF';
 
               return (
                 <TouchableOpacity
@@ -227,11 +227,13 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   title: {
-    ...TYPOGRAPHY.titleMedium,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.serif,
+    fontSize: 22,
+    lineHeight: 27,
+    fontWeight: '400',
     textAlign: 'center',
     marginBottom: SPACING.xs + 2,
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
   },
   message: {
     ...TYPOGRAPHY.bodyMedium,
@@ -247,17 +249,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   button: {
-    height: 48,
-    borderRadius: RADIUS.md,
+    height: 46,
+    borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: SPACING.lg,
   },
   primaryBtn: {
-    shadowColor: '#00D09C',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
+    shadowColor: '#FF5A1F',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
     elevation: 4,
   },
   secondaryBtn: {

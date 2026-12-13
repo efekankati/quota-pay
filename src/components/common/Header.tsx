@@ -12,7 +12,7 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
 import { FlagIcon } from './FlagIcon';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { FONT_FAMILIES, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 interface HeaderProps {
@@ -57,7 +57,7 @@ export const Header: React.FC<HeaderProps> = ({
                 lightImpact();
                 onBack();
               }}
-              style={[styles.iconButton, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
+              style={[styles.iconButton, { backgroundColor: colors.glass, borderColor: colors.border }]}
               accessibilityRole="button"
               accessibilityLabel={t('backButtonLabel', 'Back')}
             >
@@ -85,7 +85,7 @@ export const Header: React.FC<HeaderProps> = ({
                   lightImpact();
                   setIsLangModalVisible(true);
                 }}
-                style={[styles.langPillButton, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
+                style={[styles.langPillButton, { backgroundColor: colors.glass, borderColor: colors.border }]}
                 accessibilityRole="button"
                 accessibilityLabel={t('selectLanguageLabel', 'Select Language')}
               >
@@ -99,7 +99,7 @@ export const Header: React.FC<HeaderProps> = ({
             {!hideThemeToggle && (
               <TouchableOpacity
                 onPress={handleToggleTheme}
-                style={[styles.iconButton, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
+                style={[styles.iconButton, { backgroundColor: colors.glass, borderColor: colors.border }]}
                 accessibilityRole="button"
                 accessibilityLabel={mode === 'dark' ? t('switchToLightMode', 'Switch to light mode') : t('switchToDarkMode', 'Switch to dark mode')}
               >
@@ -149,11 +149,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.sm,
   },
   titleText: {
-    ...TYPOGRAPHY.titleMedium,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.serif,
+    fontSize: 23,
+    lineHeight: 28,
+    fontWeight: '400',
+    letterSpacing: -0.4,
   },
   subtitleText: {
-    ...TYPOGRAPHY.caption,
+    ...TYPOGRAPHY.kicker,
     marginTop: 2,
   },
   rightSlot: {
@@ -178,9 +181,10 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   langPillCode: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.5,
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 11.5,
+    fontWeight: '500',
+    letterSpacing: 0.6,
   },
   iconButton: {
     width: 40,

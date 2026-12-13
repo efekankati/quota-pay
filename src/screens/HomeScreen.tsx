@@ -691,13 +691,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               >
                 <Plus
                   size={16}
-                  color={newParticipantName.trim() ? '#000000' : colors.textTertiary}
+                  color={newParticipantName.trim() ? '#FFFFFF' : colors.textTertiary}
                   strokeWidth={2.5}
                 />
                 <Text
                   style={[
                     styles.addParticipantBtnText,
-                    { color: newParticipantName.trim() ? '#000000' : colors.textTertiary },
+                    { color: newParticipantName.trim() ? '#FFFFFF' : colors.textTertiary },
                   ]}
                 >
                   {t('addBtn')}
@@ -977,9 +977,9 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
   },
   emptyStateBtnText: {
-    color: '#000000',
+    color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   amountCurrencyRow: {
     flexDirection: 'row',

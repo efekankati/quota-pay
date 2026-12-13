@@ -566,7 +566,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 onPress={handleSaveTitle}
                 style={[styles.saveVenueBtn, { backgroundColor: colors.accent }]}
               >
-                <Check size={16} color="#000000" strokeWidth={3} />
+                <Check size={16} color="#FFFFFF" strokeWidth={3} />
                 <Text style={styles.saveVenueBtnText}>{t('saveTitleBtn')}</Text>
               </TouchableOpacity>
             </View>
@@ -836,7 +836,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                         },
                       ]}
                     >
-                      {participant.isIncluded && <Check size={14} color="#000000" strokeWidth={3} />}
+                      {participant.isIncluded && <Check size={14} color="#FFFFFF" strokeWidth={3} />}
                     </View>
                     <Avatar name={participant.name} size={36} />
                     <View style={{ marginLeft: 8 }}>
@@ -1012,7 +1012,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 onPress={() => setIsAddItemModalOpen(true)}
                 style={[styles.addItemHeaderBtn, { backgroundColor: colors.accent }]}
               >
-                <Plus size={16} color="#000000" strokeWidth={3} />
+                <Plus size={16} color="#FFFFFF" strokeWidth={3} />
                 <Text style={styles.addItemHeaderBtnText}>{t('addItemShortBtn')}</Text>
               </TouchableOpacity>
             </View>
@@ -1216,11 +1216,11 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   },
                 ]}
               >
-                <Plus size={16} color={guestNameInput.trim() ? '#000000' : colors.textTertiary} strokeWidth={3} />
+                <Plus size={16} color={guestNameInput.trim() ? '#FFFFFF' : colors.textTertiary} strokeWidth={3} />
                 <Text
                   style={[
                     styles.addGuestActionBtnText,
-                    { color: guestNameInput.trim() ? '#000000' : colors.textTertiary },
+                    { color: guestNameInput.trim() ? '#FFFFFF' : colors.textTertiary },
                   ]}
                 >
                   {t('addBtn')}
@@ -1366,9 +1366,9 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           onPress={handleGenerateAndShare}
           style={[styles.generateBtn, { backgroundColor: colors.accent }, SHADOWS.glowAccent]}
         >
-          <Zap size={18} color="#000000" strokeWidth={3} />
+          <Zap size={18} color="#FFFFFF" strokeWidth={3} />
           <Text style={styles.generateBtnText}>{t('generateSplitAndShareCta')}</Text>
-          <ArrowRight size={18} color="#000000" strokeWidth={2.5} />
+          <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
         </TouchableOpacity>
       </View>
 
@@ -1760,13 +1760,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     height: 40,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.full,
     gap: 6,
     marginTop: 6,
   },
   saveVenueBtnText: {
-    color: '#000000',
-    fontWeight: '800',
+    color: '#FFFFFF',
+    fontWeight: '600',
     fontSize: 13,
   },
   segmentedControlWrapper: {
@@ -1946,8 +1946,8 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
   },
   addItemHeaderBtnText: {
-    color: '#000000',
-    fontWeight: '800',
+    color: '#FFFFFF',
+    fontWeight: '600',
     fontSize: 12,
   },
   emptyItemsCard: {
@@ -2189,16 +2189,16 @@ const styles = StyleSheet.create({
   },
   generateBtn: {
     height: 52,
-    borderRadius: RADIUS.xl,
+    borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   generateBtnText: {
-    color: '#000000',
+    color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '900',
+    fontWeight: '600',
     letterSpacing: -0.2,
   },
   modalOverlay: {

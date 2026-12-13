@@ -447,11 +447,11 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
           onPress={handleAcceptAndProceed}
           style={[styles.acceptCtaBtn, { backgroundColor: colors.accent }]}
         >
-          <CheckCircle2 size={18} color="#000000" strokeWidth={2.5} />
+          <CheckCircle2 size={18} color="#FFFFFF" strokeWidth={2.5} />
           <Text style={styles.acceptCtaBtnText} numberOfLines={1}>
             {t('acceptAndProceedToSplit')}
           </Text>
-          <ArrowRight size={18} color="#000000" strokeWidth={2.5} />
+          <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
         </TouchableOpacity>
       </View>
 
@@ -962,13 +962,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.md,
-    borderRadius: RADIUS.xl,
+    borderRadius: RADIUS.full,
     gap: SPACING.xs,
   },
   acceptCtaBtnText: {
     fontSize: 13,
-    fontWeight: '700',
-    color: '#000000',
+    fontWeight: '600',
+    color: '#FFFFFF',
     flexShrink: 1,
   },
 
@@ -1074,13 +1074,13 @@ const styles = StyleSheet.create({
   },
   modalPrimaryBtn: {
     height: 48,
-    borderRadius: RADIUS.xl,
+    borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
   modalPrimaryBtnText: {
     fontSize: 15,
-    fontWeight: '700',
-    color: '#000000',
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
 });

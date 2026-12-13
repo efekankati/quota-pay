@@ -345,7 +345,7 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
           <Animated.View style={{ transform: [{ rotate: rotation }] }}>
             <Plus
               size={28}
-              color={mode === 'dark' ? '#000000' : '#FFFFFF'}
+              color="#FFFFFF"
               strokeWidth={2.8}
             />
           </Animated.View>

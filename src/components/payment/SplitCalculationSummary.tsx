@@ -188,7 +188,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
                     <Text
                       style={[
                         styles.tipPillText,
-                        { color: isSelected ? '#000000' : colors.textPrimary },
+                        { color: isSelected ? '#FFFFFF' : colors.textPrimary },
                       ]}
                     >
                       {tip === 0 ? t('noTip') : `${tip}%`}
@@ -213,7 +213,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
                 <Text
                   style={[
                     styles.tipPillText,
-                    { color: isCustomMode ? '#000000' : colors.textPrimary },
+                    { color: isCustomMode ? '#FFFFFF' : colors.textPrimary },
                   ]}
                 >
                   {t('customTip')}

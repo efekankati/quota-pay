@@ -789,16 +789,16 @@ const styles = StyleSheet.create({
   },
   sepaBtn: {
     height: 50,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   sepaBtnText: {
-    color: '#000000',
+    color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   deleteBillBtn: {
     flexDirection: 'row',

@@ -90,9 +90,9 @@ export const Avatar: React.FC<AvatarProps> = ({
           ]}
         >
           {status === 'paid' ? (
-            <Check size={badgeSize * 0.65} color="#000000" strokeWidth={3} />
+            <Check size={badgeSize * 0.65} color="#FFFFFF" strokeWidth={3} />
           ) : (
-            <Clock size={badgeSize * 0.65} color="#000000" strokeWidth={2.5} />
+            <Clock size={badgeSize * 0.65} color="#FFFFFF" strokeWidth={2.5} />
           )}
         </View>
       )}

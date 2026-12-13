@@ -65,7 +65,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
             ]}
           >
             {isScanning && (
-              <ActivityIndicator size="small" color="#000000" />
+              <ActivityIndicator size="small" color="#FFFFFF" />
             )}
           </View>
         </TouchableOpacity>
@@ -89,7 +89,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
           accessibilityLabel="Toggle Flash"
         >
           {flashMode === 'on' ? (
-            <Zap size={20} color="#000000" />
+            <Zap size={20} color="#FFFFFF" />
           ) : (
             <ZapOff size={20} color="#FFFFFF" />
           )}

@@ -121,7 +121,7 @@ export const LanguageSelectorModal: React.FC<LanguageSelectorModalProps> = ({
                 <View style={[styles.checkCircle, { backgroundColor: colors.accent }]}>
                   <Check
                     size={14}
-                    color={mode === 'dark' ? '#000000' : '#FFFFFF'}
+                    color="#FFFFFF"
                     strokeWidth={3}
                   />
                 </View>

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, ViewStyle } from 'react-native';
 import { useThemeStore } from '../../store/useThemeStore';
-import { RADIUS, SPACING } from '../../config/theme';
+import { FONT_FAMILIES, RADIUS, SPACING } from '../../config/theme';
 
 interface BadgeProps {
   label: string;
@@ -19,7 +19,7 @@ export const Badge: React.FC<BadgeProps> = ({
   const getColors = () => {
     switch (variant) {
       case 'accent':
-        return { bg: colors.accentLight, text: colors.accent };
+        return { bg: colors.accentSoft, text: colors.accentSoftInk };
       case 'blue':
         return { bg: colors.blueLight, text: colors.blue };
       case 'amber':
@@ -43,15 +43,16 @@ export const Badge: React.FC<BadgeProps> = ({
 
 const styles = StyleSheet.create({
   badge: {
-    paddingHorizontal: SPACING.sm + 2,
-    paddingVertical: SPACING.xxs + 2,
+    paddingHorizontal: SPACING.sm + 4,
+    paddingVertical: SPACING.xxs + 3,
     borderRadius: RADIUS.full,
     alignSelf: 'flex-start',
   },
   text: {
+    fontFamily: FONT_FAMILIES.mono,
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+    fontWeight: '500',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
 });

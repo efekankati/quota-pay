@@ -13,6 +13,7 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useHaptics } from '../../hooks/useHaptics';
+import { FONT_FAMILIES } from '../../config/theme';
 
 export type MainTabType = 'home' | 'quotas' | 'profile';
 
@@ -97,9 +98,10 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
       >
         <View style={styles.iconContainer}>
           <QuotaBrandIcon
-            size={24}
-            color={activeTab === 'quotas' ? colors.accent : colors.textTertiary}
-            strokeWidth={activeTab === 'quotas' ? 2.8 : 2.2}
+            size={22}
+            color={activeTab === 'quotas' ? colors.textPrimary : colors.textTertiary}
+            cutColor={colors.accent}
+            strokeWidth={2.2}
           />
         </View>
         <Text
@@ -217,8 +219,9 @@ const styles = StyleSheet.create({
     marginBottom: 3,
   },
   tabLabel: {
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: 11,
-    letterSpacing: -0.2,
+    letterSpacing: -0.1,
   },
   qLogoBadge: {
     width: 26,

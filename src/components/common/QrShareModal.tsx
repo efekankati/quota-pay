@@ -454,14 +454,14 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 7,
-    backgroundColor: '#00E676',
+    backgroundColor: '#FF5A1F',
     alignItems: 'center',
     justifyContent: 'center',
   },
   centerBadgeText: {
     fontSize: 15,
     fontWeight: '900',
-    color: '#000000',
+    color: '#FFFFFF',
   },
   brightnessNoteRow: {
     flexDirection: 'row',
@@ -484,7 +484,7 @@ const styles = StyleSheet.create({
   copyBtn: {
     width: '100%',
     height: 44,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.full,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',

@@ -30,9 +30,9 @@ const EXPANSION_EASE = Easing.bezier(0.4, 0, 0.2, 1);
  *
  * Timeline Choreography:
  * - Phase 1: Soft Atmospheric Entry (0ms – 1000ms)
- *   * Root canvas (#0A0B0E) occludes entire app (including bottom nav & FAB).
- *   * "Q" emblem eases in with scale (0.80 -> 1.0) and opacity (0 -> 1) transparently on #0A0B0E.
- *   * Emerald radial glow (#00E676 / #10B981) breathes in behind emblem.
+ *   * Root canvas (#140C08) occludes entire app (including bottom nav & FAB).
+ *   * "Q" emblem eases in with scale (0.80 -> 1.0) and opacity (0 -> 1) transparently on #140C08.
+ *   * Vermilion-orange radial glow (#FF5A1F / #FF6B2C) breathes in behind emblem.
  *   * Typography ("Quota Pay") fades in staggered at 350ms – 1000ms (+8px translateY -> 0px, opacity 0 -> 1).
  *
  * - Phase 2: Steady Brand Hold (1000ms – 1600ms)
@@ -60,7 +60,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
   const textOpacity = useRef(new Animated.Value(0)).current;
   const textTranslateY = useRef(new Animated.Value(8)).current;
 
-  // Emerald radial glow values
+  // Vermilion-orange radial glow values
   const glowScale = useRef(new Animated.Value(0.75)).current;
   const glowOpacity = useRef(new Animated.Value(0)).current;
 
@@ -309,7 +309,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
       accessible={false}
     >
       <Pressable style={styles.pressableContainer} onPress={handleSkip}>
-        {/* Emerald Radial Glow (#00E676 / #10B981) sitting directly on #0A0B0E */}
+        {/* Vermilion-Orange Radial Glow (#FF5A1F / #FF6B2C) sitting directly on #140C08 */}
         <Animated.View
           style={[
             styles.glowContainer,

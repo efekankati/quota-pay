@@ -35,14 +35,14 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
         ]}
       >
         <Camera
-          size={24}
-          color={mode === 'dark' ? '#000000' : '#FFFFFF'}
-          strokeWidth={2.5}
+          size={22}
+          color="#FFFFFF"
+          strokeWidth={2.4}
         />
         <Text
           style={[
             styles.mainButtonText,
-            { color: mode === 'dark' ? '#000000' : '#FFFFFF' },
+            { color: '#FFFFFF' },
           ]}
         >
           {t('newBill')}
@@ -58,7 +58,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
         }}
         style={[
           styles.secondaryButton,
-          { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+          { backgroundColor: colors.glass, borderColor: colors.border },
         ]}
       >
         <Receipt size={20} color={colors.textPrimary} />
@@ -80,8 +80,8 @@ const styles = StyleSheet.create({
   },
   mainTactileButton: {
     flex: 2,
-    height: 58,
-    borderRadius: RADIUS.lg,
+    height: 54,
+    borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -89,14 +89,14 @@ const styles = StyleSheet.create({
   },
   mainButtonText: {
     ...TYPOGRAPHY.titleMedium,
-    color: '#000000',
-    fontWeight: '800',
+    color: '#FFFFFF',
+    fontWeight: '600',
     letterSpacing: -0.3,
   },
   secondaryButton: {
     flex: 1,
-    height: 58,
-    borderRadius: RADIUS.lg,
+    height: 54,
+    borderRadius: RADIUS.full,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
