@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { StyleSheet, View, Animated, Platform, Easing, AppState } from 'react-native';
+import { StyleSheet, View, Animated, Platform, Easing, AppState, Alert } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as Updates from 'expo-updates';
 import { useThemeStore } from './store/useThemeStore';
 import { useAuthStore } from './store/useAuthStore';
 import { OtaUpdateService } from './services/updates/OtaUpdateService';
@@ -81,6 +82,72 @@ export default function App() {
 
   useEffect(() => {
     const cleanupOta = OtaUpdateService.initialize();
+    let isCheckingExpoUpdate = false;
+    let isDownloadingExpoUpdate = false;
+    let isPromptOpen = false;
+    let hasDismissedPrompt = false;
+
+    const checkAndPromptExpoUpdate = async () => {
+      if (
+        __DEV__ ||
+        Platform.OS === 'web' ||
+        isCheckingExpoUpdate ||
+        isDownloadingExpoUpdate ||
+        isPromptOpen ||
+        hasDismissedPrompt
+      ) {
+        return;
+      }
+      isCheckingExpoUpdate = true;
+      try {
+        if (!Updates.isEnabled) return;
+        const check = await Updates.checkForUpdateAsync();
+        if (check.isAvailable && !isPromptOpen) {
+          isPromptOpen = true;
+          Alert.alert(
+            'Update Available',
+            'A new version of QuotaPay is available. Download and restart to apply?',
+            [
+              {
+                text: 'Later',
+                style: 'cancel',
+                onPress: () => {
+                  isPromptOpen = false;
+                  hasDismissedPrompt = true;
+                },
+              },
+              {
+                text: 'Download & Restart',
+                onPress: () => {
+                  isPromptOpen = false;
+                  if (isDownloadingExpoUpdate) return;
+                  isDownloadingExpoUpdate = true;
+                  void (async () => {
+                    try {
+                      const fetched = await Updates.fetchUpdateAsync();
+                      if (fetched.isNew) {
+                        await Updates.reloadAsync();
+                      }
+                    } catch (err) {
+                      console.warn('[OTA] Failed to download or reload Expo update:', err);
+                    } finally {
+                      isDownloadingExpoUpdate = false;
+                    }
+                  })();
+                },
+              },
+            ]
+          );
+        }
+      } catch (err) {
+        console.warn('[OTA] Failed to check for Expo update:', err);
+      } finally {
+        isCheckingExpoUpdate = false;
+      }
+    };
+
+    void checkAndPromptExpoUpdate();
+
     if (Platform.OS === 'android') {
       void checkForApkUpdate();
     }
@@ -90,6 +157,7 @@ export default function App() {
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         useAuthStore.getState().refreshSessionSilently().catch(() => {});
+        void checkAndPromptExpoUpdate();
       }
     });
 

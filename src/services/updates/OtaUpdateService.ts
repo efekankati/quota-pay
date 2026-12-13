@@ -77,18 +77,11 @@ export class OtaUpdateService {
   public static initialize(): () => void {
     this.reconcileCurrentRuntimeVersion();
 
-    // Perform an initial silent check shortly after launch (non-blocking)
-    const startupTimer = setTimeout(() => {
-      this.checkAndStageUpdateSilently(false).catch(() => {});
-    }, 3500);
-
     if (!this.appStateSubscription && Platform.OS !== 'web') {
       this.appStateSubscription = AppState.addEventListener(
         'change',
         (nextState: AppStateStatus) => {
-          if (nextState === 'active') {
-            this.checkAndStageUpdateSilently(false).catch(() => {});
-          } else if (nextState === 'background') {
+          if (nextState === 'background') {
             // Flush all session & bill state safely whenever app backgrounds
             flushAllPersistentStorage();
           }
@@ -97,7 +90,6 @@ export class OtaUpdateService {
     }
 
     return () => {
-      clearTimeout(startupTimer);
       if (this.appStateSubscription) {
         this.appStateSubscription.remove();
         this.appStateSubscription = null;

@@ -82,7 +82,8 @@
             "DEFAULT"
           ]
         }
-      ]
+      ],
+      "versionCode": 2
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -104,7 +105,7 @@
     "updates": {
       "enabled": true,
       "url": "https://u.expo.dev/7f79dd2e-07c2-4a1e-8453-e57ed5a42fab",
-      "checkAutomatically": "ON_LOAD",
+      "checkAutomatically": "ON_ERROR_RECOVERY",
       "fallbackToCacheTimeout": 0,
       "enableBsdiffPatchSupport": true
     },
