@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { StyleSheet, View, Animated, Platform, Easing, AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as Updates from 'expo-updates';
 import { useThemeStore } from './store/useThemeStore';
 import { useAuthStore } from './store/useAuthStore';
 import { OtaUpdateService } from './services/updates/OtaUpdateService';
@@ -81,6 +82,22 @@ export default function App() {
 
   useEffect(() => {
     const cleanupOta = OtaUpdateService.initialize();
+    if (!__DEV__ && Platform.OS !== 'web') {
+      void (async () => {
+        try {
+          if (!Updates.isEnabled) return;
+          const update = await Updates.checkForUpdateAsync();
+          if (update.isAvailable) {
+            const fetched = await Updates.fetchUpdateAsync();
+            if (fetched.isNew) {
+              await Updates.reloadAsync();
+            }
+          }
+        } catch (err) {
+          console.warn('[OTA] Failed to check or apply Expo update on launch:', err);
+        }
+      })();
+    }
     if (Platform.OS === 'android') {
       void checkForApkUpdate();
     }
