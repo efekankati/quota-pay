@@ -11,7 +11,9 @@ dist/
 .dist_test/
 web-build/
 
-# Native builds
+# Native builds (managed by Expo CNG / Prebuild)
+/android
+/ios
 *.orig.*
 ios/Pods/
 ios/build/

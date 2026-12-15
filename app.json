@@ -6,17 +6,10 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#140C08"
-    },
     "ios": {
       "supportsTablet": false,
       "userInterfaceStyle": "automatic",
       "bundleIdentifier": "eu.quota.app",
-      "merchantId": "merchant.eu.quota.pay",
       "entitlements": {
         "com.apple.developer.in-app-payments": [
           "merchant.eu.quota.pay"
@@ -85,7 +78,7 @@
           ]
         }
       ],
-      "versionCode": 3
+      "versionCode": 4
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -98,10 +91,19 @@
           "cameraPermission": "Consenti l'accesso alla fotocamera per scansionare scontrini ed estrarre i conti."
         }
       ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#140C08"
+        }
+      ],
       "expo-asset",
       "expo-font",
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      "./plugins/withAndroidModifiers"
     ],
     "runtimeVersion": "1.1.0",
     "updates": {
