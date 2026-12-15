@@ -151,7 +151,12 @@ export const Button: React.FC<ButtonProps> = ({
       ) : (
         <>
           {icon}
-          <Text style={[styles.baseText, variantStyles.text, textStyle]}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            style={[styles.baseText, variantStyles.text, textStyle]}
+          >
             {title}
           </Text>
         </>
@@ -162,18 +167,21 @@ export const Button: React.FC<ButtonProps> = ({
 
 const styles = StyleSheet.create({
   baseButton: {
-    height: 48,
+    minHeight: 48,
+    paddingVertical: 11,
     borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: SPACING.xl,
+    paddingHorizontal: SPACING.lg,
     gap: SPACING.sm,
   },
   baseText: {
     fontFamily: FONT_FAMILIES.sansMedium,
-    fontSize: 15,
+    fontSize: 14,
     letterSpacing: -0.2,
+    flexShrink: 1,
+    textAlign: 'center',
   },
   disabledButton: {
     opacity: 0.5,

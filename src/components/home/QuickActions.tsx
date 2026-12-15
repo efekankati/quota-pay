@@ -3,7 +3,7 @@ import { View, StyleSheet, TouchableOpacity, Text } from 'react-native';
 import { Camera, Receipt } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
-import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 interface QuickActionsProps {
@@ -40,6 +40,9 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
           strokeWidth={2.4}
         />
         <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
           style={[
             styles.mainButtonText,
             { color: '#FFFFFF' },
@@ -62,7 +65,12 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
         ]}
       >
         <Receipt size={20} color={colors.textPrimary} />
-        <Text style={[styles.secondaryButtonText, { color: colors.textPrimary }]}>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+          style={[styles.secondaryButtonText, { color: colors.textPrimary }]}
+        >
           {t('manual')}
         </Text>
       </TouchableOpacity>
@@ -79,23 +87,31 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xl,
   },
   mainTactileButton: {
-    flex: 2,
-    height: 54,
+    flex: 1.55,
+    minHeight: 50,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SPACING.sm + 2,
+    gap: SPACING.sm,
   },
   mainButtonText: {
-    ...TYPOGRAPHY.titleMedium,
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: 14,
+    lineHeight: 19,
     color: '#FFFFFF',
     fontWeight: '600',
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
+    flexShrink: 1,
+    textAlign: 'center',
   },
   secondaryButton: {
     flex: 1,
-    height: 54,
+    minHeight: 50,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.full,
     borderWidth: 1,
     flexDirection: 'row',
@@ -104,7 +120,9 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   secondaryButtonText: {
-    fontSize: 15,
+    fontSize: 13.5,
     fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });

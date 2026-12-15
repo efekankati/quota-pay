@@ -72,7 +72,11 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
                   status={isPaid ? 'paid' : participant.status}
                 />
                 <View style={styles.nameBlock}>
-                  <Text testID={`summary-participant-name-${idx}`} style={[styles.nameText, { color: colors.textPrimary }]}>
+                  <Text
+                    testID={`summary-participant-name-${idx}`}
+                    numberOfLines={1}
+                    style={[styles.nameText, { color: colors.textPrimary }]}
+                  >
                     {participant.name}
                   </Text>
                   <View testID={`summary-participant-status-${idx}`} style={styles.statusSnippet}>
@@ -111,8 +115,13 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
                     ]}
                     accessibilityLabel={t('nudgeDrawerTitle', { name: participant.name })}
                   >
-                    <Send size={13} color={colors.accent} />
-                    <Text style={[styles.nudgeText, { color: colors.accent }]}>
+                    <Send size={13} color={colors.accent} style={{ flexShrink: 0 }} />
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      style={[styles.nudgeText, { color: colors.accent }]}
+                    >
                       {t('nudgeButton')}
                     </Text>
                   </TouchableOpacity>
@@ -156,14 +165,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.md,
     flex: 1,
+    minWidth: 0,
+    paddingRight: SPACING.sm,
   },
   nameBlock: {
+    flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
   nameText: {
     fontSize: 15,
     fontWeight: '700',
     marginBottom: 4,
+    flexShrink: 1,
   },
   statusSnippet: {
     flexDirection: 'row',
@@ -189,5 +203,6 @@ const styles = StyleSheet.create({
   nudgeText: {
     fontSize: 11,
     fontWeight: '700',
+    flexShrink: 1,
   },
 });

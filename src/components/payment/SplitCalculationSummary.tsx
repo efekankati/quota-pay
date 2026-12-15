@@ -131,7 +131,12 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
                   { backgroundColor: colors.accentLight, borderColor: colors.accent },
                 ]}
               >
-                <Text style={[styles.copertoIncludedPillText, { color: colors.accent }]}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  style={[styles.copertoIncludedPillText, { color: colors.accent }]}
+                >
                   {t('included')}
                 </Text>
               </View>
@@ -186,6 +191,9 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
                     ]}
                   >
                     <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.78}
                       style={[
                         styles.tipPillText,
                         { color: isSelected ? '#FFFFFF' : colors.textPrimary },
@@ -211,6 +219,9 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
                 ]}
               >
                 <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
                   style={[
                     styles.tipPillText,
                     { color: isCustomMode ? '#FFFFFF' : colors.textPrimary },
@@ -294,7 +305,12 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
           </Text>
         </View>
 
-        <Text style={[styles.grandTotalText, { color: colors.accent }]} numberOfLines={1}>
+        <Text
+          style={[styles.grandTotalText, { color: colors.accent }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+        >
           €{share.totalDue.toFixed(2)}
         </Text>
       </View>
@@ -328,22 +344,26 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '500',
     flex: 1,
+    flexShrink: 1,
   },
   copertoLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     flex: 1,
+    minWidth: 0,
   },
   copertoIncludedPill: {
     paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    paddingVertical: 2,
     borderRadius: RADIUS.xs,
     borderWidth: 1,
+    flexShrink: 0,
   },
   copertoIncludedPillText: {
     fontSize: 10,
     fontWeight: '700',
+    flexShrink: 1,
   },
   rowValue: {
     fontSize: 14,
@@ -360,18 +380,22 @@ const styles = StyleSheet.create({
   },
   tipPill: {
     flex: 1,
-    height: 36,
+    minHeight: 36,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
     borderRadius: RADIUS.sm,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   customTipPill: {
-    flex: 1.3,
+    flex: 1.35,
   },
   tipPillText: {
     fontSize: 12,
     fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   customInputCard: {
     borderRadius: RADIUS.md,

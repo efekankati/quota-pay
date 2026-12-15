@@ -12,6 +12,8 @@
     "web": "expo start --web",
     "web:test": "node -e \"process.env.EXPO_PUBLIC_BYPASS_AUTH='true'; require('child_process').spawn('npx', ['expo', 'start', '--web'], {stdio:'inherit', shell:true})\"",
     "typecheck": "tsc --noEmit",
+    "apk:rename": "node scripts/rename-apk.mjs",
+    "build:apk:release": "node -e \"const { execSync } = require('child_process'); const isWin = process.platform === 'win32'; execSync(isWin ? 'gradlew.bat clean assembleRelease' : './gradlew clean assembleRelease', { cwd: 'android', stdio: 'inherit' });\" && node scripts/rename-apk.mjs --in android/app/build/outputs/apk/release/quota-pay-release.apk --out quota-pay.apk --copy",
     "release:check": "node scripts/check-release.mjs",
     "ota:preview": "npx eas-cli@latest update --channel preview-cloud --environment preview --auto --non-interactive",
     "ota:production": "npx eas-cli@latest update --channel production --environment production --auto --non-interactive",

@@ -176,6 +176,9 @@ export const CustomAlertModal: React.FC = () => {
                   ]}
                 >
                   <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
                     style={[
                       styles.buttonText,
                       isPrimary
@@ -227,10 +230,10 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   title: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: 22,
-    lineHeight: 27,
-    fontWeight: '400',
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: 19,
+    lineHeight: 24,
+    fontWeight: '700',
     textAlign: 'center',
     marginBottom: SPACING.xs + 2,
     letterSpacing: -0.3,
@@ -249,11 +252,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   button: {
-    height: 46,
+    minHeight: 46,
+    paddingVertical: 10,
     borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: SPACING.lg,
+    paddingHorizontal: SPACING.md,
   },
   primaryBtn: {
     shadowColor: '#FF5A1F',
@@ -269,6 +273,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   buttonText: {
-    fontSize: 15,
+    fontSize: 14,
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });

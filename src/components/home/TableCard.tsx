@@ -109,7 +109,12 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
         </View>
 
         <View style={styles.priceArea}>
-          <Text style={[styles.grandTotal, { color: colors.textPrimary }]} numberOfLines={1}>
+          <Text
+            style={[styles.grandTotal, { color: colors.textPrimary }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+          >
             €{bill.taxSummary.grandTotal.toFixed(2)}
           </Text>
           <Badge
@@ -176,13 +181,18 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
         </View>
 
         <View style={styles.statusSnippet}>
-          <Users size={14} color={colors.textSecondary} />
-          <Text style={[styles.statusText, { color: colors.textSecondary }]}>
+          <Users size={14} color={colors.textSecondary} style={{ flexShrink: 0 }} />
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            style={[styles.statusText, { color: colors.textSecondary }]}
+          >
             {!isSettled && totalCount <= 1
               ? `${Math.round(progressRatio * 100)}% • ${t('statusInCourse')}`
               : t('dinersSettledRatio', { paid: paidCount, total: totalCount })}
           </Text>
-          <ChevronRight size={16} color={colors.textTertiary} />
+          <ChevronRight size={16} color={colors.textTertiary} style={{ flexShrink: 0 }} />
         </View>
       </View>
 
@@ -199,8 +209,13 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
             },
           ]}
         >
-          <Share2 size={13} color={colors.accent} />
-          <Text style={[styles.shareLinkText, { color: colors.accent }]}>
+          <Share2 size={13} color={colors.accent} style={{ flexShrink: 0 }} />
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            style={[styles.shareLinkText, { color: colors.accent }]}
+          >
             {t('shareLinkCardBtn')}
           </Text>
         </TouchableOpacity>
@@ -246,6 +261,7 @@ const styles = StyleSheet.create({
   },
   titleArea: {
     flex: 1,
+    minWidth: 0,
     paddingRight: SPACING.sm,
   },
   restaurantRow: {
@@ -257,9 +273,11 @@ const styles = StyleSheet.create({
   restaurantName: {
     ...TYPOGRAPHY.titleMedium,
     fontWeight: '700',
+    flexShrink: 1,
   },
   billTitle: {
     ...TYPOGRAPHY.bodyMedium,
+    flexShrink: 1,
   },
   priceArea: {
     alignItems: 'flex-end',
@@ -313,10 +331,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    flexShrink: 1,
+    minWidth: 0,
+    marginLeft: SPACING.sm,
   },
   statusText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '500',
+    flexShrink: 1,
   },
   cardActionsRow: {
     flexDirection: 'row',
@@ -326,6 +348,7 @@ const styles = StyleSheet.create({
   },
   shareLinkBtn: {
     flex: 1,
+    minHeight: 36,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -339,10 +362,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: -0.2,
+    flexShrink: 1,
   },
   qrBtn: {
     width: 36,
-    height: 34,
+    minHeight: 36,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     alignItems: 'center',

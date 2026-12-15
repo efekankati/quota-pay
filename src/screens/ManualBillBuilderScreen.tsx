@@ -688,6 +688,9 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 strokeWidth={2.4}
               />
               <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
                 style={[
                   styles.segmentTabText,
                   { color: splitMode === 'even' ? colors.textPrimary : colors.textSecondary },
@@ -717,6 +720,9 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 strokeWidth={2.4}
               />
               <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
                 style={[
                   styles.segmentTabText,
                   { color: splitMode === 'by_item' ? colors.textPrimary : colors.textSecondary },
@@ -1328,33 +1334,65 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         ]}
       >
         <View style={styles.footerSummaryRow}>
-          <View>
-            <Text style={[styles.footerLabel, { color: colors.textSecondary }]}>
+          <View style={styles.footerSummaryCol}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              style={[styles.footerLabel, { color: colors.textSecondary }]}
+            >
               {t('totalBillFooterLabel')}
             </Text>
-            <Text testID="manual-footer-total" style={[styles.footerGrandTotal, { color: colors.textPrimary }]}>
+            <Text
+              testID="manual-footer-total"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.footerGrandTotal, { color: colors.textPrimary }]}
+            >
               {currentCurrency.symbol}{totalAmount.toFixed(2)}
             </Text>
           </View>
 
           <View style={[styles.footerDivider, { backgroundColor: colors.border }]} />
 
-          <View>
-            <Text style={[styles.footerLabel, { color: colors.accent }]}>
+          <View style={styles.footerSummaryCol}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              style={[styles.footerLabel, { color: colors.accent }]}
+            >
               {t('yourShareFooterLabel')}
             </Text>
-            <Text testID="manual-footer-organizer-share" style={[styles.footerShareVal, { color: colors.accent }]}>
+            <Text
+              testID="manual-footer-organizer-share"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.footerShareVal, { color: colors.accent }]}
+            >
               {currentCurrency.symbol}{organizerShare.toFixed(2)}
             </Text>
           </View>
 
           <View style={[styles.footerDivider, { backgroundColor: colors.border }]} />
 
-          <View>
-            <Text style={[styles.footerLabel, { color: colors.textSecondary }]}>
+          <View style={styles.footerSummaryCol}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              style={[styles.footerLabel, { color: colors.textSecondary }]}
+            >
               {t('friendsCountFooterLabel', { count: Math.max(0, bill.participants.length - 1) })}
             </Text>
-            <Text style={[styles.footerShareVal, { color: colors.textPrimary }]}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.footerShareVal, { color: colors.textPrimary }]}
+            >
               {currentCurrency.symbol}{friendsShare.toFixed(2)}
             </Text>
           </View>
@@ -1366,9 +1404,11 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           onPress={handleGenerateAndShare}
           style={[styles.generateBtn, { backgroundColor: colors.accent }, SHADOWS.glowAccent]}
         >
-          <Zap size={18} color="#FFFFFF" strokeWidth={3} />
-          <Text style={styles.generateBtnText}>{t('generateSplitAndShareCta')}</Text>
-          <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
+          <Zap size={18} color="#FFFFFF" strokeWidth={3} style={{ flexShrink: 0 }} />
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.generateBtnText}>
+            {t('generateSplitAndShareCta')}
+          </Text>
+          <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} style={{ flexShrink: 0 }} />
         </TouchableOpacity>
       </View>
 
@@ -1670,7 +1710,9 @@ const styles = StyleSheet.create({
   },
   addBillPhotoBtn: {
     flex: 1,
-    height: 40,
+    minHeight: 40,
+    paddingVertical: 8,
+    paddingHorizontal: SPACING.sm,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     flexDirection: 'row',
@@ -1681,6 +1723,7 @@ const styles = StyleSheet.create({
   addBillPhotoText: {
     fontSize: 13,
     fontWeight: '700',
+    flexShrink: 1,
   },
   cameraQuickBtn: {
     width: 40,
@@ -1759,7 +1802,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 40,
+    minHeight: 40,
+    paddingVertical: 8,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.full,
     gap: 6,
     marginTop: 6,
@@ -1768,6 +1813,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '600',
     fontSize: 13,
+    flexShrink: 1,
   },
   segmentedControlWrapper: {
     marginHorizontal: SPACING.lg,
@@ -1782,19 +1828,23 @@ const styles = StyleSheet.create({
   },
   segmentTab: {
     flex: 1,
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
   },
   activeSegmentTab: {
     borderWidth: 1,
   },
   segmentTabText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '800',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   splitSection: {
     marginBottom: SPACING.xl,
@@ -1855,12 +1905,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: SPACING.sm,
     marginHorizontal: SPACING.lg,
     marginBottom: SPACING.sm + 2,
   },
   subSectionTitle: {
     ...TYPOGRAPHY.titleMedium,
     fontWeight: '800',
+    flexShrink: 1,
   },
   subSectionSubtitle: {
     fontSize: 12,
@@ -2080,12 +2132,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 12,
-    height: 34,
+    paddingVertical: 7,
+    minHeight: 34,
     borderRadius: RADIUS.md,
   },
   addGuestActionBtnText: {
     fontWeight: '800',
     fontSize: 12,
+    flexShrink: 1,
   },
   suggestionsRow: {
     flexDirection: 'row',
@@ -2168,12 +2222,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
+    gap: SPACING.xs,
     marginBottom: SPACING.md,
   },
+  footerSummaryCol: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+  },
   footerLabel: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '800',
-    letterSpacing: 0.6,
+    letterSpacing: 0.4,
+    textAlign: 'center',
+    flexShrink: 1,
   },
   footerGrandTotal: {
     fontSize: 16,
@@ -2188,7 +2250,9 @@ const styles = StyleSheet.create({
     height: 24,
   },
   generateBtn: {
-    height: 52,
+    minHeight: 50,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
@@ -2197,9 +2261,11 @@ const styles = StyleSheet.create({
   },
   generateBtnText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
     letterSpacing: -0.2,
+    flexShrink: 1,
+    textAlign: 'center',
   },
   modalOverlay: {
     flex: 1,

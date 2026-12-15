@@ -62,6 +62,7 @@ export const TRANSLATIONS = {
     appPreferences: 'PREFERENZE APP',
     activeLanguage: 'Lingua Attiva',
     appearance: 'Aspetto (Tema)',
+    systemMode: 'Sistema',
     darkMode: 'Modalità Scura',
     lightMode: 'Modalità Chiara',
 
@@ -529,6 +530,7 @@ export const TRANSLATIONS = {
     appPreferences: 'UYGULAMA TERCİHLERİ',
     activeLanguage: 'Aktif Dil',
     appearance: 'Görünüm (Tema)',
+    systemMode: 'Sistem',
     darkMode: 'Karanlık Mod',
     lightMode: 'Aydınlık Mod',
 
@@ -990,6 +992,7 @@ export const TRANSLATIONS = {
     appPreferences: 'APP PREFERENCES',
     activeLanguage: 'Active Language',
     appearance: 'Appearance (Theme)',
+    systemMode: 'System',
     darkMode: 'Dark Mode',
     lightMode: 'Light Mode',
 
@@ -1457,6 +1460,7 @@ export const TRANSLATIONS = {
     appPreferences: 'PREFERENCIAS DE LA APP',
     activeLanguage: 'Idioma Activo',
     appearance: 'Apariencia (Tema)',
+    systemMode: 'Sistema',
     darkMode: 'Modo Oscuro',
     lightMode: 'Modo Claro',
 
@@ -1918,6 +1922,7 @@ export const TRANSLATIONS = {
     appPreferences: 'APP-EINSTELLUNGEN',
     activeLanguage: 'Aktive Sprache',
     appearance: 'Erscheinungsbild',
+    systemMode: 'System',
     darkMode: 'Dunkler Modus',
     lightMode: 'Heller Modus',
 
@@ -2379,6 +2384,7 @@ export const TRANSLATIONS = {
     appPreferences: 'PRÉFÉRENCES DE L’APPLICATION',
     activeLanguage: 'Langue Active',
     appearance: 'Apparence (Thème)',
+    systemMode: 'Système',
     darkMode: 'Mode Sombre',
     lightMode: 'Mode Clair',
 

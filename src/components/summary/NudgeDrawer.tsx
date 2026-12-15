@@ -221,7 +221,9 @@ const styles = StyleSheet.create({
     gap: SPACING.sm + 2,
   },
   channelItem: {
-    height: 52,
+    minHeight: 50,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
@@ -230,7 +232,9 @@ const styles = StyleSheet.create({
   },
   channelText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });

@@ -336,7 +336,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* Most Recent Receipt Card Section */}
         <View style={styles.deckHeader}>
-          <Text style={[styles.deckTitle, { color: colors.textSecondary }]}>
+          <Text numberOfLines={1} style={[styles.deckTitle, { color: colors.textSecondary }]}>
             {t('latestReceiptHeader')}
           </Text>
           {validBills.length > 0 && onOpenQuotas && (
@@ -351,7 +351,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 },
               ]}
             >
-              <Text style={[styles.viewAllText, { color: colors.accent }]}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[styles.viewAllText, { color: colors.accent }]}
+              >
                 {t('viewAllBtn')} ({validBills.length})
               </Text>
               <ChevronRight size={13} color={colors.accent} strokeWidth={2.5} />
@@ -817,11 +822,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: SPACING.sm,
   },
   deckTitle: {
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.6,
+    flex: 1,
+    flexShrink: 1,
   },
   viewAllBtn: {
     flexDirection: 'row',
@@ -831,10 +839,12 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: RADIUS.full,
     borderWidth: 1,
+    flexShrink: 0,
   },
   viewAllText: {
     fontSize: 11,
     fontWeight: '700',
+    flexShrink: 1,
   },
   deckHint: {
     fontSize: 11,
@@ -911,10 +921,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flex: 1,
+    minWidth: 0,
   },
   modalHeading: {
     ...TYPOGRAPHY.titleMedium,
     fontWeight: '700',
+    flexShrink: 1,
   },
   closeIcon: {
     width: 36,
@@ -1079,7 +1092,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 8,
     paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.md,
     justifyContent: 'center',
@@ -1087,6 +1101,7 @@ const styles = StyleSheet.create({
   addParticipantBtnText: {
     fontSize: 13,
     fontWeight: '700',
+    flexShrink: 1,
   },
   suggestionsRow: {
     flexDirection: 'row',

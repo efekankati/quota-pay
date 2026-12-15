@@ -1073,14 +1073,18 @@ const styles = StyleSheet.create({
     marginTop: SPACING.xs,
   },
   modalPrimaryBtn: {
-    height: 48,
+    minHeight: 48,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
   modalPrimaryBtnText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
     color: '#FFFFFF',
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });

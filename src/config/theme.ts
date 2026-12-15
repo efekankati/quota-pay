@@ -137,25 +137,25 @@ export const TYPOGRAPHY = {
     letterSpacing: -0.3,
   },
   kicker: {
-    fontFamily: FONT_FAMILIES.mono,
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: 11.5,
     lineHeight: 16,
-    fontWeight: '500' as const,
-    letterSpacing: 0.7,
+    fontWeight: '600' as const,
+    letterSpacing: 0.4,
     textTransform: 'uppercase' as const,
   },
   displayLarge: {
     fontFamily: FONT_FAMILIES.sans,
     fontSize: 34,
     lineHeight: 40,
-    fontWeight: '600' as const,
+    fontWeight: '700' as const,
     letterSpacing: -0.8,
   },
   displayMedium: {
     fontFamily: FONT_FAMILIES.sans,
     fontSize: 28,
     lineHeight: 34,
-    fontWeight: '600' as const,
+    fontWeight: '700' as const,
     letterSpacing: -0.6,
   },
   titleLarge: {
@@ -193,7 +193,7 @@ export const TYPOGRAPHY = {
   monoCurrency: {
     fontFamily: FONT_FAMILIES.mono,
     fontVariant: ['tabular-nums'] as ('tabular-nums')[],
-    fontWeight: '500' as const,
+    fontWeight: '700' as const,
   },
 };
 
