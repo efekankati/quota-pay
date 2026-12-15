@@ -120,6 +120,10 @@ export default function App() {
 
   useEffect(() => {
     const cleanupOta = OtaUpdateService.initialize();
+    const otaDiag = OtaUpdateService.getDebugDiagnostics();
+    console.log(
+      `[OTA] Boot diagnostics: enabled=${otaDiag.isEnabled} channel=${otaDiag.channel} runtime=${otaDiag.runtimeVersion} updateId=${otaDiag.updateId} embedded=${otaDiag.isEmbeddedLaunch} app=${otaDiag.appVersion}(${otaDiag.nativeBuildVersion})`
+    );
 
     const checkAndPromptExpoUpdate = async () => {
       if (
@@ -133,8 +137,14 @@ export default function App() {
       }
       isCheckingOtaRef.current = true;
       try {
-        if (!Updates.isEnabled) return;
+        if (!Updates.isEnabled) {
+          console.log('[OTA] Updates.isEnabled is false; skipping checkForUpdateAsync.');
+          return;
+        }
         const check = await Updates.checkForUpdateAsync();
+        console.log(
+          `[OTA] checkForUpdateAsync result: isAvailable=${check.isAvailable} channel=${Updates.channel ?? 'none'} runtime=${Updates.runtimeVersion ?? 'none'} updateId=${Updates.updateId ?? 'embedded'}`
+        );
         if (check.isAvailable && !isOtaModalVisibleRef.current) {
           setIsOtaModalVisible(true);
         }

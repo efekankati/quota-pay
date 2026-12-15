@@ -40,6 +40,7 @@ import { Button } from '../components/common/Button';
 import { FloatingBottomModal } from '../components/common/FloatingBottomModal';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
+import { OtaUpdateService } from '../services/updates/OtaUpdateService';
 import { showAppAlert } from '../store/useAlertStore';
 import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
@@ -558,6 +559,32 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             })}
           </View>
         </View>
+
+        {/* Runtime / OTA Diagnostics Card */}
+        {(() => {
+          const otaDiag = OtaUpdateService.getDebugDiagnostics();
+          return (
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.prefTitle, { color: colors.textPrimary, marginBottom: 6 }]}>
+                App & OTA Diagnostics
+              </Text>
+              <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
+                Version: v{otaDiag.appVersion} (build {otaDiag.nativeBuildVersion})
+              </Text>
+              <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
+                Channel: {otaDiag.channel} • Runtime: {otaDiag.runtimeVersion}
+              </Text>
+              <Text style={[styles.prefSubtitle, { color: colors.textTertiary }]} numberOfLines={1}>
+                Update ID: {otaDiag.updateId} ({otaDiag.isEmbeddedLaunch ? 'embedded' : 'ota'})
+              </Text>
+            </View>
+          );
+        })()}
 
         {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} />}
       </ScrollView>

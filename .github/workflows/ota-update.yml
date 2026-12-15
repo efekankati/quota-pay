@@ -33,32 +33,31 @@ jobs:
           npx tsc --noEmit
 
       - name: Verify EXPO_TOKEN Secret
-        id: check_token
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
-            echo "EXPO_TOKEN secret is not configured yet; skipping remote EAS publish."
-            echo "has_token=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_token=true" >> "$GITHUB_OUTPUT"
+            echo "::error::EXPO_TOKEN secret is not configured. Add EXPO_TOKEN in GitHub repository secrets before publishing OTA updates."
+            exit 1
           fi
 
       - name: Setup Expo & EAS CLI
-        if: steps.check_token.outputs.has_token == 'true'
         uses: expo/expo-github-action@v8
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Publish OTA Update to preview-cloud APK Channel
-        if: steps.check_token.outputs.has_token == 'true'
         run: |
           COMMIT_MSG=$(git log -1 --pretty=%s)
-          eas update --channel preview-cloud --environment preview --message "${GITHUB_SHA::7}: ${COMMIT_MSG}" --non-interactive
+          eas update --channel preview-cloud --environment preview-cloud --message "${GITHUB_SHA::7}: ${COMMIT_MSG}" --non-interactive
+
+      - name: Publish OTA Update to preview-proxmox APK Channel
+        run: |
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          eas update --channel preview-proxmox --environment preview-proxmox --message "${GITHUB_SHA::7}: ${COMMIT_MSG}" --non-interactive
 
       - name: Publish OTA Update to production Channel
-        if: steps.check_token.outputs.has_token == 'true'
         run: |
           COMMIT_MSG=$(git log -1 --pretty=%s)
           eas update --channel production --environment production --message "${GITHUB_SHA::7}: ${COMMIT_MSG}" --non-interactive
