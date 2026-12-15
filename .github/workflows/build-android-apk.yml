@@ -26,7 +26,7 @@ jobs:
     name: Validate & Build Android APK via EAS
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
 
     steps:
       - name: Checkout Repository
@@ -88,3 +88,22 @@ jobs:
           name: quota-pay-android-apk
           path: quota-pay.apk
           if-no-files-found: error
+
+      - name: Publish quota-pay.apk to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APP_VERSION=$(node -e "console.log(require('./app.json').expo.version || '1.0.0')")
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          else
+            RELEASE_TAG="v${APP_VERSION}-android-${{ github.run_number }}"
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" quota-pay.apk --clobber
+          else
+            gh release create "$RELEASE_TAG" quota-pay.apk \
+              --title "Quota Pay Android (${RELEASE_TAG})" \
+              --notes "Automated Android APK build (${{ github.event.inputs.profile || 'production' }})." \
+              --latest
+          fi

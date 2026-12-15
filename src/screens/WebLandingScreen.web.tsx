@@ -363,6 +363,46 @@ const LANDING_CSS = `
   white-space: nowrap;
   cursor: pointer;
 }
+.qp-logo-img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+.qp-logo-img-sm {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+@keyframes qpSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.qp-apk-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #FFFFFF;
+  animation: qpSpin 0.75s linear infinite;
+  flex-shrink: 0;
+  margin-right: 7px;
+}
+.qp-apk-fallback {
+  margin: 10px 0 0;
+  font-family: var(--sans);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.qp-apk-fallback a {
+  color: var(--hot-ink);
+  font-weight: 600;
+  text-decoration: underline;
+}
 .qp-nav-links {
   display: flex;
   align-items: center;
@@ -1077,7 +1117,13 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
   const badgeAmtRef = useRef<HTMLSpanElement>(null);
   const badgeSplitRef = useRef<HTMLSpanElement>(null);
 
-  const [apkUrl, setApkUrl] = useState<string>('#android-beta');
+  const GITHUB_RELEASES_LATEST_API = 'https://api.github.com/repos/efekankati/quota-pay/releases/latest';
+  const GITHUB_RELEASES_PAGE = 'https://github.com/efekankati/quota-pay/releases';
+
+  const [apkUrl, setApkUrl] = useState<string>('/api/download-apk');
+  const [apkResolved, setApkResolved] = useState<boolean>(false);
+  const [isResolvingApk, setIsResolvingApk] = useState<boolean>(false);
+  const [apkError, setApkError] = useState<boolean>(false);
   const [versionCaption, setVersionCaption] = useState<string>('');
 
   // Inject Google Fonts + stylesheet
@@ -1115,17 +1161,101 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
     document.body.style.overflowY = 'auto';
   }, [mode]);
 
-  // Silent /app-version.json check
-  useEffect(() => {
-    fetch('/app-version.json')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && data.apkUrl && data.versionName) {
-          setApkUrl(data.apkUrl);
-          setVersionCaption(`v${data.versionName} · Android`);
+  const resolveLatestApkUrl = async (): Promise<{ downloadUrl: string; version?: string } | null> => {
+    // 1. Try backend resolver endpoint (supports GitHub Releases + server-side EAS fallback)
+    try {
+      const apiRes = await fetch('/api/download-apk?format=json', {
+        headers: { Accept: 'application/json' },
+      });
+      if (apiRes.ok) {
+        const data = await apiRes.json();
+        if (data?.ok && typeof data.downloadUrl === 'string' && data.downloadUrl) {
+          return { downloadUrl: data.downloadUrl, version: data.version };
         }
-      })
-      .catch(() => {});
+      }
+    } catch {
+      // Fallback to direct GitHub Releases API for static edge hosting
+    }
+
+    // 2. Direct GitHub Releases latest lookup
+    try {
+      const ghRes = await fetch(GITHUB_RELEASES_LATEST_API, {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (ghRes.ok) {
+        const release = await ghRes.json();
+        const assets = Array.isArray(release?.assets) ? release.assets : [];
+        const apkAsset =
+          assets.find((a: any) => String(a?.name || '').toLowerCase() === 'quota-pay.apk') ||
+          assets.find((a: any) => String(a?.name || '').toLowerCase().endsWith('.apk'));
+        if (apkAsset?.browser_download_url) {
+          return {
+            downloadUrl: apkAsset.browser_download_url,
+            version: release?.tag_name || undefined,
+          };
+        }
+      }
+    } catch {
+      // Handled by caller
+    }
+
+    return null;
+  };
+
+  const triggerApkDownload = (url: string) => {
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', 'quota-pay.apk');
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleGetApkClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    if (isResolvingApk) return;
+
+    setApkError(false);
+    if (apkResolved && apkUrl.startsWith('http')) {
+      triggerApkDownload(apkUrl);
+      return;
+    }
+
+    setIsResolvingApk(true);
+    try {
+      const resolved = await resolveLatestApkUrl();
+      if (resolved?.downloadUrl) {
+        setApkUrl(resolved.downloadUrl);
+        setApkResolved(true);
+        if (resolved.version) {
+          setVersionCaption(`${resolved.version} · Android`);
+        }
+        triggerApkDownload(resolved.downloadUrl);
+      } else {
+        setApkError(true);
+      }
+    } catch {
+      setApkError(true);
+    } finally {
+      setIsResolvingApk(false);
+    }
+  };
+
+  // Pre-resolve latest APK build on mount
+  useEffect(() => {
+    let active = true;
+    resolveLatestApkUrl().then((resolved) => {
+      if (!active || !resolved?.downloadUrl) return;
+      setApkUrl(resolved.downloadUrl);
+      setApkResolved(true);
+      if (resolved.version) {
+        setVersionCaption(`${resolved.version} · Android`);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Belt + 2D Canvas Particle-Dissolve Engine
@@ -1462,10 +1592,13 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
       <main className="qp-stage">
         <nav className="qp-nav" aria-label="Primary">
           <a className="qp-logo" href="#top" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-            <svg width="20" height="22" viewBox="0 0 20 22" fill="none" aria-hidden="true">
-              <path d="M3 1.5C3 0.671573 3.67157 0 4.5 0H15.5C16.3284 0 17 0.671573 17 1.5V19.6L14.5 18L12 19.6L10 18.2L8 19.6L5.5 18L3 19.6V1.5Z" fill="currentColor" opacity="0.95" />
-              <path d="M4.2 14.8L15.8 5.2" stroke="var(--hot)" strokeWidth="2.2" strokeLinecap="round" />
-            </svg>
+            <img
+              src="/quota-mark.png"
+              alt="Quota Pay logo"
+              width={28}
+              height={28}
+              className="qp-logo-img"
+            />
             <span>Quota<span style={{ color: 'var(--hot)' }}>Pay</span></span>
           </a>
 
@@ -1479,7 +1612,22 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
           <div className="qp-nav-right">
             <button type="button" className="qp-nav-signin" onClick={onSignIn}>Sign in</button>
             <button type="button" className="qp-pill-web" onClick={onSignIn}>Open Web App</button>
-            <a className="qp-pill-apk" href={apkUrl} download={apkUrl !== '#android-beta' ? '' : undefined}>Get APK</a>
+            <a
+              className="qp-pill-apk"
+              href={apkUrl}
+              download="quota-pay.apk"
+              onClick={handleGetApkClick}
+              aria-busy={isResolvingApk}
+            >
+              {isResolvingApk ? (
+                <>
+                  <span className="qp-apk-spinner" aria-hidden="true" />
+                  <span>Resolving...</span>
+                </>
+              ) : (
+                'Get APK'
+              )}
+            </a>
           </div>
         </nav>
 
@@ -1497,14 +1645,36 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
               QuotaPay parses any restaurant bill or grocery slip in under half a second, turns every line into <span className="qp-highlight">tap&#8209;to&#8209;claim shares</span>, and settles the table before anyone leaves.
             </p>
             <div className="qp-cta-row">
-              <a className="qp-cta-btn" href={apkUrl} download={apkUrl !== '#android-beta' ? '' : undefined}>
-                Download Android APK
+              <a
+                className="qp-cta-btn"
+                href={apkUrl}
+                download="quota-pay.apk"
+                onClick={handleGetApkClick}
+                aria-busy={isResolvingApk}
+              >
+                {isResolvingApk ? (
+                  <>
+                    <span className="qp-apk-spinner" aria-hidden="true" />
+                    <span>Resolving build...</span>
+                  </>
+                ) : (
+                  'Download Android APK'
+                )}
               </a>
               <button type="button" className="qp-pill-web" style={{ height: 40, padding: '0 20px' }} onClick={onSignIn}>
                 Split a Bill Now
               </button>
               {versionCaption ? <span className="qp-version-caption">{versionCaption}</span> : null}
             </div>
+            {apkError ? (
+              <p className="qp-apk-fallback" role="status">
+                Latest APK build is unavailable right now —{' '}
+                <a href={GITHUB_RELEASES_PAGE} target="_blank" rel="noopener noreferrer">
+                  open GitHub Releases
+                </a>
+                .
+              </p>
+            ) : null}
           </div>
         </section>
 
@@ -1574,14 +1744,36 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
         <p className="qp-section-kicker">ANDROID BETA &amp; WEB APP</p>
         <h2 className="qp-section-title">Use QuotaPay on Android or right in your browser.</h2>
         <div className="qp-cta-row">
-          <a className="qp-cta-btn" href={apkUrl} download={apkUrl !== '#android-beta' ? '' : undefined}>
-            Download Android APK
+          <a
+            className="qp-cta-btn"
+            href={apkUrl}
+            download="quota-pay.apk"
+            onClick={handleGetApkClick}
+            aria-busy={isResolvingApk}
+          >
+            {isResolvingApk ? (
+              <>
+                <span className="qp-apk-spinner" aria-hidden="true" />
+                <span>Resolving build...</span>
+              </>
+            ) : (
+              'Download Android APK'
+            )}
           </a>
           <button type="button" className="qp-pill-web" style={{ height: 40, padding: '0 22px' }} onClick={onSignIn}>
             Open Web App
           </button>
           {versionCaption ? <span className="qp-version-caption">{versionCaption}</span> : null}
         </div>
+        {apkError ? (
+          <p className="qp-apk-fallback" role="status">
+            Latest APK build is unavailable right now —{' '}
+            <a href={GITHUB_RELEASES_PAGE} target="_blank" rel="noopener noreferrer">
+              open GitHub Releases
+            </a>
+            .
+          </p>
+        ) : null}
       </section>
 
       <section id="faq" className="qp-section">
@@ -1604,7 +1796,16 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
       </section>
 
       <footer className="qp-footer">
-        <span style={{ fontWeight: 600, fontSize: 15 }}>QuotaPay</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 15 }}>
+          <img
+            src="/quota-mark.png"
+            alt="Quota Pay logo"
+            width={20}
+            height={20}
+            className="qp-logo-img-sm"
+          />
+          <span>QuotaPay</span>
+        </span>
         <div className="qp-footer-links">
           <button type="button" onClick={() => onOpenLegal('privacy')}>Privacy</button>
           <button type="button" onClick={() => onOpenLegal('terms')}>Terms</button>
