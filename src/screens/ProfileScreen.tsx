@@ -8,6 +8,7 @@ import {
   TextInput,
   Image,
   Platform,
+  Switch,
 } from 'react-native';
 import {
   Building,
@@ -41,6 +42,8 @@ import { FloatingBottomModal } from '../components/common/FloatingBottomModal';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { OtaUpdateService } from '../services/updates/OtaUpdateService';
+import { syncPaymentReminderPreference } from '../services/notifications';
+import { useSettingsStore } from '../store/useSettingsStore';
 import { showAppAlert } from '../store/useAlertStore';
 import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
@@ -61,6 +64,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   openIbanTrigger,
 }) => {
   const { colors, mode, preference, setPreference } = useThemeStore();
+  const { paymentRemindersEnabled, setPaymentRemindersEnabled } = useSettingsStore();
   const { user, linkOrganizerIban, updateProfile, logout } = useAuthStore();
   const { t } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
@@ -557,6 +561,41 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </TouchableOpacity>
               );
             })}
+          </View>
+
+          <View
+            style={[
+              styles.prefRow,
+              {
+                marginTop: SPACING.md,
+                marginBottom: 0,
+                paddingTop: SPACING.md,
+                borderTopWidth: 1,
+                borderTopColor: colors.borderSubtle,
+              },
+            ]}
+          >
+            <View style={styles.prefLeft}>
+              <View style={styles.prefTextCol}>
+                <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                  {t('paymentRemindersTitle', 'Payment Reminders')}
+                </Text>
+                <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]} numberOfLines={2}>
+                  {t('paymentRemindersDesc', 'Daily reminder for unsettled bill shares')}
+                </Text>
+              </View>
+            </View>
+            <Switch
+              testID="profile-payment-reminders-switch"
+              value={paymentRemindersEnabled}
+              onValueChange={(next) => {
+                lightImpact();
+                setPaymentRemindersEnabled(next);
+                void syncPaymentReminderPreference(user?.id, next);
+              }}
+              trackColor={{ false: colors.surfaceMuted, true: colors.accent }}
+              thumbColor="#FFFFFF"
+            />
           </View>
         </View>
 
