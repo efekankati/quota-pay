@@ -108,7 +108,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
             <View style={styles.windowDots}>
               <View style={[styles.dot, { backgroundColor: '#EF4444' }]} />
               <View style={[styles.dot, { backgroundColor: '#F59E0B' }]} />
-              <View style={[styles.dot, { backgroundColor: '#10B981' }]} />
+              <View style={[styles.dot, { backgroundColor: colors.accent }]} />
             </View>
 
             {/* Address Bar */}
@@ -470,13 +470,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    height: 48,
+    minHeight: 48,
+    paddingVertical: 10,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.lg,
   },
   openBrowserBtnText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '800',
+    flexShrink: 1,
   },
   secondaryBtnRow: {
     flexDirection: 'row',
@@ -488,12 +491,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    height: 40,
+    minHeight: 40,
+    paddingVertical: 8,
+    paddingHorizontal: SPACING.sm,
     borderRadius: RADIUS.md,
     borderWidth: 1,
   },
   footerBtnText: {
     fontSize: 13,
     fontWeight: '700',
+    flexShrink: 1,
   },
 });

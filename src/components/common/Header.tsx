@@ -67,11 +67,22 @@ export const Header: React.FC<HeaderProps> = ({
         ) : null}
 
         <View style={[styles.titleCenter, !showBack && { alignItems: 'flex-start', paddingHorizontal: 0 }]}>
-          <Text accessibilityRole="header" style={[styles.titleText, { color: colors.textPrimary }]} numberOfLines={1}>
+          <Text
+            accessibilityRole="header"
+            style={[styles.titleText, { color: colors.textPrimary }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.82}
+          >
             {title}
           </Text>
           {subtitle ? (
-            <Text style={[styles.subtitleText, { color: colors.textSecondary }]} numberOfLines={1}>
+            <Text
+              style={[styles.subtitleText, { color: colors.textSecondary }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+            >
               {subtitle}
             </Text>
           ) : null}
@@ -145,19 +156,22 @@ const styles = StyleSheet.create({
   },
   titleCenter: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     paddingHorizontal: SPACING.sm,
   },
   titleText: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: 23,
-    lineHeight: 28,
-    fontWeight: '400',
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: 20,
+    lineHeight: 25,
+    fontWeight: '700',
     letterSpacing: -0.4,
+    flexShrink: 1,
   },
   subtitleText: {
     ...TYPOGRAPHY.kicker,
     marginTop: 2,
+    flexShrink: 1,
   },
   rightSlot: {
     alignItems: 'flex-end',
@@ -172,7 +186,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 40,
+    minHeight: 38,
+    paddingVertical: 6,
     paddingHorizontal: SPACING.sm + 2,
     borderRadius: RADIUS.full,
     borderWidth: 1,
@@ -181,10 +196,10 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   langPillCode: {
-    fontFamily: FONT_FAMILIES.mono,
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: 11.5,
-    fontWeight: '500',
-    letterSpacing: 0.6,
+    fontWeight: '700',
+    letterSpacing: 0.4,
   },
   iconButton: {
     width: 40,

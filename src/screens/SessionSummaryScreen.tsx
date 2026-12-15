@@ -385,7 +385,12 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               <View style={styles.splitSubcol}>
                 <View style={styles.inlineBadge}>
                   <ShieldCheck size={12} color={colors.accent} />
-                  <Text style={[styles.splitSubcolLabel, { color: colors.textSecondary }]}>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                    style={[styles.splitSubcolLabel, { color: colors.textSecondary }]}
+                  >
                     {t('myConsumedShare')}
                   </Text>
                 </View>
@@ -406,7 +411,12 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   ) : (
                     <Clock size={12} color={colors.amber} />
                   )}
-                  <Text style={[styles.splitSubcolLabel, { color: colors.textSecondary }]}>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                    style={[styles.splitSubcolLabel, { color: colors.textSecondary }]}
+                  >
                     {isFullySettled || friendsRemainingTotal <= 0 ? t('settled') : t('remainingToCollect')}
                   </Text>
                 </View>
@@ -723,6 +733,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     marginBottom: 2,
+    flexShrink: 1,
   },
   splitSubcolValue: {
     fontSize: 16,
@@ -750,13 +761,14 @@ const styles = StyleSheet.create({
   },
   smallActionBtn: {
     flex: 1,
-    height: 42,
+    minHeight: 42,
+    paddingVertical: 8,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     gap: 4,
   },
   smallActionText: {
@@ -788,7 +800,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   sepaBtn: {
-    height: 50,
+    minHeight: 50,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
@@ -797,8 +811,10 @@ const styles = StyleSheet.create({
   },
   sepaBtnText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   deleteBillBtn: {
     flexDirection: 'row',

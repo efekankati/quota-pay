@@ -5,6 +5,7 @@ import { COLORS, getThemeColors } from '../config/theme';
 import { persistentStateStorage } from '../services/storage/persistentStorage';
 
 export type ThemeMode = 'dark' | 'light';
+export type ThemePreference = 'system' | 'light' | 'dark';
 
 export function detectSystemTheme(): ThemeMode {
   try {
@@ -22,10 +23,27 @@ export function detectSystemTheme(): ThemeMode {
   }
 }
 
+function resolveThemeMode(
+  preference: ThemePreference,
+  systemScheme?: 'light' | 'dark' | null
+): ThemeMode {
+  if (preference === 'light' || preference === 'dark') {
+    return preference;
+  }
+  if (systemScheme === 'light' || systemScheme === 'dark') {
+    return systemScheme;
+  }
+  return detectSystemTheme();
+}
+
 interface ThemeStoreState {
+  preference: ThemePreference;
   mode: ThemeMode;
   colors: typeof COLORS.dark;
   isManualOverride: boolean;
+  setPreference: (preference: ThemePreference) => void;
+  syncSystemColorScheme: (scheme: 'light' | 'dark' | null | undefined) => void;
+  resetToSystem: () => void;
   toggleTheme: () => void;
   setMode: (mode: ThemeMode) => void;
 }
@@ -34,15 +52,53 @@ const initialSystemMode = detectSystemTheme();
 
 export const useThemeStore = create<ThemeStoreState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
+      preference: 'system',
       mode: initialSystemMode,
       colors: getThemeColors(initialSystemMode),
       isManualOverride: false,
 
+      setPreference: (preference) => {
+        const nextPref: ThemePreference =
+          preference === 'light' || preference === 'dark' ? preference : 'system';
+        const nextMode = resolveThemeMode(nextPref);
+        set({
+          preference: nextPref,
+          mode: nextMode,
+          colors: getThemeColors(nextMode),
+          isManualOverride: nextPref !== 'system',
+        });
+      },
+
+      syncSystemColorScheme: (scheme) => {
+        const state = get();
+        if (state.preference !== 'system' || state.isManualOverride) {
+          return;
+        }
+        const nextMode = resolveThemeMode('system', scheme);
+        if (nextMode !== state.mode) {
+          set({
+            mode: nextMode,
+            colors: getThemeColors(nextMode),
+          });
+        }
+      },
+
+      resetToSystem: () => {
+        const nextMode = detectSystemTheme();
+        set({
+          preference: 'system',
+          mode: nextMode,
+          colors: getThemeColors(nextMode),
+          isManualOverride: false,
+        });
+      },
+
       toggleTheme: () => {
         set((state) => {
-          const newMode = state.mode === 'dark' ? 'light' : 'dark';
+          const newMode: ThemeMode = state.mode === 'dark' ? 'light' : 'dark';
           return {
+            preference: newMode,
             mode: newMode,
             colors: getThemeColors(newMode),
             isManualOverride: true,
@@ -53,6 +109,7 @@ export const useThemeStore = create<ThemeStoreState>()(
       setMode: (mode) => {
         const validMode: ThemeMode = mode === 'light' ? 'light' : 'dark';
         set({
+          preference: validMode,
           mode: validMode,
           colors: getThemeColors(validMode),
           isManualOverride: true,
@@ -61,37 +118,48 @@ export const useThemeStore = create<ThemeStoreState>()(
     }),
     {
       name: 'quota_theme_storage',
-      version: 4,
+      version: 5,
       storage: createJSONStorage(() => persistentStateStorage),
       partialize: (state) =>
         ({
+          preference: state.preference,
           mode: state.mode,
           isManualOverride: state.isManualOverride,
         }) as unknown as ThemeStoreState,
       migrate: (persisted: any, version: number) => {
-        if (version < 4 || !persisted?.isManualOverride) {
+        const hasExplicitOverride =
+          version >= 4 &&
+          persisted?.isManualOverride === true &&
+          persisted?.preference !== 'system';
+        if (!hasExplicitOverride) {
           return {
+            preference: 'system' as ThemePreference,
             mode: detectSystemTheme(),
             isManualOverride: false,
           };
         }
+        const explicitMode: ThemeMode = persisted?.mode === 'light' ? 'light' : 'dark';
         return {
-          mode: persisted?.mode === 'light' ? 'light' : 'dark',
+          preference: explicitMode,
+          mode: explicitMode,
           isManualOverride: true,
         };
       },
       merge: (persisted: any, currentState: ThemeStoreState): ThemeStoreState => {
-        const hasManualOverride = persisted?.isManualOverride === true;
-        const resolvedMode: ThemeMode = hasManualOverride
+        const hasManualOverride =
+          persisted?.isManualOverride === true && persisted?.preference !== 'system';
+        const resolvedPreference: ThemePreference = hasManualOverride
           ? persisted?.mode === 'light'
             ? 'light'
             : 'dark'
-          : detectSystemTheme();
+          : 'system';
+        const resolvedMode = resolveThemeMode(resolvedPreference);
         return {
           ...currentState,
+          preference: resolvedPreference,
           mode: resolvedMode,
           isManualOverride: hasManualOverride,
-          // Always compute colors dynamically from getThemeColors(mode) so new tokens added in git merges exist
+          // Always compute colors dynamically from getThemeColors(mode) so current orange tokens load immediately
           colors: getThemeColors(resolvedMode),
         };
       },
@@ -99,8 +167,7 @@ export const useThemeStore = create<ThemeStoreState>()(
   )
 );
 
-// Live OS / browser color scheme listeners (only active when no manual override is saved)
-// Live OS / browser color scheme listeners (only active when no manual override is saved)
+// Live OS / browser color scheme listeners (active whenever preference is 'system')
 if (
   Platform.OS === 'web' &&
   typeof window !== 'undefined' &&
@@ -109,12 +176,7 @@ if (
   try {
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleMediaChange = (event: MediaQueryListEvent) => {
-      if (useThemeStore.getState().isManualOverride) return;
-      const nextMode: ThemeMode = event.matches ? 'dark' : 'light';
-      useThemeStore.setState({
-        mode: nextMode,
-        colors: getThemeColors(nextMode),
-      });
+      useThemeStore.getState().syncSystemColorScheme(event.matches ? 'dark' : 'light');
     };
 
     if (typeof mediaQuery.addEventListener === 'function') {
@@ -126,12 +188,8 @@ if (
 } else if (typeof Appearance?.addChangeListener === 'function') {
   try {
     Appearance.addChangeListener(({ colorScheme }) => {
-      if (useThemeStore.getState().isManualOverride) return;
       if (colorScheme === 'light' || colorScheme === 'dark') {
-        useThemeStore.setState({
-          mode: colorScheme,
-          colors: getThemeColors(colorScheme),
-        });
+        useThemeStore.getState().syncSystemColorScheme(colorScheme);
       }
     });
   } catch {}

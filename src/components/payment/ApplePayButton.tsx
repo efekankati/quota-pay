@@ -46,7 +46,9 @@ export const ApplePayButton: React.FC<ApplePayButtonProps> = ({
       ) : (
         <View style={styles.contentRow}>
           <Text style={styles.appleSymbol}></Text>
-          <Text style={styles.brandText}>{t('payWithApplePay')}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.brandText}>
+            {t('payWithApplePay')}
+          </Text>
           <Text style={styles.amountText}> • €{amount.toFixed(2)}</Text>
         </View>
       )}
@@ -56,7 +58,9 @@ export const ApplePayButton: React.FC<ApplePayButtonProps> = ({
 
 const styles = StyleSheet.create({
   button: {
-    height: 54,
+    minHeight: 52,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
     backgroundColor: '#000000',
     borderRadius: RADIUS.md,
     alignItems: 'center',
@@ -87,9 +91,10 @@ const styles = StyleSheet.create({
   },
   brandText: {
     color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
     letterSpacing: -0.3,
+    flexShrink: 1,
   },
   amountText: {
     color: '#A1A1AA',

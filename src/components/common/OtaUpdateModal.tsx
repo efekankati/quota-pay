@@ -57,7 +57,12 @@ export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
             >
               <DownloadCloud size={15} color={colors.accent} strokeWidth={2.3} />
             </View>
-            <Text style={[styles.tagText, { color: colors.accent }]}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.tagText, { color: colors.accent }]}
+            >
               OTA UPDATE
             </Text>
           </View>
@@ -85,7 +90,12 @@ export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
                 },
               ]}
             >
-              <Text style={[styles.laterBtnText, { color: colors.textPrimary }]}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[styles.laterBtnText, { color: colors.textPrimary }]}
+              >
                 Later
               </Text>
             </TouchableOpacity>
@@ -106,10 +116,24 @@ export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
               {isDownloading ? (
                 <View style={styles.loadingRow}>
                   <ActivityIndicator size="small" color="#FFFFFF" />
-                  <Text style={styles.approveBtnText}>Downloading...</Text>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                    style={styles.approveBtnText}
+                  >
+                    Downloading...
+                  </Text>
                 </View>
               ) : (
-                <Text style={styles.approveBtnText}>Download &amp; Update</Text>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  style={styles.approveBtnText}
+                >
+                  Download &amp; Update
+                </Text>
               )}
             </TouchableOpacity>
           </View>
@@ -149,17 +173,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tagText: {
-    fontFamily: FONT_FAMILIES.mono,
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: 11,
-    fontWeight: '500',
-    letterSpacing: 0.9,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    flexShrink: 1,
   },
   title: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: 24,
-    lineHeight: 29,
-    fontWeight: '400',
-    letterSpacing: -0.4,
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: 20,
+    lineHeight: 25,
+    fontWeight: '700',
+    letterSpacing: -0.3,
     marginBottom: SPACING.xs + 2,
   },
   description: {
@@ -174,7 +199,8 @@ const styles = StyleSheet.create({
   },
   laterBtn: {
     flex: 1,
-    height: 46,
+    minHeight: 46,
+    paddingVertical: 10,
     borderRadius: RADIUS.full,
     borderWidth: 1,
     alignItems: 'center',
@@ -184,19 +210,24 @@ const styles = StyleSheet.create({
   laterBtnText: {
     fontSize: 14,
     fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   approveBtn: {
     flex: 1.45,
-    height: 46,
+    minHeight: 46,
+    paddingVertical: 10,
     borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: SPACING.lg,
+    paddingHorizontal: SPACING.md,
   },
   approveBtnText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   loadingRow: {
     flexDirection: 'row',

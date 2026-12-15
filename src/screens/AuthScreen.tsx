@@ -249,6 +249,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             ]}
           >
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
               style={[
                 styles.tabText,
                 { color: mode === 'signin' ? colors.accent : colors.textSecondary },
@@ -274,6 +277,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             ]}
           >
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
               style={[
                 styles.tabText,
                 { color: mode === 'signup' ? colors.accent : colors.textSecondary },
@@ -570,7 +576,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             ]}
           >
             <AppleBrandIcon size={20} color="#FFFFFF" />
-            <Text style={styles.socialAppleText}>{t('continueApple')}</Text>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={styles.socialAppleText}
+            >
+              {t('continueApple')}
+            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -600,7 +613,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             ) : (
               <GoogleBrandIcon size={20} />
             )}
-            <Text style={[styles.socialGoogleText, { color: colors.textPrimary }]}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.socialGoogleText, { color: colors.textPrimary }]}
+            >
               {t('continueGoogle')}
             </Text>
           </TouchableOpacity>
@@ -721,11 +739,12 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   bannerTitle: {
-    fontFamily: FONT_FAMILIES.mono,
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: 11,
-    fontWeight: '500',
-    letterSpacing: 0.7,
+    fontWeight: '700',
+    letterSpacing: 0.5,
     textTransform: 'uppercase',
+    flexShrink: 1,
   },
   bannerText: {
     fontSize: 12,
@@ -741,11 +760,11 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   heroHeading: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: 30,
-    lineHeight: 35,
-    fontWeight: '400',
-    letterSpacing: -0.6,
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '800',
+    letterSpacing: -0.5,
     textAlign: 'center',
     marginBottom: 4,
   },
@@ -763,16 +782,21 @@ const styles = StyleSheet.create({
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: 10,
+    minHeight: 40,
+    paddingVertical: 9,
+    paddingHorizontal: SPACING.sm,
     alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADIUS.full,
   },
   tabBtnActive: {
     borderWidth: 1,
   },
   tabText: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   tabTextActive: {
     fontWeight: '800',
@@ -804,15 +828,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: SPACING.sm,
     marginBottom: 6,
   },
   inputLabel: {
-    fontFamily: FONT_FAMILIES.mono,
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: 11,
-    fontWeight: '500',
-    letterSpacing: 0.7,
+    fontWeight: '700',
+    letterSpacing: 0.4,
     textTransform: 'uppercase',
     marginBottom: 6,
+    flexShrink: 1,
   },
   forgotPasswordText: {
     fontSize: 12,
@@ -847,11 +873,12 @@ const styles = StyleSheet.create({
     height: 1,
   },
   dividerText: {
-    fontFamily: FONT_FAMILIES.mono,
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: 11,
-    fontWeight: '500',
-    letterSpacing: 0.7,
+    fontWeight: '700',
+    letterSpacing: 0.5,
     textTransform: 'uppercase',
+    flexShrink: 1,
   },
   socialContainer: {
     gap: 10,
@@ -861,7 +888,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 48,
+    minHeight: 48,
+    paddingVertical: 10,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.full,
     borderWidth: 1,
     gap: 10,
@@ -873,16 +902,18 @@ const styles = StyleSheet.create({
   },
   socialAppleText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
+    flexShrink: 1,
   },
   socialGoogleIcon: {
     fontSize: 18,
     fontWeight: '900',
   },
   socialGoogleText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
+    flexShrink: 1,
   },
   bottomSwitchBtn: {
     alignItems: 'center',
@@ -915,10 +946,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flex: 1,
+    minWidth: 0,
   },
   modalHeading: {
     ...TYPOGRAPHY.titleMedium,
     fontWeight: '700',
+    flexShrink: 1,
   },
   closeIcon: {
     width: 34,

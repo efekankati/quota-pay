@@ -36,23 +36,32 @@ export const Badge: React.FC<BadgeProps> = ({
 
   return (
     <View style={[styles.badge, { backgroundColor: current.bg }, style]}>
-      <Text style={[styles.text, { color: current.text }]}>{label}</Text>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+        style={[styles.text, { color: current.text }]}
+      >
+        {label}
+      </Text>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   badge: {
-    paddingHorizontal: SPACING.sm + 4,
-    paddingVertical: SPACING.xxs + 3,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: 4,
     borderRadius: RADIUS.full,
     alignSelf: 'flex-start',
+    maxWidth: '100%',
   },
   text: {
-    fontFamily: FONT_FAMILIES.mono,
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: 11,
-    fontWeight: '500',
-    letterSpacing: 0.6,
+    fontWeight: '700',
+    letterSpacing: 0.3,
     textTransform: 'uppercase',
+    flexShrink: 1,
   },
 });

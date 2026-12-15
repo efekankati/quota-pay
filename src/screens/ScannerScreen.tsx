@@ -493,7 +493,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 38,
+    minHeight: 38,
+    paddingVertical: 6,
     paddingHorizontal: SPACING.sm + 2,
     borderRadius: RADIUS.full,
     borderWidth: 1,
@@ -501,6 +502,7 @@ const styles = StyleSheet.create({
   headerKeyText: {
     fontSize: 11,
     fontWeight: '800',
+    flexShrink: 1,
   },
   permissionContainer: {
     flex: 1,

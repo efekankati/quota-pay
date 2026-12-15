@@ -19,19 +19,36 @@ export const BalanceCard: React.FC = () => {
     <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       {/* Top Banner */}
       <View style={styles.topRow}>
-        <View>
-          <Text style={[styles.eyebrow, { color: colors.textSecondary }]}>
+        <View style={styles.topLeftCol}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            style={[styles.eyebrow, { color: colors.textSecondary }]}
+          >
             {t('organizerBalance')}
           </Text>
-          <Text style={[styles.mainTotal, { color: colors.textPrimary }]}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            style={[styles.mainTotal, { color: colors.textPrimary }]}
+          >
             €{toCollect.toFixed(2)}
           </Text>
         </View>
 
         {user?.bankAccount?.isSepaInstantSupported && (
           <View style={[styles.sepaPill, { backgroundColor: colors.accentLight }]}>
-            <Zap size={13} color={colors.accent} strokeWidth={2.5} />
-            <Text style={[styles.sepaText, { color: colors.accent }]}>{t('sepaInstant')}</Text>
+            <Zap size={13} color={colors.accent} strokeWidth={2.5} style={{ flexShrink: 0 }} />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.sepaText, { color: colors.accent }]}
+            >
+              {t('sepaInstant')}
+            </Text>
           </View>
         )}
       </View>
@@ -44,12 +61,22 @@ export const BalanceCard: React.FC = () => {
         {/* Da Incassare */}
         <View style={styles.metricItem}>
           <View style={styles.metricLabelRow}>
-            <Clock size={14} color={colors.amber} />
-            <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
+            <Clock size={14} color={colors.amber} style={{ flexShrink: 0 }} />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.metricLabel, { color: colors.textSecondary }]}
+            >
               {t('toCollect')}
             </Text>
           </View>
-          <Text style={[styles.metricAmount, { color: colors.amber }]}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            style={[styles.metricAmount, { color: colors.amber }]}
+          >
             €{toCollect.toFixed(2)}
           </Text>
         </View>
@@ -59,12 +86,22 @@ export const BalanceCard: React.FC = () => {
         {/* Saldato */}
         <View style={styles.metricItem}>
           <View style={styles.metricLabelRow}>
-            <CheckCircle2 size={14} color={colors.accent} />
-            <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
+            <CheckCircle2 size={14} color={colors.accent} style={{ flexShrink: 0 }} />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.metricLabel, { color: colors.textSecondary }]}
+            >
               {t('settled')}
             </Text>
           </View>
-          <Text style={[styles.metricAmount, { color: colors.accent }]}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            style={[styles.metricAmount, { color: colors.accent }]}
+          >
             €{settled.toFixed(2)}
           </Text>
         </View>
@@ -85,12 +122,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: SPACING.sm,
+  },
+  topLeftCol: {
+    flex: 1,
+    minWidth: 0,
   },
   eyebrow: {
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.6,
     marginBottom: 4,
+    flexShrink: 1,
   },
   mainTotal: {
     fontSize: 32,
@@ -104,11 +147,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.sm + 2,
     paddingVertical: SPACING.xxs + 2,
     borderRadius: RADIUS.full,
+    maxWidth: '48%',
+    flexShrink: 1,
   },
   sepaText: {
     fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
+    flexShrink: 1,
   },
   divider: {
     height: 1,
@@ -121,6 +167,7 @@ const styles = StyleSheet.create({
   },
   metricItem: {
     flex: 1,
+    minWidth: 0,
   },
   metricSeparator: {
     width: 1,
@@ -137,6 +184,7 @@ const styles = StyleSheet.create({
   metricLabel: {
     fontSize: 13,
     fontWeight: '500',
+    flexShrink: 1,
   },
   metricAmount: {
     fontSize: 20,
@@ -145,7 +193,8 @@ const styles = StyleSheet.create({
   },
   payoutButton: {
     marginTop: SPACING.lg,
-    height: 46,
+    minHeight: 46,
+    paddingVertical: 10,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     flexDirection: 'row',

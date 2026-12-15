@@ -404,11 +404,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    height: 52,
+    minHeight: 50,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.lg,
   },
   saveBtnText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
+    flexShrink: 1,
   },
 });

@@ -11,7 +11,7 @@ interface RemoteAppVersion {
 }
 
 const VERSION_CHECK_URL = 'https://quotapay.me/app-version.json';
-const APK_FILENAME = 'quotapay-update.apk';
+const APK_FILENAME = 'quota-pay.apk';
 
 async function downloadAndInstallApk(apkUrl: string): Promise<void> {
   try {
@@ -67,7 +67,7 @@ export async function checkForApkUpdate(): Promise<void> {
     if (remote.versionCode > currentVersionCode) {
       Alert.alert(
         `Update Available (v${remote.versionName})`,
-        remote.notes ?? 'A new version of Quota is ready to install.',
+        remote.notes ?? 'A new version of Quota Pay is ready to install.',
         [
           { text: 'Later', style: 'cancel' },
           {

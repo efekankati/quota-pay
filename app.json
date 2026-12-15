@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Quota",
+    "name": "Quota Pay",
     "slug": "quota",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -14,6 +14,7 @@
     },
     "ios": {
       "supportsTablet": false,
+      "userInterfaceStyle": "automatic",
       "bundleIdentifier": "eu.quota.app",
       "merchantId": "merchant.eu.quota.pay",
       "entitlements": {
@@ -33,6 +34,7 @@
       ]
     },
     "android": {
+      "userInterfaceStyle": "automatic",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#140C08"
@@ -83,7 +85,7 @@
           ]
         }
       ],
-      "versionCode": 2
+      "versionCode": 3
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -101,7 +103,7 @@
       "expo-status-bar",
       "expo-web-browser"
     ],
-    "runtimeVersion": "1.0.0",
+    "runtimeVersion": "1.1.0",
     "updates": {
       "enabled": true,
       "url": "https://u.expo.dev/7f79dd2e-07c2-4a1e-8453-e57ed5a42fab",

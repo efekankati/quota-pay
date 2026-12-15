@@ -170,7 +170,7 @@ function main() {
     const appVersionPayload = {
       versionCode: proposedVersionCode,
       versionName: proposedVersion,
-      apkUrl: `https://quotapay.me/downloads/quota-v${proposedVersion}.apk`,
+      apkUrl: `https://quotapay.me/downloads/quota-pay-v${proposedVersion}.apk`,
       notes: commits.slice(0, 5).map((c) => c.replace(/^[0-9a-f]+\s+/i, '')).join('\n'),
     };
     fs.writeFileSync(appVersionPath, `${JSON.stringify(appVersionPayload, null, 2)}\n`, 'utf8');

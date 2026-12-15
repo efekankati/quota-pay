@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { StyleSheet, View, Animated, Platform, Easing, AppState } from 'react-native';
+import { StyleSheet, View, Animated, Platform, Easing, AppState, Appearance, useColorScheme } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import { useThemeStore } from './store/useThemeStore';
@@ -15,6 +15,7 @@ const LEGAL_DIRECT_PATHS = ['/privacy', '/terms', '/cookies', '/refunds', '/lega
 
 export default function App() {
   const { mode, colors } = useThemeStore();
+  const systemColorScheme = useColorScheme();
   const pathname = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location?.pathname || '' : '';
   const isDirectWebEntry =
     Platform.OS === 'web';
@@ -30,6 +31,10 @@ export default function App() {
   // Home dashboard spatial depth scale (0.96 -> 1.0 during reveal phase)
   const contentScale = useRef(new Animated.Value(isDirectWebEntry ? 1.0 : 0.96)).current;
   const revealAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    useThemeStore.getState().syncSystemColorScheme(systemColorScheme);
+  }, [systemColorScheme]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -150,6 +155,7 @@ export default function App() {
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
+        useThemeStore.getState().syncSystemColorScheme(Appearance?.getColorScheme?.());
         useAuthStore.getState().refreshSessionSilently().catch(() => {});
         void checkAndPromptExpoUpdate();
       }

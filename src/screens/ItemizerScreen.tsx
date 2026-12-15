@@ -453,14 +453,25 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
         ]}
       >
         <View style={styles.bottomInfo}>
-          <Text style={[styles.bottomLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+          <Text
+            style={[styles.bottomLabel, { color: colors.textSecondary }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+          >
             {isOrganizerSelected
               ? t('myConsumedShare')
               : t('dinerShareLabel', {
                   name: selectedDiner?.name.split(' ')[0] || '',
                 })}
           </Text>
-          <Text testID="itemizer-organizer-share" style={[styles.bottomPrice, { color: colors.accent }]} numberOfLines={1}>
+          <Text
+            testID="itemizer-organizer-share"
+            style={[styles.bottomPrice, { color: colors.accent }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+          >
             €{displayedTotalDue.toFixed(2)}
           </Text>
           {displayedCopertoShare > 0 ? (
@@ -490,7 +501,12 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             style={[styles.organizerProceedBtn, { backgroundColor: colors.accent }]}
           >
             <Share2 size={18} color="#FFFFFF" strokeWidth={2.5} />
-            <Text style={[styles.organizerProceedBtnText, { color: '#FFFFFF' }]} numberOfLines={1}>
+            <Text
+              style={[styles.organizerProceedBtnText, { color: '#FFFFFF' }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
               {t('shareTableLink')}
             </Text>
           </TouchableOpacity>
@@ -503,7 +519,12 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             style={[styles.organizerProceedBtn, { backgroundColor: colors.accent }]}
           >
             <Share2 size={18} color="#FFFFFF" strokeWidth={2.5} />
-            <Text style={styles.organizerProceedBtnText} numberOfLines={1}>
+            <Text
+              style={styles.organizerProceedBtnText}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
               {t('iAlreadyPaidShare')}
             </Text>
           </TouchableOpacity>
@@ -517,7 +538,14 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             }}
             style={[styles.payProceedBtn, { backgroundColor: colors.accent }]}
           >
-            <Text style={styles.payProceedBtnText} numberOfLines={1}>{t('payShareCta')}</Text>
+            <Text
+              style={styles.payProceedBtnText}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
+              {t('payShareCta')}
+            </Text>
             <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
           </TouchableOpacity>
         )}
@@ -731,7 +759,8 @@ const styles = StyleSheet.create({
   organizerProceedBtn: {
     flex: 1,
     flexShrink: 1,
-    height: 48,
+    minHeight: 48,
+    paddingVertical: 10,
     borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
@@ -744,11 +773,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     flexShrink: 1,
+    textAlign: 'center',
   },
   payProceedBtn: {
     flex: 1,
     flexShrink: 1,
-    height: 48,
+    minHeight: 48,
+    paddingVertical: 10,
     borderRadius: RADIUS.full,
     flexDirection: 'row',
     alignItems: 'center',
@@ -761,6 +792,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     flexShrink: 1,
+    textAlign: 'center',
   },
   modalBackdrop: {
     flex: 1,
@@ -783,10 +815,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flex: 1,
+    minWidth: 0,
   },
   modalHeading: {
     ...TYPOGRAPHY.titleMedium,
     fontWeight: '700',
+    flexShrink: 1,
   },
   closeIcon: {
     width: 36,

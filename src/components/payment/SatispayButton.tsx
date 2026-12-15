@@ -55,8 +55,10 @@ export const SatispayButton: React.FC<SatispayButtonProps> = ({
         <ActivityIndicator color="#FFFFFF" size="small" />
       ) : (
         <View style={styles.contentRow}>
-          <Smartphone size={18} color="#FFFFFF" strokeWidth={2.5} />
-          <Text style={styles.brandText}>{t('payWithSatispay')}</Text>
+          <Smartphone size={18} color="#FFFFFF" strokeWidth={2.5} style={{ flexShrink: 0 }} />
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.brandText}>
+            {t('payWithSatispay')}
+          </Text>
           <Text style={styles.amountText}> • €{amount.toFixed(2)}</Text>
         </View>
       )}
@@ -66,7 +68,9 @@ export const SatispayButton: React.FC<SatispayButtonProps> = ({
 
 const styles = StyleSheet.create({
   button: {
-    height: 54,
+    minHeight: 52,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -89,9 +93,10 @@ const styles = StyleSheet.create({
   },
   brandText: {
     color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     letterSpacing: -0.2,
+    flexShrink: 1,
   },
   amountText: {
     color: 'rgba(255,255,255,0.85)',

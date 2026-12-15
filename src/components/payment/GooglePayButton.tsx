@@ -48,7 +48,12 @@ export const GooglePayButton: React.FC<GooglePayButtonProps> = ({
         <ActivityIndicator color="#1F1F1F" size="small" />
       ) : (
         <View style={styles.contentRow}>
-          <Text style={[styles.brandG, { color: '#1F1F1F', fontSize: 16, fontWeight: '700' }]}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            style={[styles.brandG, { color: '#1F1F1F', fontSize: 15, fontWeight: '700', flexShrink: 1 }]}
+          >
             {t('payWithGooglePay')}
           </Text>
           <Text style={styles.amountText}> • €{amount.toFixed(2)}</Text>
@@ -60,7 +65,9 @@ export const GooglePayButton: React.FC<GooglePayButtonProps> = ({
 
 const styles = StyleSheet.create({
   button: {
-    height: 54,
+    minHeight: 52,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
     backgroundColor: '#FFFFFF',
     borderRadius: RADIUS.md,
     alignItems: 'center',

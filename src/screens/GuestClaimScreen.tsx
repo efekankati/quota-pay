@@ -411,19 +411,39 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
             ]}
           >
             <View style={styles.metricCol}>
-              <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[styles.metricLabel, { color: colors.textTertiary }]}
+              >
                 {t('totalReceiptLabel')}
               </Text>
-              <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[styles.metricValue, { color: colors.textPrimary }]}
+              >
                 €{grandTotal.toFixed(2)}
               </Text>
             </View>
             <View style={[styles.metricDivider, { backgroundColor: colors.borderSubtle }]} />
             <View style={styles.metricCol}>
-              <Text style={[styles.metricLabel, { color: colors.accent }]}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[styles.metricLabel, { color: colors.accent }]}
+              >
                 {t('remainingForTable')}
               </Text>
-              <Text style={[styles.metricValue, { color: colors.accent }]}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[styles.metricValue, { color: colors.accent }]}
+              >
                 €{remainingForFriends.toFixed(2)}
               </Text>
             </View>
@@ -1246,6 +1266,7 @@ const styles = StyleSheet.create({
   },
   metricCol: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
   },
   metricDivider: {
@@ -1321,13 +1342,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 48,
+    minHeight: 48,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.lg,
     gap: SPACING.sm,
   },
   joinBtnText: {
     fontSize: 14,
     fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   existingGuestsSection: {
     borderTopWidth: 1,

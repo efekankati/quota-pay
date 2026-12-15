@@ -59,7 +59,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenBillDetails,
   openIbanTrigger,
 }) => {
-  const { colors, mode, toggleTheme } = useThemeStore();
+  const { colors, mode, preference, setPreference } = useThemeStore();
   const { user, linkOrganizerIban, updateProfile, logout } = useAuthStore();
   const { t } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
@@ -310,14 +310,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </TouchableOpacity>
 
             <View style={styles.userInfo}>
-              <Text style={[styles.userName, { color: colors.textPrimary }]}>
+              <Text style={[styles.userName, { color: colors.textPrimary }]} numberOfLines={1}>
                 {user?.fullName || 'Quota Organizer'}
               </Text>
 
               {user?.email ? (
                 <View style={styles.contactRow}>
-                  <Mail size={12} color={colors.textSecondary} />
-                  <Text style={[styles.userContactText, { color: colors.textSecondary }]}>
+                  <Mail size={12} color={colors.textSecondary} style={{ flexShrink: 0 }} />
+                  <Text style={[styles.userContactText, { color: colors.textSecondary }]} numberOfLines={1}>
                     {user.email}
                   </Text>
                 </View>
@@ -325,8 +325,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
               {user?.phoneNumber ? (
                 <View style={styles.contactRow}>
-                  <Phone size={12} color={colors.textSecondary} />
-                  <Text style={[styles.userContactText, { color: colors.textSecondary }]}>
+                  <Phone size={12} color={colors.textSecondary} style={{ flexShrink: 0 }} />
+                  <Text style={[styles.userContactText, { color: colors.textSecondary }]} numberOfLines={1}>
                     {user.phoneNumber}
                   </Text>
                 </View>
@@ -495,32 +495,67 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               ) : (
                 <Sun size={20} color={colors.amber} />
               )}
-              <View>
-                <Text style={[styles.prefTitle, { color: colors.textPrimary }]}>
+              <View style={styles.prefTextCol}>
+                <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
                   {t('appearance')}
                 </Text>
-                <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
-                  {mode === 'dark' ? t('darkMode') : t('lightMode')}
+                <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
+                  {preference === 'system'
+                    ? `${t('systemMode', 'System')} (${mode === 'dark' ? t('darkMode') : t('lightMode')})`
+                    : mode === 'dark'
+                    ? t('darkMode')
+                    : t('lightMode')}
                 </Text>
               </View>
             </View>
+          </View>
 
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={mode === 'dark' ? t('lightMode') : t('darkMode')}
-              onPress={() => {
-                lightImpact();
-                toggleTheme();
-              }}
-              style={[
-                styles.themeToggleBtn,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.themeToggleText, { color: colors.textPrimary }]}>
-                {mode === 'dark' ? t('lightMode') : t('darkMode')}
-              </Text>
-            </TouchableOpacity>
+          <View
+            style={[
+              styles.themeSegmentedRow,
+              { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+            ]}
+          >
+            {(['system', 'light', 'dark'] as const).map((option) => {
+              const isSelected = preference === option;
+              const label =
+                option === 'system'
+                  ? t('systemMode', 'System')
+                  : option === 'light'
+                  ? t('lightMode')
+                  : t('darkMode');
+              return (
+                <TouchableOpacity
+                  key={option}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityLabel={label}
+                  onPress={() => {
+                    lightImpact();
+                    setPreference(option);
+                  }}
+                  style={[
+                    styles.themeSegmentBtn,
+                    isSelected && {
+                      backgroundColor: colors.accent,
+                      borderColor: colors.accent,
+                    },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                    style={[
+                      styles.themeSegmentText,
+                      { color: isSelected ? '#FFFFFF' : colors.textSecondary },
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
         </View>
 
@@ -849,14 +884,16 @@ const styles = StyleSheet.create({
   },
   userInfo: {
     flex: 1,
+    minWidth: 0,
   },
   userName: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: 22,
-    lineHeight: 27,
-    fontWeight: '400',
-    letterSpacing: -0.4,
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: 19,
+    lineHeight: 24,
+    fontWeight: '800',
+    letterSpacing: -0.3,
     marginBottom: 4,
+    flexShrink: 1,
   },
   contactRow: {
     flexDirection: 'row',
@@ -866,6 +903,7 @@ const styles = StyleSheet.create({
   },
   userContactText: {
     fontSize: 12,
+    flexShrink: 1,
   },
   editProfileIconBtn: {
     width: 36,
@@ -920,6 +958,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: SPACING.sm,
     marginBottom: SPACING.md,
   },
   bankLabel: {
@@ -975,29 +1014,52 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: SPACING.md,
   },
   prefLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
+    flex: 1,
+    minWidth: 0,
+  },
+  prefTextCol: {
+    flex: 1,
+    minWidth: 0,
   },
   prefTitle: {
     fontSize: 15,
     fontWeight: '700',
+    flexShrink: 1,
   },
   prefSubtitle: {
     fontSize: 12,
     marginTop: 2,
+    flexShrink: 1,
   },
-  themeToggleBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: RADIUS.md,
+  themeSegmentedRow: {
+    flexDirection: 'row',
+    borderRadius: RADIUS.full,
     borderWidth: 1,
+    padding: 3,
+    gap: 4,
   },
-  themeToggleText: {
+  themeSegmentBtn: {
+    flex: 1,
+    minHeight: 36,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  themeSegmentText: {
     fontSize: 12,
     fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   modalOverlay: {
     flex: 1,
@@ -1036,10 +1098,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flex: 1,
+    minWidth: 0,
   },
   modalHeading: {
     ...TYPOGRAPHY.titleMedium,
     fontWeight: '700',
+    flexShrink: 1,
   },
   closeIcon: {
     width: 36,

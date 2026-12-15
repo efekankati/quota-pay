@@ -270,6 +270,7 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
                   >
                     <Avatar name={p.name} size={16} />
                     <Text
+                      numberOfLines={1}
                       style={[
                         styles.chipName,
                         { color: isMe ? colors.accent : colors.textSecondary },
@@ -355,6 +356,7 @@ const styles = StyleSheet.create({
   },
   itemMain: {
     flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   titleRow: {

@@ -75,6 +75,9 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
           />
         </View>
         <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
           style={[
             styles.tabLabel,
             {
@@ -104,6 +107,9 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
           />
         </View>
         <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
           style={[
             styles.tabLabel,
             {
@@ -161,6 +167,9 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
           </View>
         </View>
         <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
           style={[
             styles.tabLabel,
             {
@@ -179,8 +188,8 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    height: Platform.OS === 'ios' ? 80 : 66,
-    paddingBottom: Platform.OS === 'ios' ? 18 : 6,
+    minHeight: Platform.OS === 'ios' ? 80 : 66,
+    paddingBottom: Platform.OS === 'ios' ? 18 : 8,
     paddingTop: 6,
     borderTopWidth: 1,
     alignItems: 'center',
@@ -206,9 +215,11 @@ const styles = StyleSheet.create({
   },
   tabButton: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 2,
+    paddingHorizontal: 4,
   },
   iconContainer: {
     width: 32,
@@ -221,6 +232,8 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILIES.sans,
     fontSize: 11,
     letterSpacing: -0.1,
+    flexShrink: 1,
+    textAlign: 'center',
   },
   qLogoBadge: {
     width: 26,

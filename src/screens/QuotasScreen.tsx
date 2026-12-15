@@ -218,6 +218,9 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                 ]}
               >
                 <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
                   style={[
                     styles.filterPillText,
                     { color: filterMode === 'all' ? colors.accent : colors.textSecondary },
@@ -243,6 +246,9 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                 ]}
               >
                 <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
                   style={[
                     styles.filterPillText,
                     { color: filterMode === 'active' ? colors.accent : colors.textSecondary },
@@ -268,6 +274,9 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                 ]}
               >
                 <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
                   style={[
                     styles.filterPillText,
                     { color: filterMode === 'settled' ? colors.accent : colors.textSecondary },
@@ -348,7 +357,8 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 48,
+    minHeight: 46,
+    paddingVertical: 4,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     paddingHorizontal: SPACING.md,
@@ -370,7 +380,11 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.lg,
   },
   filterPill: {
-    paddingHorizontal: 14,
+    flex: 1,
+    minHeight: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
     paddingVertical: 7,
     borderRadius: RADIUS.full,
     borderWidth: 1,
@@ -378,6 +392,8 @@ const styles = StyleSheet.create({
   filterPillText: {
     fontSize: 12,
     fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   receiptListContainer: {
     gap: SPACING.sm,

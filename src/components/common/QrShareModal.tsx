@@ -475,6 +475,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     textAlign: 'center',
+    flexShrink: 1,
   },
   actionsFooter: {
     width: '100%',
@@ -483,7 +484,9 @@ const styles = StyleSheet.create({
   },
   copyBtn: {
     width: '100%',
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 10,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.full,
     borderWidth: 1,
     flexDirection: 'row',
@@ -494,6 +497,7 @@ const styles = StyleSheet.create({
   copyBtnText: {
     fontSize: 14,
     fontWeight: '700',
+    flexShrink: 1,
   },
   tapDismissHint: {
     fontSize: 11,
