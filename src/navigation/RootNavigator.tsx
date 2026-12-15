@@ -6,6 +6,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { BillSyncService } from '../services/sync/BillSyncService';
+import { subscribeToNotificationResponses } from '../services/notifications';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { HomeScreen } from '../screens/HomeScreen';
 import { QuotasScreen } from '../screens/QuotasScreen';
@@ -455,9 +456,13 @@ export const RootNavigator: React.FC = () => {
     }
 
     const subscription = Linking.addEventListener('url', handleUrl);
+    const unsubscribeNotifications = subscribeToNotificationResponses((targetUrl) => {
+      handleUrl({ url: targetUrl });
+    });
 
     return () => {
       subscription.remove();
+      unsubscribeNotifications();
     };
   }, [setActiveBill, upsertBill, ensureBillExists]);
 

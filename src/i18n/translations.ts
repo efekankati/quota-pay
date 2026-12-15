@@ -65,6 +65,8 @@ export const TRANSLATIONS = {
     systemMode: 'Sistema',
     darkMode: 'Modalità Scura',
     lightMode: 'Modalità Chiara',
+    paymentRemindersTitle: 'Promemoria Pagamenti',
+    paymentRemindersDesc: 'Avviso giornaliero per quote non saldate',
 
     // Profile Details Edit
     editProfile: 'Modifica Dettagli',
@@ -533,6 +535,8 @@ export const TRANSLATIONS = {
     systemMode: 'Sistem',
     darkMode: 'Karanlık Mod',
     lightMode: 'Aydınlık Mod',
+    paymentRemindersTitle: 'Ödeme Hatırlatıcıları',
+    paymentRemindersDesc: 'Ödenmemiş paylar için günlük hatırlatma',
 
     // Home
     greeting: 'Merhaba {name} 👋',
@@ -995,6 +999,8 @@ export const TRANSLATIONS = {
     systemMode: 'System',
     darkMode: 'Dark Mode',
     lightMode: 'Light Mode',
+    paymentRemindersTitle: 'Payment Reminders',
+    paymentRemindersDesc: 'Daily reminder for unsettled bill shares',
 
     // Profile Details Edit
     editProfile: 'Edit Details',
@@ -1463,6 +1469,8 @@ export const TRANSLATIONS = {
     systemMode: 'Sistema',
     darkMode: 'Modo Oscuro',
     lightMode: 'Modo Claro',
+    paymentRemindersTitle: 'Recordatorios de Pago',
+    paymentRemindersDesc: 'Aviso diario para cuotas pendientes',
 
     // Home
     greeting: 'Hola {name} 👋',
@@ -1925,6 +1933,8 @@ export const TRANSLATIONS = {
     systemMode: 'System',
     darkMode: 'Dunkler Modus',
     lightMode: 'Heller Modus',
+    paymentRemindersTitle: 'Zahlungserinnerungen',
+    paymentRemindersDesc: 'Tägliche Erinnerung an offene Anteile',
 
     // Home
     greeting: 'Hallo {name} 👋',
@@ -2387,6 +2397,8 @@ export const TRANSLATIONS = {
     systemMode: 'Système',
     darkMode: 'Mode Sombre',
     lightMode: 'Mode Clair',
+    paymentRemindersTitle: 'Rappels de Paiement',
+    paymentRemindersDesc: 'Rappel quotidien pour les parts impayées',
 
     // Home
     greeting: 'Bonjour {name} 👋',

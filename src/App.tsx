@@ -4,7 +4,12 @@ import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import { useThemeStore } from './store/useThemeStore';
 import { useAuthStore } from './store/useAuthStore';
+import { useSettingsStore } from './store/useSettingsStore';
 import { OtaUpdateService } from './services/updates/OtaUpdateService';
+import {
+  configureNotificationHandler,
+  registerForPaymentReminderNotifications,
+} from './services/notifications';
 import { RootNavigator } from './navigation/RootNavigator';
 import { CustomAlertModal } from './components/common/CustomAlertModal';
 import { OtaUpdateModal } from './components/common/OtaUpdateModal';
@@ -15,6 +20,8 @@ const LEGAL_DIRECT_PATHS = ['/privacy', '/terms', '/cookies', '/refunds', '/lega
 
 export default function App() {
   const { mode, colors } = useThemeStore();
+  const { isAuthenticated, user } = useAuthStore();
+  const { paymentRemindersEnabled } = useSettingsStore();
   const systemColorScheme = useColorScheme();
   const pathname = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location?.pathname || '' : '';
   const isDirectWebEntry =
@@ -119,6 +126,7 @@ export default function App() {
   }, [isDownloadingOta]);
 
   useEffect(() => {
+    configureNotificationHandler();
     const cleanupOta = OtaUpdateService.initialize();
     const otaDiag = OtaUpdateService.getDebugDiagnostics();
     console.log(
@@ -180,6 +188,13 @@ export default function App() {
       contentScale.removeAllListeners();
     };
   }, [contentScale]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !isAuthenticated || !user?.id || !paymentRemindersEnabled) {
+      return;
+    }
+    void registerForPaymentReminderNotifications(user.id);
+  }, [isAuthenticated, user?.id, paymentRemindersEnabled]);
 
   const handleRevealStart = useCallback(() => {
     revealAnimRef.current?.stop();

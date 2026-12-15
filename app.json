@@ -103,6 +103,12 @@
       "expo-font",
       "expo-status-bar",
       "expo-web-browser",
+      [
+        "expo-notifications",
+        {
+          "color": "#FF5A1F"
+        }
+      ],
       "./plugins/withAndroidModifiers"
     ],
     "runtimeVersion": "1.1.0",
