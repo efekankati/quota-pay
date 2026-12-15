@@ -7,24 +7,32 @@ import { supabaseAuthStorage } from '../storage/persistentStorage';
  * Sanitizes the Supabase URL, auto-correcting any typos like supbase.com -> supabase.co
  */
 export const getCleanSupabaseUrl = (): string => {
-  let url = (ENV.SUPABASE_URL || '').trim();
-  if (url.includes('supbase.com')) {
-    url = url.replace('supbase.com', 'supabase.co');
+  try {
+    let url = typeof ENV?.SUPABASE_URL === 'string' ? ENV.SUPABASE_URL.trim() : '';
+    if (url.includes('supbase.com')) {
+      url = url.replace('supbase.com', 'supabase.co');
+    }
+    return url;
+  } catch {
+    return '';
   }
-  return url;
 };
 
 /**
  * Checks whether valid Supabase credentials have been configured.
  */
 export const isSupabaseConfigured = (): boolean => {
-  const url = getCleanSupabaseUrl();
-  return Boolean(
-    url &&
-    url.startsWith('http') &&
-    ENV.SUPABASE_ANON_KEY &&
-    ENV.SUPABASE_ANON_KEY.length > 10
-  );
+  try {
+    const url = getCleanSupabaseUrl();
+    const anonKey = typeof ENV?.SUPABASE_ANON_KEY === 'string' ? ENV.SUPABASE_ANON_KEY.trim() : '';
+    return Boolean(
+      url &&
+      (url.startsWith('https://') || url.startsWith('http://')) &&
+      anonKey.length > 10
+    );
+  } catch {
+    return false;
+  }
 };
 
 const GLOBAL_SUPABASE_KEY = '__quotaSupabaseClient__' as const;

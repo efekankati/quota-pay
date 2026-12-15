@@ -1,0 +1,46 @@
+name: Mobile CI Validation Gates
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: mobile-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-mobile:
+    name: Expo Doctor, TypeScript & Android Bundle Export
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Verify Expo Config & Dependencies (expo-doctor)
+        run: npx expo-doctor
+
+      - name: Validate TypeScript
+        run: npx tsc --noEmit
+
+      - name: Verify Android Metro Bundle & Asset Resolution
+        env:
+          EXPO_PUBLIC_APP_ENV: production
+          EXPO_PUBLIC_SUPABASE_URL: https://nnamvsnorjbsruwhkker.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_VKw5r0KvReUqf5q3lwcIjg_Fte_AMPT
+        run: npx expo export --platform android --clear
