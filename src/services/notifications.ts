@@ -126,8 +126,19 @@ export async function registerForPaymentReminderNotifications(
     }
 
     const projectId = resolveEasProjectId();
-    const tokenRes = await Notifications.getExpoPushTokenAsync({ projectId });
-    const expoPushToken = tokenRes?.data;
+    let expoPushToken: string | null = null;
+    try {
+      const tokenRes = await Notifications.getExpoPushTokenAsync({ projectId });
+      expoPushToken = tokenRes?.data ?? null;
+    } catch (tokenErr: unknown) {
+      const msg = tokenErr instanceof Error ? tokenErr.message : String(tokenErr);
+      if (msg.includes('FirebaseApp') || msg.includes('FCM') || msg.includes('Default FirebaseApp')) {
+        console.warn('[Notifications] Firebase/FCM not configured on Android; skipping push token registration.');
+      } else {
+        console.warn('[Notifications] getExpoPushTokenAsync failed:', msg);
+      }
+      return null;
+    }
     if (!expoPushToken) return null;
 
     const supabase = getSupabaseClient();

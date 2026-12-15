@@ -1,7 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { StyleSheet, View, Animated, Platform, Easing, AppState, Appearance, useColorScheme } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import * as Updates from 'expo-updates';
 import { useThemeStore } from './store/useThemeStore';
 import { useAuthStore } from './store/useAuthStore';
 import { useSettingsStore } from './store/useSettingsStore';
@@ -17,6 +16,22 @@ import { OpeningSplashScreen } from './components/common/OpeningSplashScreen';
 import { checkForApkUpdate } from './utils/apkUpdater';
 
 const LEGAL_DIRECT_PATHS = ['/privacy', '/terms', '/cookies', '/refunds', '/legal', '/contact'];
+
+function getSafeExpoUpdates() {
+  if (Platform.OS === 'web') return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const core = require('expo-modules-core');
+    if (typeof core?.requireOptionalNativeModule === 'function') {
+      const nativeMod = core.requireOptionalNativeModule('ExpoUpdates');
+      if (!nativeMod) return null;
+    }
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    return require('expo-updates') as typeof import('expo-updates');
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const { mode, colors } = useThemeStore();
@@ -104,6 +119,11 @@ export default function App() {
     setIsDownloadingOta(true);
     void (async () => {
       try {
+        const Updates = getSafeExpoUpdates();
+        if (!Updates?.fetchUpdateAsync) {
+          setIsOtaModalVisible(false);
+          return;
+        }
         const fetched = await Updates.fetchUpdateAsync();
         if (fetched.isNew) {
           await Updates.reloadAsync();
@@ -126,7 +146,14 @@ export default function App() {
   }, [isDownloadingOta]);
 
   useEffect(() => {
-    configureNotificationHandler();
+    if (Platform.OS !== 'web') {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const SplashScreen = require('expo-splash-screen');
+        SplashScreen?.hideAsync?.().catch(() => {});
+      } catch {}
+    }
+
     const cleanupOta = OtaUpdateService.initialize();
     const otaDiag = OtaUpdateService.getDebugDiagnostics();
     console.log(
@@ -145,7 +172,8 @@ export default function App() {
       }
       isCheckingOtaRef.current = true;
       try {
-        if (!Updates.isEnabled) {
+        const Updates = getSafeExpoUpdates();
+        if (!Updates?.isEnabled) {
           console.log('[OTA] Updates.isEnabled is false; skipping checkForUpdateAsync.');
           return;
         }
@@ -193,7 +221,17 @@ export default function App() {
     if (Platform.OS === 'web' || !isAuthenticated || !user?.id || !paymentRemindersEnabled) {
       return;
     }
-    void registerForPaymentReminderNotifications(user.id);
+    const timer = setTimeout(() => {
+      try {
+        configureNotificationHandler();
+        void registerForPaymentReminderNotifications(user.id).catch((err) => {
+          console.warn('[Notifications] Deferred registration error:', err);
+        });
+      } catch (err) {
+        console.warn('[Notifications] Deferred setup error:', err);
+      }
+    }, 600);
+    return () => clearTimeout(timer);
   }, [isAuthenticated, user?.id, paymentRemindersEnabled]);
 
   const handleRevealStart = useCallback(() => {
