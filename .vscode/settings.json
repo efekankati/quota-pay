@@ -1,6 +1,9 @@
 {
   "java.import.gradle.java.home": "C:\\Program Files\\Android\\Android Studio\\jbr",
   "java.jdt.ls.java.home": "C:\\Program Files\\Android\\Android Studio\\jbr",
+  "java.import.gradle.wrapper.enabled": true,
+  "java.import.gradle.version": "9.4.1",
+  "gradle.nestedProjects": ["android"],
   "java.configuration.runtimes": [
     {
       "name": "JavaSE-21",
