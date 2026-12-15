@@ -18,6 +18,7 @@ interface SatispayButtonProps {
   isLoading?: boolean;
   disabled?: boolean;
   testID?: string;
+  noHorizontalMargin?: boolean;
 }
 
 export const SatispayButton: React.FC<SatispayButtonProps> = ({
@@ -26,6 +27,7 @@ export const SatispayButton: React.FC<SatispayButtonProps> = ({
   isLoading = false,
   disabled = false,
   testID = 'payment-satispay-btn',
+  noHorizontalMargin = false,
 }) => {
   const { colors } = useThemeStore();
   const { heavyImpact } = useHaptics();
@@ -46,6 +48,7 @@ export const SatispayButton: React.FC<SatispayButtonProps> = ({
       disabled={disabled || isLoading}
       style={[
         styles.button,
+        noHorizontalMargin && { marginHorizontal: 0 },
         { backgroundColor: colors.satispayRed },
         disabled && styles.disabled,
       ]}

@@ -15,6 +15,7 @@ interface ApplePayButtonProps {
   onPress: () => void;
   isLoading?: boolean;
   disabled?: boolean;
+  noHorizontalMargin?: boolean;
 }
 
 export const ApplePayButton: React.FC<ApplePayButtonProps> = ({
@@ -22,6 +23,7 @@ export const ApplePayButton: React.FC<ApplePayButtonProps> = ({
   onPress,
   isLoading = false,
   disabled = false,
+  noHorizontalMargin = false,
 }) => {
   const { heavyImpact } = useHaptics();
   const { t } = useLanguageStore();
@@ -38,7 +40,11 @@ export const ApplePayButton: React.FC<ApplePayButtonProps> = ({
       activeOpacity={0.85}
       onPress={handlePress}
       disabled={disabled || isLoading}
-      style={[styles.button, disabled && styles.disabled]}
+      style={[
+        styles.button,
+        noHorizontalMargin && { marginHorizontal: 0 },
+        disabled && styles.disabled,
+      ]}
       accessibilityLabel={`${t('payWithApplePay')} €${amount.toFixed(2)}`}
     >
       {isLoading ? (
@@ -61,12 +67,12 @@ const styles = StyleSheet.create({
     minHeight: 52,
     paddingVertical: 12,
     paddingHorizontal: SPACING.md,
-    backgroundColor: '#000000',
+    backgroundColor: '#120C08',
     borderRadius: RADIUS.md,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#333333',
+    borderColor: '#3A2E26',
     marginHorizontal: SPACING.lg,
     marginBottom: SPACING.sm + 2,
   },
@@ -97,7 +103,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   amountText: {
-    color: '#A1A1AA',
+    color: '#BFB1A6',
     fontSize: 15,
     fontWeight: '600',
   },

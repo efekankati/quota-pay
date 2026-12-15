@@ -32,6 +32,7 @@ import { BillSyncService } from '../services/sync/BillSyncService';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface GuestClaimScreenProps {
   billId: string;
@@ -64,6 +65,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     upsertBill,
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
+  const { isWideWeb, workspaceGutter } = useResponsiveLayout();
 
   // Match the guest user's phone system language on mount
   React.useEffect(() => {
@@ -374,7 +376,21 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         showBack={false}
       />
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
+        ]}
+      >
+        <View
+          style={[
+            isWideWeb && {
+              maxWidth: !selectedGuestId || !currentDiner ? 520 : 860,
+              width: '100%',
+              alignSelf: 'center',
+            },
+          ]}
+        >
         {/* Organizer Settled Protection Banner */}
         <View
           style={[
@@ -511,6 +527,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 disabled={!typedName.trim()}
                 style={[
                   styles.joinBtn,
+                  isWideWeb && { alignSelf: 'flex-start', paddingHorizontal: SPACING.xxl },
                   {
                     backgroundColor: typedName.trim() ? colors.accent : colors.surfaceMuted,
                     opacity: typedName.trim() ? 1 : 0.6,
@@ -1118,6 +1135,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     )}
 
     {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
+        </View>
   </ScrollView>
 
   {/* Floating Bottom Settlement Bar (when diner is selected) */}
@@ -1126,9 +1144,16 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       style={[
         styles.bottomStickyBar,
         SHADOWS.floating,
+        isWideWeb && { alignItems: 'center' },
         { backgroundColor: colors.surface, borderTopColor: colors.border },
       ]}
     >
+      <View
+        style={[
+          styles.bottomBarInner,
+          isWideWeb && { maxWidth: 860 },
+        ]}
+      >
       <View style={styles.bottomInfo}>
         <Text testID="guest-share-total-text" style={[styles.bottomLabel, { color: colors.textSecondary }]} numberOfLines={1}>
           {t('guestYourShareBreakdown', { total: `€${shareBreakdown.totalDue.toFixed(2)}` })}
@@ -1148,6 +1173,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               testID="guest-paid-badge"
               style={[
                 styles.payCtaBtn,
+                isWideWeb && { flex: 0, paddingHorizontal: SPACING.xxl },
                 {
                   backgroundColor: colors.accentLight,
                   borderColor: colors.accent,
@@ -1171,6 +1197,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               disabled={shareBreakdown.totalDue <= 0}
               style={[
                 styles.payCtaBtn,
+                isWideWeb && { flex: 0, paddingHorizontal: SPACING.xxl },
                 {
                   backgroundColor:
                     shareBreakdown.totalDue > 0 ? colors.accent : colors.surfaceMuted,
@@ -1196,6 +1223,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               />
             </TouchableOpacity>
           )}
+      </View>
         </View>
       )}
     </View>
@@ -1554,13 +1582,16 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderTopWidth: 1,
+  },
+  bottomBarInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: SPACING.sm,
+    width: '100%',
   },
   bottomInfo: {
     flexShrink: 0,

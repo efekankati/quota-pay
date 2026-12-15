@@ -7,17 +7,19 @@ import { BillSession, Participant } from '../../types/bill';
 import { useBillStore } from '../../store/useBillStore';
 import { Avatar } from '../common/Avatar';
 import { Badge } from '../common/Badge';
-import { RADIUS, SPACING } from '../../config/theme';
+import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 interface LiveStatusDeckProps {
   bill: BillSession;
   onNudgeParticipant: (participant: Participant) => void;
+  noHorizontalMargin?: boolean;
 }
 
 export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
   bill,
   onNudgeParticipant,
+  noHorizontalMargin = false,
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
@@ -25,7 +27,7 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
   const { lightImpact } = useHaptics();
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, noHorizontalMargin && { marginHorizontal: 0 }]}>
       <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
         {t('settlementRealTimeHeader')}
       </Text>
@@ -58,6 +60,7 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
               testID={`summary-participant-row-${idx}`}
               style={[
                 styles.participantRow,
+                SHADOWS.card,
                 {
                   backgroundColor: colors.surface,
                   borderColor: isPaid ? colors.borderSubtle : colors.border,

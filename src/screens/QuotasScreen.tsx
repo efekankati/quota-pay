@@ -16,8 +16,9 @@ import { Header } from '../components/common/Header';
 import { NotificationBell } from '../components/common/NotificationBell';
 import { TableCard } from '../components/home/TableCard';
 import { ReceiptContextMenuModal } from '../components/home/ReceiptContextMenuModal';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
+import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { BillSession } from '../types/bill';
 
 interface QuotasScreenProps {
@@ -43,6 +44,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   const { bills, setActiveBill, deleteBill, getBillShareBreakdown } = useBillStore();
   const { t } = useLanguageStore();
   const { lightImpact } = useHaptics();
+  const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'active' | 'settled'>('all');
@@ -128,7 +130,12 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
 
   const renderBillItem = useCallback(
     ({ item: bill }: { item: BillSession }) => (
-      <View style={styles.cardItemWrapper}>
+      <View
+        style={[
+          styles.cardItemWrapper,
+          isDesktopWeb && { flex: 1, minWidth: 0 },
+        ]}
+      >
         <TableCard
           bill={bill}
           onPress={() => {
@@ -142,7 +149,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
         />
       </View>
     ),
-    [setActiveBill, onOpenBillDetails]
+    [setActiveBill, onOpenBillDetails, isDesktopWeb]
   );
 
   const keyExtractor = useCallback((item: BillSession) => item.id, []);
@@ -166,21 +173,39 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       />
 
       <FlatList
+        key={isDesktopWeb ? 'quotas-grid-2' : 'quotas-list-1'}
+        numColumns={isDesktopWeb ? 2 : 1}
+        columnWrapperStyle={isDesktopWeb ? styles.desktopColumnWrapper : undefined}
         data={filteredBills}
         keyExtractor={keyExtractor}
         renderItem={renderBillItem}
-        contentContainerStyle={styles.scrollContent}
+        style={[
+          isWideWeb && {
+            maxWidth: workspaceMaxWidth,
+            width: '100%',
+            alignSelf: 'center',
+          },
+        ]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWideWeb && {
+            paddingHorizontal: workspaceGutter,
+            paddingTop: SPACING.xl,
+          },
+        ]}
         showsVerticalScrollIndicator={false}
         initialNumToRender={8}
         maxToRenderPerBatch={8}
         windowSize={5}
         removeClippedSubviews={Platform.OS !== 'web'}
         ListHeaderComponent={
-          <>
+          <View style={[isWideWeb && styles.desktopToolbarRow]}>
             {/* Search Bar */}
             <View
               style={[
                 styles.searchBar,
+                SHADOWS.card,
+                isWideWeb && styles.searchBarDesktop,
                 { backgroundColor: colors.surface, borderColor: colors.border },
               ]}
             >
@@ -200,8 +225,8 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
               )}
             </View>
 
-            {/* Samsung One UI Pill Filters */}
-            <View style={styles.filterRow}>
+            {/* Pill Filters */}
+            <View style={[styles.filterRow, isWideWeb && styles.filterRowDesktop]}>
               <TouchableOpacity
                 activeOpacity={0.8}
                 onPress={() => {
@@ -210,9 +235,10 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                 }}
                 style={[
                   styles.filterPill,
+                  isWideWeb && styles.filterPillDesktop,
                   {
                     backgroundColor:
-                      filterMode === 'all' ? colors.accentLight : colors.surfaceElevated,
+                      filterMode === 'all' ? colors.accentLight : colors.surface,
                     borderColor: filterMode === 'all' ? colors.accent : colors.border,
                   },
                 ]}
@@ -238,9 +264,10 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                 }}
                 style={[
                   styles.filterPill,
+                  isWideWeb && styles.filterPillDesktop,
                   {
                     backgroundColor:
-                      filterMode === 'active' ? colors.accentLight : colors.surfaceElevated,
+                      filterMode === 'active' ? colors.accentLight : colors.surface,
                     borderColor: filterMode === 'active' ? colors.accent : colors.border,
                   },
                 ]}
@@ -266,9 +293,10 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                 }}
                 style={[
                   styles.filterPill,
+                  isWideWeb && styles.filterPillDesktop,
                   {
                     backgroundColor:
-                      filterMode === 'settled' ? colors.accentLight : colors.surfaceElevated,
+                      filterMode === 'settled' ? colors.accentLight : colors.surface,
                     borderColor: filterMode === 'settled' ? colors.accent : colors.border,
                   },
                 ]}
@@ -286,13 +314,15 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                 </Text>
               </TouchableOpacity>
             </View>
-          </>
+          </View>
         }
         ListEmptyComponent={
           <View
             style={[
               styles.emptyBox,
-              { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
+              SHADOWS.card,
+              isWideWeb && { maxWidth: 480, width: '100%', alignSelf: 'center' },
+              { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
             <View style={[styles.emptyIconCircle, { backgroundColor: colors.accentLight }]}>
@@ -354,6 +384,17 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.md,
     paddingBottom: SPACING.xxxl,
   },
+  desktopToolbarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: SPACING.md,
+    marginBottom: SPACING.xl,
+  },
+  desktopColumnWrapper: {
+    gap: SPACING.lg,
+  },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -363,6 +404,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: SPACING.md,
     marginBottom: SPACING.md,
+  },
+  searchBarDesktop: {
+    flex: 1,
+    maxWidth: 420,
+    minWidth: 260,
+    marginBottom: 0,
   },
   searchIcon: {
     marginRight: 8,
@@ -379,6 +426,10 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: SPACING.lg,
   },
+  filterRowDesktop: {
+    marginBottom: 0,
+    flexWrap: 'wrap',
+  },
   filterPill: {
     flex: 1,
     minHeight: 34,
@@ -388,6 +439,11 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: RADIUS.full,
     borderWidth: 1,
+  },
+  filterPillDesktop: {
+    flex: 0,
+    minHeight: 38,
+    paddingHorizontal: SPACING.lg,
   },
   filterPillText: {
     fontSize: 12,

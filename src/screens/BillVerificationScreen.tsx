@@ -31,6 +31,7 @@ import { showAppAlert } from '../store/useAlertStore';
 import { LineItem } from '../types/bill';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface BillVerificationScreenProps {
   billId: string;
@@ -47,6 +48,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   const { t } = useLanguageStore();
   const { bills, addItemToBill, updateLineItem, deleteLineItem } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
+  const { isWideWeb, workspaceGutter } = useResponsiveLayout();
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
 
@@ -190,7 +192,17 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
       <FlatList
         data={bill.items}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.scrollContent}
+        style={[
+          isWideWeb && {
+            maxWidth: 880,
+            width: '100%',
+            alignSelf: 'center',
+          },
+        ]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
+        ]}
         initialNumToRender={12}
         maxToRenderPerBatch={10}
         windowSize={5}
@@ -299,6 +311,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
           <View
             style={[
               styles.itemRowCard,
+              SHADOWS.card,
               {
                 marginBottom: SPACING.sm,
                 backgroundColor: item.isCoperto
@@ -429,30 +442,37 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
         style={[
           styles.bottomStickyBar,
           SHADOWS.floating,
+          isWideWeb && styles.bottomStickyBarDesktopWrap,
           { backgroundColor: colors.surface, borderTopColor: colors.border },
         ]}
       >
-        <View style={styles.bottomInfo}>
-          <Text style={[styles.bottomTotalLabel, { color: colors.textSecondary }]} numberOfLines={1}>
-            {t('verifiedTotals')}
-          </Text>
-          <Text testID="verification-bottom-total" style={[styles.bottomGrandTotal, { color: colors.accent }]} numberOfLines={1}>
-            €{bill.taxSummary.grandTotal.toFixed(2)}
-          </Text>
-        </View>
+        <View style={[styles.bottomBarInner, isWideWeb && styles.bottomBarInnerDesktop]}>
+          <View style={styles.bottomInfo}>
+            <Text style={[styles.bottomTotalLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+              {t('verifiedTotals')}
+            </Text>
+            <Text testID="verification-bottom-total" style={[styles.bottomGrandTotal, { color: colors.accent }]} numberOfLines={1}>
+              €{bill.taxSummary.grandTotal.toFixed(2)}
+            </Text>
+          </View>
 
-        <TouchableOpacity
-          testID="verification-accept-btn"
-          activeOpacity={0.85}
-          onPress={handleAcceptAndProceed}
-          style={[styles.acceptCtaBtn, { backgroundColor: colors.accent }]}
-        >
-          <CheckCircle2 size={18} color="#FFFFFF" strokeWidth={2.5} />
-          <Text style={styles.acceptCtaBtnText} numberOfLines={1}>
-            {t('acceptAndProceedToSplit')}
-          </Text>
-          <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
-        </TouchableOpacity>
+          <TouchableOpacity
+            testID="verification-accept-btn"
+            activeOpacity={0.85}
+            onPress={handleAcceptAndProceed}
+            style={[
+              styles.acceptCtaBtn,
+              isWideWeb && styles.acceptCtaBtnDesktop,
+              { backgroundColor: colors.accent },
+            ]}
+          >
+            <CheckCircle2 size={18} color="#FFFFFF" strokeWidth={2.5} />
+            <Text style={styles.acceptCtaBtnText} numberOfLines={1}>
+              {t('acceptAndProceedToSplit')}
+            </Text>
+            <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Add Item Modal */}
@@ -464,11 +484,16 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={[styles.modalBackdrop, { backgroundColor: colors.overlay }]}
+          style={[
+            styles.modalBackdrop,
+            isWideWeb && styles.modalBackdropDesktop,
+            { backgroundColor: colors.overlay },
+          ]}
         >
           <View
             style={[
               styles.modalCard,
+              isWideWeb && [styles.modalCardDesktop, SHADOWS.modal],
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
@@ -587,13 +612,17 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
               </TouchableOpacity>
             </View>
 
-            <View style={styles.modalFooter}>
+            <View style={[styles.modalFooter, isWideWeb && { alignItems: 'flex-end' }]}>
               <TouchableOpacity
                 activeOpacity={0.85}
                 onPress={handleAddItem}
-                style={[styles.modalPrimaryBtn, { backgroundColor: colors.accent }]}
+                style={[
+                  styles.modalPrimaryBtn,
+                  isWideWeb && { paddingHorizontal: SPACING.xxl },
+                  { backgroundColor: colors.accent },
+                ]}
               >
-                <Text style={styles.modalPrimaryBtnText}>{t('addItemBtn')}</Text>
+                <Text numberOfLines={1} style={styles.modalPrimaryBtnText}>{t('addItemBtn')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -609,11 +638,16 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={[styles.modalBackdrop, { backgroundColor: colors.overlay }]}
+          style={[
+            styles.modalBackdrop,
+            isWideWeb && styles.modalBackdropDesktop,
+            { backgroundColor: colors.overlay },
+          ]}
         >
           <View
             style={[
               styles.modalCard,
+              isWideWeb && [styles.modalCardDesktop, SHADOWS.modal],
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
@@ -934,13 +968,22 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderTopWidth: 1,
+  },
+  bottomStickyBarDesktopWrap: {
+    alignItems: 'center',
+  },
+  bottomBarInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: SPACING.sm,
+    width: '100%',
+  },
+  bottomBarInnerDesktop: {
+    maxWidth: 832,
   },
   bottomInfo: {
     flexShrink: 0,
@@ -966,11 +1009,16 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
     gap: SPACING.xs,
   },
+  acceptCtaBtnDesktop: {
+    flex: 0,
+    paddingHorizontal: SPACING.xxl,
+  },
   acceptCtaBtnText: {
     fontSize: 13,
     fontWeight: '600',
     color: '#FFFFFF',
     flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 
   /* Modals */
@@ -978,12 +1026,23 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
   },
+  modalBackdropDesktop: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: SPACING.lg,
+  },
   modalCard: {
     borderTopLeftRadius: RADIUS.xl,
     borderTopRightRadius: RADIUS.xl,
     borderWidth: 1,
     padding: SPACING.xl,
     paddingBottom: SPACING.xxxl,
+  },
+  modalCardDesktop: {
+    maxWidth: 460,
+    width: '100%',
+    borderRadius: RADIUS.xl,
+    paddingBottom: SPACING.xl,
   },
   modalHeader: {
     flexDirection: 'row',

@@ -16,6 +16,7 @@ interface GooglePayButtonProps {
   isLoading?: boolean;
   disabled?: boolean;
   testID?: string;
+  noHorizontalMargin?: boolean;
 }
 
 export const GooglePayButton: React.FC<GooglePayButtonProps> = ({
@@ -24,6 +25,7 @@ export const GooglePayButton: React.FC<GooglePayButtonProps> = ({
   isLoading = false,
   disabled = false,
   testID = 'payment-google-pay-btn',
+  noHorizontalMargin = false,
 }) => {
   const { heavyImpact } = useHaptics();
   const { t } = useLanguageStore();
@@ -41,7 +43,11 @@ export const GooglePayButton: React.FC<GooglePayButtonProps> = ({
       activeOpacity={0.85}
       onPress={handlePress}
       disabled={disabled || isLoading}
-      style={[styles.button, disabled && styles.disabled]}
+      style={[
+        styles.button,
+        noHorizontalMargin && { marginHorizontal: 0 },
+        disabled && styles.disabled,
+      ]}
       accessibilityLabel={`${t('payWithGooglePay')} €${amount.toFixed(2)}`}
     >
       {isLoading ? (
@@ -73,7 +79,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E8DDD3',
     marginHorizontal: SPACING.lg,
     marginBottom: SPACING.sm + 2,
   },
