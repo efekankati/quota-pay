@@ -195,14 +195,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: RADIUS.full,
     borderWidth: 1,
+    flexShrink: 0,
   },
   nudgeText: {
     fontSize: 11,
     fontWeight: '700',
     flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 });

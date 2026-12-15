@@ -128,14 +128,14 @@ export const PaymentTestModeBanner: React.FC<PaymentTestModeBannerProps> = ({ am
           </TouchableOpacity>
 
           {isExpanded && (
-            <View style={styles.instructionsBox}>
-              <Text style={styles.instructionStep}>
+            <View style={[styles.instructionsBox, { backgroundColor: colors.surfaceMuted }]}>
+              <Text style={[styles.instructionStep, { color: colors.textSecondary }]}>
                 1. Start the tunnel: <Text style={styles.monoText}>ngrok http 8081</Text>
               </Text>
-              <Text style={styles.instructionStep}>
+              <Text style={[styles.instructionStep, { color: colors.textSecondary }]}>
                 2. On Stripe Dashboard → Settings → Payment Methods → Apple Pay Domains, add the ngrok domain.
               </Text>
-              <Text style={styles.instructionStep}>
+              <Text style={[styles.instructionStep, { color: colors.textSecondary }]}>
                 3. Open the link on Safari (iOS/Mac) or Chrome with a test card added to Wallet.
               </Text>
             </View>
@@ -174,11 +174,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
+    flexShrink: 0,
   },
   toggleBtnText: {
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   description: {
     fontSize: 11,
@@ -189,7 +191,7 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(255, 226, 208, 0.12)',
     marginBottom: 8,
   },
   diagRow: {
@@ -227,11 +229,9 @@ const styles = StyleSheet.create({
   instructionsBox: {
     marginTop: 6,
     padding: 8,
-    backgroundColor: 'rgba(0,0,0,0.2)',
     borderRadius: 6,
   },
   instructionStep: {
-    color: '#D1D5DB',
     fontSize: 10,
     lineHeight: 14,
     marginBottom: 4,

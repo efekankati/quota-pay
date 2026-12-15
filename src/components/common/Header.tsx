@@ -191,6 +191,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.sm + 2,
     borderRadius: RADIUS.full,
     borderWidth: 1,
+    flexShrink: 0,
   },
   langPillFlag: {
     fontSize: 16,
@@ -200,6 +201,7 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
     letterSpacing: 0.4,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   iconButton: {
     width: 40,

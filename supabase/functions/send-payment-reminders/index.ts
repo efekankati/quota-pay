@@ -134,7 +134,7 @@ Deno.serve(async (req: Request) => {
     if (!summary) return [];
 
     const shareLabel = summary.count === 1 ? '1 unsettled share' : `${summary.count} unsettled shares`;
-    const body = `You have ${shareLabel} totaling €${summary.totalAmount.toFixed(2)}. Tap to settle now.`;
+    const body = `€${summary.totalAmount.toFixed(2)} across ${shareLabel} is still open. Open your split link now to pay in seconds.`;
     const deepLinkUrl = `https://quotapay.me/pay?bill=${encodeURIComponent(summary.billId)}&claim=${encodeURIComponent(summary.claimId)}`;
 
     return [
@@ -142,7 +142,7 @@ Deno.serve(async (req: Request) => {
         to: t.expo_push_token,
         sound: 'default',
         channelId: 'payment-reminders',
-        title: 'Quota Pay: Unsettled Payment Reminder',
+        title: `€${summary.totalAmount.toFixed(2)} open share due`,
         body,
         data: {
           route: 'pay',

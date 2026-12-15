@@ -37,7 +37,7 @@ export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
         if (!isDownloading) onDismiss();
       }}
     >
-      <View style={styles.backdrop}>
+      <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
         <View
           style={[
             styles.card,
@@ -108,7 +108,7 @@ export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
               style={[
                 styles.approveBtn,
                 {
-                  backgroundColor: '#FF5A1F',
+                  backgroundColor: colors.accent,
                   opacity: isDownloading ? 0.85 : 1,
                 },
               ]}
@@ -146,7 +146,6 @@ export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: SPACING.xl,
@@ -212,6 +211,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   approveBtn: {
     flex: 1.45,
@@ -228,6 +228,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   loadingRow: {
     flexDirection: 'row',

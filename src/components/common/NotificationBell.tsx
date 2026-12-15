@@ -25,7 +25,7 @@ import { useBillStore } from '../../store/useBillStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
 import { useHaptics } from '../../hooks/useHaptics';
-import { RADIUS, SPACING } from '../../config/theme';
+import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
 interface NotificationBellProps {
   onNavigateToIban?: () => void;
@@ -536,11 +536,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     borderWidth: 1,
     overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.4,
-    shadowRadius: 24,
-    elevation: 12,
+    ...SHADOWS.modal,
   },
   drawerHeader: {
     flexDirection: 'row',
@@ -582,10 +578,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: RADIUS.full,
+    flexShrink: 0,
   },
   markAllText: {
     fontSize: 11,
     fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   closeBtn: {
     width: 30,
@@ -627,6 +625,7 @@ const styles = StyleSheet.create({
   },
   itemBody: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   itemTitleRow: {

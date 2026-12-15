@@ -37,7 +37,7 @@ export const BoundingBoxView: React.FC<BoundingBoxViewProps> = ({ isScanning }) 
         />
 
         {/* Framing Helper Text */}
-        <View style={[styles.instructionBadge, { backgroundColor: 'rgba(0, 0, 0, 0.75)' }]}>
+        <View style={[styles.instructionBadge, { backgroundColor: colors.overlay }]}>
           <Text style={styles.instructionText}>
             {t('frameReceiptHint')}
           </Text>

@@ -28,18 +28,18 @@ export class NudgeService {
 
     switch (activeLang) {
       case 'tr':
-        return `Selam ${params.participantName}! 🍕 ${params.restaurantName} hesabı paylaşıldı: Senin payın ${formattedAmount}. Hemen buradan ödeyebilirsin:\n${payLink}`;
+        return `Selam ${params.participantName}! ${params.restaurantName} hesabındaki ${formattedAmount} tutarındaki payın ödemeye açık — saniyeler içinde buradan ödeyebilirsin:\n${payLink}`;
       case 'it':
-        return `Ciao ${params.participantName}! 🍕 Ecco il conto di ${params.restaurantName}: la tua quota è di ${formattedAmount}. Puoi saldare direttamente qui:\n${payLink}`;
+        return `Ciao ${params.participantName}! La tua quota di ${formattedAmount} per ${params.restaurantName} è ancora aperta — salda qui in pochi secondi:\n${payLink}`;
       case 'es':
-        return `¡Hola ${params.participantName}! 🍕 Aquí está la cuenta de ${params.restaurantName}: tu parte es de ${formattedAmount}. Puedes pagar directamente aquí:\n${payLink}`;
+        return `¡Hola ${params.participantName}! Tu parte de ${formattedAmount} en ${params.restaurantName} sigue pendiente — págala en segundos aquí:\n${payLink}`;
       case 'de':
-        return `Hallo ${params.participantName}! 🍕 Hier ist die Rechnung von ${params.restaurantName}: dein Anteil beträgt ${formattedAmount}. Du kannst direkt hier bezahlen:\n${payLink}`;
+        return `Hallo ${params.participantName}! Dein Anteil von ${formattedAmount} für ${params.restaurantName} ist noch offen — jetzt in Sekunden begleichen:\n${payLink}`;
       case 'fr':
-        return `Salut ${params.participantName} ! 🍕 Voici l’addition de ${params.restaurantName} : ta part est de ${formattedAmount}. Tu peux régler directement ici :\n${payLink}`;
+        return `Salut ${params.participantName} ! Ta part de ${formattedAmount} pour ${params.restaurantName} est encore ouverte — règle-la en quelques secondes ici :\n${payLink}`;
       case 'en':
       default:
-        return `Hi ${params.participantName}! 🍕 Here is the bill for ${params.restaurantName}: your share is ${formattedAmount}. You can settle directly here:\n${payLink}`;
+        return `Hi ${params.participantName}! Your ${formattedAmount} share for ${params.restaurantName} is still open — tap to pay in seconds:\n${payLink}`;
     }
   }
 

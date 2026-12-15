@@ -66,7 +66,7 @@ export const TRANSLATIONS = {
     darkMode: 'Modalità Scura',
     lightMode: 'Modalità Chiara',
     paymentRemindersTitle: 'Promemoria Pagamenti',
-    paymentRemindersDesc: 'Avviso giornaliero per quote non saldate',
+    paymentRemindersDesc: 'Avviso giornaliero alle 9:00 per quote ancora aperte',
 
     // Profile Details Edit
     editProfile: 'Modifica Dettagli',
@@ -135,8 +135,8 @@ export const TRANSLATIONS = {
     filterAllQuotas: 'Tutti',
     filterActiveQuotas: 'In Corso',
     filterSettledQuotas: 'Saldati',
-    noQuotasFound: 'Nessun conto trovato',
-    noQuotasFoundDesc: 'Non ci sono conti che corrispondono ai criteri di ricerca.',
+    noQuotasFound: 'Nessun conto corrispondente',
+    noQuotasFoundDesc: 'Azzera i filtri o scansiona un nuovo scontrino per aprire una divisione.',
     shareLinkCardBtn: 'Condividi Link',
 
     // Floating Action Button
@@ -159,7 +159,7 @@ export const TRANSLATIONS = {
     newBill: 'Nuovo Conto',
     manual: 'Manuale',
     activeTablesHeader: 'TAVOLI ATTIVI & CONTI RECENTI ({count})',
-    statusInCourse: 'In Corso',
+    statusInCourse: 'Aperto',
     statusSettled: 'Saldato',
     dinersSettledRatio: '{paid} su {total} hanno saldato',
     manualModalTitle: 'Aggiungi Nuova Quota',
@@ -169,8 +169,8 @@ export const TRANSLATIONS = {
     billDescPlaceholder: 'es. Cena con amici',
     createAndAddDiners: 'Crea Quota',
     createQuota: 'Crea Quota',
-    noActiveBillsTitle: 'Nessun Conto Attivo',
-    noActiveBillsDesc: 'Inquadra uno scontrino con la fotocamera o crea un conto manuale per iniziare a dividere con i tuoi amici.',
+    noActiveBillsTitle: 'Nessun tavolo aperto',
+    noActiveBillsDesc: 'Scansiona uno scontrino in 0,4s o inserisci le voci per inviare i link di pagamento in meno di un minuto.',
 
     // Scanner & FAB
     fabCamera: 'Fotocamera',
@@ -238,8 +238,8 @@ export const TRANSLATIONS = {
     statusPaidRatio: '{paid}/{total} PAGATI',
     shareTableLink: 'Condividi Link Tavolo',
     modifyItemShares: 'Modifica Quote Voci',
-    nudgeButton: 'Sollecita',
-    pendingStatus: 'In attesa',
+    nudgeButton: 'Sollecita ora',
+    pendingStatus: 'Da saldare',
     paidStatus: 'Saldato',
     instantIbanTransferTitle: 'Accredito Istantaneo sul tuo IBAN',
     transferWithSepaInstant: 'Trasferisci {amount} con SEPA Instant',
@@ -1000,7 +1000,7 @@ export const TRANSLATIONS = {
     darkMode: 'Dark Mode',
     lightMode: 'Light Mode',
     paymentRemindersTitle: 'Payment Reminders',
-    paymentRemindersDesc: 'Daily reminder for unsettled bill shares',
+    paymentRemindersDesc: 'Daily 9:00 AM alert for open shares until settled',
 
     // Profile Details Edit
     editProfile: 'Edit Details',
@@ -1069,8 +1069,8 @@ export const TRANSLATIONS = {
     filterAllQuotas: 'All',
     filterActiveQuotas: 'In Progress',
     filterSettledQuotas: 'Settled',
-    noQuotasFound: 'No bills found',
-    noQuotasFoundDesc: 'There are no bills matching your search criteria.',
+    noQuotasFound: 'No matching splits',
+    noQuotasFoundDesc: 'Clear your search filter or scan a new receipt to start a split.',
     shareLinkCardBtn: 'Share Link',
 
     // Floating Action Button
@@ -1093,7 +1093,7 @@ export const TRANSLATIONS = {
     newBill: 'New Bill',
     manual: 'Manual',
     activeTablesHeader: 'ACTIVE TABLES & RECENT BILLS ({count})',
-    statusInCourse: 'In Progress',
+    statusInCourse: 'Open split',
     statusSettled: 'Settled',
     dinersSettledRatio: '{paid} of {total} have settled',
     manualModalTitle: 'Add a New Quota',
@@ -1103,8 +1103,8 @@ export const TRANSLATIONS = {
     billDescPlaceholder: 'e.g. Dinner with Friends',
     createAndAddDiners: 'Create Quota',
     createQuota: 'Create Quota',
-    noActiveBillsTitle: 'No Active Bills',
-    noActiveBillsDesc: 'Scan a receipt with your camera or create a manual bill to start splitting with friends.',
+    noActiveBillsTitle: 'No open tables right now',
+    noActiveBillsDesc: 'Scan a receipt in 0.4s or enter items manually to send payment links in under a minute.',
 
     // Scanner & FAB
     fabCamera: 'Camera',
@@ -1172,8 +1172,8 @@ export const TRANSLATIONS = {
     statusPaidRatio: '{paid}/{total} PAID',
     shareTableLink: 'Share Table Link',
     modifyItemShares: 'Edit Item Shares',
-    nudgeButton: 'Nudge',
-    pendingStatus: 'Pending',
+    nudgeButton: 'Remind now',
+    pendingStatus: 'Due now',
     paidStatus: 'Settled',
     instantIbanTransferTitle: 'Instant Payout to your IBAN',
     transferWithSepaInstant: 'Transfer {amount} via SEPA Instant',
@@ -1407,18 +1407,18 @@ export const TRANSLATIONS = {
     notifSectionSetup: 'SETUP ALERTS',
     notifSectionActivity: 'PAYMENTS & SETTLEMENTS',
     notifMissingIbanTitle: 'IBAN / Payout not configured',
-    notifMissingIbanDesc: 'Add your IBAN so friends can settle their share via SEPA transfer.',
+    notifMissingIbanDesc: 'Add your IBAN today so guests can send instant SEPA transfers.',
     notifMissingNameTitle: 'Complete your profile name',
     notifMissingNameDesc: 'Add your name so guests recognize you as the table organizer.',
     notifParticipantPaidTitle: '{name} settled their share',
     notifParticipantPaidDesc: '{restaurant} · €{amount}',
     notifBillSettledTitle: 'Bill fully settled',
     notifBillSettledDesc: '{restaurant} · €{amount}',
-    notifPendingBalanceTitle: '€{amount} pending to collect',
-    notifPendingBalanceDesc: '{restaurant} · {count} pending participant(s)',
-    notifEmptyTitle: 'All caught up',
-    notifEmptyDesc: 'No new payment or settlement updates.',
-    notifSetupAction: 'Configure now',
+    notifPendingBalanceTitle: '€{amount} still open to collect',
+    notifPendingBalanceDesc: '{restaurant} · {count} diner(s) unpaid — send a reminder',
+    notifEmptyTitle: 'All tables settled',
+    notifEmptyDesc: 'Every shared bill is settled — scan your next receipt anytime.',
+    notifSetupAction: 'Add IBAN now',
   },
 
   es: {

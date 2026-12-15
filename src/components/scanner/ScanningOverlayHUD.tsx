@@ -122,15 +122,11 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const progressAnim = useRef(new Animated.Value(0.15)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  const [trackWidth, setTrackWidth] = useState<number>(320);
 
-  // Track progressAnim to update display percentage smoothly (strictly monotonic, never jumps backwards)
+  // Cleanup active animations cleanly on unmount
   useEffect(() => {
-    const listenerId = progressAnim.addListener(({ value }) => {
-      const calculated = Math.min(100, Math.round(value * 100));
-      setProgressPercent((prev) => Math.max(prev, calculated));
-    });
     return () => {
-      progressAnim.removeListener(listenerId);
       progressAnim.stopAnimation();
       pulseAnim.stopAnimation();
       fadeAnim.stopAnimation();
@@ -175,6 +171,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
     if (targetStep > highestStepRef.current) {
       highestStepRef.current = targetStep;
       setCurrentStep(targetStep);
+      setProgressPercent((prev) => Math.max(prev, Math.round(targetProgress * 100)));
 
       if (!vibratedStepsRef.current.has(targetStep)) {
         vibratedStepsRef.current.add(targetStep);
@@ -185,7 +182,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
         toValue: targetProgress,
         duration,
         easing: Easing.out(Easing.ease),
-        useNativeDriver: false,
+        useNativeDriver: Platform.OS !== 'web',
       }).start();
     }
   };
@@ -205,11 +202,12 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
     highestStepRef.current = 1;
     vibratedStepsRef.current.add(1);
     setCurrentStep(1);
+    setProgressPercent(28);
     Animated.timing(progressAnim, {
       toValue: 0.28,
       duration: 350,
       easing: Easing.out(Easing.ease),
-      useNativeDriver: false,
+      useNativeDriver: Platform.OS !== 'web',
     }).start();
 
     // After 450ms -> Step 2 (Compress & Optimize)
@@ -245,13 +243,14 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
     const tFinish = setTimeout(() => {
       highestStepRef.current = 6;
       setCurrentStep(6);
+      setProgressPercent(100);
       hapticsRef.current.successNotification();
 
       Animated.timing(progressAnim, {
         toValue: 1.0,
         duration: 300,
         easing: Easing.out(Easing.ease),
-        useNativeDriver: false,
+        useNativeDriver: Platform.OS !== 'web',
       }).start();
 
       // Brief 500ms pause of 100% satisfaction before proceeding to verification
@@ -271,16 +270,20 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
 
   if (!isScanning) return null;
 
-  const progressWidthInterpolate = progressAnim.interpolate({
+  const progressTranslateX = progressAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: ['0%', '100%'],
+    outputRange: [-trackWidth, 0],
+    extrapolate: 'clamp',
   });
 
   return (
     <Animated.View
+      needsOffscreenAlphaCompositing={Platform.OS === 'android'}
+      shouldRasterizeIOS={Platform.OS === 'ios'}
       style={[
         styles.fullscreenBackdrop,
         { backgroundColor: colors.background, opacity: fadeAnim },
+        Platform.OS === 'web' ? ({ isolation: 'isolate' } as any) : undefined,
       ]}
     >
       {/* Top Header Row with Title and optional Cancel */}
@@ -295,7 +298,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
             onPress={onCancel}
             style={[
               styles.cancelButton,
-              isLightMode && { backgroundColor: 'rgba(15, 17, 21, 0.08)' },
+              { backgroundColor: colors.surfaceElevated },
             ]}
             accessibilityLabel={t('cancel')}
           >
@@ -362,16 +365,21 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
         </View>
 
         <View
+          onLayout={(e) => {
+            const w = e.nativeEvent.layout.width;
+            if (w > 0) setTrackWidth(w);
+          }}
           style={[
             styles.progressTrack,
-            isLightMode && { backgroundColor: 'rgba(15, 17, 21, 0.1)' },
+            { backgroundColor: colors.surfaceMuted },
           ]}
         >
           <Animated.View
             style={[
               styles.progressFill,
               {
-                width: progressWidthInterpolate,
+                width: '100%',
+                transform: [{ translateX: progressTranslateX }],
                 backgroundColor: colors.accent,
               },
               Platform.OS === 'web'
@@ -411,7 +419,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                   <View
                     style={[
                       styles.pendingCircle,
-                      isLightMode && { borderColor: 'rgba(15, 17, 21, 0.2)' },
+                      { borderColor: colors.border },
                     ]}
                   />
                 )}
@@ -451,7 +459,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: '#090B0E',
+    backgroundColor: '#140C08',
     zIndex: 9999,
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -631,7 +639,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   stepLabelPending: {
-    color: '#64748B',
+    color: '#8D7E77',
     fontWeight: '400',
   },
 
@@ -644,7 +652,7 @@ const styles = StyleSheet.create({
   footerExplanation: {
     fontSize: 13,
     lineHeight: 18,
-    color: '#94A3B8',
+    color: '#B8ABA5',
     textAlign: 'center',
   },
 });
