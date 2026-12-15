@@ -7,8 +7,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Privacy Policy — Quota Pay</title>
   <meta name="description" content="Privacy Policy and Google User Data & OAuth Disclosure for Quota Pay (quotapay.me)." />
+  <link rel="canonical" href="https://quotapay.me/privacy" />
+  <meta property="og:site_name" content="Quota Pay" />
+  <meta property="og:title" content="Privacy Policy — Quota Pay" />
+  <meta property="og:description" content="Privacy Policy and Google User Data & OAuth Disclosure for Quota Pay (quotapay.me)." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://quotapay.me/privacy" />
+  <meta property="og:image" content="https://quotapay.me/og-preview.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Privacy Policy — Quota Pay" />
+  <meta name="twitter:description" content="Privacy Policy and Google User Data & OAuth Disclosure for Quota Pay (quotapay.me)." />
+  <meta name="twitter:image" content="https://quotapay.me/og-preview.png" />
   <meta name="theme-color" content="#140C08" media="(prefers-color-scheme: dark)" />
-  <meta name="theme-color" content="#EEF0F2" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#F7F2EE" media="(prefers-color-scheme: light)" />
   <style>
     :root {
       color-scheme: light dark;
@@ -16,8 +27,8 @@
       --surface: #211612;
       --surface-elevated: #2D1E18;
       --border: #4D352B;
-      --border-subtle: rgba(255, 255, 255, 0.12);
-      --text: #FFFFFF;
+      --border-subtle: rgba(255, 226, 208, 0.12);
+      --text: #FFFDFB;
       --muted: #B8ABA5;
       --accent: #FF6B2C;
       --coral: #FF6B2C;
@@ -26,26 +37,34 @@
     }
     @media (prefers-color-scheme: light) {
       :root {
-        --bg: #EEF0F2;
-        --surface: #FFFFFF;
-        --surface-elevated: #E5E8EC;
-        --border: #C4C9CF;
-        --border-subtle: rgba(15, 17, 21, 0.08);
-        --text: #0F1115;
-        --muted: #8B9098;
+        --bg: #F7F2EE;
+        --surface: #FCF9F6;
+        --surface-elevated: #EFE8E2;
+        --border: #D5C8BE;
+        --border-subtle: rgba(42, 23, 14, 0.09);
+        --text: #1A110C;
+        --muted: #78655A;
         --accent: #FF5A1F;
         --coral: #FF5A1F;
         --blue: #2563EB;
-        --header-bg: rgba(238, 240, 242, 0.88);
+        --header-bg: rgba(247, 242, 238, 0.88);
       }
     }
     * { box-sizing: border-box; }
+    html, body {
+      overflow-x: clip;
+    }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.65;
+    }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+      border-radius: 6px;
     }
     header {
       position: sticky;
@@ -71,6 +90,8 @@
       text-decoration: none;
       font-size: 14px;
       font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .back-link:hover { text-decoration: underline; }
     .brand {
@@ -103,6 +124,8 @@
       text-decoration: none;
       font-size: 13px;
       font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .tab-link[aria-current="page"] {
       background: var(--surface-elevated);
@@ -163,10 +186,13 @@
     strong { color: var(--text); }
     code {
       background: var(--surface-elevated);
-      padding: 1px 5px;
+      padding: 0.08em 0.38em;
+      margin: 0 -0.1em;
       border-radius: 4px;
       color: var(--text);
       font-size: 13px;
+      -webkit-box-decoration-break: clone;
+      box-decoration-break: clone;
     }
     a { color: var(--blue); }
     footer {

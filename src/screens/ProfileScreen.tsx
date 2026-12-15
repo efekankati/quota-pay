@@ -708,18 +708,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 onPress={handleRemovePhoto}
                 style={[
                   styles.photoActionRow,
-                  { backgroundColor: 'rgba(239, 68, 68, 0.08)', borderColor: 'rgba(239, 68, 68, 0.25)' },
+                  { backgroundColor: colors.crimsonLight, borderColor: colors.crimson },
                 ]}
               >
-                <View style={[styles.photoActionIconCircle, { backgroundColor: 'rgba(239, 68, 68, 0.15)' }]}>
-                  <Trash2 size={18} color="#EF4444" strokeWidth={2.2} />
+                <View style={[styles.photoActionIconCircle, { backgroundColor: colors.crimsonLight }]}>
+                  <Trash2 size={18} color={colors.crimson} strokeWidth={2.2} />
                 </View>
                 <View style={styles.photoActionInfo}>
-                  <Text style={[styles.photoActionTitle, { color: '#EF4444' }]}>
+                  <Text style={[styles.photoActionTitle, { color: colors.crimson }]}>
                     {t('removePhoto', 'Rimuovi foto attuale')}
                   </Text>
                 </View>
-                <ChevronRight size={18} color="#EF4444" />
+                <ChevronRight size={18} color={colors.crimson} />
               </TouchableOpacity>
             )}
           </View>
@@ -938,11 +938,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.25,
-    shadowRadius: 2,
+    ...SHADOWS.card,
   },
   avatarInitials: {
     fontSize: 22,
@@ -1131,7 +1127,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: 'rgba(20, 12, 8, 0.72)',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.xl,
   },
@@ -1148,11 +1144,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     borderWidth: 1.5,
     padding: SPACING.xl,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.45,
-    shadowRadius: 28,
-    elevation: 16,
+    ...SHADOWS.modal,
   },
   modalHeader: {
     flexDirection: 'row',

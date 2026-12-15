@@ -50,6 +50,123 @@ const PORT = Number(process.env.PORT || 3000);
 const SERVER_START_MS = Date.now();
 export const MAX_RECEIPT_BODY_BYTES = 10 * 1024 * 1024; // Strict 10MB payload limit
 const MAX_TRANSLATE_BODY_BYTES = 64 * 1024; // 64KB limit for UI string translation
+const GITHUB_RELEASES_LATEST_URL = 'https://api.github.com/repos/efekankati/quota-pay/releases/latest';
+const GITHUB_RELEASES_PAGE_URL = 'https://github.com/efekankati/quota-pay/releases';
+const EAS_PROJECT_ID = '7f79dd2e-07c2-4a1e-8453-e57ed5a42fab';
+const APK_CACHE_TTL_MS = 3 * 60 * 1000;
+
+interface ApkReleaseCache {
+  downloadUrl: string;
+  fileName: string;
+  version: string;
+  source: 'github-releases' | 'eas';
+  fetchedAt: number;
+}
+
+let cachedApkRelease: ApkReleaseCache | null = null;
+
+async function resolveLatestApkRelease(): Promise<ApkReleaseCache | null> {
+  if (cachedApkRelease && Date.now() - cachedApkRelease.fetchedAt < APK_CACHE_TTL_MS) {
+    return cachedApkRelease;
+  }
+
+  // Option A: Query GitHub Releases latest for a public, non-expiring .apk asset
+  try {
+    const ghRes = await fetch(GITHUB_RELEASES_LATEST_URL, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'QuotaPay-Server/1.0',
+      },
+    });
+    if (ghRes.ok) {
+      const release = (await ghRes.json()) as {
+        tag_name?: string;
+        assets?: Array<{ name?: string; browser_download_url?: string }>;
+      };
+      const assets = Array.isArray(release.assets) ? release.assets : [];
+      const apkAsset =
+        assets.find((a) => a.name?.toLowerCase() === 'quota-pay.apk') ||
+        assets.find((a) => a.name?.toLowerCase().endsWith('.apk'));
+
+      if (apkAsset?.browser_download_url) {
+        cachedApkRelease = {
+          downloadUrl: apkAsset.browser_download_url,
+          fileName: apkAsset.name || 'quota-pay.apk',
+          version: release.tag_name || 'latest',
+          source: 'github-releases',
+          fetchedAt: Date.now(),
+        };
+        return cachedApkRelease;
+      }
+    }
+  } catch (err) {
+    console.warn('[QuotaPayServer] GitHub Releases lookup failed:', err);
+  }
+
+  // Option B: EAS Build API fallback (server-side only; never exposes EXPO_TOKEN to client)
+  const expoToken = process.env.EXPO_TOKEN?.trim();
+  if (expoToken) {
+    try {
+      const easRes = await fetch('https://api.expo.dev/graphql', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${expoToken}`,
+        },
+        body: JSON.stringify({
+          query: `query LatestAndroidApk($appId: String!) {
+            app {
+              byId(appId: $appId) {
+                builds(offset: 0, limit: 10, filter: { platform: ANDROID, status: FINISHED }) {
+                  id
+                  appVersion
+                  artifacts {
+                    buildUrl
+                  }
+                }
+              }
+            }
+          }`,
+          variables: { appId: EAS_PROJECT_ID },
+        }),
+      });
+
+      if (easRes.ok) {
+        const easJson = (await easRes.json()) as {
+          data?: {
+            app?: {
+              byId?: {
+                builds?: Array<{
+                  appVersion?: string;
+                  artifacts?: { buildUrl?: string };
+                }>;
+              };
+            };
+          };
+        };
+        const builds = easJson?.data?.app?.byId?.builds || [];
+        const apkBuild = builds.find((b) =>
+          b?.artifacts?.buildUrl?.toLowerCase().includes('.apk')
+        ) || builds.find((b) => Boolean(b?.artifacts?.buildUrl));
+
+        if (apkBuild?.artifacts?.buildUrl) {
+          cachedApkRelease = {
+            downloadUrl: apkBuild.artifacts.buildUrl,
+            fileName: 'quota-pay.apk',
+            version: apkBuild.appVersion ? `v${apkBuild.appVersion}` : 'latest',
+            source: 'eas',
+            fetchedAt: Date.now(),
+          };
+          return cachedApkRelease;
+        }
+      }
+    } catch (err) {
+      console.warn('[QuotaPayServer] EAS Build API lookup failed:', err);
+    }
+  }
+
+  return null;
+}
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -328,6 +445,39 @@ export function createQuotaServer() {
       if (method === 'GET' && pathname === '/api/ai/status') {
         const ledger = await SupabaseTokenLedger.getLedgerStatus();
         sendJson(res, 200, ledger);
+        return;
+      }
+
+      // 2b. Latest Android APK Download Resolver (/api/download-apk & /download)
+      if (method === 'GET' && (pathname === '/api/download-apk' || pathname === '/download')) {
+        const resolved = await resolveLatestApkRelease();
+        const wantsJson = parsedUrl.searchParams.get('format') === 'json';
+
+        if (wantsJson) {
+          if (resolved) {
+            sendJson(res, 200, {
+              ok: true,
+              downloadUrl: resolved.downloadUrl,
+              fileName: resolved.fileName,
+              version: resolved.version,
+              source: resolved.source,
+              releasesUrl: GITHUB_RELEASES_PAGE_URL,
+            });
+          } else {
+            sendJson(res, 404, {
+              ok: false,
+              error: 'No published Android APK release found yet.',
+              releasesUrl: GITHUB_RELEASES_PAGE_URL,
+            });
+          }
+          return;
+        }
+
+        res.writeHead(302, {
+          Location: resolved ? resolved.downloadUrl : GITHUB_RELEASES_PAGE_URL,
+          'Cache-Control': 'public, max-age=180',
+        });
+        res.end();
         return;
       }
 

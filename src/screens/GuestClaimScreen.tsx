@@ -379,19 +379,21 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         <View
           style={[
             styles.organizerSettledCard,
-            { backgroundColor: 'rgba(255, 90, 31, 0.08)', borderColor: '#FF5A1F' },
+            { backgroundColor: colors.accentLight, borderColor: colors.accent },
           ]}
         >
           <View style={styles.settledHeaderRow}>
             <View style={styles.settledBadge}>
-              <CheckCircle2 size={16} color="#FF5A1F" />
-              <Text style={styles.settledBadgeText}>
+              <CheckCircle2 size={16} color={colors.accent} />
+              <Text style={[styles.settledBadgeText, { color: colors.accent }]}>
                 {t('guestOrganizerPaidBanner', { amount: `€${organizerPaidAmount.toFixed(2)}` })}
               </Text>
             </View>
-            <View style={styles.lockBadge}>
-              <Lock size={12} color="#FF5A1F" />
-              <Text style={styles.lockBadgeText}>{t('guestOrganizerShareLocked')}</Text>
+            <View style={[styles.lockBadge, { backgroundColor: colors.accentSoft }]}>
+              <Lock size={12} color={colors.accentSoftInk} />
+              <Text numberOfLines={1} style={[styles.lockBadgeText, { color: colors.accentSoftInk }]}>
+                {t('guestOrganizerShareLocked')}
+              </Text>
             </View>
           </View>
 
@@ -1147,14 +1149,14 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               style={[
                 styles.payCtaBtn,
                 {
-                  backgroundColor: 'rgba(255, 90, 31, 0.15)',
-                  borderColor: '#FF5A1F',
+                  backgroundColor: colors.accentLight,
+                  borderColor: colors.accent,
                   borderWidth: 1,
                 },
               ]}
             >
-              <CheckCircle2 size={18} color="#FF5A1F" />
-              <Text style={[styles.payCtaBtnText, { color: '#FF5A1F' }]} numberOfLines={1}>
+              <CheckCircle2 size={18} color={colors.accent} />
+              <Text style={[styles.payCtaBtnText, { color: colors.accent }]} numberOfLines={1}>
                 {t('paidAndSettledStatus')}
               </Text>
             </View>
@@ -1586,6 +1588,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 
   /* Equal Split Guest Styles */

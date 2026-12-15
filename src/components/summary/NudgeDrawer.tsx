@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   Modal,
+  Platform,
   TouchableOpacity,
 } from 'react-native';
 import { MessageSquare, Send, Share2, Smartphone, X } from 'lucide-react-native';
@@ -124,7 +125,7 @@ export const NudgeDrawer: React.FC<NudgeDrawerProps> = ({
               style={[styles.channelItem, { backgroundColor: '#25D366' }]}
             >
               <MessageSquare size={20} color="#FFFFFF" />
-              <Text style={styles.channelText}>{t('sendViaWhatsApp')}</Text>
+              <Text numberOfLines={1} style={styles.channelText}>{t('sendViaWhatsApp')}</Text>
             </TouchableOpacity>
 
             {/* Telegram */}
@@ -134,7 +135,7 @@ export const NudgeDrawer: React.FC<NudgeDrawerProps> = ({
               style={[styles.channelItem, { backgroundColor: '#0088CC' }]}
             >
               <Send size={20} color="#FFFFFF" />
-              <Text style={styles.channelText}>{t('sendViaTelegram')}</Text>
+              <Text numberOfLines={1} style={styles.channelText}>{t('sendViaTelegram')}</Text>
             </TouchableOpacity>
 
             {/* SMS */}
@@ -144,7 +145,7 @@ export const NudgeDrawer: React.FC<NudgeDrawerProps> = ({
               style={[styles.channelItem, { backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border }]}
             >
               <Smartphone size={20} color={colors.textPrimary} />
-              <Text style={[styles.channelText, { color: colors.textPrimary }]}>
+              <Text numberOfLines={1} style={[styles.channelText, { color: colors.textPrimary }]}>
                 {t('sendViaSms')}
               </Text>
             </TouchableOpacity>
@@ -156,7 +157,7 @@ export const NudgeDrawer: React.FC<NudgeDrawerProps> = ({
               style={[styles.channelItem, { backgroundColor: colors.accent }]}
             >
               <Share2 size={20} color="#FFFFFF" />
-              <Text style={[styles.channelText, { color: '#FFFFFF' }]}>
+              <Text numberOfLines={1} style={[styles.channelText, { color: '#FFFFFF' }]}>
                 {t('shareTableLink')}
               </Text>
             </TouchableOpacity>
@@ -236,5 +237,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 });

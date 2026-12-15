@@ -21,7 +21,7 @@ import {
 import { useThemeStore } from '../store/useThemeStore';
 import { QuotaLogo } from '../components/common/QuotaLogo';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
-import { FONT_FAMILIES, RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
+import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 
 interface WebLandingScreenProps {
   onSignIn: () => void;
@@ -71,8 +71,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 }) => {
   const { colors, mode } = useThemeStore();
   const isDark = mode === 'dark';
-  const accentFg = isDark ? '#140C08' : '#FFFFFF';
-  const accentBorder = isDark ? 'rgba(255, 107, 44, 0.35)' : 'rgba(255, 90, 31, 0.28)';
+  const accentFg = colors.onAccent;
+  const accentBorder = colors.accentGlow;
   const { width } = useWindowDimensions();
   const isDesktop = width >= 820;
 
@@ -108,9 +108,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
           style={[
             styles.topBar,
             {
-              borderBottomColor: isDark
-                ? 'rgba(128, 205, 163, 0.16)'
-                : colors.borderSubtle,
+              borderBottomColor: colors.borderSubtle,
             },
             Platform.OS === 'web'
               ? ({
@@ -119,7 +117,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                   zIndex: 50,
                   backgroundColor: isDark
                     ? 'rgba(20, 12, 8, 0.85)'
-                    : 'rgba(238, 240, 242, 0.86)',
+                    : 'rgba(247, 242, 238, 0.88)',
                   backdropFilter: 'blur(12px)',
                   WebkitBackdropFilter: 'blur(12px)',
                 } as any)
@@ -141,7 +139,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 onPress={scrollToHowItWorks}
                 style={styles.navLink}
               >
-                <Text style={[styles.navLinkText, { color: colors.textSecondary }]}>
+                <Text numberOfLines={1} style={[styles.navLinkText, { color: colors.textSecondary }]}>
                   How it works
                 </Text>
               </TouchableOpacity>
@@ -152,7 +150,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 onPress={(e) => handleLegalPress(e, 'privacy')}
                 style={styles.navLink}
               >
-                <Text style={[styles.navLinkText, { color: colors.textSecondary }]}>
+                <Text numberOfLines={1} style={[styles.navLinkText, { color: colors.textSecondary }]}>
                   Privacy Policy
                 </Text>
               </TouchableOpacity>
@@ -163,7 +161,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 onPress={(e) => handleLegalPress(e, 'terms')}
                 style={styles.navLink}
               >
-                <Text style={[styles.navLinkText, { color: colors.textSecondary }]}>
+                <Text numberOfLines={1} style={[styles.navLinkText, { color: colors.textSecondary }]}>
                   Terms
                 </Text>
               </TouchableOpacity>
@@ -175,7 +173,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 onPress={onSignIn}
                 style={[styles.signInBtn, { backgroundColor: colors.accent }]}
               >
-                <Text style={[styles.signInBtnText, { color: accentFg }]}>Sign In</Text>
+                <Text numberOfLines={1} style={[styles.signInBtnText, { color: accentFg }]}>Sign In</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -229,7 +227,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     onPress={onSignIn}
                     style={[styles.primaryCta, { backgroundColor: colors.accent }]}
                   >
-                    <Text style={[styles.primaryCtaText, { color: accentFg }]}>Get Started</Text>
+                    <Text numberOfLines={1} style={[styles.primaryCtaText, { color: accentFg }]}>Split a Bill Now</Text>
                     <ArrowRight size={16} color={accentFg} strokeWidth={2.5} aria-hidden={true} />
                   </TouchableOpacity>
 
@@ -240,14 +238,12 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     style={[
                       styles.secondaryCta,
                       {
-                        backgroundColor: isDark
-                          ? 'rgba(128, 205, 163, 0.08)'
-                          : colors.surface,
+                        backgroundColor: colors.surfaceElevated,
                         borderColor: colors.border,
                       },
                     ]}
                   >
-                    <Text style={[styles.secondaryCtaText, { color: colors.textPrimary }]}>
+                    <Text numberOfLines={1} style={[styles.secondaryCtaText, { color: colors.textPrimary }]}>
                       How it works
                     </Text>
                   </TouchableOpacity>
@@ -263,8 +259,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     Platform.OS === 'web'
                       ? ({
                           backgroundImage: isDark
-                            ? 'radial-gradient(circle, rgba(255, 90, 31, 0.18) 0%, rgba(255, 90, 31, 0) 70%)'
-                            : 'radial-gradient(circle, rgba(255, 90, 31, 0.10) 0%, rgba(255, 90, 31, 0) 70%)',
+                            ? 'radial-gradient(circle, rgba(255, 90, 31, 0.2) 0%, rgba(255, 90, 31, 0.12) 25%, rgba(255, 90, 31, 0.04) 50%, rgba(255, 90, 31, 0) 70%)'
+                            : 'radial-gradient(circle, rgba(255, 90, 31, 0.12) 0%, rgba(255, 90, 31, 0.07) 25%, rgba(255, 90, 31, 0.02) 50%, rgba(255, 90, 31, 0) 70%)',
                         } as any)
                       : {
                           backgroundColor: isDark
@@ -723,11 +719,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     borderWidth: 1,
     padding: SPACING.lg,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.35,
-    shadowRadius: 24,
-    elevation: 8,
+    ...SHADOWS.modal,
   },
   previewTopRow: {
     flexDirection: 'row',

@@ -403,12 +403,12 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                   style={[
                     styles.iconActionBtn,
                     {
-                      backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                      borderColor: 'rgba(239, 68, 68, 0.3)',
+                      backgroundColor: colors.crimsonLight,
+                      borderColor: colors.crimson,
                     },
                   ]}
                 >
-                  <Trash2 size={13} color="#EF4444" />
+                  <Trash2 size={13} color={colors.crimson} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -871,6 +871,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: '#FF5A1F',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   itemSubText: {
     fontSize: 12,

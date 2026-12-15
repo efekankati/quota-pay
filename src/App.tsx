@@ -62,18 +62,25 @@ export default function App() {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     document.documentElement.style.colorScheme = mode;
     document.documentElement.style.backgroundColor = colors.background;
+    document.documentElement.style.setProperty('--qp-focus-ring', colors.accent);
     document.body.style.backgroundColor = colors.background;
     if (!document.getElementById('quotapay-web-theme-css')) {
       const style = document.createElement('style');
       style.id = 'quotapay-web-theme-css';
       style.textContent = `
+        html, body {
+          overflow-x: clip;
+        }
         body {
           font-family: "Inter", system-ui, -apple-system, sans-serif;
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;
         }
         [role="button"], button, a {
-          transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.24s ease;
+          transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.18s ease;
+        }
+        [role="button"], button {
+          white-space: nowrap;
         }
         [role="button"]:hover, button:hover {
           transform: translateY(-1px);
@@ -81,8 +88,23 @@ export default function App() {
         [role="button"]:active, button:active {
           transform: translateY(0) scale(0.985);
         }
-        input:focus, textarea:focus {
-          outline: none;
+        a:focus-visible,
+        button:focus-visible,
+        input:focus-visible,
+        textarea:focus-visible,
+        select:focus-visible,
+        [role="button"]:focus-visible,
+        [role="link"]:focus-visible,
+        [role="tab"]:focus-visible,
+        [role="checkbox"]:focus-visible,
+        [tabindex]:focus-visible {
+          outline: 2px solid var(--qp-focus-ring, #FF5A1F) !important;
+          outline-offset: 2px !important;
+          border-radius: 6px;
+        }
+        blockquote, q, .qp-quote {
+          hanging-punctuation: first last;
+          text-indent: -0.42em;
         }
         @keyframes qpPageIn {
           from { opacity: 0; transform: translateY(6px); }
@@ -90,6 +112,7 @@ export default function App() {
         }
         #root > div {
           animation: qpPageIn 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+          min-width: 0;
         }
         @media (prefers-reduced-motion: reduce) {
           [role="button"], button, a, #root > div {

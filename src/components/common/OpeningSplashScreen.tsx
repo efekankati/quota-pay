@@ -186,7 +186,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
       ]),
     ]);
 
-    // --- PHASE 3 (1600ms – 2400ms): Smooth Scale-Up (1.0 -> 3.2) & Dissolve ---
+    // --- PHASE 3 (1600ms – 2400ms): Smooth Scale-Up (1.0 -> 3.2) & Atomic Group Dissolve ---
     const phase3 = Animated.parallel([
       Animated.timing(emblemScale, {
         toValue: 3.2,
@@ -194,36 +194,16 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
         easing: EXPANSION_EASE,
         useNativeDriver: useNative,
       }),
-      Animated.timing(emblemOpacity, {
-        toValue: 0,
-        duration: 750,
+      Animated.timing(textTranslateY, {
+        toValue: -6,
+        duration: 350,
         easing: Easing.out(Easing.quad),
         useNativeDriver: useNative,
       }),
-      Animated.parallel([
-        Animated.timing(textOpacity, {
-          toValue: 0,
-          duration: 350,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: useNative,
-        }),
-        Animated.timing(textTranslateY, {
-          toValue: -6,
-          duration: 350,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: useNative,
-        }),
-      ]),
       Animated.timing(glowScale, {
         toValue: 3.0,
         duration: 800,
         easing: EXPANSION_EASE,
-        useNativeDriver: useNative,
-      }),
-      Animated.timing(glowOpacity, {
-        toValue: 0,
-        duration: 700,
-        easing: Easing.out(Easing.quad),
         useNativeDriver: useNative,
       }),
       Animated.sequence([
@@ -302,12 +282,15 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
 
   return (
     <Animated.View
+      needsOffscreenAlphaCompositing={Platform.OS === 'android'}
+      shouldRasterizeIOS={Platform.OS === 'ios'}
       style={[
         styles.overlay,
         {
           backgroundColor: colors.background,
           opacity: overlayOpacity,
         },
+        Platform.OS === 'web' ? ({ isolation: 'isolate' } as any) : undefined,
       ]}
       pointerEvents="auto"
       accessible={false}
@@ -404,8 +387,8 @@ const styles = StyleSheet.create({
           left: 0,
           right: 0,
           bottom: 0,
-          width: '100vw',
-          height: '100vh',
+          width: '100%',
+          height: '100svh',
         } as any)
       : {}),
     backgroundColor: '#140C08',

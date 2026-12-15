@@ -7,6 +7,7 @@ import {
   RefreshControl,
   TouchableOpacity,
   TextInput,
+  Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -38,7 +39,7 @@ import { showAppAlert } from '../store/useAlertStore';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
 import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
 import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
-import { SPACING, TYPOGRAPHY, RADIUS } from '../config/theme';
+import { SPACING, TYPOGRAPHY, RADIUS, SHADOWS } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { BillSession } from '../types/bill';
 
@@ -845,6 +846,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   deckHint: {
     fontSize: 11,
@@ -857,7 +859,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: 'rgba(20, 12, 8, 0.72)',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.xl,
   },
@@ -874,17 +876,13 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     borderWidth: 1.5,
     padding: SPACING.xl,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.45,
-    shadowRadius: 28,
-    elevation: 16,
+    ...SHADOWS.modal,
   },
   analyzingOverlay: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(20, 12, 8, 0.78)',
     paddingHorizontal: SPACING.xl,
   },
   analyzingCard: {
@@ -895,11 +893,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: 'center',
     gap: SPACING.md,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.4,
-    shadowRadius: 20,
-    elevation: 12,
+    ...SHADOWS.modal,
   },
   analyzingTitle: {
     fontSize: 16,
@@ -1049,11 +1043,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
     zIndex: 100,
-    elevation: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
+    ...SHADOWS.floating,
   },
   currencyDropdownItem: {
     flexDirection: 'row',
@@ -1102,6 +1092,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   suggestionsRow: {
     flexDirection: 'row',

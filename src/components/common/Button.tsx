@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   ActivityIndicator,
+  Platform,
   ViewStyle,
   TextStyle,
 } from 'react-native';
@@ -95,13 +96,13 @@ export const Button: React.FC<ButtonProps> = ({
         };
       case 'applePay':
         return {
-          container: { backgroundColor: '#000000', borderWidth: 1, borderColor: '#333333' },
-          text: { color: '#FFFFFF', fontWeight: '600', letterSpacing: -0.3 },
+          container: { backgroundColor: colors.applePayBlack, borderWidth: 1, borderColor: colors.border },
+          text: { color: colors.onAccent, fontWeight: '600', letterSpacing: -0.3 },
         };
       case 'googlePay':
         return {
-          container: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#DDDDDD' },
-          text: { color: '#1F1F1F', fontWeight: '600', letterSpacing: -0.2 },
+          container: { backgroundColor: colors.googlePayWhite, borderWidth: 1, borderColor: colors.border },
+          text: { color: '#1A110C', fontWeight: '600', letterSpacing: -0.2 },
         };
       case 'satispay':
         return {
@@ -182,6 +183,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   disabledButton: {
     opacity: 0.5,

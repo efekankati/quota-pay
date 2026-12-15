@@ -13,7 +13,7 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useHaptics } from '../../hooks/useHaptics';
-import { FONT_FAMILIES } from '../../config/theme';
+import { FONT_FAMILIES, SHADOWS } from '../../config/theme';
 
 export type MainTabType = 'home' | 'quotas' | 'profile';
 
@@ -194,7 +194,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     alignItems: 'center',
     justifyContent: 'space-around',
-    shadowColor: '#000',
+    shadowColor: SHADOWS.card.shadowColor,
     shadowOffset: { width: 0, height: -3 },
     shadowOpacity: 0.1,
     shadowRadius: 6,
@@ -234,6 +234,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.1,
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   qLogoBadge: {
     width: 26,

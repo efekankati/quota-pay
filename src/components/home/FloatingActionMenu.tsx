@@ -13,7 +13,7 @@ import { Plus, Camera, Image as ImageIcon, Utensils } from 'lucide-react-native'
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useHaptics } from '../../hooks/useHaptics';
-import { RADIUS } from '../../config/theme';
+import { RADIUS, SHADOWS } from '../../config/theme';
 
 interface FloatingActionMenuProps {
   onCameraPress: () => void;
@@ -157,8 +157,8 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
                 {
                   backgroundColor:
                     mode === 'dark'
-                      ? 'rgba(7, 10, 15, 0.72)'
-                      : 'rgba(240, 243, 246, 0.72)',
+                      ? 'rgba(20, 12, 8, 0.72)'
+                      : 'rgba(247, 242, 238, 0.76)',
                 },
               ]}
             />
@@ -171,6 +171,8 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
         {/* Floating Action 1: Camera Scanner */}
         {isMounted && (
           <Animated.View
+            needsOffscreenAlphaCompositing={Platform.OS === 'android'}
+            shouldRasterizeIOS={Platform.OS === 'ios'}
             pointerEvents={isOpen ? 'auto' : 'none'}
             style={[
               styles.actionRow,
@@ -181,6 +183,7 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
                   { scale: actionScale },
                 ],
               },
+              Platform.OS === 'web' ? ({ isolation: 'isolate' } as any) : undefined,
             ]}
           >
             <TouchableOpacity
@@ -224,6 +227,8 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
         {/* Floating Action 2: Gallery Picker */}
         {isMounted && (
           <Animated.View
+            needsOffscreenAlphaCompositing={Platform.OS === 'android'}
+            shouldRasterizeIOS={Platform.OS === 'ios'}
             pointerEvents={isOpen ? 'auto' : 'none'}
             style={[
               styles.actionRow,
@@ -234,6 +239,7 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
                   { scale: actionScale },
                 ],
               },
+              Platform.OS === 'web' ? ({ isolation: 'isolate' } as any) : undefined,
             ]}
           >
             <TouchableOpacity
@@ -277,6 +283,8 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
         {/* Floating Action 3: Manual Bill Creation */}
         {isMounted && (
           <Animated.View
+            needsOffscreenAlphaCompositing={Platform.OS === 'android'}
+            shouldRasterizeIOS={Platform.OS === 'ios'}
             pointerEvents={isOpen ? 'auto' : 'none'}
             style={[
               styles.actionRow,
@@ -287,6 +295,7 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
                   { scale: actionScale },
                 ],
               },
+              Platform.OS === 'web' ? ({ isolation: 'isolate' } as any) : undefined,
             ]}
           >
             <TouchableOpacity
@@ -419,11 +428,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    elevation: 4,
+    ...SHADOWS.card,
     justifyContent: 'center',
     alignItems: 'center',
     flexShrink: 0,
@@ -442,10 +447,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 6,
+    ...SHADOWS.floating,
   },
 });

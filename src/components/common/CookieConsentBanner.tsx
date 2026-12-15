@@ -13,6 +13,7 @@ import { ShieldCheck, X } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useConsentStore } from '../../store/useConsentStore';
+import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
 export type LegalPageTarget = 'privacy' | 'terms' | 'cookies' | 'refunds' | 'legal';
 
@@ -201,7 +202,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
               accessibilityRole="button"
               style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
             >
-              <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
+              <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
                 {t('cookie_reject_all', 'Reject All')}
               </Text>
             </TouchableOpacity>
@@ -217,7 +218,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
               accessibilityRole="button"
               style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
             >
-              <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
+              <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
                 {t('cookie_save_preferences', 'Save Choices')}
               </Text>
             </TouchableOpacity>
@@ -228,7 +229,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
               accessibilityRole="button"
               style={[styles.equalBtn, { borderColor: colors.accent, backgroundColor: colors.surfaceElevated }]}
             >
-              <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
+              <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
                 {t('cookie_accept_all', 'Accept All')}
               </Text>
             </TouchableOpacity>
@@ -288,7 +289,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
           accessibilityRole="button"
           style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
         >
-          <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
+          <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
             {t('cookie_reject_all', 'Reject All')}
           </Text>
         </TouchableOpacity>
@@ -299,7 +300,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
           accessibilityRole="button"
           style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
         >
-          <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
+          <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
             {t('cookie_customize', 'Customize')}
           </Text>
         </TouchableOpacity>
@@ -310,7 +311,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
           accessibilityRole="button"
           style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
         >
-          <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
+          <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
             {t('cookie_accept_all', 'Accept All')}
           </Text>
         </TouchableOpacity>
@@ -332,12 +333,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 16,
     zIndex: 9999,
-    gap: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.25,
-    shadowRadius: 16,
-    elevation: 10,
+    gap: SPACING.md,
+    ...SHADOWS.floating,
   },
   bannerContent: {
     gap: 6,
@@ -379,6 +376,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   modalBackdrop: {
     position: 'fixed' as any,

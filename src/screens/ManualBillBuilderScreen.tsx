@@ -1668,11 +1668,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
     zIndex: 100,
-    elevation: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
+    ...SHADOWS.floating,
   },
   currencyDropdownItem: {
     flexDirection: 'row',
@@ -2269,7 +2265,7 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(20, 12, 8, 0.75)',
     justifyContent: 'center',
     padding: SPACING.lg,
   },

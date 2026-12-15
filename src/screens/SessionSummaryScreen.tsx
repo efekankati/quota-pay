@@ -332,7 +332,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
           ]}
         >
           <View style={styles.heroTop}>
-            <View style={{ flex: 1, paddingRight: SPACING.sm }}>
+            <View style={{ flex: 1, minWidth: 0, paddingRight: SPACING.sm }}>
               <Text style={[styles.heroLabel, { color: colors.textSecondary }]}>
                 {t('collectedOfTotal')}
               </Text>
@@ -583,7 +583,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               ]}
             >
               <ShieldCheck size={18} color={colors.accent} />
-              <Text style={{ color: colors.accent, fontWeight: '800', fontSize: 14 }}>
+              <Text numberOfLines={1} style={[styles.confirmShareBtnText, { color: colors.accent }]}>
                 {t('confirmMySharePaidCta')} (€{organizerSettledAmount.toFixed(2)})
               </Text>
             </TouchableOpacity>
@@ -617,10 +617,15 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 'warning'
               );
             }}
-            style={styles.deleteBillBtn}
+            style={[
+              styles.deleteBillBtn,
+              { backgroundColor: colors.crimsonLight, borderColor: colors.crimson },
+            ]}
           >
-            <Trash2 size={16} color="#EF4444" />
-            <Text style={styles.deleteBillText}>{t('deleteReceipt')}</Text>
+            <Trash2 size={16} color={colors.crimson} />
+            <Text numberOfLines={1} style={[styles.deleteBillText, { color: colors.crimson }]}>
+              {t('deleteReceipt')}
+            </Text>
           </TouchableOpacity>
         )}
       </ScrollView>
@@ -723,6 +728,7 @@ const styles = StyleSheet.create({
   },
   splitSubcol: {
     flex: 1,
+    minWidth: 0,
   },
   inlineBadge: {
     flexDirection: 'row',
@@ -777,6 +783,12 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  confirmShareBtnText: {
+    fontWeight: '800',
+    fontSize: 14,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   payoutSection: {
     marginHorizontal: SPACING.lg,
@@ -824,13 +836,11 @@ const styles = StyleSheet.create({
     marginHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderRadius: RADIUS.lg,
-    backgroundColor: 'rgba(239, 68, 68, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.25)',
   },
   deleteBillText: {
-    color: '#EF4444',
     fontSize: 14,
     fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 });
