@@ -19,6 +19,58 @@ import { OtaUpdateService } from '../services/updates/OtaUpdateService';
 import { ENV } from '../config/env';
 
 export const AUTH_STORAGE_KEY = 'quota_auth_v3_storage';
+export const POST_LOGIN_REDIRECT_KEY = 'quota_post_login_path';
+
+export function hasWebOAuthCallbackParams(href?: string, pathname?: string): boolean {
+  if (!href && !pathname) return false;
+  const targetHref = href || '';
+  const targetPath = pathname || '';
+  return (
+    targetPath.includes('/auth/callback') ||
+    /[?#&]code=/.test(targetHref) ||
+    /[?#&]access_token=/.test(targetHref) ||
+    /[?#&]error_description=/.test(targetHref)
+  );
+}
+
+function hasPendingSupabaseLocalStorageToken(): boolean {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+  try {
+    const ls = window.localStorage;
+    if (!ls) return false;
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i);
+      if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
+        const val = ls.getItem(k);
+        if (val && val.includes('access_token')) {
+          return true;
+        }
+      }
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return false;
+}
+
+export function setWebPostLoginPath(path: string): void {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage?.setItem(POST_LOGIN_REDIRECT_KEY, path);
+  } catch {}
+}
+
+export function consumeWebPostLoginPath(fallbackPath = '/profile'): string {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return fallbackPath;
+  try {
+    const saved = window.sessionStorage?.getItem(POST_LOGIN_REDIRECT_KEY);
+    if (saved) {
+      window.sessionStorage?.removeItem(POST_LOGIN_REDIRECT_KEY);
+      return saved;
+    }
+  } catch {}
+  return fallbackPath;
+}
 
 // Clear any pre-v3 demo/auto-signed-in keys once so the APK's Sign-In page starts active
 // until the user completes their first real registration/login.
@@ -45,6 +97,7 @@ export interface AuthStoreState extends PersistedAuthSlice {
   otpSent: boolean;
   phonePending: string | null;
   isLoading: boolean;
+  isResolvingSession: boolean;
   error: string | null;
 
   // Actions
@@ -202,13 +255,28 @@ function getInitialFallbackSlice(): PersistedAuthSlice {
   };
 }
 
+function getInitialResolvingFlag(initialSlice: PersistedAuthSlice): boolean {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+  if (hasWebOAuthCallbackParams(window.location?.href, window.location?.pathname)) {
+    return true;
+  }
+  if (!initialSlice.isAuthenticated && hasPendingSupabaseLocalStorageToken()) {
+    return true;
+  }
+  return false;
+}
+
 export const useAuthStore = create<AuthStoreState>()(
   persist(
-    (set, get) => ({
-      ...getInitialFallbackSlice(),
+    (set, get) => {
+      const initialSlice = getInitialFallbackSlice();
+      const initialResolving = getInitialResolvingFlag(initialSlice);
+      return {
+      ...initialSlice,
       otpSent: false,
       phonePending: null,
-      isLoading: false,
+      isLoading: initialResolving,
+      isResolvingSession: initialResolving,
       error: null,
 
       updateProfile: async (updates: Partial<UserProfile>) => {
@@ -335,6 +403,13 @@ export const useAuthStore = create<AuthStoreState>()(
 
       signInWithGoogle: async () => {
         set({ isLoading: true, error: null });
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          try {
+            if (!window.sessionStorage?.getItem(POST_LOGIN_REDIRECT_KEY)) {
+              window.sessionStorage?.setItem(POST_LOGIN_REDIRECT_KEY, '/profile');
+            }
+          } catch {}
+        }
         const response = await AuthService.signInWithGoogle();
         if (response.success && response.user) {
           const session = response.session || AuthService.createSession(response.user, 'google');
@@ -362,7 +437,7 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       completeOAuthFromUrl: async (url: string) => {
-        set({ isLoading: true, error: null });
+        set({ isLoading: true, isResolvingSession: true, error: null });
         const response = await AuthService.completeOAuthFromUrl(url);
         if (response.success && response.user) {
           const session = response.session || AuthService.createSession(response.user, 'google');
@@ -372,33 +447,39 @@ export const useAuthStore = create<AuthStoreState>()(
             session,
             schemaVersion: AUTH_SCHEMA_VERSION,
             isLoading: false,
+            isResolvingSession: false,
             error: null,
           });
           return { success: true };
         }
-        set({ isLoading: false, error: response.error || null });
+        set({ isLoading: false, isResolvingSession: false, error: response.error || null });
         return { success: false, error: response.error };
       },
 
       initializeAuthListener: () => {
         const supabase = getSupabaseClient();
         let active = true;
+        let handlingOAuthCallback = false;
 
         // On Web, handle OAuth callback return (?code=... or #access_token=... on /auth/callback)
         if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.href) {
           const href = window.location.href;
           const pathname = window.location.pathname || '';
-          const hasOAuthParams =
-            pathname.includes('/auth/callback') ||
-            href.includes('code=') ||
-            href.includes('access_token=') ||
-            href.includes('error_description=');
+          const hasOAuthParams = hasWebOAuthCallbackParams(href, pathname);
 
           if (hasOAuthParams) {
+            handlingOAuthCallback = true;
+            set({ isLoading: true, isResolvingSession: true });
             AuthService.completeOAuthFromUrl(href)
               .then((res) => {
                 if (!active) return;
                 if (res.success && res.user) {
+                  const targetPath = consumeWebPostLoginPath('/profile');
+                  try {
+                    if (window.history?.replaceState) {
+                      window.history.replaceState({}, '', targetPath);
+                    }
+                  } catch {}
                   const session =
                     res.session || AuthService.createSession(res.user, 'google');
                   set({
@@ -407,24 +488,37 @@ export const useAuthStore = create<AuthStoreState>()(
                     session,
                     schemaVersion: AUTH_SCHEMA_VERSION,
                     isLoading: false,
+                    isResolvingSession: false,
                     error: null,
                   });
                 } else {
-                  set({ isLoading: false, error: res.error || null });
+                  try {
+                    if (window.history?.replaceState) {
+                      window.history.replaceState({}, '', '/login');
+                    }
+                  } catch {}
+                  set({
+                    isLoading: false,
+                    isResolvingSession: false,
+                    error: res.error || null,
+                  });
                 }
-                try {
-                  if (window.history?.replaceState) {
-                    window.history.replaceState({}, '', '/');
-                  }
-                } catch {}
               })
               .catch(() => {
-                if (active) set({ isLoading: false });
+                if (active) {
+                  try {
+                    window.history?.replaceState?.({}, '', '/login');
+                  } catch {}
+                  set({ isLoading: false, isResolvingSession: false });
+                }
               });
           }
         }
 
         if (!supabase) {
+          if (!handlingOAuthCallback && get().isResolvingSession) {
+            set({ isResolvingSession: false, isLoading: false });
+          }
           return () => {
             active = false;
           };
@@ -452,6 +546,7 @@ export const useAuthStore = create<AuthStoreState>()(
                     session: synced.session || current.session,
                     schemaVersion: AUTH_SCHEMA_VERSION,
                     isLoading: false,
+                    isResolvingSession: false,
                     error: null,
                   });
                 }
@@ -495,9 +590,14 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       refreshSessionSilently: async () => {
+        const isOAuthCallbackNow =
+          Platform.OS === 'web' &&
+          typeof window !== 'undefined' &&
+          hasWebOAuthCallbackParams(window.location?.href, window.location?.pathname);
+
         if (isTestAuthBypassActive() && !AuthService.readPersistedSessionBackup()) {
           if (!get().isAuthenticated) {
-            set(buildBypassAuthSlice());
+            set({ ...buildBypassAuthSlice(), isResolvingSession: false, isLoading: false });
           }
           return;
         }
@@ -510,6 +610,8 @@ export const useAuthStore = create<AuthStoreState>()(
               user: backup.user,
               session: backup,
               schemaVersion: AUTH_SCHEMA_VERSION,
+              isResolvingSession: false,
+              isLoading: false,
             });
             return;
           }
@@ -520,7 +622,13 @@ export const useAuthStore = create<AuthStoreState>()(
               user: sbHydrated.user,
               session: sbHydrated.session || AuthService.createSession(sbHydrated.user, 'google'),
               schemaVersion: AUTH_SCHEMA_VERSION,
+              isResolvingSession: false,
+              isLoading: false,
             });
+            return;
+          }
+          if (!isOAuthCallbackNow && get().isResolvingSession) {
+            set({ isResolvingSession: false, isLoading: false });
           }
           return;
         }
@@ -531,7 +639,10 @@ export const useAuthStore = create<AuthStoreState>()(
             user: refreshed.user,
             session: refreshed.session,
             schemaVersion: AUTH_SCHEMA_VERSION,
+            isResolvingSession: false,
           });
+        } else if (!isOAuthCallbackNow && get().isResolvingSession) {
+          set({ isResolvingSession: false });
         }
       },
 
@@ -558,7 +669,8 @@ export const useAuthStore = create<AuthStoreState>()(
         });
         AuthService.signOut().catch(() => {});
       },
-    }),
+    };
+    },
     {
       name: AUTH_STORAGE_KEY,
       version: AUTH_SCHEMA_VERSION,

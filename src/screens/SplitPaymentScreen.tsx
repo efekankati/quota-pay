@@ -26,7 +26,8 @@ import { usePaymentSheet } from '../hooks/usePaymentSheet';
 import { useHaptics } from '../hooks/useHaptics';
 import { showAppAlert, useAlertStore } from '../store/useAlertStore';
 import { BillSyncService } from '../services/sync/BillSyncService';
-import { RADIUS, SPACING } from '../config/theme';
+import { RADIUS, SHADOWS, SPACING } from '../config/theme';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface SplitPaymentScreenProps {
   billId: string;
@@ -52,6 +53,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
   const { paymentSdksAllowed } = useConsentStore();
   const { isVisible: isAlertVisible } = useAlertStore();
   const { successNotification } = useHaptics();
+  const { isWideWeb, isDesktopWeb, workspaceGutter } = useResponsiveLayout();
   const [ibanCopied, setIbanCopied] = useState(false);
   const ibanCopyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -208,219 +210,269 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
         onBack={onBack}
       />
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Real-time Calculation Summary with Tip Selector */}
-        <SplitCalculationSummary
-          share={share}
-          tipPercentage={bill?.tipPercentage || 0}
-          tipCustomAmount={bill?.tipCustomAmount}
-          onSelectTip={(tip) => setTipPercentage(billId, tip)}
-          onSelectCustomTip={(amount) => setTipCustomAmount(billId, amount)}
-          participantName={participant?.name || 'Guest'}
-          isOrganizer={isOrganizer}
-        />
-
-        {/* Cover charge notice card letting the diner know the exact amount included at checkout */}
-        {share.copertoShare > 0 && bill && (
-          <View
-            style={[
-              styles.copertoNoticeCard,
-              {
-                backgroundColor: colors.accentLight,
-                borderColor: colors.accent,
-              },
-            ]}
-          >
-            <View style={styles.copertoNoticeRow}>
-              <View style={[styles.copertoIconBadge, { backgroundColor: colors.accent }]}>
-                <UtensilsCrossed size={16} color="#FFFFFF" strokeWidth={2.5} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.copertoNoticeTitle, { color: colors.accent }]}>
-                  {t('checkoutCopertoTitle', { amount: `€${share.copertoShare.toFixed(2)}` })}
-                </Text>
-                <Text style={[styles.copertoNoticeDesc, { color: colors.textPrimary }]}>
-                  {t('checkoutCopertoDesc', {
-                    amount: `€${share.copertoShare.toFixed(2)}`,
-                    total: `€${bill.taxSummary.copertoTotal.toFixed(2)}`,
-                  })}
-                </Text>
-              </View>
-            </View>
-          </View>
-        )}
-
-        {/* Error message banner if any */}
-        {errorMessage && (
-          <View style={[styles.errorCard, { backgroundColor: colors.crimsonLight, borderColor: colors.crimson }]}>
-            <Text style={[styles.errorText, { color: colors.crimson }]}>
-              {errorMessage}
-            </Text>
-          </View>
-        )}
-
-        {/* Payment Methods Section Header (Direct to Organizer's Bank / IBAN) */}
-        <View style={styles.paymentSectionHeader}>
-          <Text style={[styles.paymentTitle, { color: colors.textSecondary }]}>
-            {t('instantPaymentMethodHeader')} • {organizerHolderName.toUpperCase()} ({organizerBankName})
-          </Text>
-        </View>
-
-        {/* Native Apple Pay Button (Guideline 3.1.5 Compliant) */}
-        {(Platform.OS === 'ios' || Platform.OS === 'web') && (
-          <ApplePayButton
-            amount={share.totalDue}
-            onPress={handleApplePay}
-            isLoading={isProcessing}
-          />
-        )}
-
-        {/* Native Google Pay Button */}
-        {(Platform.OS === 'android' || Platform.OS === 'web') && (
-          <GooglePayButton
-            testID="payment-google-pay-btn"
-            amount={share.totalDue}
-            onPress={handleGooglePay}
-            isLoading={isProcessing}
-          />
-        )}
-
-        {/* Direct Italian Satispay deep link fallback */}
-        <SatispayButton
-          testID="payment-satispay-btn"
-          amount={share.totalDue}
-          onPress={handleSatispay}
-          isLoading={isProcessing}
-        />
-
-        {/* SEPA Instant IBAN Bank Transfer Option */}
-        <TouchableOpacity
-          testID="payment-sepa-btn"
-          activeOpacity={0.85}
-          onPress={handleSepaTransfer}
-          disabled={isProcessing}
-          style={[
-            styles.sepaPayButton,
-            { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-          ]}
-        >
-          <View style={[styles.sepaIconCircle, { backgroundColor: colors.accentLight }]}>
-            <Zap size={18} color={colors.accent} strokeWidth={2.5} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.sepaPayTitle, { color: colors.textPrimary }]}>
-              {t('sepaInstantBtnTitle')}
-            </Text>
-            <Text style={[styles.sepaPaySubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
-              {organizerHolderName} • {organizerBankName}
-            </Text>
-          </View>
-          <Text style={[styles.sepaPayAmount, { color: colors.accent }]}>
-            €{share.totalDue.toFixed(2)}
-          </Text>
-        </TouchableOpacity>
-
-        {/* Organizer IBAN Direct Copy Card underneath the payment options */}
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWideWeb && {
+            paddingHorizontal: workspaceGutter,
+            paddingTop: SPACING.xl,
+          },
+        ]}
+      >
         <View
           style={[
-            styles.organizerIbanCard,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            isWideWeb && {
+              maxWidth: isDesktopWeb ? 1020 : 540,
+              width: '100%',
+              alignSelf: 'center',
+            },
           ]}
         >
-          <View style={styles.organizerIbanHeader}>
-            <View style={[styles.ibanIconCircle, { backgroundColor: colors.surfaceElevated }]}>
-              <Building2 size={16} color={colors.accent} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.organizerIbanLabel, { color: colors.textSecondary }]}>
-                {t('organizerIbanLabel')}
-              </Text>
-              <Text
-                style={[styles.organizerIbanHolder, { color: colors.textPrimary }]}
-                numberOfLines={1}
-              >
-                {organizerHolderName} • {organizerBankName}
-              </Text>
-            </View>
-          </View>
+          <View style={[isDesktopWeb && styles.desktopCheckoutGrid]}>
+            {/* LEFT COLUMN: Bill Calculation & Tip Summary */}
+            <View style={[isDesktopWeb && styles.desktopSummaryCol]}>
+              <SplitCalculationSummary
+                share={share}
+                tipPercentage={bill?.tipPercentage || 0}
+                tipCustomAmount={bill?.tipCustomAmount}
+                onSelectTip={(tip) => setTipPercentage(billId, tip)}
+                onSelectCustomTip={(amount) => setTipCustomAmount(billId, amount)}
+                participantName={participant?.name || 'Guest'}
+                isOrganizer={isOrganizer}
+                noHorizontalMargin={isWideWeb}
+              />
 
-          <View
-            style={[
-              styles.ibanCopyRow,
-              {
-                backgroundColor: colors.surfaceElevated,
-                borderColor: ibanCopied ? colors.accent : colors.borderSubtle,
-              },
-            ]}
-          >
-            <Text
-              style={[styles.ibanValueText, { color: colors.textPrimary }]}
-              selectable
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
-              {organizerIban}
-            </Text>
+              {/* Cover charge notice card letting the diner know the exact amount included at checkout */}
+              {share.copertoShare > 0 && bill && (
+                <View
+                  style={[
+                    styles.copertoNoticeCard,
+                    isWideWeb && { marginHorizontal: 0 },
+                    {
+                      backgroundColor: colors.accentLight,
+                      borderColor: colors.accent,
+                    },
+                  ]}
+                >
+                  <View style={styles.copertoNoticeRow}>
+                    <View style={[styles.copertoIconBadge, { backgroundColor: colors.accent }]}>
+                      <UtensilsCrossed size={16} color="#FFFFFF" strokeWidth={2.5} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.copertoNoticeTitle, { color: colors.accent }]}>
+                        {t('checkoutCopertoTitle', { amount: `€${share.copertoShare.toFixed(2)}` })}
+                      </Text>
+                      <Text style={[styles.copertoNoticeDesc, { color: colors.textPrimary }]}>
+                        {t('checkoutCopertoDesc', {
+                          amount: `€${share.copertoShare.toFixed(2)}`,
+                          total: `€${bill.taxSummary.copertoTotal.toFixed(2)}`,
+                        })}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              )}
+            </View>
 
-            <TouchableOpacity
-              testID="payment-copy-iban-btn"
-              activeOpacity={0.8}
-              onPress={handleCopyOrganizerIban}
+            {/* RIGHT COLUMN: Scoped Elevated Checkout Card on Desktop */}
+            <View
               style={[
-                styles.copyIbanBtn,
-                {
-                  backgroundColor: ibanCopied ? colors.accentLight : colors.accent,
-                  borderColor: colors.accent,
-                },
+                isDesktopWeb && styles.desktopCheckoutCol,
+                isWideWeb && [
+                  styles.desktopCheckoutCard,
+                  SHADOWS.card,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ],
               ]}
             >
-              {ibanCopied ? (
-                <>
-                  <Check size={14} color={colors.accent} strokeWidth={2.8} />
-                  <Text style={[styles.copyIbanBtnText, { color: colors.accent }]}>
-                    {t('ibanCopiedBtn')}
+              {/* Error message banner if any */}
+              {errorMessage && (
+                <View
+                  style={[
+                    styles.errorCard,
+                    isWideWeb && { marginHorizontal: 0 },
+                    { backgroundColor: colors.crimsonLight, borderColor: colors.crimson },
+                  ]}
+                >
+                  <Text style={[styles.errorText, { color: colors.crimson }]}>
+                    {errorMessage}
                   </Text>
-                </>
-              ) : (
-                <>
-                  <Copy size={14} color="#FFFFFF" strokeWidth={2.4} />
-                  <Text style={[styles.copyIbanBtnText, { color: '#FFFFFF' }]}>
-                    {t('copyIbanBtn')}
-                  </Text>
-                </>
+                </View>
               )}
-            </TouchableOpacity>
+
+              {/* Payment Methods Section Header (Direct to Organizer's Bank / IBAN) */}
+              <View style={[styles.paymentSectionHeader, isWideWeb && { marginHorizontal: 0 }]}>
+                <Text style={[styles.paymentTitle, { color: colors.textSecondary }]}>
+                  {t('instantPaymentMethodHeader')} • {organizerHolderName.toUpperCase()} ({organizerBankName})
+                </Text>
+              </View>
+
+              {/* Native Apple Pay Button (Guideline 3.1.5 Compliant) */}
+              {(Platform.OS === 'ios' || Platform.OS === 'web') && (
+                <ApplePayButton
+                  amount={share.totalDue}
+                  onPress={handleApplePay}
+                  isLoading={isProcessing}
+                  noHorizontalMargin={isWideWeb}
+                />
+              )}
+
+              {/* Native Google Pay Button */}
+              {(Platform.OS === 'android' || Platform.OS === 'web') && (
+                <GooglePayButton
+                  testID="payment-google-pay-btn"
+                  amount={share.totalDue}
+                  onPress={handleGooglePay}
+                  isLoading={isProcessing}
+                  noHorizontalMargin={isWideWeb}
+                />
+              )}
+
+              {/* Direct Italian Satispay deep link fallback */}
+              <SatispayButton
+                testID="payment-satispay-btn"
+                amount={share.totalDue}
+                onPress={handleSatispay}
+                isLoading={isProcessing}
+                noHorizontalMargin={isWideWeb}
+              />
+
+              {/* SEPA Instant IBAN Bank Transfer Option */}
+              <TouchableOpacity
+                testID="payment-sepa-btn"
+                activeOpacity={0.85}
+                onPress={handleSepaTransfer}
+                disabled={isProcessing}
+                style={[
+                  styles.sepaPayButton,
+                  isWideWeb && { marginHorizontal: 0 },
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                ]}
+              >
+                <View style={[styles.sepaIconCircle, { backgroundColor: colors.accentLight }]}>
+                  <Zap size={18} color={colors.accent} strokeWidth={2.5} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.sepaPayTitle, { color: colors.textPrimary }]}>
+                    {t('sepaInstantBtnTitle')}
+                  </Text>
+                  <Text style={[styles.sepaPaySubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
+                    {organizerHolderName} • {organizerBankName}
+                  </Text>
+                </View>
+                <Text style={[styles.sepaPayAmount, { color: colors.accent }]}>
+                  €{share.totalDue.toFixed(2)}
+                </Text>
+              </TouchableOpacity>
+
+              {/* Organizer IBAN Direct Copy Card underneath the payment options */}
+              <View
+                style={[
+                  styles.organizerIbanCard,
+                  isWideWeb && { marginHorizontal: 0, marginBottom: SPACING.sm },
+                  {
+                    backgroundColor: isWideWeb ? colors.background : colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.organizerIbanHeader}>
+                  <View style={[styles.ibanIconCircle, { backgroundColor: colors.surfaceElevated }]}>
+                    <Building2 size={16} color={colors.accent} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.organizerIbanLabel, { color: colors.textSecondary }]}>
+                      {t('organizerIbanLabel')}
+                    </Text>
+                    <Text
+                      style={[styles.organizerIbanHolder, { color: colors.textPrimary }]}
+                      numberOfLines={1}
+                    >
+                      {organizerHolderName} • {organizerBankName}
+                    </Text>
+                  </View>
+                </View>
+
+                <View
+                  style={[
+                    styles.ibanCopyRow,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: ibanCopied ? colors.accent : colors.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.ibanValueText, { color: colors.textPrimary }]}
+                    selectable
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
+                    {organizerIban}
+                  </Text>
+
+                  <TouchableOpacity
+                    testID="payment-copy-iban-btn"
+                    activeOpacity={0.8}
+                    onPress={handleCopyOrganizerIban}
+                    style={[
+                      styles.copyIbanBtn,
+                      {
+                        backgroundColor: ibanCopied ? colors.accentLight : colors.accent,
+                        borderColor: colors.accent,
+                      },
+                    ]}
+                  >
+                    {ibanCopied ? (
+                      <>
+                        <Check size={14} color={colors.accent} strokeWidth={2.8} />
+                        <Text numberOfLines={1} style={[styles.copyIbanBtnText, { color: colors.accent }]}>
+                          {t('ibanCopiedBtn')}
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={14} color="#FFFFFF" strokeWidth={2.4} />
+                        <Text numberOfLines={1} style={[styles.copyIbanBtnText, { color: '#FFFFFF' }]}>
+                          {t('copyIbanBtn')}
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Compliance & Checkout Legal Notice */}
+              <View style={[styles.complianceRow, isWideWeb && { marginHorizontal: 0 }]}>
+                <ShieldCheck size={16} color={colors.textSecondary} aria-hidden={true} />
+                <Text style={[styles.complianceNote, { color: colors.textSecondary }]}>
+                  {t('securityBadgeText')}{' '}
+                  {onOpenLegal ? (
+                    <>
+                      <Text
+                        accessibilityRole="link"
+                        onPress={() => onOpenLegal('terms')}
+                        style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '600' }}
+                      >
+                        {t('legal_terms', 'Terms')}
+                      </Text>
+                      {' · '}
+                      <Text
+                        accessibilityRole="link"
+                        onPress={() => onOpenLegal('refunds')}
+                        style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '600' }}
+                      >
+                        {t('legal_refunds', 'Refunds')}
+                      </Text>
+                    </>
+                  ) : null}
+                </Text>
+              </View>
+            </View>
           </View>
-        </View>
 
-        {/* Compliance & Checkout Legal Notice */}
-        <View style={styles.complianceRow}>
-          <ShieldCheck size={16} color={colors.textSecondary} aria-hidden={true} />
-          <Text style={[styles.complianceNote, { color: colors.textSecondary }]}>
-            {t('securityBadgeText')}{' '}
-            {onOpenLegal ? (
-              <>
-                <Text
-                  accessibilityRole="link"
-                  onPress={() => onOpenLegal('terms')}
-                  style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '600' }}
-                >
-                  {t('legal_terms', 'Terms')}
-                </Text>
-                {' · '}
-                <Text
-                  accessibilityRole="link"
-                  onPress={() => onOpenLegal('refunds')}
-                  style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '600' }}
-                >
-                  {t('legal_refunds', 'Refunds')}
-                </Text>
-              </>
-            ) : null}
-          </Text>
+          {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
         </View>
-
-        {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
       </ScrollView>
     </View>
   );
@@ -433,6 +485,27 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingTop: SPACING.md,
     paddingBottom: SPACING.xxxl,
+  },
+  desktopCheckoutGrid: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.xl,
+  },
+  desktopSummaryCol: {
+    flex: 1.05,
+    minWidth: 0,
+  },
+  desktopCheckoutCol: {
+    flex: 0.95,
+    maxWidth: 460,
+    width: '100%',
+    minWidth: 0,
+  },
+  desktopCheckoutCard: {
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    padding: SPACING.xl,
+    marginBottom: SPACING.xl,
   },
   paymentSectionHeader: {
     marginHorizontal: SPACING.lg,
@@ -586,5 +659,6 @@ const styles = StyleSheet.create({
   copyIbanBtnText: {
     fontSize: 12,
     fontWeight: '800',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 });

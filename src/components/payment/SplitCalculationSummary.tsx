@@ -10,7 +10,7 @@ import {
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { UserShareBreakdown } from '../../types/bill';
-import { RADIUS, SPACING } from '../../config/theme';
+import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { X } from 'lucide-react-native';
 
@@ -22,6 +22,7 @@ interface SplitCalculationSummaryProps {
   onSelectCustomTip?: (amount: number) => void;
   participantName: string;
   isOrganizer?: boolean;
+  noHorizontalMargin?: boolean;
 }
 
 export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = ({
@@ -32,6 +33,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
   onSelectCustomTip,
   participantName,
   isOrganizer = false,
+  noHorizontalMargin = false,
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
@@ -103,7 +105,14 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
   };
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+    <View
+      style={[
+        styles.card,
+        SHADOWS.card,
+        noHorizontalMargin && { marginHorizontal: 0 },
+        { backgroundColor: colors.surface, borderColor: colors.border },
+      ]}
+    >
       <Text style={[styles.cardTitle, { color: colors.textSecondary }]}>
         {t('paymentDetailsTitle', { name: participantName.toUpperCase() })}
       </Text>

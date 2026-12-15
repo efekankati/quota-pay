@@ -8,8 +8,9 @@ import { BillSession } from '../../types/bill';
 import { Avatar } from '../common/Avatar';
 import { Badge } from '../common/Badge';
 import { QrShareModal } from '../common/QrShareModal';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { ShareService } from '../../services/share/ShareService';
 
@@ -24,6 +25,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
   const { t } = useLanguageStore();
   const { getBillShareBreakdown } = useBillStore();
   const { lightImpact, mediumImpact } = useHaptics();
+  const { isWideWeb } = useResponsiveLayout();
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
 
   const grandTotal = bill.taxSummary.grandTotal;
@@ -88,6 +90,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
       delayLongPress={350}
       style={[
         styles.cardContainer,
+        SHADOWS.card,
         {
           backgroundColor: colors.surface,
           borderColor: isSettled ? colors.borderSubtle : colors.border,
@@ -197,12 +200,13 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
       </View>
 
       {/* Action Row at the bottom of the receipt card */}
-      <View style={styles.cardActionsRow}>
+      <View style={[styles.cardActionsRow, isWideWeb && { justifyContent: 'flex-start' }]}>
         <TouchableOpacity
           activeOpacity={0.75}
           onPress={handleShareLink}
           style={[
             styles.shareLinkBtn,
+            isWideWeb && { flex: 0, paddingHorizontal: SPACING.lg },
             {
               backgroundColor: colors.surfaceElevated,
               borderColor: colors.borderSubtle,

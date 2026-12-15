@@ -35,6 +35,7 @@ import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
 import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface AuthScreenProps {
   canGoBack?: boolean;
@@ -58,8 +59,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     signInWithGoogle,
     resetPassword,
     isLoading,
+    isResolvingSession,
   } = useAuthStore();
   const { lightImpact, mediumImpact, successNotification } = useHaptics();
+  const { isWideWeb } = useResponsiveLayout();
 
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -79,6 +82,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   // Error feedback state
   const [formError, setFormError] = useState<string | null>(null);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+
+  const isBusy = isLoading || isResolvingSession || isTransitioning;
 
   const handleTabChange = (newMode: 'signin' | 'signup') => {
     lightImpact();
@@ -122,6 +128,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       mediumImpact();
       const res = await signUpWithEmail(cleanEmail, password, fullName.trim(), phone.trim());
       if (res.success) {
+        setIsTransitioning(true);
         successNotification();
         onSuccess();
       } else {
@@ -132,6 +139,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       mediumImpact();
       const res = await signInWithEmail(cleanEmail, password);
       if (res.success) {
+        setIsTransitioning(true);
         successNotification();
         onSuccess();
       } else {
@@ -141,16 +149,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   const handleAppleLogin = async () => {
+    if (isBusy) return;
     lightImpact();
     const ok = await signInWithApple();
     if (ok) {
+      setIsTransitioning(true);
       successNotification();
       onSuccess();
     }
   };
 
   const handleGoogleLogin = async () => {
-    if (isLoading || isGoogleSubmitting) return;
+    if (isBusy || isGoogleSubmitting) return;
     setFormError(null);
 
     if (mode === 'signup' && !acceptedTerms) {
@@ -168,9 +178,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     try {
       const res = await signInWithGoogle();
       if (res.success) {
+        setIsTransitioning(true);
         successNotification();
         onSuccess();
-      } else if (!res.cancelled && !res.pendingRedirect && res.error) {
+      } else if (res.pendingRedirect) {
+        setIsTransitioning(true);
+        return;
+      } else if (!res.cancelled && res.error) {
         setFormError(
           res.error || t('googleSignInError', 'Unable to sign in with Google. Please try again.')
         );
@@ -211,10 +225,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       />
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWideWeb && styles.scrollContentDesktop,
+        ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        <View
+          style={[
+            styles.authColumnWrap,
+            isWideWeb && [
+              styles.desktopAuthShell,
+              SHADOWS.floating,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ],
+          ]}
+        >
         {/* Brand Hero */}
         <View style={styles.heroBox}>
           <QuotaLogo variant="badge" size={56} style={{ marginBottom: SPACING.sm }} />
@@ -231,7 +258,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           accessibilityRole="tablist"
           style={[
             styles.tabContainer,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            {
+              backgroundColor: isWideWeb ? colors.surfaceElevated : colors.surface,
+              borderColor: colors.border,
+            },
           ]}
         >
           <TouchableOpacity
@@ -244,7 +274,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               styles.tabBtn,
               mode === 'signin' && [
                 styles.tabBtnActive,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                {
+                  backgroundColor: isWideWeb ? colors.surface : colors.surfaceElevated,
+                  borderColor: colors.border,
+                },
               ],
             ]}
           >
@@ -272,7 +305,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               styles.tabBtn,
               mode === 'signup' && [
                 styles.tabBtnActive,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                {
+                  backgroundColor: isWideWeb ? colors.surface : colors.surfaceElevated,
+                  borderColor: colors.border,
+                },
               ],
             ]}
           >
@@ -311,9 +347,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         {/* Auth Input Card */}
         <View
           style={[
-            styles.card,
-            SHADOWS.card,
-            { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+            isWideWeb ? styles.desktopFormInner : styles.card,
+            !isWideWeb && SHADOWS.card,
+            !isWideWeb && { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
           ]}
         >
           {mode === 'signup' && (
@@ -550,7 +586,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             testID="auth-submit-btn"
             title={mode === 'signin' ? t('signInAction') : t('signUpAction')}
             onPress={handleAuthSubmit}
-            isLoading={isLoading}
+            isLoading={isBusy}
+            disabled={isBusy}
             style={{ marginTop: SPACING.md }}
           />
         </View>
@@ -565,14 +602,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         </View>
 
         {/* Social Logins */}
-        <View style={styles.socialContainer}>
+        <View style={[styles.socialContainer, isWideWeb && styles.socialContainerDesktop]}>
           <TouchableOpacity
             testID="auth-apple-btn"
             activeOpacity={0.85}
+            disabled={isBusy}
             onPress={handleAppleLogin}
             style={[
               styles.socialBtn,
-              { backgroundColor: '#000000', borderColor: colors.border },
+              isWideWeb && styles.socialBtnDesktop,
+              { backgroundColor: colors.applePayBlack, borderColor: colors.border },
             ]}
           >
             <AppleBrandIcon size={20} color="#FFFFFF" />
@@ -582,7 +621,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               minimumFontScale={0.8}
               style={styles.socialAppleText}
             >
-              {t('continueApple')}
+              {isWideWeb ? 'Apple' : t('continueApple')}
             </Text>
           </TouchableOpacity>
 
@@ -593,18 +632,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             accessibilityRole="button"
             accessibilityLabel={t('continueGoogle')}
             accessibilityState={{
-              disabled: isLoading || isGoogleSubmitting,
+              disabled: isBusy || isGoogleSubmitting,
               busy: isGoogleSubmitting,
             }}
             activeOpacity={0.85}
-            disabled={isLoading || isGoogleSubmitting}
+            disabled={isBusy || isGoogleSubmitting}
             onPress={handleGoogleLogin}
             style={[
               styles.socialBtn,
+              isWideWeb && styles.socialBtnDesktop,
               {
                 backgroundColor: colors.surfaceElevated,
                 borderColor: colors.border,
-                opacity: isLoading || isGoogleSubmitting ? 0.65 : 1,
+                opacity: isBusy || isGoogleSubmitting ? 0.65 : 1,
               },
             ]}
           >
@@ -619,7 +659,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               minimumFontScale={0.8}
               style={[styles.socialGoogleText, { color: colors.textPrimary }]}
             >
-              {t('continueGoogle')}
+              {isWideWeb ? 'Google' : t('continueGoogle')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -641,11 +681,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             title={t('authContinueGuest')}
             onPress={onBack}
             variant="secondary"
-            style={{ marginTop: SPACING.md }}
+            style={{
+              marginTop: SPACING.md,
+              ...(isWideWeb ? { alignSelf: 'center', paddingHorizontal: SPACING.xl } : {}),
+            }}
           />
         )}
+        </View>
 
-        {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
+        {onOpenLegal && (
+          <View style={isWideWeb ? styles.desktopLegalWrap : undefined}>
+            <LegalFooter onOpenLegal={onOpenLegal} compact />
+          </View>
+        )}
       </ScrollView>
 
       {/* Forgot Password Modal */}
@@ -725,6 +773,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.md,
     paddingBottom: SPACING.xxxl,
+  },
+  scrollContentDesktop: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: SPACING.xxl,
+    paddingHorizontal: SPACING.xl,
+  },
+  authColumnWrap: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+  },
+  desktopAuthShell: {
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    padding: 32,
+  },
+  desktopFormInner: {
+    marginBottom: SPACING.sm,
+  },
+  desktopLegalWrap: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    marginTop: SPACING.md,
   },
   bannerBox: {
     padding: SPACING.md,
@@ -884,6 +958,10 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: SPACING.lg,
   },
+  socialContainerDesktop: {
+    flexDirection: 'row',
+    gap: 12,
+  },
   socialBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -894,6 +972,10 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
     borderWidth: 1,
     gap: 10,
+  },
+  socialBtnDesktop: {
+    flex: 1,
+    minHeight: 44,
   },
   socialAppleIcon: {
     color: '#FFFFFF',

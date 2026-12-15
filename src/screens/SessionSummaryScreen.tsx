@@ -30,8 +30,9 @@ import { BillSyncService } from '../services/sync/BillSyncService';
 import { ShareService } from '../services/share/ShareService';
 import { Participant } from '../types/bill';
 import { showAppAlert } from '../store/useAlertStore';
-import { RADIUS, SPACING } from '../config/theme';
+import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface SessionSummaryScreenProps {
   billId: string;
@@ -50,6 +51,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   const { t } = useLanguageStore();
   const { bills, getBillShareBreakdown, deleteBill, upsertBill, markParticipantPaid } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
+  const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
   const isGuestBrowser =
     Boolean(isGuest) ||
@@ -319,18 +321,38 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               touchAction: 'pan-y',
             } as any),
         ]}
-        contentContainerStyle={[styles.scrollContent, Platform.OS === 'web' && { flexGrow: 1 }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          Platform.OS === 'web' && { flexGrow: 1 },
+          isWideWeb && {
+            paddingHorizontal: workspaceGutter,
+            paddingTop: SPACING.xl,
+          },
+        ]}
         nestedScrollEnabled={true}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={true}
       >
-        {/* Settlement Overview Card */}
         <View
           style={[
-            styles.heroCard,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            isWideWeb && {
+              maxWidth: workspaceMaxWidth,
+              width: '100%',
+              alignSelf: 'center',
+            },
           ]}
         >
+          <View style={[isDesktopWeb && styles.desktopSummaryGrid]}>
+            <View style={[isDesktopWeb && styles.desktopSummaryLeftCol]}>
+              {/* Settlement Overview Card */}
+              <View
+                style={[
+                  styles.heroCard,
+                  SHADOWS.card,
+                  isWideWeb && { marginHorizontal: 0 },
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
           <View style={styles.heroTop}>
             <View style={{ flex: 1, minWidth: 0, paddingRight: SPACING.sm }}>
               <Text style={[styles.heroLabel, { color: colors.textSecondary }]}>
@@ -453,12 +475,13 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
           </View>
 
           {/* Action Row: Copy Link, QR Code & Re-Itemize */}
-          <View style={styles.actionRow}>
+          <View style={[styles.actionRow, isWideWeb && styles.actionRowDesktop]}>
             <TouchableOpacity
               testID="summary-share-link-btn"
               onPress={handleCopyLink}
               style={[
                 styles.smallActionBtn,
+                isWideWeb && styles.smallActionBtnDesktop,
                 {
                   backgroundColor: colors.surfaceElevated,
                   borderColor: colors.border,
@@ -481,6 +504,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               onPress={handleShareItemizedSummary}
               style={[
                 styles.smallActionBtn,
+                isWideWeb && styles.smallActionBtnDesktop,
                 {
                   backgroundColor: colors.accent,
                   borderColor: colors.accent,
@@ -506,6 +530,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               }}
               style={[
                 styles.smallActionBtn,
+                isWideWeb && styles.smallActionBtnDesktop,
                 {
                   backgroundColor: colors.surfaceElevated,
                   borderColor: colors.border,
@@ -529,6 +554,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 onPress={() => onItemizeAgain(bill.id)}
                 style={[
                   styles.smallActionBtn,
+                  isWideWeb && styles.smallActionBtnDesktop,
                   {
                     backgroundColor: colors.surfaceElevated,
                     borderColor: colors.border,
@@ -570,6 +596,11 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               }}
               style={[
                 styles.payoutSection,
+                isWideWeb && {
+                  marginHorizontal: 0,
+                  alignSelf: 'flex-start',
+                  paddingHorizontal: SPACING.xl,
+                },
                 {
                   backgroundColor: colors.accentLight,
                   borderColor: colors.accent,
@@ -589,14 +620,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
             </TouchableOpacity>
           )}
 
-        {/* Live Status Deck with Diner Statuses and Nudge Buttons */}
-        <LiveStatusDeck
-          bill={bill}
-          onNudgeParticipant={(participant) => setNudgeTarget(participant)}
-        />
-
-        {/* Delete Receipt Option (Organizer Only — hidden for guest browser users) */}
-        {!isGuestBrowser && (
+        {isDesktopWeb && !isGuestBrowser && (
           <TouchableOpacity
             activeOpacity={0.7}
             onPress={() => {
@@ -619,7 +643,14 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
             }}
             style={[
               styles.deleteBillBtn,
-              { backgroundColor: colors.crimsonLight, borderColor: colors.crimson },
+              {
+                marginHorizontal: 0,
+                alignSelf: 'flex-start',
+                paddingHorizontal: SPACING.xl,
+                marginTop: SPACING.sm,
+                backgroundColor: colors.crimsonLight,
+                borderColor: colors.crimson,
+              },
             ]}
           >
             <Trash2 size={16} color={colors.crimson} />
@@ -628,6 +659,57 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
             </Text>
           </TouchableOpacity>
         )}
+            </View>
+
+            <View style={[isDesktopWeb && styles.desktopSummaryRightCol]}>
+              {/* Live Status Deck with Diner Statuses and Nudge Buttons */}
+              <LiveStatusDeck
+                bill={bill}
+                noHorizontalMargin={isWideWeb}
+                onNudgeParticipant={(participant) => setNudgeTarget(participant)}
+              />
+
+              {/* Delete Receipt Option (Mobile / Tablet placement) */}
+              {!isDesktopWeb && !isGuestBrowser && (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    heavyImpact();
+                    showAppAlert(
+                      t('confirmDeleteTitle'),
+                      t('confirmDeleteDesc'),
+                      [
+                        { text: t('cancel'), style: 'cancel' },
+                        {
+                          text: t('confirmDelete'),
+                          onPress: () => {
+                            deleteBill(bill.id);
+                            onBack();
+                          },
+                        },
+                      ],
+                      'warning'
+                    );
+                  }}
+                  style={[
+                    styles.deleteBillBtn,
+                    isWideWeb && {
+                      marginHorizontal: 0,
+                      alignSelf: 'flex-start',
+                      paddingHorizontal: SPACING.xl,
+                    },
+                    { backgroundColor: colors.crimsonLight, borderColor: colors.crimson },
+                  ]}
+                >
+                  <Trash2 size={16} color={colors.crimson} />
+                  <Text numberOfLines={1} style={[styles.deleteBillText, { color: colors.crimson }]}>
+                    {t('deleteReceipt')}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </View>
       </ScrollView>
 
       {/* Social Nudge Drawer (WhatsApp / Telegram / SMS) */}
@@ -678,6 +760,19 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.md,
     paddingBottom: SPACING.xxxl,
     ...(Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as any) : {}),
+  },
+  desktopSummaryGrid: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.xl,
+  },
+  desktopSummaryLeftCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  desktopSummaryRightCol: {
+    flex: 1,
+    minWidth: 0,
   },
   heroCard: {
     marginHorizontal: SPACING.lg,
@@ -765,6 +860,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: SPACING.sm,
   },
+  actionRowDesktop: {
+    flexWrap: 'wrap',
+  },
   smallActionBtn: {
     flex: 1,
     minHeight: 42,
@@ -776,6 +874,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 8,
     gap: 4,
+  },
+  smallActionBtnDesktop: {
+    flex: 0,
+    paddingHorizontal: SPACING.md + 2,
+    gap: 6,
   },
   smallActionText: {
     fontSize: 11,

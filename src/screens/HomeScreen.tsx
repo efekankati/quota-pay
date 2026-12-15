@@ -19,6 +19,8 @@ import {
   ChevronDown,
   Check,
   Crown,
+  Upload,
+  PenLine,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
@@ -41,6 +43,7 @@ import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
 import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
 import { SPACING, TYPOGRAPHY, RADIUS, SHADOWS } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { BillSession } from '../types/bill';
 
 const CURRENCIES = [
@@ -81,6 +84,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const { user } = useAuthStore();
   const { t } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
+  const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
   const [refreshing, setRefreshing] = useState(false);
   const [isManualModalVisible, setIsManualModalVisible] = useState(false);
@@ -323,7 +327,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       />
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWideWeb && {
+            paddingHorizontal: workspaceGutter,
+            paddingTop: SPACING.xl,
+          },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -332,89 +342,169 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
         }
       >
-        {/* Balance Overview Card ("Da incassare" vs "Saldato") */}
-        <BalanceCard />
+        <View
+          style={[
+            isWideWeb && {
+              maxWidth: workspaceMaxWidth,
+              width: '100%',
+              alignSelf: 'center',
+            },
+          ]}
+        >
+          <View style={[isDesktopWeb && styles.desktopDashboardGrid]}>
+            {/* LEFT COLUMN: Balance Overview + Desktop Quick Actions */}
+            <View style={[isDesktopWeb && styles.desktopLeftCol]}>
+              <BalanceCard noHorizontalMargin={isWideWeb} />
 
-        {/* Most Recent Receipt Card Section */}
-        <View style={styles.deckHeader}>
-          <Text numberOfLines={1} style={[styles.deckTitle, { color: colors.textSecondary }]}>
-            {t('latestReceiptHeader')}
-          </Text>
-          {validBills.length > 0 && onOpenQuotas && (
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={onOpenQuotas}
-              style={[
-                styles.viewAllBtn,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.borderSubtle,
-                },
-              ]}
-            >
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                style={[styles.viewAllText, { color: colors.accent }]}
-              >
-                {t('viewAllBtn')} ({validBills.length})
-              </Text>
-              <ChevronRight size={13} color={colors.accent} strokeWidth={2.5} />
-            </TouchableOpacity>
-          )}
-        </View>
+              {isWideWeb && (
+                <View
+                  style={[
+                    styles.desktopQuickActionsCard,
+                    SHADOWS.card,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[styles.desktopQuickTitle, { color: colors.textPrimary }]}>
+                    {t('startNewSplitTitle', 'Start a New Split')}
+                  </Text>
+                  <Text style={[styles.desktopQuickSubtitle, { color: colors.textSecondary }]}>
+                    {t(
+                      'startNewSplitDesc',
+                      'Upload a receipt photo for instant AI extraction or build an itemized split manually.'
+                    )}
+                  </Text>
+                  <View style={styles.desktopQuickBtnsRow}>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={handlePickFromGallery}
+                      accessibilityRole="button"
+                      style={[
+                        styles.desktopQuickPrimaryBtn,
+                        { backgroundColor: colors.accent },
+                      ]}
+                    >
+                      <Upload size={15} color="#FFFFFF" strokeWidth={2.4} />
+                      <Text numberOfLines={1} style={styles.desktopQuickPrimaryText}>
+                        {t('uploadReceiptAction', 'Upload Receipt')}
+                      </Text>
+                    </TouchableOpacity>
 
-        <View style={styles.deckList}>
-          {validBills.length === 0 ? (
-            <View
-              style={[
-                styles.emptyStateCard,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.borderSubtle,
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.emptyIconBox,
-                  { backgroundColor: colors.accentLight },
-                ]}
-              >
-                <Receipt size={32} color={colors.accent} />
-              </View>
-              <Text
-                style={[styles.emptyStateTitle, { color: colors.textPrimary }]}
-              >
-                {t('noActiveBillsTitle')}
-              </Text>
-              <Text
-                style={[
-                  styles.emptyStateDesc,
-                  { color: colors.textSecondary },
-                ]}
-              >
-                {t('noActiveBillsDesc') ||
-                  'Inquadra uno scontrino con la fotocamera o crea un conto per iniziare a dividere con i tuoi amici.'}
-              </Text>
+                    <TouchableOpacity
+                      activeOpacity={0.82}
+                      onPress={() => {
+                        lightImpact();
+                        setIsManualModalVisible(true);
+                      }}
+                      accessibilityRole="button"
+                      style={[
+                        styles.desktopQuickSecondaryBtn,
+                        {
+                          backgroundColor: colors.surfaceElevated,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <PenLine size={15} color={colors.accent} strokeWidth={2.3} />
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.desktopQuickSecondaryText, { color: colors.textPrimary }]}
+                      >
+                        {t('manualModalTitle', 'Manual Split')}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
             </View>
-          ) : (
-            <TableCard
-              bill={validBills[0]}
-              onPress={() => {
-                setActiveBill(validBills[0].id);
-                onOpenBillDetails(validBills[0].id);
-              }}
-              onLongPress={() => {
-                setSelectedBillForMenu(validBills[0]);
-                setIsMenuOpen(true);
-              }}
-            />
-          )}
-        </View>
 
-        {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
+            {/* RIGHT COLUMN: Recent & Active Splits */}
+            <View style={[isDesktopWeb && styles.desktopRightCol]}>
+              <View style={[styles.deckHeader, isWideWeb && { marginHorizontal: 0 }]}>
+                <Text numberOfLines={1} style={[styles.deckTitle, { color: colors.textSecondary }]}>
+                  {t('latestReceiptHeader')}
+                </Text>
+                {validBills.length > 0 && onOpenQuotas && (
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={onOpenQuotas}
+                    style={[
+                      styles.viewAllBtn,
+                      {
+                        backgroundColor: colors.surfaceElevated,
+                        borderColor: colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      style={[styles.viewAllText, { color: colors.accent }]}
+                    >
+                      {t('viewAllBtn')} ({validBills.length})
+                    </Text>
+                    <ChevronRight size={13} color={colors.accent} strokeWidth={2.5} />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <View style={[styles.deckList, isWideWeb && { marginHorizontal: 0 }]}>
+                {validBills.length === 0 ? (
+                  <View
+                    style={[
+                      styles.emptyStateCard,
+                      SHADOWS.card,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.emptyIconBox,
+                        { backgroundColor: colors.accentLight },
+                      ]}
+                    >
+                      <Receipt size={32} color={colors.accent} />
+                    </View>
+                    <Text
+                      style={[styles.emptyStateTitle, { color: colors.textPrimary }]}
+                    >
+                      {t('noActiveBillsTitle')}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.emptyStateDesc,
+                        { color: colors.textSecondary },
+                      ]}
+                    >
+                      {t('noActiveBillsDesc') ||
+                        'Inquadra uno scontrino con la fotocamera o crea un conto per iniziare a dividere con i tuoi amici.'}
+                    </Text>
+                  </View>
+                ) : (
+                  validBills.slice(0, isWideWeb ? 4 : 1).map((billItem) => (
+                    <TableCard
+                      key={billItem.id}
+                      bill={billItem}
+                      onPress={() => {
+                        setActiveBill(billItem.id);
+                        onOpenBillDetails(billItem.id);
+                      }}
+                      onLongPress={() => {
+                        setSelectedBillForMenu(billItem);
+                        setIsMenuOpen(true);
+                      }}
+                    />
+                  ))
+                )}
+              </View>
+            </View>
+          </View>
+
+          {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
+        </View>
       </ScrollView>
 
       {/* Floating Context Window for Scanned Receipts */}
@@ -451,12 +541,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         }}
       />
 
-      {/* Floating Action Button & Menu (Bottom Right corner, above profile button) */}
-      <FloatingActionMenu
-        onCameraPress={onOpenScanner}
-        onGalleryPress={handlePickFromGallery}
-        onManualPress={() => setIsManualModalVisible(true)}
-      />
+      {/* Floating Action Button & Menu (Mobile / Narrow viewports only; desktop uses sidebar + quick actions card) */}
+      {!isWideWeb && (
+        <FloatingActionMenu
+          onCameraPress={onOpenScanner}
+          onGalleryPress={handlePickFromGallery}
+          onManualPress={() => setIsManualModalVisible(true)}
+        />
+      )}
 
       {/* Neo-Fintech Receipt Processing Progress Steps & Bars HUD */}
       <ScanningOverlayHUD
@@ -801,7 +893,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             title={t('createQuota')}
             onPress={handleCreateManualBill}
             disabled={!quotaTitle.trim()}
-            style={{ marginTop: SPACING.sm, marginBottom: SPACING.xs }}
+            style={{
+              marginTop: SPACING.sm,
+              marginBottom: SPACING.xs,
+              ...(isWideWeb ? { alignSelf: 'flex-end', paddingHorizontal: SPACING.xxl } : {}),
+            }}
           />
         </ScrollView>
       </FloatingBottomModal>
@@ -816,6 +912,70 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingTop: SPACING.md,
     paddingBottom: SPACING.xxxl + 40,
+  },
+  desktopDashboardGrid: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.xl,
+  },
+  desktopLeftCol: {
+    flex: 0.95,
+    minWidth: 0,
+  },
+  desktopRightCol: {
+    flex: 1.05,
+    minWidth: 0,
+  },
+  desktopQuickActionsCard: {
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    padding: SPACING.xl,
+    marginBottom: SPACING.xl,
+  },
+  desktopQuickTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+    marginBottom: 4,
+  },
+  desktopQuickSubtitle: {
+    fontSize: 13,
+    lineHeight: 19,
+    marginBottom: SPACING.lg,
+  },
+  desktopQuickBtnsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: SPACING.sm + 2,
+  },
+  desktopQuickPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 42,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.md,
+  },
+  desktopQuickPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  desktopQuickSecondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 42,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  desktopQuickSecondaryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   deckHeader: {
     marginHorizontal: SPACING.lg,
