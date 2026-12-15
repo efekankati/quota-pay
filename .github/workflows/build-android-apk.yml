@@ -1,0 +1,70 @@
+name: Build Android APK (EAS)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "EAS build profile to use"
+        required: true
+        default: "preview-cloud"
+        type: choice
+        options:
+          - preview-cloud
+          - preview-proxmox
+          - production
+          - development
+
+concurrency:
+  group: eas-android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android-apk:
+    name: Build Android APK via EAS
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Dependencies & Validate TypeScript
+        run: |
+          npm install --legacy-peer-deps
+          npx tsc --noEmit
+
+      - name: Verify EXPO_TOKEN Secret
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN secret is not configured. Add EXPO_TOKEN in GitHub repository secrets before triggering EAS Android builds."
+            exit 1
+          fi
+
+      - name: Setup Expo & EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build Android APK
+        run: |
+          PROFILE="${{ github.event.inputs.profile || 'preview-cloud' }}"
+          eas build --platform android --profile "$PROFILE" --non-interactive

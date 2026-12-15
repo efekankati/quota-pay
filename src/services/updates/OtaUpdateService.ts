@@ -222,4 +222,38 @@ export class OtaUpdateService {
       return null;
     }
   }
+
+  public static getDebugDiagnostics(): {
+    isEnabled: boolean;
+    channel: string;
+    runtimeVersion: string;
+    updateId: string;
+    isEmbeddedLaunch: boolean;
+    appVersion: string;
+    nativeBuildVersion: string;
+  } {
+    const updates = getSafeExpoUpdatesModule();
+    let appVersion = ENV.APP_VERSION || '1.1.0';
+    let nativeBuildVersion = '3';
+    if (Platform.OS !== 'web') {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const appMod = require('expo-application') as {
+          nativeApplicationVersion?: string | null;
+          nativeBuildVersion?: string | null;
+        };
+        if (appMod?.nativeApplicationVersion) appVersion = appMod.nativeApplicationVersion;
+        if (appMod?.nativeBuildVersion) nativeBuildVersion = appMod.nativeBuildVersion;
+      } catch {}
+    }
+    return {
+      isEnabled: Boolean(updates?.isEnabled),
+      channel: updates?.channel || (Platform.OS === 'web' ? 'web' : 'embedded'),
+      runtimeVersion: updates?.runtimeVersion || ENV.APP_VERSION || '1.1.0',
+      updateId: updates?.updateId || 'embedded',
+      isEmbeddedLaunch: updates?.isEmbeddedLaunch ?? true,
+      appVersion,
+      nativeBuildVersion,
+    };
+  }
 }
