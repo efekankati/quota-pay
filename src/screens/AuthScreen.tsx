@@ -473,13 +473,40 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         ) : null}
 
         {/* Single-Tap Social Auth */}
-        <View style={[styles.socialContainer, isWideWeb && styles.socialContainerDesktop]}>
+        <View style={styles.socialContainer}>
+          <TouchableOpacity
+            testID="auth-apple-btn"
+            activeOpacity={0.85}
+            disabled={isBusy}
+            onPress={handleAppleLogin}
+            accessibilityRole="button"
+            accessibilityLabel={t('continueApple', 'Apple')}
+            style={[
+              styles.socialBtn,
+              {
+                backgroundColor: themeMode === 'dark' ? '#140D0A' : colors.surfaceElevated,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <AppleBrandIcon size={19} color={themeMode === 'dark' ? '#FFFFFF' : '#1C1917'} />
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.socialPillText,
+                { color: themeMode === 'dark' ? '#FFFFFF' : '#1C1917' },
+              ]}
+            >
+              Apple
+            </Text>
+          </TouchableOpacity>
+
           <TouchableOpacity
             testID="auth-google-btn"
             accessible={true}
             focusable={true}
             accessibilityRole="button"
-            accessibilityLabel={t('continueGoogle')}
+            accessibilityLabel={t('continueGoogle', 'Google')}
             accessibilityState={{
               disabled: isBusy || isGoogleSubmitting,
               busy: isGoogleSubmitting,
@@ -489,7 +516,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             onPress={handleGoogleLogin}
             style={[
               styles.socialBtn,
-              isWideWeb && styles.socialBtnDesktop,
               {
                 backgroundColor: colors.surfaceElevated,
                 borderColor: colors.border,
@@ -500,37 +526,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             {isGoogleSubmitting ? (
               <ActivityIndicator size="small" color={colors.textPrimary} />
             ) : (
-              <GoogleBrandIcon size={20} />
+              <GoogleBrandIcon size={19} />
             )}
             <Text
               numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              style={[styles.socialGoogleText, { color: colors.textPrimary }]}
+              style={[styles.socialPillText, { color: colors.textPrimary }]}
             >
-              {t('continueGoogle')}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            testID="auth-apple-btn"
-            activeOpacity={0.85}
-            disabled={isBusy}
-            onPress={handleAppleLogin}
-            style={[
-              styles.socialBtn,
-              isWideWeb && styles.socialBtnDesktop,
-              { backgroundColor: '#FFFFFF', borderColor: '#1C1917' },
-            ]}
-          >
-            <AppleBrandIcon size={20} color="#1C1917" />
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              style={[styles.socialAppleText, { color: '#1C1917' }]}
-            >
-              {t('continueApple')}
+              Google
             </Text>
           </TouchableOpacity>
         </View>
@@ -1094,47 +1096,25 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   socialContainer: {
-    gap: 10,
-    marginBottom: SPACING.lg,
-  },
-  socialContainerDesktop: {
     flexDirection: 'row',
     gap: 12,
+    marginBottom: SPACING.lg,
   },
   socialBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 48,
-    paddingVertical: 10,
+    height: 48,
     paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.full,
+    borderRadius: 999,
     borderWidth: 1,
-    gap: 10,
+    gap: 8,
   },
-  socialBtnDesktop: {
-    flex: 1,
-    minHeight: 44,
-  },
-  socialAppleIcon: {
-    color: '#FFFFFF',
-    fontSize: 20,
-    fontWeight: 'bold',
-  },
-  socialAppleText: {
-    color: '#FFFFFF',
+  socialPillText: {
     fontSize: 14,
     fontWeight: '700',
-    flexShrink: 1,
-  },
-  socialGoogleIcon: {
-    fontSize: 18,
-    fontWeight: '900',
-  },
-  socialGoogleText: {
-    fontSize: 14,
-    fontWeight: '700',
-    flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   bottomSwitchBtn: {
     alignItems: 'center',
