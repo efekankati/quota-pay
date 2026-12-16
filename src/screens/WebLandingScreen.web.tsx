@@ -290,6 +290,22 @@ const LANDING_CSS = `
   --hot-ink: #FFB088;
   --shadow-rgb: 14, 7, 3;
 }
+.qp-root.qp-christmas {
+  --bg: #0B1410;
+  --surface: #111E18;
+  --surface-elevated: #172920;
+  --border: #243D31;
+  --border-subtle: rgba(232, 197, 116, 0.14);
+  --ink: #F8FAF9;
+  --body: #A8BEB4;
+  --muted: #6F897D;
+  --code: #A8BEB4;
+  --comment: #6F897D;
+  --hot: #D93848;
+  --hot-soft: #2B1418;
+  --hot-ink: #E8C574;
+  --shadow-rgb: 7, 14, 11;
+}
 .qp-root :focus-visible {
   outline: 2px solid var(--hot);
   outline-offset: 2px;
@@ -1151,7 +1167,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
   onSignIn,
   onOpenLegal,
 }) => {
-  const { mode } = useThemeStore();
+  const { mode, isChristmasActive } = useThemeStore();
   const beltRef = useRef<HTMLDivElement>(null);
   const codesRef = useRef<HTMLDivElement>(null);
   const cardsRef = useRef<HTMLDivElement>(null);
@@ -1196,8 +1212,10 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
       document.head.appendChild(style);
     }
 
-    const bg = getThemeColors(mode, 'amber').background;
-    const amberAccent = getThemeColors(mode, 'amber').accent;
+    const activePalette = isChristmasActive ? 'christmas' : 'amber';
+    const activeMode = isChristmasActive ? 'dark' : mode;
+    const bg = getThemeColors(activeMode, activePalette).background;
+    const activeAccent = getThemeColors(activeMode, activePalette).accent;
     document.documentElement.style.backgroundColor = bg;
     document.documentElement.style.height = 'auto';
     document.documentElement.style.overflowX = 'clip';
@@ -1206,11 +1224,11 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
     document.body.style.height = 'auto';
     document.body.style.overflowX = 'clip';
     document.body.style.overflowY = 'auto';
-    syncWebScrollbarVars(amberAccent);
+    syncWebScrollbarVars(activeAccent);
     return () => {
       syncWebScrollbarVars(useThemeStore.getState().colors.accent);
     };
-  }, [mode]);
+  }, [mode, isChristmasActive]);
 
   const resolveLatestApkUrl = async (): Promise<{ downloadUrl: string; version?: string } | null> => {
     // 1. Try backend resolver endpoint (supports GitHub Releases + server-side EAS fallback)
@@ -1577,18 +1595,18 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
   };
 
   return (
-    <div className={`qp-root${mode === 'dark' ? ' qp-dark' : ''}`}>
+    <div className={`qp-root${isChristmasActive ? ' qp-dark qp-christmas' : mode === 'dark' ? ' qp-dark' : ''}`}>
       <main className="qp-stage">
         <nav className="qp-nav" aria-label="Primary">
           <a className="qp-logo" href="#top" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
             <img
-              src="/quota-mark-amber.png"
+              src={isChristmasActive ? '/quota-mark-christmas.png' : '/quota-mark-amber.png'}
               alt="Quota Pay logo"
               width={28}
               height={28}
               className="qp-logo-img"
             />
-            <span>Quota<span style={{ color: 'var(--hot)' }}>Pay</span></span>
+            <span>Quota<span style={{ color: isChristmasActive ? '#E8C574' : 'var(--hot)' }}>Pay</span></span>
           </a>
 
           <div className="qp-nav-links">
@@ -1795,13 +1813,13 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
       <footer className="qp-footer">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 15 }}>
           <img
-            src="/quota-mark-amber.png"
+            src={isChristmasActive ? '/quota-mark-christmas.png' : '/quota-mark-amber.png'}
             alt="Quota Pay logo"
             width={20}
             height={20}
             className="qp-logo-img-sm"
           />
-          <span>Quota<span style={{ color: 'var(--hot)' }}>Pay</span></span>
+          <span>Quota<span style={{ color: isChristmasActive ? '#E8C574' : 'var(--hot)' }}>Pay</span></span>
         </span>
         <div className="qp-footer-links">
           <button type="button" onClick={() => onOpenLegal('privacy')}>Privacy</button>

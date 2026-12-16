@@ -50,7 +50,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
   onFinish,
   onRevealStart,
 }) => {
-  const { mode, colors } = useThemeStore();
+  const { mode, colors, effectivePalette, isChristmasActive } = useThemeStore();
   const { lightImpact } = useHaptics();
 
   // Root splash overlay opacity (100% opaque until Phase 3 dissolve)
@@ -341,7 +341,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
             ]}
           >
             <Image
-              source={QUOTA_MARK_ASSETS.amber}
+              source={QUOTA_MARK_ASSETS[effectivePalette] || QUOTA_MARK_ASSETS.amber}
               style={{
                 width: emblemWidth,
                 height: emblemHeight,
@@ -364,8 +364,8 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
             ]}
           >
             <View style={styles.wordmarkRow}>
-              <Text style={[styles.wordmarkQuota, { color: getThemeColors(useThemeStore.getState().mode, 'amber').textPrimary }]}>Quota</Text>
-              <Text style={[styles.wordmarkPay, { color: getThemeColors(useThemeStore.getState().mode, 'amber').accent }]}>Pay</Text>
+              <Text style={[styles.wordmarkQuota, { color: colors.textPrimary }]}>Quota</Text>
+              <Text style={[styles.wordmarkPay, { color: isChristmasActive ? '#E8C574' : colors.accent }]}>Pay</Text>
             </View>
           </Animated.View>
         </View>

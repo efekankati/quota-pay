@@ -70,7 +70,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenBillDetails,
   openIbanTrigger,
 }) => {
-  const { colors, mode, preference, themePalette, setPreference, setThemePalette } = useThemeStore();
+  const { colors, mode, preference, themePalette, isChristmasActive, setChristmasTheme, setPreference, setThemePalette } = useThemeStore();
   const { paymentRemindersEnabled, setPaymentRemindersEnabled } = useSettingsStore();
   const { user, linkOrganizerIban, updateProfile, logout } = useAuthStore();
   const { getTotalBalances } = useBillStore();
@@ -576,7 +576,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                         {t('appearance')}
                       </Text>
                       <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
-                        {preference === 'system'
+                        {isChristmasActive
+                          ? t('standaloneHolidayTheme', 'Standalone holiday theme')
+                          : preference === 'system'
                           ? `${t('systemMode', 'System')} (${mode === 'dark' ? t('darkMode') : t('lightMode')})`
                           : mode === 'dark'
                           ? t('darkMode')
@@ -591,11 +593,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     style={[
                       styles.themeSegmentedRow,
                       isWideWeb && { flex: 1.35, minWidth: 210, marginBottom: 0 },
+                      isChristmasActive && { opacity: 0.45 },
                       { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                     ]}
                   >
                     {(['system', 'light', 'dark'] as const).map((option) => {
-                      const isSelected = preference === option;
+                      const isSelected = !isChristmasActive && preference === option;
                       const label =
                         option === 'system'
                           ? t('systemMode', 'System')
@@ -641,10 +644,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       {t('themePaletteLabel', 'COLOR PALETTE')}
                     </Text>
                     {(() => {
-                      const activeOpt =
-                        THEME_PALETTE_OPTIONS.find((o) => o.id === themePalette) ||
-                        THEME_PALETTE_OPTIONS[0];
-                      const activeLabel = t(activeOpt.labelKey as any, activeOpt.defaultLabel);
+                      const activeOpt = isChristmasActive
+                        ? { id: 'christmas' as const, label: t('themeChristmas', 'Christmas Edition') }
+                        : (() => {
+                            const found =
+                              THEME_PALETTE_OPTIONS.find((o) => o.id === themePalette) ||
+                              THEME_PALETTE_OPTIONS[0];
+                            return {
+                              id: found.id,
+                              label: t(found.labelKey as any, found.defaultLabel),
+                            };
+                          })();
                       return (
                         <TouchableOpacity
                           ref={paletteTriggerRef}
@@ -652,7 +662,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                           activeOpacity={0.82}
                           accessibilityRole="button"
                           accessibilityState={{ expanded: isPaletteDropdownOpen }}
-                          accessibilityLabel={`${t('themePaletteLabel', 'Color Palette')}: ${activeLabel}`}
+                          accessibilityLabel={`${t('themePaletteLabel', 'Color Palette')}: ${activeOpt.label}`}
                           onPress={openPaletteDropdown}
                           style={[
                             styles.paletteDropdownTrigger,
@@ -668,7 +678,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                               numberOfLines={1}
                               style={[styles.paletteSwatchText, { color: colors.textPrimary }]}
                             >
-                              {activeLabel}
+                              {activeOpt.label}
                             </Text>
                           </View>
                           <ChevronDown
@@ -705,8 +715,44 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                         },
                       ]}
                     >
+                      <TouchableOpacity
+                        key="christmas"
+                        testID="profile-palette-christmas"
+                        activeOpacity={0.82}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isChristmasActive }}
+                        accessibilityLabel={t('themeChristmas', 'Christmas Edition')}
+                        onPress={() => {
+                          lightImpact();
+                          setChristmasTheme(true);
+                          setIsPaletteDropdownOpen(false);
+                        }}
+                        style={[
+                          styles.paletteDropdownItem,
+                          {
+                            backgroundColor: isChristmasActive ? colors.accentLight : 'transparent',
+                          },
+                        ]}
+                      >
+                        <View style={styles.paletteTriggerLeft}>
+                          <QuotaBrandIcon palette="christmas" size={18} />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.paletteSwatchText,
+                              { color: isChristmasActive ? colors.textPrimary : colors.textSecondary },
+                            ]}
+                          >
+                            {t('themeChristmas', 'Christmas Edition')}
+                          </Text>
+                        </View>
+                        {isChristmasActive ? (
+                          <Check size={15} color={colors.accent} strokeWidth={2.8} />
+                        ) : null}
+                      </TouchableOpacity>
+
                       {THEME_PALETTE_OPTIONS.map((opt) => {
-                        const isActive = themePalette === opt.id;
+                        const isActive = !isChristmasActive && themePalette === opt.id;
                         const paletteTitle = t(opt.labelKey as any, opt.defaultLabel);
                         return (
                           <TouchableOpacity

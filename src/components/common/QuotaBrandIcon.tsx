@@ -1,10 +1,10 @@
 import React from 'react';
-import { ThemePalette } from '../../config/theme';
+import { EffectiveThemePalette } from '../../config/theme';
 import { QuotaLogo } from './QuotaLogo';
 
 interface QuotaBrandIconProps {
   size?: number;
-  palette?: ThemePalette;
+  palette?: EffectiveThemePalette;
   color?: string;
   strokeWidth?: number;
 }
