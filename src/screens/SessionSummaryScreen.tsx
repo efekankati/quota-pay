@@ -876,7 +876,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   smallActionBtnDesktop: {
-    flex: 0,
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
     paddingHorizontal: SPACING.md + 2,
     gap: 6,
   },

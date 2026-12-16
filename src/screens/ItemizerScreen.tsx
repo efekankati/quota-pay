@@ -789,7 +789,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xl,
   },
   proceedBtnDesktop: {
-    flex: 0,
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
     paddingHorizontal: SPACING.xxl,
   },
   bottomInfo: {

@@ -206,7 +206,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
           onPress={handleShareLink}
           style={[
             styles.shareLinkBtn,
-            isWideWeb && { flex: 0, paddingHorizontal: SPACING.lg },
+            isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.lg },
             {
               backgroundColor: colors.surfaceElevated,
               borderColor: colors.borderSubtle,
