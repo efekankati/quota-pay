@@ -406,13 +406,14 @@ const LANDING_CSS = `
 .qp-nav-links {
   display: flex;
   align-items: center;
-  gap: 32px;
+  gap: 16px;
   min-width: 0;
 }
 .qp-nav-links button, .qp-nav-links a {
-  background: none;
+  background: transparent;
   border: 0;
-  padding: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
   font-family: var(--sans);
   font-weight: 500;
   font-size: 13px;
@@ -421,16 +422,18 @@ const LANDING_CSS = `
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
-.qp-nav-links button:hover, .qp-nav-links a:hover {
-  opacity: 0.72;
+.qp-nav-links button:hover, .qp-nav-links a:hover,
+.qp-nav-links button:focus-visible, .qp-nav-links a:focus-visible {
+  background: var(--hot-soft);
+  color: var(--hot-ink);
 }
 .qp-nav-right {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   font-family: var(--sans);
   font-weight: 500;
   font-size: 12.5px;
@@ -438,19 +441,27 @@ const LANDING_CSS = `
   flex-shrink: 0;
 }
 .qp-nav-signin {
-  background: none;
-  border: 0;
-  padding: 0 4px;
+  height: 32px;
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 0 14px;
   font-family: inherit;
-  font-weight: 500;
+  font-weight: 600;
   font-size: 12.5px;
-  color: var(--body);
+  color: var(--ink);
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: opacity 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
-.qp-nav-signin:hover { opacity: 0.72; }
+.qp-nav-signin:hover {
+  background: var(--surface);
+  border-color: var(--border);
+}
 .qp-pill-web {
   height: 32px;
   padding: 0 16px;
@@ -459,23 +470,30 @@ const LANDING_CSS = `
   background: var(--surface);
   color: var(--ink);
   font-family: inherit;
-  font-weight: 500;
+  font-weight: 600;
   font-size: 12.5px;
+  text-decoration: none;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease;
+  transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.2s ease, color 0.2s ease;
 }
-.qp-pill-web:hover { transform: translateY(-1px); opacity: 0.9; }
+.qp-pill-web:hover {
+  transform: translateY(-1px);
+  border-color: var(--hot);
+  color: var(--hot-ink);
+}
 .qp-pill-apk {
   height: 32px;
   padding: 0 16px;
   border-radius: 999px;
+  border: 1px solid var(--hot);
   background: var(--hot);
   color: #FFFFFF;
+  font-weight: 600;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
@@ -511,14 +529,14 @@ const LANDING_CSS = `
 }
 .qp-headline {
   margin: 14px 0 0;
-  font-family: var(--serif);
-  font-weight: 400;
-  font-size: clamp(30px, 3vw, 56px);
-  line-height: 1.05;
-  letter-spacing: -0.025em;
+  font-family: var(--sans);
+  font-weight: 700;
+  font-size: clamp(30px, 3vw, 54px);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
   color: var(--ink);
 }
-.qp-headline em { font-style: italic; }
+.qp-headline em { font-style: normal; color: var(--hot); }
 .qp-hero-right { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .qp-hero-copy {
   margin: 0;
@@ -550,6 +568,7 @@ const LANDING_CSS = `
   position: relative;
   height: 40px;
   padding: 0 22px;
+  border: 0;
   border-radius: 999px;
   background: var(--hot);
   color: #FFFFFF;
@@ -557,6 +576,7 @@ const LANDING_CSS = `
   font-weight: 600;
   font-size: 13px;
   text-decoration: none;
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -664,12 +684,12 @@ canvas.qp-fx {
   top: 0;
   margin: 0;
   font-family: var(--mono);
-  font-weight: 400;
-  font-size: 1.56cqw;
-  line-height: 1.39;
+  font-weight: 500;
+  font-size: 1.52cqw;
+  line-height: 1.52;
 }
-.qp-belt .code-left { left: 0; color: var(--code); }
-.qp-belt .code-meta { left: 53%; color: var(--comment); }
+.qp-belt .code-left { left: 0; color: var(--ink); }
+.qp-belt .code-meta { left: 53%; color: var(--hot-ink); }
 
 .qp-scan {
   position: absolute;
@@ -788,9 +808,9 @@ canvas.qp-fx {
 .vf-tr { top: 0; right: 0; border-width: 0.28cqw 0.28cqw 0 0; }
 .vf-bl { bottom: 0; left: 0; border-width: 0 0 0.28cqw 0.28cqw; }
 .vf-br { bottom: 0; right: 0; border-width: 0 0.28cqw 0.28cqw 0; }
-.mini-slip { position: absolute; inset: 2cqw 2.4cqw; background: rgba(255, 250, 244, 0.96); color: #1A110C; border-radius: 0.8cqw; padding: 2cqw 2.2cqw; font-family: var(--mono); font-size: 1.35cqw; line-height: 1.55; box-shadow: 0 1.4cqw 3.2cqw rgba(20, 12, 8, 0.45); }
-.mini-slip-title { font-weight: 500; letter-spacing: 0.04em; border-bottom: 1px dashed rgba(26, 17, 12, 0.25); padding-bottom: 0.8cqw; margin-bottom: 0.9cqw; }
-.mini-slip-line { display: flex; justify-content: space-between; opacity: 0.78; }
+.mini-slip { position: absolute; inset: 1.6cqw 2cqw; background: rgba(255, 252, 248, 0.98); color: #140C08; border-radius: 0.9cqw; padding: 2.3cqw 2.5cqw; font-family: var(--mono); font-size: 1.35cqw; line-height: 1.7; box-shadow: 0 1.4cqw 3.2cqw rgba(20, 12, 8, 0.45); }
+.mini-slip-title { font-weight: 600; letter-spacing: 0.04em; border-bottom: 1px dashed rgba(20, 12, 8, 0.28); padding-bottom: 0.9cqw; margin-bottom: 1cqw; }
+.mini-slip-line { display: flex; justify-content: space-between; gap: 1cqw; opacity: 0.9; }
 .dinner-stats { position: absolute; left: 4.4cqw; bottom: 4.4cqw; display: flex; align-items: flex-end; gap: 4cqw; }
 .dinner-stat { display: flex; flex-direction: column; gap: 0.9cqw; }
 .dinner-stat + .dinner-stat { padding-left: 4cqw; border-left: 1px solid rgba(255, 245, 236, 0.35); }
@@ -814,7 +834,7 @@ canvas.qp-fx {
     linear-gradient(135deg, #271711 0%, #231510 22%, #1D120E 48%, #180F0C 75%, #140C08 100%);
 }
 .drinks-kicker { position: absolute; left: 4.4cqw; top: 17%; font-family: var(--mono); font-size: 1.4cqw; letter-spacing: 0.06em; opacity: 0.76; }
-.drinks-title { position: absolute; left: 4.4cqw; top: 24%; width: 58cqw; font-family: var(--serif); font-weight: 400; font-size: 4.4cqw; line-height: 1.12; letter-spacing: -0.02em; }
+.drinks-title { position: absolute; left: 4.4cqw; top: 24%; width: 58cqw; font-family: var(--sans); font-weight: 700; font-size: 4.2cqw; line-height: 1.12; letter-spacing: -0.025em; }
 .drinks-stats { position: absolute; left: 4.4cqw; right: 4.4cqw; bottom: 4.4cqw; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3cqw; }
 .drinks-col { border-top: 1px solid rgba(255, 245, 236, 0.3); padding-top: 1.6cqw; display: flex; flex-direction: column; gap: 0.5cqw; }
 .drinks-num { font-weight: 400; font-size: 6cqw; line-height: 1; letter-spacing: -0.03em; }
@@ -837,16 +857,16 @@ canvas.qp-fx {
     radial-gradient(80% 70% at 85% 30%, rgba(255, 107, 44, 0.28) 0%, rgba(255, 107, 44, 0.16) 24%, rgba(255, 107, 44, 0.05) 48%, rgba(255, 107, 44, 0) 68%),
     #140C08;
 }
-.brunch-title { position: absolute; left: 4.4cqw; bottom: 4.4cqw; font-family: var(--serif); font-weight: 400; font-size: 7.2cqw; line-height: 0.98; letter-spacing: -0.025em; }
-.brunch-title em { font-style: italic; }
+.brunch-title { position: absolute; left: 4.4cqw; bottom: 4.4cqw; font-family: var(--sans); font-weight: 700; font-size: 6.8cqw; line-height: 1; letter-spacing: -0.03em; }
+.brunch-title em { font-style: normal; color: #FF8A4D; }
 .brunch-specs { position: absolute; right: 4.4cqw; bottom: 4.4cqw; width: 32cqw; }
 .brunch-row { display: flex; justify-content: space-between; padding: 1.4cqw 0; border-top: 1px solid rgba(255, 245, 236, 0.28); font-size: 1.85cqw; }
 .brunch-row span:first-child { opacity: 0.72; }
 
 .card-shared { background: #F4ECE6; color: #1A110C; }
 .card-shared .q-stages .active { border-color: rgba(26, 17, 12, 0.35); }
-.shared-title { position: absolute; left: 4.4cqw; top: 22%; font-family: var(--serif); font-weight: 400; font-size: 5.4cqw; line-height: 1.02; letter-spacing: -0.02em; }
-.shared-title em { font-style: italic; color: #C43B0A; }
+.shared-title { position: absolute; left: 4.4cqw; top: 22%; font-family: var(--sans); font-weight: 700; font-size: 5.2cqw; line-height: 1.04; letter-spacing: -0.025em; }
+.shared-title em { font-style: normal; color: #C43B0A; }
 .shared-grid { position: absolute; left: 4.4cqw; right: 4.4cqw; bottom: 4.4cqw; display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 2cqw; }
 .shared-card { display: flex; flex-direction: column; gap: 1.1cqw; min-width: 0; }
 .shared-thumb { aspect-ratio: 4 / 3; border-radius: 1.2cqw; background: #FCF9F6; border: 1px solid #E5D9D0; padding: 1.8cqw; display: flex; flex-direction: column; justify-content: center; gap: 1.1cqw; }
@@ -875,11 +895,11 @@ canvas.qp-fx {
   margin: 0 0 12px;
 }
 .qp-section-title {
-  font-family: var(--serif);
-  font-weight: 400;
-  font-size: clamp(28px, 2.6vw, 44px);
-  line-height: 1.08;
-  letter-spacing: -0.02em;
+  font-family: var(--sans);
+  font-weight: 700;
+  font-size: clamp(28px, 2.6vw, 42px);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
   margin: 0 0 40px;
   color: var(--ink);
 }
@@ -927,9 +947,9 @@ canvas.qp-fx {
   display: block;
 }
 .qp-step-card h3 {
-  font-family: var(--serif);
-  font-weight: 400;
-  font-size: 26px;
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 22px;
   margin: 0 0 10px;
   color: var(--ink);
 }
@@ -974,10 +994,11 @@ canvas.qp-fx {
   align-items: center;
 }
 .qp-dark-band h2 {
-  font-family: var(--serif);
-  font-weight: 400;
-  font-size: clamp(26px, 2.4vw, 40px);
-  line-height: 1.1;
+  font-family: var(--sans);
+  font-weight: 700;
+  font-size: clamp(26px, 2.4vw, 38px);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
   margin: 0 0 16px;
 }
 .qp-dark-band p {
@@ -1399,52 +1420,19 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
       return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
     }
 
-    function drawFx(x: number, cut: number, cardIndex: number, t: number) {
+    function drawFx(x: number, _cut: number, _cardIndex: number, _t: number) {
       if (!ctx) return;
-      const hazeW = Math.min(150, x + cw - Lx);
+      const hazeW = Math.min(180, x + cw - Lx);
       if (hazeW > 0) {
-        const grad = ctx.createLinearGradient(Lx, 0, Lx + 150, 0);
-        grad.addColorStop(0, 'rgba(255, 96, 40, 0.42)');
-        grad.addColorStop(0.18, 'rgba(255, 96, 40, 0.3)');
-        grad.addColorStop(0.4, 'rgba(255, 96, 40, 0.16)');
-        grad.addColorStop(0.65, 'rgba(255, 96, 40, 0.06)');
-        grad.addColorStop(0.85, 'rgba(255, 96, 40, 0.015)');
+        const grad = ctx.createLinearGradient(Lx, 0, Lx + 180, 0);
+        grad.addColorStop(0, 'rgba(255, 96, 40, 0.24)');
+        grad.addColorStop(0.16, 'rgba(255, 96, 40, 0.17)');
+        grad.addColorStop(0.35, 'rgba(255, 96, 40, 0.1)');
+        grad.addColorStop(0.58, 'rgba(255, 96, 40, 0.045)');
+        grad.addColorStop(0.8, 'rgba(255, 96, 40, 0.014)');
         grad.addColorStop(1, 'rgba(255, 96, 40, 0)');
         ctx.fillStyle = grad;
         ctx.fillRect(Lx, 70, hazeW, ch);
-      }
-
-      const R = 0.3 * cw;
-      const gxStart = Math.floor(cut / 3);
-      const gxEnd = Math.min(Math.ceil(cw / 3), Math.ceil((cut + R) / 3));
-      const rows = Math.ceil(ch / 3);
-
-      for (let gx = gxStart; gx <= gxEnd; gx++) {
-        const sx = x + gx * 3;
-        const d = sx - Lx;
-        if (d < 0 || d > R) continue;
-        const p = Math.pow(1 - d / R, 1.7);
-
-        for (let row = -5; row <= rows + 5; row++) {
-          const inside = row >= 0 && row < rows;
-          if (inside) {
-            if (hash(gx, row, cardIndex) >= p * 0.92) continue;
-          } else {
-            const distOutside = row < 0 ? -row : row - rows;
-            if (hash(gx, row, cardIndex) >= p * 0.16 * (1 - distOutside / 5)) continue;
-          }
-
-          if (!reducedMotion && hash(gx, row, Math.floor(t * 9) + 97) < 0.22) continue;
-
-          const h2 = hash(row, gx, cardIndex + 31);
-          const colorIdx = d < 10 ? 4 + Math.floor(h2 * 3) : Math.floor(h2 * h2 * 7);
-          const size = 1.1 + h2 * 1.7;
-          const jx = reducedMotion ? 0 : (hash(gx, row, 11) - 0.5) * 1.6;
-          const jy = reducedMotion ? 0 : (hash(row, gx, 23) - 0.5) * 1.6;
-
-          ctx.fillStyle = PALETTE[colorIdx];
-          ctx.fillRect(sx + jx, 70 + row * 3 + jy, size, size);
-        }
       }
     }
 
@@ -1531,35 +1519,6 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
           badgeAmtRef.current.textContent = `€${displayedEuro.toFixed(2)}`;
         }
 
-        if (!reducedMotion) {
-          for (let s = 0; s < 3; s++) {
-            if (Math.random() < 0.7 && sparks.length < 180) {
-              sparks.push({
-                x: Lx + Math.random() * 30,
-                y: 60 + Math.random() * (ch + 20),
-                vx: -30 + Math.random() * 70 + vel * 0.6,
-                vy: -25 + Math.random() * 50,
-                size: 0.8 + Math.random() * 1.8,
-                color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
-                life: 0.3 + Math.random() * 0.8,
-              });
-            }
-          }
-        }
-
-        for (let k = sparks.length - 1; k >= 0; k--) {
-          const sp = sparks[k];
-          sp.x += sp.vx * dt;
-          sp.y += sp.vy * dt;
-          sp.life -= dt;
-          if (sp.life <= 0) {
-            sparks.splice(k, 1);
-            continue;
-          }
-          ctx.globalAlpha = Math.min(1, sp.life * 2.2);
-          ctx.fillStyle = sp.color;
-          ctx.fillRect(sp.x, sp.y, sp.size, sp.size);
-        }
         ctx.globalAlpha = 1;
       }
 
@@ -1642,11 +1601,15 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 
           <div className="qp-hero-right">
             <p className="qp-hero-copy">
-              QuotaPay parses any restaurant bill or grocery slip in under half a second, turns every line into <span className="qp-highlight">tap&#8209;to&#8209;claim shares</span>, and settles the table before anyone leaves.
+              Effortlessly split restaurant bills and grocery receipts with friends in seconds—snap, <span className="qp-highlight">assign items</span>, and settle up before anyone leaves.
             </p>
             <div className="qp-cta-row">
+              <button type="button" className="qp-cta-btn" onClick={onSignIn}>
+                Split Your Bill Instantly
+              </button>
               <a
-                className="qp-cta-btn"
+                className="qp-pill-web"
+                style={{ height: 40, padding: '0 20px' }}
                 href={apkUrl}
                 download="quota-pay.apk"
                 onClick={handleGetApkClick}
@@ -1658,12 +1621,9 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     <span>Resolving build...</span>
                   </>
                 ) : (
-                  'Download Android APK'
+                  'Get the Android App'
                 )}
               </a>
-              <button type="button" className="qp-pill-web" style={{ height: 40, padding: '0 20px' }} onClick={onSignIn}>
-                Split a Bill Now
-              </button>
               {versionCaption ? <span className="qp-version-caption">{versionCaption}</span> : null}
             </div>
             {apkError ? (
@@ -1744,8 +1704,12 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
         <p className="qp-section-kicker">ANDROID BETA &amp; WEB APP</p>
         <h2 className="qp-section-title">Use QuotaPay on Android or right in your browser.</h2>
         <div className="qp-cta-row">
+          <button type="button" className="qp-cta-btn" onClick={onSignIn}>
+            Split Your Bill Instantly
+          </button>
           <a
-            className="qp-cta-btn"
+            className="qp-pill-web"
+            style={{ height: 40, padding: '0 22px' }}
             href={apkUrl}
             download="quota-pay.apk"
             onClick={handleGetApkClick}
@@ -1757,12 +1721,9 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 <span>Resolving build...</span>
               </>
             ) : (
-              'Download Android APK'
+              'Get the Android App'
             )}
           </a>
-          <button type="button" className="qp-pill-web" style={{ height: 40, padding: '0 22px' }} onClick={onSignIn}>
-            Open Web App
-          </button>
           {versionCaption ? <span className="qp-version-caption">{versionCaption}</span> : null}
         </div>
         {apkError ? (
