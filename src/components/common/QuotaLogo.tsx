@@ -1,11 +1,21 @@
 import React from 'react';
-import { View, Image, StyleSheet, ViewStyle } from 'react-native';
+import { View, Image, StyleSheet, ViewStyle, ImageSourcePropType } from 'react-native';
+import { ThemePalette } from '../../config/theme';
+import { useThemeStore } from '../../store/useThemeStore';
 
 export type QuotaLogoVariant = 'auto' | 'dark' | 'light' | 'badge';
+
+export const QUOTA_MARK_ASSETS: Record<ThemePalette, ImageSourcePropType> = {
+  amber: require('../../../assets/quota-mark-amber.png'),
+  emerald: require('../../../assets/quota-mark-emerald.png'),
+  cobalt: require('../../../assets/quota-mark-cobalt.png'),
+  plum: require('../../../assets/quota-mark-plum.png'),
+};
 
 interface QuotaLogoProps {
   size?: number;
   variant?: QuotaLogoVariant;
+  palette?: ThemePalette;
   color?: string;
   strokeWidth?: number;
   style?: ViewStyle;
@@ -13,21 +23,24 @@ interface QuotaLogoProps {
 
 /**
  * Canonical QuotaPay Brand Logo
- * Uses the sculpted 3D swirl "Q" emblem (recolored to #FF5A1F burnt orange & #140C08 espresso).
- * - badge: rounded-square #140C08 tile containing the sculpted Q mark
+ * Uses the sculpted 3D swirl "Q" emblem in the active (or specified) palette hue.
+ * - badge: rounded-square hue-matched tile containing the sculpted Q mark
  * - auto / dark / light: transparent sculpted Q mark sized cleanly
  */
 export const QuotaLogo: React.FC<QuotaLogoProps> = ({
   size = 24,
   variant = 'auto',
+  palette,
   style,
 }) => {
+  const { themePalette, colors } = useThemeStore();
+  const activePalette = palette || themePalette;
   const isBadge = variant === 'badge';
   const markSize = isBadge ? Math.round(size * 0.72) : size;
 
   const imageMark = (
     <Image
-      source={require('../../../assets/quota-mark.png')}
+      source={QUOTA_MARK_ASSETS[activePalette] || QUOTA_MARK_ASSETS.amber}
       style={{ width: markSize, height: markSize }}
       resizeMode="contain"
       accessibilityLabel="QuotaPay"
@@ -44,6 +57,8 @@ export const QuotaLogo: React.FC<QuotaLogoProps> = ({
             width: size,
             height: size,
             borderRadius,
+            backgroundColor: colors.surfaceElevated,
+            borderColor: colors.border,
           },
           style,
         ]}

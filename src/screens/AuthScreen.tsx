@@ -250,7 +250,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 >
                   <QuotaLogo variant="badge" size={28} />
                   <Text numberOfLines={1} style={[styles.authBrandText, { color: colors.textPrimary }]}>
-                    QuotaPay
+                    Quota<Text style={{ color: colors.accent }}>Pay</Text>
                   </Text>
                 </TouchableOpacity>
 

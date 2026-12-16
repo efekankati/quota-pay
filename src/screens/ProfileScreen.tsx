@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
+  Modal,
   TextInput,
   Image,
   Platform,
@@ -80,6 +82,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   // IBAN editing state
   const [isEditingIban, setIsEditingIban] = useState(false);
   const [isPaletteDropdownOpen, setIsPaletteDropdownOpen] = useState(false);
+  const [dropdownRect, setDropdownRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  const paletteTriggerRef = useRef<any>(null);
+
+  const openPaletteDropdown = () => {
+    lightImpact();
+    if (isPaletteDropdownOpen) {
+      setIsPaletteDropdownOpen(false);
+      return;
+    }
+    if (paletteTriggerRef.current?.measureInWindow) {
+      paletteTriggerRef.current.measureInWindow((x: number, y: number, width: number, height: number) => {
+        setDropdownRect({ x, y, width, height });
+        setIsPaletteDropdownOpen(true);
+      });
+    } else {
+      setIsPaletteDropdownOpen(true);
+    }
+  };
   const [ibanInput, setIbanInput] = useState(
     user?.bankAccount?.iban || 'IT60X0542811101000000123456'
   );
@@ -434,8 +454,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         {/* Responsive 2x2 Desktop Grid (equal-height rows) / 1-Column Mobile Stack */}
         <View style={[isDesktopWeb && styles.desktopGridRowsContainer]}>
           {/* ROW 1: Bank Settlement + App Preferences */}
-          <View style={[isDesktopWeb && styles.desktopGridRow]}>
-            <View style={[isDesktopWeb && styles.desktopGridCell, isPaletteDropdownOpen && { zIndex: 60 }]}>
+          <View style={[isDesktopWeb && styles.desktopGridRow, isPaletteDropdownOpen && { zIndex: 1000 }]}>
+            <View style={[isDesktopWeb && styles.desktopGridCell]}>
               <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
                 <Building size={16} color={colors.textSecondary} />
                 <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
@@ -566,77 +586,74 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   </View>
                 </View>
 
-                <View
-                  style={[
-                    styles.themeSegmentedRow,
-                    isWideWeb && { maxWidth: 360 },
-                    { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                  ]}
-                >
-                  {(['system', 'light', 'dark'] as const).map((option) => {
-                    const isSelected = preference === option;
-                    const label =
-                      option === 'system'
-                        ? t('systemMode', 'System')
-                        : option === 'light'
-                        ? t('lightMode')
-                        : t('darkMode');
-                    return (
-                      <TouchableOpacity
-                        key={option}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: isSelected }}
-                        accessibilityLabel={label}
-                        onPress={() => {
-                          lightImpact();
-                          setPreference(option);
-                        }}
-                        style={[
-                          styles.themeSegmentBtn,
-                          isSelected && {
-                            backgroundColor: colors.accent,
-                            borderColor: colors.accent,
-                          },
-                        ]}
-                      >
-                        <Text
-                          numberOfLines={1}
-                          adjustsFontSizeToFit
-                          minimumFontScale={0.78}
+                <View style={[styles.appearanceControlsRow, isWideWeb && styles.appearanceControlsRowWide]}>
+                  <View
+                    style={[
+                      styles.themeSegmentedRow,
+                      isWideWeb && { flex: 1.35, minWidth: 210, marginBottom: 0 },
+                      { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                    ]}
+                  >
+                    {(['system', 'light', 'dark'] as const).map((option) => {
+                      const isSelected = preference === option;
+                      const label =
+                        option === 'system'
+                          ? t('systemMode', 'System')
+                          : option === 'light'
+                          ? t('lightMode')
+                          : t('darkMode');
+                      return (
+                        <TouchableOpacity
+                          key={option}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isSelected }}
+                          accessibilityLabel={label}
+                          onPress={() => {
+                            lightImpact();
+                            setPreference(option);
+                          }}
                           style={[
-                            styles.themeSegmentText,
-                            { color: isSelected ? '#FFFFFF' : colors.textSecondary },
+                            styles.themeSegmentBtn,
+                            isSelected && {
+                              backgroundColor: colors.accent,
+                              borderColor: colors.accent,
+                            },
                           ]}
                         >
-                          {label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
+                          <Text
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.78}
+                            style={[
+                              styles.themeSegmentText,
+                              { color: isSelected ? '#FFFFFF' : colors.textSecondary },
+                            ]}
+                          >
+                            {label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
 
-                <View style={[styles.paletteSection, isPaletteDropdownOpen && { zIndex: 60 }]}>
-                  <Text style={[styles.paletteLabel, { color: colors.textTertiary }]}>
-                    {t('themePaletteLabel', 'COLOR PALETTE')}
-                  </Text>
-                  {(() => {
-                    const activeOpt =
-                      THEME_PALETTE_OPTIONS.find((o) => o.id === themePalette) ||
-                      THEME_PALETTE_OPTIONS[0];
-                    const activeAccent = mode === 'dark' ? activeOpt.accentDark : activeOpt.accentLight;
-                    const activeLabel = t(activeOpt.labelKey as any, activeOpt.defaultLabel);
-                    return (
-                      <View style={styles.paletteDropdownWrap}>
+                  <View style={[styles.paletteSectionInline, isWideWeb && { flex: 1, minWidth: 165 }]}>
+                    <Text style={[styles.paletteLabel, { color: colors.textTertiary }]}>
+                      {t('themePaletteLabel', 'COLOR PALETTE')}
+                    </Text>
+                    {(() => {
+                      const activeOpt =
+                        THEME_PALETTE_OPTIONS.find((o) => o.id === themePalette) ||
+                        THEME_PALETTE_OPTIONS[0];
+                      const activeLabel = t(activeOpt.labelKey as any, activeOpt.defaultLabel);
+                      return (
                         <TouchableOpacity
+                          ref={paletteTriggerRef}
                           testID="profile-palette-dropdown-trigger"
                           activeOpacity={0.82}
                           accessibilityRole="button"
                           accessibilityState={{ expanded: isPaletteDropdownOpen }}
                           accessibilityLabel={`${t('themePaletteLabel', 'Color Palette')}: ${activeLabel}`}
-                          onPress={() => {
-                            lightImpact();
-                            setIsPaletteDropdownOpen((prev) => !prev);
-                          }}
+                          onPress={openPaletteDropdown}
                           style={[
                             styles.paletteDropdownTrigger,
                             {
@@ -646,7 +663,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                           ]}
                         >
                           <View style={styles.paletteTriggerLeft}>
-                            <QuotaBrandIcon size={18} color={activeAccent} strokeWidth={2.8} />
+                            <QuotaBrandIcon palette={activeOpt.id} size={18} />
                             <Text
                               numberOfLines={1}
                               style={[styles.paletteSwatchText, { color: colors.textPrimary }]}
@@ -660,66 +677,78 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                             style={isPaletteDropdownOpen ? { transform: [{ rotate: '180deg' }] } : undefined}
                           />
                         </TouchableOpacity>
+                      );
+                    })()}
+                  </View>
+                </View>
 
-                        {isPaletteDropdownOpen && (
-                          <View
+                <Modal
+                  visible={isPaletteDropdownOpen}
+                  transparent
+                  animationType="none"
+                  onRequestClose={() => setIsPaletteDropdownOpen(false)}
+                >
+                  <Pressable
+                    style={styles.paletteModalBackdrop}
+                    onPress={() => setIsPaletteDropdownOpen(false)}
+                  >
+                    <View
+                      style={[
+                        styles.paletteDropdownMenuPortal,
+                        SHADOWS.floating,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.border,
+                          top: dropdownRect ? dropdownRect.y + dropdownRect.height + 6 : 220,
+                          left: dropdownRect ? dropdownRect.x : 24,
+                          width: dropdownRect ? Math.max(dropdownRect.width, 200) : 220,
+                        },
+                      ]}
+                    >
+                      {THEME_PALETTE_OPTIONS.map((opt) => {
+                        const isActive = themePalette === opt.id;
+                        const paletteTitle = t(opt.labelKey as any, opt.defaultLabel);
+                        return (
+                          <TouchableOpacity
+                            key={opt.id}
+                            testID={`profile-palette-${opt.id}`}
+                            activeOpacity={0.82}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: isActive }}
+                            accessibilityLabel={paletteTitle}
+                            onPress={() => {
+                              lightImpact();
+                              setThemePalette(opt.id);
+                              setIsPaletteDropdownOpen(false);
+                            }}
                             style={[
-                              styles.paletteDropdownMenu,
-                              SHADOWS.floating,
+                              styles.paletteDropdownItem,
                               {
-                                backgroundColor: colors.surface,
-                                borderColor: colors.border,
+                                backgroundColor: isActive ? colors.accentLight : 'transparent',
                               },
                             ]}
                           >
-                            {THEME_PALETTE_OPTIONS.map((opt) => {
-                              const isActive = themePalette === opt.id;
-                              const optAccent = mode === 'dark' ? opt.accentDark : opt.accentLight;
-                              const paletteTitle = t(opt.labelKey as any, opt.defaultLabel);
-                              return (
-                                <TouchableOpacity
-                                  key={opt.id}
-                                  testID={`profile-palette-${opt.id}`}
-                                  activeOpacity={0.82}
-                                  accessibilityRole="button"
-                                  accessibilityState={{ selected: isActive }}
-                                  accessibilityLabel={paletteTitle}
-                                  onPress={() => {
-                                    lightImpact();
-                                    setThemePalette(opt.id);
-                                    setIsPaletteDropdownOpen(false);
-                                  }}
-                                  style={[
-                                    styles.paletteDropdownItem,
-                                    {
-                                      backgroundColor: isActive ? colors.accentLight : 'transparent',
-                                    },
-                                  ]}
-                                >
-                                  <View style={styles.paletteTriggerLeft}>
-                                    <QuotaBrandIcon size={18} color={optAccent} strokeWidth={2.8} />
-                                    <Text
-                                      numberOfLines={1}
-                                      style={[
-                                        styles.paletteSwatchText,
-                                        { color: isActive ? colors.textPrimary : colors.textSecondary },
-                                      ]}
-                                    >
-                                      {paletteTitle}
-                                    </Text>
-                                  </View>
-                                  {isActive ? (
-                                    <Check size={15} color={colors.accent} strokeWidth={2.8} />
-                                  ) : null}
-                                </TouchableOpacity>
-                              );
-                            })}
-                          </View>
-                        )}
-                      </View>
-                    );
-                  })()}
-                </View>
+                            <View style={styles.paletteTriggerLeft}>
+                              <QuotaBrandIcon palette={opt.id} size={18} />
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.paletteSwatchText,
+                                  { color: isActive ? colors.textPrimary : colors.textSecondary },
+                                ]}
+                              >
+                                {paletteTitle}
+                              </Text>
+                            </View>
+                            {isActive ? (
+                              <Check size={15} color={colors.accent} strokeWidth={2.8} />
+                            ) : null}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </Pressable>
+                </Modal>
 
                 <View
                   style={[
@@ -1546,48 +1575,55 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     textAlign: 'center',
   },
-  paletteSection: {
-    marginTop: SPACING.md,
-    position: 'relative',
+  appearanceControlsRow: {
+    flexDirection: 'column',
+    gap: 12,
+    marginBottom: SPACING.md,
+  },
+  appearanceControlsRowWide: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  paletteSectionInline: {
+    gap: 6,
   },
   paletteLabel: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
     letterSpacing: 0.5,
-    marginBottom: 8,
-  },
-  paletteDropdownWrap: {
-    position: 'relative',
   },
   paletteDropdownTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: 40,
     paddingHorizontal: 12,
-    paddingVertical: 11,
+    paddingVertical: 8,
     borderRadius: RADIUS.md,
     borderWidth: 1,
-    gap: 10,
+    gap: 8,
   },
   paletteTriggerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     flex: 1,
     minWidth: 0,
   },
-  paletteDropdownMenu: {
+  paletteModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'transparent',
+  },
+  paletteDropdownMenuPortal: {
     position: 'absolute',
-    top: '100%',
-    left: 0,
-    right: 0,
-    marginTop: 6,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     padding: 6,
     gap: 4,
-    zIndex: 100,
-    elevation: 10,
+    zIndex: 9999,
+    elevation: 20,
   },
   paletteDropdownItem: {
     flexDirection: 'row',
@@ -1599,7 +1635,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   paletteSwatchText: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '700',
     flexShrink: 1,
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),

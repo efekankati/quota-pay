@@ -14,6 +14,7 @@ import {
 import Svg, { Defs, RadialGradient, Stop, Circle } from 'react-native-svg';
 import { useThemeStore } from '../../store/useThemeStore';
 import { FONT_FAMILIES } from '../../config/theme';
+import { QUOTA_MARK_ASSETS } from './QuotaLogo';
 import { useHaptics } from '../../hooks/useHaptics';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -340,7 +341,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
             ]}
           >
             <Image
-              source={require('../../../assets/quota-mark.png')}
+              source={QUOTA_MARK_ASSETS[useThemeStore.getState().themePalette] || QUOTA_MARK_ASSETS.amber}
               style={{
                 width: emblemWidth,
                 height: emblemHeight,
