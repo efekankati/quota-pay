@@ -13,6 +13,7 @@ import { useLanguageStore } from '../../store/useLanguageStore';
 import { useThemeStore } from '../../store/useThemeStore';
 import { SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
+import { QuotaBrandIcon } from '../common/QuotaBrandIcon';
 
 interface ScanningOverlayHUDProps {
   isScanning: boolean;
@@ -316,7 +317,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
           style={[
             styles.ambientGlow,
             {
-              backgroundColor: 'rgba(255, 90, 31, 0.18)',
+              backgroundColor: colors.accentLight,
               shadowColor: colors.accent,
             },
           ]}
@@ -327,22 +328,15 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
             styles.squircleBadge,
             {
               backgroundColor: colors.surface,
-              borderColor: 'rgba(255, 90, 31, 0.45)',
+              borderColor: colors.accent,
               shadowColor: colors.accent,
               transform: [{ scale: pulseAnim }],
             },
           ]}
         >
-          {/* Neon inner icon */}
+          {/* Palette-aware App Q Logo */}
           <View style={styles.badgeInnerIconBox}>
-            <Text
-              style={[
-                styles.brandLettermark,
-                { color: colors.accent, textShadowColor: 'rgba(255, 90, 31, 0.45)' },
-              ]}
-            >
-              Q
-            </Text>
+            <QuotaBrandIcon size={40} />
             <Sparkles size={14} color={colors.accent} style={styles.badgeSparkle} />
           </View>
         </Animated.View>
@@ -383,7 +377,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                 backgroundColor: colors.accent,
               },
               Platform.OS === 'web'
-                ? ({ boxShadow: '0 0 12px rgba(255, 90, 31, 0.65)' } as any)
+                ? ({ boxShadow: `0 0 12px ${colors.accent}` } as any)
                 : {
                     shadowColor: colors.accent,
                     shadowOffset: { width: 0, height: 0 },

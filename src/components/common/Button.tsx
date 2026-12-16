@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  TouchableOpacity,
+  Pressable,
   Text,
   StyleSheet,
   ActivityIndicator,
@@ -44,8 +44,9 @@ export const Button: React.FC<ButtonProps> = ({
   icon,
   testID,
 }) => {
-  const { colors, shadows, mode } = useThemeStore();
+  const { colors, shadows } = useThemeStore();
   const { lightImpact } = useHaptics();
+  const [isHovered, setIsHovered] = useState(false);
 
   const handlePress = () => {
     if (!disabled && !isLoading) {
@@ -125,18 +126,26 @@ export const Button: React.FC<ButtonProps> = ({
   const variantStyles = getVariantStyles();
 
   return (
-    <TouchableOpacity
+    <Pressable
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: disabled || isLoading, busy: isLoading }}
-      activeOpacity={0.8}
       onPress={handlePress}
+      onHoverIn={() => setIsHovered(true)}
+      onHoverOut={() => setIsHovered(false)}
       disabled={disabled || isLoading}
-      style={[
+      style={({ pressed }) => [
         styles.baseButton,
         variantStyles.container,
         disabled && styles.disabledButton,
+        !disabled &&
+          !isLoading &&
+          (pressed
+            ? { transform: [{ scale: 0.97 }], opacity: 0.88 }
+            : isHovered && Platform.OS === 'web'
+            ? { transform: [{ translateY: -1 }] }
+            : undefined),
         style,
       ]}
     >
@@ -162,7 +171,7 @@ export const Button: React.FC<ButtonProps> = ({
           </Text>
         </>
       )}
-    </TouchableOpacity>
+    </Pressable>
   );
 };
 

@@ -347,7 +347,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <View
           style={[
             isWideWeb && {
-              maxWidth: 880,
+              maxWidth: workspaceMaxWidth,
               width: '100%',
               alignSelf: 'center',
             },
@@ -386,12 +386,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             )}
           </View>
 
-          <View style={[styles.deckList, isWideWeb && { marginHorizontal: 0 }]}>
+          <View
+            style={[
+              styles.deckList,
+              isWideWeb && {
+                marginHorizontal: 0,
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                gap: 16,
+              },
+            ]}
+          >
             {validBills.length === 0 ? (
               <View
                 style={[
                   styles.emptyStateCard,
                   SHADOWS.card,
+                  isWideWeb && { width: '100%' },
                   {
                     backgroundColor: colors.surface,
                     borderColor: colors.border,
@@ -422,19 +433,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </Text>
               </View>
             ) : (
-              validBills.slice(0, isWideWeb ? 3 : 1).map((billItem) => (
-                <TableCard
+              validBills.slice(0, isWideWeb ? 4 : 1).map((billItem) => (
+                <View
                   key={billItem.id}
-                  bill={billItem}
-                  onPress={() => {
-                    setActiveBill(billItem.id);
-                    onOpenBillDetails(billItem.id);
-                  }}
-                  onLongPress={() => {
-                    setSelectedBillForMenu(billItem);
-                    setIsMenuOpen(true);
-                  }}
-                />
+                  style={
+                    isDesktopWeb
+                      ? ({ width: 'calc(50% - 8px)' } as any)
+                      : isWideWeb
+                      ? { width: '100%' }
+                      : undefined
+                  }
+                >
+                  <TableCard
+                    bill={billItem}
+                    onPress={() => {
+                      setActiveBill(billItem.id);
+                      onOpenBillDetails(billItem.id);
+                    }}
+                    onLongPress={() => {
+                      setSelectedBillForMenu(billItem);
+                      setIsMenuOpen(true);
+                    }}
+                  />
+                </View>
               ))
             )}
           </View>

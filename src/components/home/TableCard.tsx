@@ -29,6 +29,8 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
   const { lightImpact, mediumImpact, heavyImpact } = useHaptics();
   const { isWideWeb } = useResponsiveLayout();
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isShareHovered, setIsShareHovered] = useState(false);
+  const [isQrHovered, setIsQrHovered] = useState(false);
   const [isDeleteHovered, setIsDeleteHovered] = useState(false);
 
   const grandTotal = bill.taxSummary.grandTotal;
@@ -242,16 +244,23 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
             label={t('shareLinkCardBtn', 'Share Link')}
             style={!isWideWeb ? { flex: 1 } : undefined}
           >
-            <TouchableOpacity
-              activeOpacity={0.75}
+            <Pressable
               onPress={handleShareLink}
-              style={[
+              onHoverIn={() => setIsShareHovered(true)}
+              onHoverOut={() => setIsShareHovered(false)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
                 styles.shareLinkBtn,
                 isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.lg },
                 {
                   backgroundColor: colors.surfaceElevated,
                   borderColor: colors.borderSubtle,
                 },
+                pressed
+                  ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
+                  : isShareHovered && Platform.OS === 'web'
+                  ? { transform: [{ translateY: -1 }] }
+                  : undefined,
               ]}
             >
               <Share2 size={13} color={colors.accent} style={{ flexShrink: 0 }} />
@@ -263,24 +272,31 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
               >
                 {t('shareLinkCardBtn')}
               </Text>
-            </TouchableOpacity>
+            </Pressable>
           </ActionTooltip>
 
           <ActionTooltip label={t('qrCodeTooltip', 'Show QR Code')}>
-            <TouchableOpacity
-              activeOpacity={0.75}
+            <Pressable
               onPress={handleOpenQr}
-              style={[
+              onHoverIn={() => setIsQrHovered(true)}
+              onHoverOut={() => setIsQrHovered(false)}
+              style={({ pressed }) => [
                 styles.qrBtn,
                 {
                   backgroundColor: colors.surfaceElevated,
                   borderColor: colors.borderSubtle,
                 },
+                pressed
+                  ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
+                  : isQrHovered && Platform.OS === 'web'
+                  ? { transform: [{ translateY: -1 }] }
+                  : undefined,
               ]}
+              accessibilityRole="button"
               accessibilityLabel="Show QR Code"
             >
               <QrCode size={16} color={colors.accent} />
-            </TouchableOpacity>
+            </Pressable>
           </ActionTooltip>
         </View>
 
@@ -300,6 +316,11 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
                   backgroundColor: active ? colors.crimsonLight : colors.surfaceElevated,
                   borderColor: active ? colors.crimson : colors.borderSubtle,
                 },
+                pressed
+                  ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
+                  : isDeleteHovered && Platform.OS === 'web'
+                  ? { transform: [{ translateY: -1 }] }
+                  : undefined,
               ];
             }}
           >

@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image, Platform } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Pressable, Image, Platform } from 'react-native';
 import { Home, Receipt, Plus } from 'lucide-react-native';
 import { QuotaLogo } from './QuotaLogo';
 import { MainTabType } from './OneUIBottomNav';
@@ -24,6 +24,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
 }) => {
   const { colors, shadows } = useThemeStore();
   const { user } = useAuthStore();
+  const [isNewSplitHovered, setIsNewSplitHovered] = useState(false);
   const { bills } = useBillStore();
   const { t } = useLanguageStore();
 
@@ -87,16 +88,22 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
 
       {/* Primary New Split Trigger */}
       {onNewSplit && (
-        <TouchableOpacity
+        <Pressable
           testID="desktop-sidebar-new-split-btn"
-          activeOpacity={0.85}
           accessibilityRole="button"
           accessibilityLabel={t('newBill', 'New Bill')}
           onPress={onNewSplit}
-          style={[
+          onHoverIn={() => setIsNewSplitHovered(true)}
+          onHoverOut={() => setIsNewSplitHovered(false)}
+          style={({ pressed }) => [
             styles.newSplitBtn,
             shadows.glowAccent,
             { backgroundColor: colors.accent },
+            pressed
+              ? { transform: [{ scale: 0.97 }], opacity: 0.9 }
+              : isNewSplitHovered && Platform.OS === 'web'
+              ? { transform: [{ translateY: -1 }] }
+              : undefined,
           ]}
         >
           <Plus size={17} color={colors.onAccent} strokeWidth={2.6} />
@@ -106,7 +113,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
           >
             {t('newBill', 'New Bill')}
           </Text>
-        </TouchableOpacity>
+        </Pressable>
       )}
 
       {/* Navigation Links */}

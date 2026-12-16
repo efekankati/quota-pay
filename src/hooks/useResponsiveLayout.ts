@@ -31,7 +31,7 @@ export function useResponsiveLayout(): ResponsiveLayout {
     isTabletWeb,
     isDesktopWeb,
     isWideWeb: isTabletWeb,
-    workspaceMaxWidth: 1080,
+    workspaceMaxWidth: 960,
     workspaceGutter: isDesktopWeb ? 36 : isTabletWeb ? 24 : SPACING.lg,
   };
 }

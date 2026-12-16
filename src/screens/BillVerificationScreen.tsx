@@ -48,7 +48,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   const { t } = useLanguageStore();
   const { bills, addItemToBill, updateLineItem, deleteLineItem } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
-  const { isWideWeb, workspaceGutter } = useResponsiveLayout();
+  const { isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
 
@@ -193,16 +193,19 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
         data={bill.items}
         keyExtractor={(item) => item.id}
         style={[
-          isWideWeb && {
-            maxWidth: 880,
-            width: '100%',
-            alignSelf: 'center',
-          },
-          Platform.OS === 'web' && ({ flex: 1, minHeight: 0, overflowY: 'auto' } as any),
+          { flex: 1, width: '100%' },
+          Platform.OS === 'web' && ({ minHeight: 0, overflowY: 'auto' } as any),
         ]}
         contentContainerStyle={[
           styles.scrollContent,
-          isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl, paddingBottom: 24 },
+          isWideWeb && {
+            maxWidth: workspaceMaxWidth,
+            width: '100%',
+            alignSelf: 'center',
+            paddingHorizontal: workspaceGutter,
+            paddingTop: SPACING.xl,
+            paddingBottom: 24,
+          },
         ]}
         initialNumToRender={12}
         maxToRenderPerBatch={10}
@@ -985,7 +988,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   bottomBarInnerDesktop: {
-    maxWidth: 832,
+    maxWidth: 960,
   },
   bottomInfo: {
     flexShrink: 0,

@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   Animated,
   Platform,
   Easing,
@@ -34,6 +35,7 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
 
   const [isOpen, setIsOpen] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
+  const [isFabHovered, setIsFabHovered] = useState(false);
   const animation = useRef(new Animated.Value(0)).current;
 
   const openMenu = () => {
@@ -347,11 +349,12 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
         )}
 
         {/* Main Floating Trigger Button */}
-        <TouchableOpacity
+        <Pressable
           testID="fab-trigger"
-          activeOpacity={0.9}
           onPress={toggleMenu}
-          style={[
+          onHoverIn={() => setIsFabHovered(true)}
+          onHoverOut={() => setIsFabHovered(false)}
+          style={({ pressed }) => [
             styles.fabTrigger,
             isWideWeb && styles.fabTriggerDesktop,
             {
@@ -359,7 +362,13 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
               shadowColor: colors.accent,
               shadowOpacity: mode === 'dark' ? 0.45 : 0.3,
             },
+            pressed
+              ? { transform: [{ scale: 0.95 }], opacity: 0.9 }
+              : isFabHovered && Platform.OS === 'web'
+              ? { transform: [{ translateY: -2 }, { scale: 1.03 }] }
+              : undefined,
           ]}
+          accessibilityRole="button"
           accessibilityLabel={isOpen ? t('close') || 'Chiudi' : t('newBill') || 'Nuovo Conto'}
         >
           <Animated.View style={{ transform: [{ rotate: rotation }] }}>
@@ -369,7 +378,7 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
               strokeWidth={2.8}
             />
           </Animated.View>
-        </TouchableOpacity>
+        </Pressable>
       </View>
     </>
   );
