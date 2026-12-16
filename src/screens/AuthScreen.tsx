@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -73,6 +73,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [isLangModalVisible, setIsLangModalVisible] = useState(false);
+  const passwordInputRef = useRef<any>(null);
 
   // Forgot password modal
   const [isForgotPasswordVisible, setIsForgotPasswordVisible] = useState(false);
@@ -107,7 +108,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
 
     if (mode === 'signup') {
-      if (!acceptedTerms) {
+      if (Platform.OS === 'web' && !acceptedTerms) {
         setFormError(
           t(
             'termsRequiredError',
@@ -162,7 +163,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (isBusy || isGoogleSubmitting) return;
     setFormError(null);
 
-    if (mode === 'signup' && !acceptedTerms) {
+    if (Platform.OS === 'web' && mode === 'signup' && !acceptedTerms) {
       setFormError(
         t(
           'termsRequiredError',
@@ -234,44 +235,63 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           ]}
         >
           <View style={styles.authHeaderLeft}>
-            <TouchableOpacity
-              testID="auth-brand-home-link"
-              activeOpacity={0.8}
-              onPress={() => {
-                lightImpact();
-                onBack();
-              }}
-              accessibilityRole="link"
-              accessibilityLabel="QuotaPay — Back to home"
-              style={styles.authBrandLink}
-            >
-              <QuotaLogo variant="badge" size={28} />
-              <Text numberOfLines={1} style={[styles.authBrandText, { color: colors.textPrimary }]}>
-                QuotaPay
-              </Text>
-            </TouchableOpacity>
+            {Platform.OS === 'web' ? (
+              <>
+                <TouchableOpacity
+                  testID="auth-brand-home-link"
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    lightImpact();
+                    onBack();
+                  }}
+                  accessibilityRole="link"
+                  accessibilityLabel="QuotaPay — Back to home"
+                  style={styles.authBrandLink}
+                >
+                  <QuotaLogo variant="badge" size={28} />
+                  <Text numberOfLines={1} style={[styles.authBrandText, { color: colors.textPrimary }]}>
+                    QuotaPay
+                  </Text>
+                </TouchableOpacity>
 
-            {(canGoBack || Platform.OS === 'web') && (
+                <TouchableOpacity
+                  testID="auth-back-home-pill"
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    lightImpact();
+                    onBack();
+                  }}
+                  accessibilityRole="link"
+                  accessibilityLabel={t('backToHome', 'Back to home')}
+                  style={[
+                    styles.backHomePill,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                  ]}
+                >
+                  <ArrowLeft size={14} color={colors.textSecondary} aria-hidden={true} />
+                  <Text numberOfLines={1} style={[styles.backHomeText, { color: colors.textSecondary }]}>
+                    {t('backToHome', 'Back to home')}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : canGoBack ? (
               <TouchableOpacity
-                testID="auth-back-home-pill"
+                testID="auth-mobile-back-btn"
                 activeOpacity={0.8}
                 onPress={() => {
                   lightImpact();
                   onBack();
                 }}
-                accessibilityRole="link"
-                accessibilityLabel={t('backToHome', 'Back to home')}
+                accessibilityRole="button"
+                accessibilityLabel={t('backButtonLabel', 'Back')}
                 style={[
-                  styles.backHomePill,
+                  styles.headerIconBtn,
                   { backgroundColor: colors.surface, borderColor: colors.border },
                 ]}
               >
-                <ArrowLeft size={14} color={colors.textSecondary} aria-hidden={true} />
-                <Text numberOfLines={1} style={[styles.backHomeText, { color: colors.textSecondary }]}>
-                  {t('backToHome', 'Back to home')}
-                </Text>
+                <ArrowLeft size={18} color={colors.textPrimary} aria-hidden={true} />
               </TouchableOpacity>
-            )}
+            ) : null}
           </View>
 
           <View style={styles.authHeaderRight}>
@@ -359,79 +379,81 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </Text>
         </View>
 
-        {/* Segmented Mode Switcher */}
-        <View
-          accessibilityRole="tablist"
-          style={[
-            styles.tabContainer,
-            {
-              backgroundColor: isWideWeb ? colors.surfaceElevated : colors.surface,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <TouchableOpacity
-            testID="auth-tab-signin"
-            accessibilityRole="tab"
-            accessibilityState={{ selected: mode === 'signin' }}
-            activeOpacity={0.8}
-            onPress={() => handleTabChange('signin')}
+        {/* Segmented Mode Switcher (Web only; mobile uses headline + single bottom link) */}
+        {Platform.OS === 'web' && (
+          <View
+            accessibilityRole="tablist"
             style={[
-              styles.tabBtn,
-              mode === 'signin' && [
-                styles.tabBtnActive,
-                {
-                  backgroundColor: isWideWeb ? colors.surface : colors.surfaceElevated,
-                  borderColor: colors.border,
-                },
-              ],
+              styles.tabContainer,
+              {
+                backgroundColor: isWideWeb ? colors.surfaceElevated : colors.surface,
+                borderColor: colors.border,
+              },
             ]}
           >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
+            <TouchableOpacity
+              testID="auth-tab-signin"
+              accessibilityRole="tab"
+              accessibilityState={{ selected: mode === 'signin' }}
+              activeOpacity={0.8}
+              onPress={() => handleTabChange('signin')}
               style={[
-                styles.tabText,
-                { color: mode === 'signin' ? colors.accent : colors.textSecondary },
-                mode === 'signin' && styles.tabTextActive,
+                styles.tabBtn,
+                mode === 'signin' && [
+                  styles.tabBtnActive,
+                  {
+                    backgroundColor: isWideWeb ? colors.surface : colors.surfaceElevated,
+                    borderColor: colors.border,
+                  },
+                ],
               ]}
             >
-              {t('authTabSignIn')}
-            </Text>
-          </TouchableOpacity>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[
+                  styles.tabText,
+                  { color: mode === 'signin' ? colors.accent : colors.textSecondary },
+                  mode === 'signin' && styles.tabTextActive,
+                ]}
+              >
+                {t('authTabSignIn')}
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            testID="auth-tab-signup"
-            accessibilityRole="tab"
-            accessibilityState={{ selected: mode === 'signup' }}
-            activeOpacity={0.8}
-            onPress={() => handleTabChange('signup')}
-            style={[
-              styles.tabBtn,
-              mode === 'signup' && [
-                styles.tabBtnActive,
-                {
-                  backgroundColor: isWideWeb ? colors.surface : colors.surfaceElevated,
-                  borderColor: colors.border,
-                },
-              ],
-            ]}
-          >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
+            <TouchableOpacity
+              testID="auth-tab-signup"
+              accessibilityRole="tab"
+              accessibilityState={{ selected: mode === 'signup' }}
+              activeOpacity={0.8}
+              onPress={() => handleTabChange('signup')}
               style={[
-                styles.tabText,
-                { color: mode === 'signup' ? colors.accent : colors.textSecondary },
-                mode === 'signup' && styles.tabTextActive,
+                styles.tabBtn,
+                mode === 'signup' && [
+                  styles.tabBtnActive,
+                  {
+                    backgroundColor: isWideWeb ? colors.surface : colors.surfaceElevated,
+                    borderColor: colors.border,
+                  },
+                ],
               ]}
             >
-              {t('authTabSignUp')}
-            </Text>
-          </TouchableOpacity>
-        </View>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[
+                  styles.tabText,
+                  { color: mode === 'signup' ? colors.accent : colors.textSecondary },
+                  mode === 'signup' && styles.tabTextActive,
+                ]}
+              >
+                {t('authTabSignUp')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Form Error Banner */}
         {formError ? (
@@ -452,28 +474,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         {/* Single-Tap Social Auth */}
         <View style={[styles.socialContainer, isWideWeb && styles.socialContainerDesktop]}>
-          <TouchableOpacity
-            testID="auth-apple-btn"
-            activeOpacity={0.85}
-            disabled={isBusy}
-            onPress={handleAppleLogin}
-            style={[
-              styles.socialBtn,
-              isWideWeb && styles.socialBtnDesktop,
-              { backgroundColor: colors.applePayBlack, borderColor: colors.border },
-            ]}
-          >
-            <AppleBrandIcon size={20} color="#FFFFFF" />
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              style={styles.socialAppleText}
-            >
-              {t('continueApple')}
-            </Text>
-          </TouchableOpacity>
-
           <TouchableOpacity
             testID="auth-google-btn"
             accessible={true}
@@ -509,6 +509,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               style={[styles.socialGoogleText, { color: colors.textPrimary }]}
             >
               {t('continueGoogle')}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            testID="auth-apple-btn"
+            activeOpacity={0.85}
+            disabled={isBusy}
+            onPress={handleAppleLogin}
+            style={[
+              styles.socialBtn,
+              isWideWeb && styles.socialBtnDesktop,
+              { backgroundColor: '#FFFFFF', borderColor: '#1C1917' },
+            ]}
+          >
+            <AppleBrandIcon size={20} color="#1C1917" />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.socialAppleText, { color: '#1C1917' }]}
+            >
+              {t('continueApple')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -551,6 +573,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 placeholderTextColor={colors.textTertiary}
                 autoCapitalize="none"
                 keyboardType="email-address"
+                textContentType="emailAddress"
+                returnKeyType="next"
+                onSubmitEditing={() => passwordInputRef.current?.focus()}
                 autoCorrect={false}
                 autoComplete="email"
                 style={[styles.inputField, { color: colors.textPrimary }]}
@@ -585,6 +610,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             >
               <Lock size={18} color={colors.textSecondary} style={styles.inputIcon} />
               <TextInput
+                ref={passwordInputRef}
                 testID="auth-password-input"
                 accessibilityLabel={t('passwordLabel')}
                 {...(Platform.OS === 'web' && formError ? ({ 'aria-describedby': 'auth-form-error' } as any) : {})}
@@ -594,6 +620,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 placeholderTextColor={colors.textTertiary}
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
+                textContentType={mode === 'signup' ? 'newPassword' : 'password'}
+                returnKeyType="done"
+                onSubmitEditing={handleAuthSubmit}
                 autoComplete={mode === 'signup' ? 'new-password' : 'password'}
                 style={[styles.inputField, { color: colors.textPrimary }]}
               />
@@ -616,7 +645,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </View>
           </View>
 
-          {mode === 'signup' && (
+          {Platform.OS === 'web' && mode === 'signup' && (
             <View style={styles.consentCheckboxRow}>
               <TouchableOpacity
                 testID="auth-terms-checkbox"
@@ -674,6 +703,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             disabled={isBusy}
             style={{ marginTop: SPACING.md }}
           />
+
+          {Platform.OS !== 'web' && mode === 'signup' && (
+            <Text style={[styles.implicitLegalCaption, { color: colors.textSecondary }]}>
+              {t('implicitLegalPrefix', 'By creating an account, you agree to our')}{' '}
+              <Text
+                accessibilityRole="link"
+                onPress={() => onOpenLegal?.('terms')}
+                style={{ color: colors.accent, textDecorationLine: 'underline', fontWeight: '600' }}
+              >
+                {t('legal_terms', 'Terms & Conditions')}
+              </Text>{' '}
+              {t('andWord', 'and')}{' '}
+              <Text
+                accessibilityRole="link"
+                onPress={() => onOpenLegal?.('privacy')}
+                style={{ color: colors.accent, textDecorationLine: 'underline', fontWeight: '600' }}
+              >
+                {t('legal_privacy', 'Privacy Policy')}
+              </Text>
+              .
+            </Text>
+          )}
         </View>
 
         {/* Bottom Switcher CTA */}
@@ -1156,5 +1207,12 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     lineHeight: 19,
+  },
+  implicitLegalCaption: {
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginTop: SPACING.md,
+    paddingHorizontal: SPACING.sm,
   },
 });
