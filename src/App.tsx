@@ -59,6 +59,10 @@ export default function App() {
   }, [systemColorScheme]);
 
   useEffect(() => {
+    useThemeStore.getState().setAuthPaletteUnlocked(isAuthenticated);
+  }, [isAuthenticated]);
+
+  useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     document.documentElement.style.colorScheme = mode;
     document.documentElement.style.backgroundColor = colors.background;
