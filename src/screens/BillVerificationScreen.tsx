@@ -198,11 +198,11 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
             width: '100%',
             alignSelf: 'center',
           },
-          Platform.OS === 'web' && ({ overflowY: 'auto' } as any),
+          Platform.OS === 'web' && ({ flex: 1, minHeight: 0, overflowY: 'auto' } as any),
         ]}
         contentContainerStyle={[
           styles.scrollContent,
-          isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
+          isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl, paddingBottom: 24 },
         ]}
         initialNumToRender={12}
         maxToRenderPerBatch={10}
@@ -974,6 +974,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
   },
   bottomStickyBarDesktopWrap: {
+    position: 'relative',
     alignItems: 'center',
   },
   bottomBarInner: {

@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   Platform,
 } from 'react-native';
 import {
@@ -67,6 +68,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   const bill = bills.find((b) => b.id === billId) || bills[0];
 
   const [nudgeTarget, setNudgeTarget] = useState<Participant | null>(null);
+  const [isDeleteHovered, setIsDeleteHovered] = useState(false);
   const [isQrModalVisible, setIsQrModalVisible] = useState(false);
 
   // Real-time synchronization & polling so guest payments immediately reflect on mobile app & web
@@ -284,10 +286,10 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         ]}
         contentContainerStyle={[
           styles.scrollContent,
-          Platform.OS === 'web' && { flexGrow: 1 },
           isWideWeb && {
             paddingHorizontal: workspaceGutter,
             paddingTop: SPACING.xl,
+            paddingBottom: 24,
           },
         ]}
         nestedScrollEnabled={true}
@@ -358,10 +360,9 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               </View>
 
               {!isGuestBrowser && (
-                <ActionTooltip label={t('tooltipDeleteReceipt', 'Delete this receipt and all split shares')}>
-                  <TouchableOpacity
+                <ActionTooltip label={t('deleteReceipt', 'Delete receipt')}>
+                  <Pressable
                     testID="summary-delete-receipt-btn"
-                    activeOpacity={0.75}
                     onPress={() => {
                       heavyImpact();
                       showAppAlert(
@@ -380,24 +381,28 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         'warning'
                       );
                     }}
+                    onHoverIn={() => setIsDeleteHovered(true)}
+                    onHoverOut={() => setIsDeleteHovered(false)}
                     accessibilityRole="button"
-                    accessibilityLabel={t('deleteReceipt', 'Delete Receipt')}
-                    style={[
-                      styles.compactDeleteBtn,
-                      {
-                        backgroundColor: colors.crimsonLight,
-                        borderColor: colors.crimson,
-                      },
-                    ]}
+                    accessibilityLabel={t('deleteReceipt', 'Delete receipt')}
+                    style={({ pressed }) => {
+                      const active = isDeleteHovered || pressed;
+                      return [
+                        styles.compactDeleteIconBtn,
+                        {
+                          backgroundColor: active ? colors.crimsonLight : colors.surfaceElevated,
+                          borderColor: active ? colors.crimson : colors.borderSubtle,
+                        },
+                      ];
+                    }}
                   >
-                    <Trash2 size={12} color={colors.crimson} style={{ flexShrink: 0 }} />
-                    <Text
-                      style={[styles.compactDeleteText, { color: colors.crimson }]}
-                      numberOfLines={1}
-                    >
-                      {t('confirmDelete', 'Delete')}
-                    </Text>
-                  </TouchableOpacity>
+                    {({ pressed }) => (
+                      <Trash2
+                        size={15}
+                        color={isDeleteHovered || pressed ? colors.crimson : colors.textSecondary}
+                      />
+                    )}
+                  </Pressable>
                 </ActionTooltip>
               )}
             </View>
@@ -710,24 +715,18 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.md,
   },
   heroTopRightCol: {
-    alignItems: 'flex-end',
-    gap: 6,
-    flexShrink: 0,
-  },
-  compactDeleteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
+    gap: 8,
+    flexShrink: 0,
   },
-  compactDeleteText: {
-    fontSize: 12,
-    fontWeight: '700',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  compactDeleteIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   heroLabel: {
     fontSize: 11,

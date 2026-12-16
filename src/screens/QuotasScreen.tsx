@@ -185,12 +185,14 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
             width: '100%',
             alignSelf: 'center',
           },
+          Platform.OS === 'web' && ({ flex: 1, minHeight: 0, overflowY: 'auto' } as any),
         ]}
         contentContainerStyle={[
           styles.scrollContent,
           isWideWeb && {
             paddingHorizontal: workspaceGutter,
             paddingTop: SPACING.xl,
+            paddingBottom: 24,
           },
         ]}
         showsVerticalScrollIndicator={false}

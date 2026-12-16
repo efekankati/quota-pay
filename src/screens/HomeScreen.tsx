@@ -327,11 +327,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       />
 
       <ScrollView
+        style={Platform.OS === 'web' ? ({ flex: 1, minHeight: 0, overflowY: 'auto' } as any) : undefined}
         contentContainerStyle={[
           styles.scrollContent,
           isWideWeb && {
             paddingHorizontal: workspaceGutter,
             paddingTop: SPACING.xl,
+            paddingBottom: 24,
           },
         ]}
         refreshControl={

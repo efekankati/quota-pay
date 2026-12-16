@@ -1026,6 +1026,7 @@ const styles = StyleSheet.create({
   screenContent: {
     flex: 1,
     minWidth: 0,
+    minHeight: 0,
   },
   resolvingShell: {
     flex: 1,
