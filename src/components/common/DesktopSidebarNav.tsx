@@ -22,7 +22,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
   onTabChange,
   onNewSplit,
 }) => {
-  const { colors } = useThemeStore();
+  const { colors, shadows } = useThemeStore();
   const { user } = useAuthStore();
   const { bills } = useBillStore();
   const { t } = useLanguageStore();
@@ -95,7 +95,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
           onPress={onNewSplit}
           style={[
             styles.newSplitBtn,
-            SHADOWS.glowAccent,
+            shadows.glowAccent,
             { backgroundColor: colors.accent },
           ]}
         >

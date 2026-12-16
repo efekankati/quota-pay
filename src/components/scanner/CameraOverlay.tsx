@@ -20,7 +20,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
   onPickImage,
   isScanning,
 }) => {
-  const { colors } = useThemeStore();
+  const { colors, shadows } = useThemeStore();
   const { lightImpact } = useHaptics();
 
   return (
@@ -60,7 +60,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
           <View
             style={[
               styles.shutterInnerCircle,
-              SHADOWS.glowAccent,
+              shadows.glowAccent,
               { backgroundColor: isScanning ? colors.amber : colors.accent },
             ]}
           >

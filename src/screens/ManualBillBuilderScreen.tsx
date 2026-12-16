@@ -71,7 +71,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   onBack,
   onProceedToSummary,
 }) => {
-  const { colors } = useThemeStore();
+  const { colors, shadows } = useThemeStore();
   const { t } = useLanguageStore();
   useAuthStore();
   const { lightImpact, mediumImpact, successNotification } = useHaptics();
@@ -699,7 +699,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 splitMode === 'even' && [
                   styles.activeSegmentTab,
                   { backgroundColor: colors.surface, borderColor: colors.accent },
-                  SHADOWS.glowAccent,
+                  shadows.glowAccent,
                 ],
               ]}
             >
@@ -731,7 +731,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 splitMode === 'by_item' && [
                   styles.activeSegmentTab,
                   { backgroundColor: colors.surface, borderColor: colors.accent },
-                  SHADOWS.glowAccent,
+                  shadows.glowAccent,
                 ],
               ]}
             >
@@ -1429,7 +1429,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
             styles.generateBtn,
             isWideWeb && styles.generateBtnDesktop,
             { backgroundColor: colors.accent },
-            SHADOWS.glowAccent,
+            shadows.glowAccent,
           ]}
         >
           <Zap size={18} color="#FFFFFF" strokeWidth={3} style={{ flexShrink: 0 }} />

@@ -44,7 +44,7 @@ export const Button: React.FC<ButtonProps> = ({
   icon,
   testID,
 }) => {
-  const { colors, mode } = useThemeStore();
+  const { colors, shadows, mode } = useThemeStore();
   const { lightImpact } = useHaptics();
 
   const handlePress = () => {
@@ -60,7 +60,7 @@ export const Button: React.FC<ButtonProps> = ({
         return {
           container: {
             backgroundColor: colors.accent,
-            ...SHADOWS.glowAccent,
+            ...shadows.glowAccent,
           },
           text: {
             color: '#FFFFFF',
