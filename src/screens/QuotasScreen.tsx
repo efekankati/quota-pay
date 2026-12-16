@@ -180,22 +180,21 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
         keyExtractor={keyExtractor}
         renderItem={renderBillItem}
         style={[
-          isWideWeb && {
-            maxWidth: workspaceMaxWidth,
-            width: '100%',
-            alignSelf: 'center',
-          },
-          Platform.OS === 'web' && ({ flex: 1, minHeight: 0, overflowY: 'auto' } as any),
+          { flex: 1, width: '100%' },
+          Platform.OS === 'web' && ({ minHeight: 0, overflowY: 'auto' } as any),
         ]}
         contentContainerStyle={[
           styles.scrollContent,
           isWideWeb && {
+            maxWidth: workspaceMaxWidth,
+            width: '100%',
+            alignSelf: 'center',
             paddingHorizontal: workspaceGutter,
             paddingTop: SPACING.xl,
             paddingBottom: 24,
           },
         ]}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={Platform.OS === 'web'}
         initialNumToRender={8}
         maxToRenderPerBatch={8}
         windowSize={5}

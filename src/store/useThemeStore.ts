@@ -65,7 +65,30 @@ interface ThemeStoreState {
   setMode: (mode: ThemeMode) => void;
 }
 
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return `rgba(255, 107, 53, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) {
+    return `rgba(255, 107, 53, ${alpha})`;
+  }
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export function syncWebScrollbarVars(accentHex: string): void {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--qp-scroll-track', 'transparent');
+  rootStyle.setProperty('--qp-scroll-thumb', hexToRgba(accentHex, 0.3));
+  rootStyle.setProperty('--qp-scroll-thumb-hover', hexToRgba(accentHex, 0.65));
+  rootStyle.setProperty('--qp-scroll-thumb-active', accentHex);
+}
+
 const initialSystemMode = detectSystemTheme();
+const initialColors = getThemeColors(initialSystemMode, 'amber');
+syncWebScrollbarVars(initialColors.accent);
 
 export const useThemeStore = create<ThemeStoreState>()(
   persist(
@@ -83,11 +106,13 @@ export const useThemeStore = create<ThemeStoreState>()(
           preference === 'light' || preference === 'dark' ? preference : 'system';
         const nextMode = resolveThemeMode(nextPref);
         const palette = get().themePalette;
+        const nextColors = getThemeColors(nextMode, palette);
+        syncWebScrollbarVars(nextColors.accent);
         set({
           preference: nextPref,
           themeMode: nextPref,
           mode: nextMode,
-          colors: getThemeColors(nextMode, palette),
+          colors: nextColors,
           shadows: getThemeShadows(palette, nextMode),
           isManualOverride: nextPref !== 'system',
         });
@@ -96,9 +121,11 @@ export const useThemeStore = create<ThemeStoreState>()(
       setThemePalette: (palette) => {
         const nextPalette = normalizePalette(palette);
         const activeMode = get().mode;
+        const nextColors = getThemeColors(activeMode, nextPalette);
+        syncWebScrollbarVars(nextColors.accent);
         set({
           themePalette: nextPalette,
-          colors: getThemeColors(activeMode, nextPalette),
+          colors: nextColors,
           shadows: getThemeShadows(nextPalette, activeMode),
         });
       },
@@ -110,9 +137,11 @@ export const useThemeStore = create<ThemeStoreState>()(
         }
         const nextMode = resolveThemeMode('system', scheme);
         if (nextMode !== state.mode) {
+          const nextColors = getThemeColors(nextMode, state.themePalette);
+          syncWebScrollbarVars(nextColors.accent);
           set({
             mode: nextMode,
-            colors: getThemeColors(nextMode, state.themePalette),
+            colors: nextColors,
             shadows: getThemeShadows(state.themePalette, nextMode),
           });
         }
@@ -121,11 +150,13 @@ export const useThemeStore = create<ThemeStoreState>()(
       resetToSystem: () => {
         const nextMode = detectSystemTheme();
         const palette = get().themePalette;
+        const nextColors = getThemeColors(nextMode, palette);
+        syncWebScrollbarVars(nextColors.accent);
         set({
           preference: 'system',
           themeMode: 'system',
           mode: nextMode,
-          colors: getThemeColors(nextMode, palette),
+          colors: nextColors,
           shadows: getThemeShadows(palette, nextMode),
           isManualOverride: false,
         });
@@ -134,11 +165,13 @@ export const useThemeStore = create<ThemeStoreState>()(
       toggleTheme: () => {
         set((state) => {
           const newMode: ThemeMode = state.mode === 'dark' ? 'light' : 'dark';
+          const nextColors = getThemeColors(newMode, state.themePalette);
+          syncWebScrollbarVars(nextColors.accent);
           return {
             preference: newMode,
             themeMode: newMode,
             mode: newMode,
-            colors: getThemeColors(newMode, state.themePalette),
+            colors: nextColors,
             shadows: getThemeShadows(state.themePalette, newMode),
             isManualOverride: true,
           };
@@ -148,11 +181,13 @@ export const useThemeStore = create<ThemeStoreState>()(
       setMode: (mode) => {
         const validMode: ThemeMode = mode === 'light' ? 'light' : 'dark';
         const palette = get().themePalette;
+        const nextColors = getThemeColors(validMode, palette);
+        syncWebScrollbarVars(nextColors.accent);
         set({
           preference: validMode,
           themeMode: validMode,
           mode: validMode,
-          colors: getThemeColors(validMode, palette),
+          colors: nextColors,
           shadows: getThemeShadows(palette, validMode),
           isManualOverride: true,
         });

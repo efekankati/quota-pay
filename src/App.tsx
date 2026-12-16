@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { StyleSheet, View, Animated, Platform, Easing, AppState, Appearance, useColorScheme } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { useThemeStore } from './store/useThemeStore';
+import { useThemeStore, syncWebScrollbarVars } from './store/useThemeStore';
 import { useAuthStore } from './store/useAuthStore';
 import { useSettingsStore } from './store/useSettingsStore';
 import { OtaUpdateService } from './services/updates/OtaUpdateService';
@@ -63,6 +63,7 @@ export default function App() {
     document.documentElement.style.colorScheme = mode;
     document.documentElement.style.backgroundColor = colors.background;
     document.documentElement.style.setProperty('--qp-focus-ring', colors.accent);
+    syncWebScrollbarVars(colors.accent);
     document.body.style.backgroundColor = colors.background;
     if (!document.getElementById('quotapay-web-theme-css')) {
       const style = document.createElement('style');

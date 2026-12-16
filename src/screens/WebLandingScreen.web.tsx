@@ -1150,7 +1150,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
   onSignIn,
   onOpenLegal,
 }) => {
-  const { mode } = useThemeStore();
+  const { mode, themePalette } = useThemeStore();
   const beltRef = useRef<HTMLDivElement>(null);
   const codesRef = useRef<HTMLDivElement>(null);
   const cardsRef = useRef<HTMLDivElement>(null);
@@ -1576,7 +1576,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
         <nav className="qp-nav" aria-label="Primary">
           <a className="qp-logo" href="#top" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
             <img
-              src="/quota-mark.png"
+              src={`/quota-mark-${themePalette}.png`}
               alt="Quota Pay logo"
               width={28}
               height={28}
@@ -1789,13 +1789,13 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
       <footer className="qp-footer">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 15 }}>
           <img
-            src="/quota-mark.png"
+            src={`/quota-mark-${themePalette}.png`}
             alt="Quota Pay logo"
             width={20}
             height={20}
             className="qp-logo-img-sm"
           />
-          <span>QuotaPay</span>
+          <span>Quota<span style={{ color: 'var(--hot)' }}>Pay</span></span>
         </span>
         <div className="qp-footer-links">
           <button type="button" onClick={() => onOpenLegal('privacy')}>Privacy</button>
