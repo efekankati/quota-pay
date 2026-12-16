@@ -40,6 +40,7 @@ import { NotificationBell } from '../components/common/NotificationBell';
 import { Button } from '../components/common/Button';
 import { FloatingBottomModal } from '../components/common/FloatingBottomModal';
 import { LegalFooter } from '../components/common/LegalFooter';
+import { ActionTooltip } from '../components/common/ActionTooltip';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { OtaUpdateService } from '../services/updates/OtaUpdateService';
 import { syncPaymentReminderPreference } from '../services/notifications';
@@ -388,351 +389,371 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     €{accountBalances.settled.toFixed(2)}
                   </Text>
                 </View>
+                <ActionTooltip label={t('editProfile', 'Edit Details')}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={handleOpenEditProfile}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('editProfile', 'Edit Details')}
+                    style={[
+                      styles.editProfilePillBtn,
+                      { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                    ]}
+                  >
+                    <Edit3 size={14} color={colors.accent} aria-hidden={true} />
+                    <Text numberOfLines={1} style={[styles.editProfilePillText, { color: colors.textPrimary }]}>
+                      {t('editProfile', 'Edit Details')}
+                    </Text>
+                  </TouchableOpacity>
+                </ActionTooltip>
+              </View>
+            ) : (
+              <ActionTooltip label={t('editProfileBtn', 'Edit Profile')}>
                 <TouchableOpacity
                   activeOpacity={0.8}
                   onPress={handleOpenEditProfile}
                   accessibilityRole="button"
-                  accessibilityLabel={t('editProfile', 'Edit Details')}
+                  accessibilityLabel={t('editProfileBtn', 'Edit Profile')}
                   style={[
-                    styles.editProfilePillBtn,
+                    styles.editProfileIconBtn,
                     { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                   ]}
                 >
-                  <Edit3 size={14} color={colors.accent} aria-hidden={true} />
-                  <Text numberOfLines={1} style={[styles.editProfilePillText, { color: colors.textPrimary }]}>
-                    {t('editProfile', 'Edit Details')}
-                  </Text>
+                  <Edit3 size={16} color={colors.accent} aria-hidden={true} />
                 </TouchableOpacity>
-              </View>
-            ) : (
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={handleOpenEditProfile}
-                accessibilityRole="button"
-                accessibilityLabel={t('editProfileBtn', 'Edit Profile')}
-                style={[
-                  styles.editProfileIconBtn,
-                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                ]}
-              >
-                <Edit3 size={16} color={colors.accent} aria-hidden={true} />
-              </TouchableOpacity>
+              </ActionTooltip>
             )}
           </View>
         </View>
 
-        {/* Responsive 2-Column Desktop Grid / 1-Column Mobile Stack */}
-        <View style={[isDesktopWeb && styles.desktopTwoColGrid]}>
-          {/* LEFT COLUMN: Bank Settlement + Account & Session */}
-          <View style={[isDesktopWeb && styles.desktopCol]}>
-            {/* Bank & SEPA Instant Details Card */}
-            <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
-              <Building size={16} color={colors.textSecondary} />
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-                {t('bankSettlementSection')}
-              </Text>
-            </View>
+        {/* Responsive 2x2 Desktop Grid (equal-height rows) / 1-Column Mobile Stack */}
+        <View style={[isDesktopWeb && styles.desktopGridRowsContainer]}>
+          {/* ROW 1: Bank Settlement + App Preferences */}
+          <View style={[isDesktopWeb && styles.desktopGridRow]}>
+            <View style={[isDesktopWeb && styles.desktopGridCell]}>
+              <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
+                <Building size={16} color={colors.textSecondary} />
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                  {t('bankSettlementSection')}
+                </Text>
+              </View>
 
-            <View
-              style={[
-                styles.card,
-                SHADOWS.card,
-                isWideWeb && styles.cardDesktopReset,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <View style={styles.bankTopRow}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={[styles.bankLabel, { color: colors.textSecondary }]}>
-                    {t('bankLabel')}
-                  </Text>
-                  <Text style={[styles.bankName, { color: colors.textPrimary }]}>
-                    {user?.bankAccount?.bankName || t('bankNotConfigured', 'Not configured')}
+              <View
+                style={[
+                  styles.card,
+                  SHADOWS.card,
+                  isWideWeb && styles.cardDesktopReset,
+                  isDesktopWeb && styles.cardEqualHeight,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.bankTopRow}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.bankLabel, { color: colors.textSecondary }]}>
+                      {t('bankLabel')}
+                    </Text>
+                    <Text style={[styles.bankName, { color: colors.textPrimary }]}>
+                      {user?.bankAccount?.bankName || t('bankNotConfigured', 'Not configured')}
+                    </Text>
+                  </View>
+
+                  <ActionTooltip label={t('editIban', 'Edit IBAN')}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={t('editIban')}
+                      onPress={() => {
+                        lightImpact();
+                        setIsEditingIban(true);
+                      }}
+                      style={[
+                        styles.editIbanBtn,
+                        { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                      ]}
+                    >
+                      <Text numberOfLines={1} style={[styles.editIbanText, { color: colors.accent }]}>
+                        {t('editIban')}
+                      </Text>
+                    </TouchableOpacity>
+                  </ActionTooltip>
+                </View>
+
+                <View style={[styles.ibanDisplayBox, { backgroundColor: colors.background, borderColor: colors.borderSubtle }]}>
+                  <CreditCard size={18} color={colors.accent} aria-hidden={true} />
+                  <Text style={[styles.ibanMono, { color: colors.textPrimary }]} numberOfLines={1}>
+                    {user?.bankAccount?.iban || t('ibanNotConfigured', 'Add your IBAN to show P2P bank instructions')}
                   </Text>
                 </View>
 
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={t('editIban')}
-                  onPress={() => {
-                    lightImpact();
-                    setIsEditingIban(true);
-                  }}
+                <View style={[styles.sepaShieldBox, { backgroundColor: colors.accentLight }]}>
+                  <Zap size={16} color={colors.accent} strokeWidth={2.5} />
+                  <Text style={[styles.sepaShieldText, { color: colors.accent }]}>
+                    {t('sepaComplianceText')}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            <View style={[isDesktopWeb && styles.desktopGridCell]}>
+              <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
+                <Sun size={16} color={colors.textSecondary} />
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                  {t('appPreferences')}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.card,
+                  SHADOWS.card,
+                  isWideWeb && styles.cardDesktopReset,
+                  isDesktopWeb && styles.cardEqualHeight,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.prefRow}>
+                  <View style={styles.prefLeft}>
+                    {mode === 'dark' ? (
+                      <Moon size={20} color={colors.blue} />
+                    ) : (
+                      <Sun size={20} color={colors.amber} />
+                    )}
+                    <View style={styles.prefTextCol}>
+                      <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                        {t('appearance')}
+                      </Text>
+                      <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
+                        {preference === 'system'
+                          ? `${t('systemMode', 'System')} (${mode === 'dark' ? t('darkMode') : t('lightMode')})`
+                          : mode === 'dark'
+                          ? t('darkMode')
+                          : t('lightMode')}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                <View
                   style={[
-                    styles.editIbanBtn,
+                    styles.themeSegmentedRow,
+                    isWideWeb && { maxWidth: 360 },
                     { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                   ]}
                 >
-                  <Text numberOfLines={1} style={[styles.editIbanText, { color: colors.accent }]}>
-                    {t('editIban')}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+                  {(['system', 'light', 'dark'] as const).map((option) => {
+                    const isSelected = preference === option;
+                    const label =
+                      option === 'system'
+                        ? t('systemMode', 'System')
+                        : option === 'light'
+                        ? t('lightMode')
+                        : t('darkMode');
+                    return (
+                      <TouchableOpacity
+                        key={option}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
+                        accessibilityLabel={label}
+                        onPress={() => {
+                          lightImpact();
+                          setPreference(option);
+                        }}
+                        style={[
+                          styles.themeSegmentBtn,
+                          isSelected && {
+                            backgroundColor: colors.accent,
+                            borderColor: colors.accent,
+                          },
+                        ]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.78}
+                          style={[
+                            styles.themeSegmentText,
+                            { color: isSelected ? '#FFFFFF' : colors.textSecondary },
+                          ]}
+                        >
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
 
-              <View style={[styles.ibanDisplayBox, { backgroundColor: colors.background, borderColor: colors.borderSubtle }]}>
-                <CreditCard size={18} color={colors.accent} aria-hidden={true} />
-                <Text style={[styles.ibanMono, { color: colors.textPrimary }]} numberOfLines={1}>
-                  {user?.bankAccount?.iban || t('ibanNotConfigured', 'Add your IBAN to show P2P bank instructions')}
+                <View
+                  style={[
+                    styles.prefRow,
+                    {
+                      marginTop: SPACING.md,
+                      marginBottom: 0,
+                      paddingTop: SPACING.md,
+                      borderTopWidth: 1,
+                      borderTopColor: colors.borderSubtle,
+                    },
+                  ]}
+                >
+                  <View style={styles.prefLeft}>
+                    <View style={styles.prefTextCol}>
+                      <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                        {t('paymentRemindersTitle', 'Payment Reminders')}
+                      </Text>
+                      <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
+                        {t('paymentRemindersDesc', 'Daily reminder for unsettled bill shares')}
+                      </Text>
+                    </View>
+                  </View>
+                  <Switch
+                    testID="profile-payment-reminders-switch"
+                    value={paymentRemindersEnabled}
+                    onValueChange={(next) => {
+                      lightImpact();
+                      setPaymentRemindersEnabled(next);
+                      void syncPaymentReminderPreference(user?.id, next);
+                    }}
+                    trackColor={{ false: colors.surfaceMuted, true: colors.accent }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+              </View>
+            </View>
+          </View>
+
+          {/* ROW 2: Account & Access + Runtime / OTA Diagnostics */}
+          <View style={[isDesktopWeb && styles.desktopGridRow]}>
+            <View style={[isDesktopWeb && styles.desktopGridCell]}>
+              <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
+                <KeyRound size={16} color={colors.textSecondary} />
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                  {t('authSectionTitle')}
                 </Text>
               </View>
 
-              <View style={[styles.sepaShieldBox, { backgroundColor: colors.accentLight }]}>
-                <Zap size={16} color={colors.accent} strokeWidth={2.5} />
-                <Text style={[styles.sepaShieldText, { color: colors.accent }]}>
-                  {t('sepaComplianceText')}
-                </Text>
-              </View>
-            </View>
-
-            {/* Account & Persistent Session Section */}
-            <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
-              <KeyRound size={16} color={colors.textSecondary} />
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-                {t('authSectionTitle')}
-              </Text>
-            </View>
-
-            <View
-              style={[
-                styles.card,
-                SHADOWS.card,
-                isWideWeb && styles.cardDesktopReset,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <View style={styles.authPreviewRow}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <ShieldCheck size={18} color={colors.accent} />
-                  <Text style={[styles.authPreviewTitle, { color: colors.textPrimary }]}>
-                    {t('activeSessionTitle', 'Active Persistent Session')}
+              <View
+                style={[
+                  styles.card,
+                  SHADOWS.card,
+                  isWideWeb && styles.cardDesktopReset,
+                  isDesktopWeb && styles.cardEqualHeight,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.authPreviewRow}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <ShieldCheck size={18} color={colors.accent} />
+                    <Text style={[styles.authPreviewTitle, { color: colors.textPrimary }]}>
+                      {t('activeSessionTitle', 'Active Persistent Session')}
+                    </Text>
+                  </View>
+                  <Text style={[styles.authPreviewDesc, { color: colors.textSecondary, marginTop: 6 }]}>
+                    {t(
+                      'activeSessionDesc',
+                      'Your credentials remain securely signed in across app launches and OTA updates.'
+                    )}
                   </Text>
                 </View>
-                <Text style={[styles.authPreviewDesc, { color: colors.textSecondary, marginTop: 4 }]}>
-                  {t(
-                    'activeSessionDesc',
-                    'Your credentials remain securely signed in across app launches and OTA updates.'
-                  )}
-                </Text>
-              </View>
 
-              <View style={[isWideWeb && styles.desktopAuthActionsRow]}>
-                {onOpenAuth && (
+                <View style={[isWideWeb && styles.desktopAuthActionsRow]}>
+                  {onOpenAuth && (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        lightImpact();
+                        onOpenAuth();
+                      }}
+                      style={[
+                        styles.authActionBtn,
+                        isWideWeb && styles.authActionBtnCompact,
+                        { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                      ]}
+                    >
+                      <LogIn size={16} color={colors.accent} />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.authActionBtnText,
+                          isWideWeb && styles.authActionBtnTextCompact,
+                          { color: colors.textPrimary },
+                        ]}
+                      >
+                        {t('switchAccountBtn', 'Switch Account')}
+                      </Text>
+                      {!isWideWeb && <ChevronRight size={16} color={colors.textTertiary} />}
+                    </TouchableOpacity>
+                  )}
+
                   <TouchableOpacity
+                    testID="profile-logout-btn"
                     activeOpacity={0.8}
-                    onPress={() => {
-                      lightImpact();
-                      onOpenAuth();
-                    }}
+                    onPress={handleConfirmLogout}
                     style={[
                       styles.authActionBtn,
-                      isWideWeb && styles.authActionBtnCompact,
-                      { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                      isWideWeb ? styles.authActionBtnCompact : { marginTop: SPACING.sm },
+                      {
+                        backgroundColor: colors.crimsonLight,
+                        borderColor: colors.crimson,
+                      },
                     ]}
                   >
-                    <LogIn size={16} color={colors.accent} />
+                    <LogOut size={16} color={colors.crimson} />
                     <Text
                       numberOfLines={1}
                       style={[
                         styles.authActionBtnText,
                         isWideWeb && styles.authActionBtnTextCompact,
-                        { color: colors.textPrimary },
+                        { color: colors.crimson },
                       ]}
                     >
-                      {t('switchAccountBtn', 'Switch Account')}
+                      {t('logOutBtn')}
                     </Text>
-                    {!isWideWeb && <ChevronRight size={16} color={colors.textTertiary} />}
+                    {!isWideWeb && <ChevronRight size={16} color={colors.crimson} />}
                   </TouchableOpacity>
-                )}
+                </View>
+              </View>
+            </View>
 
-                <TouchableOpacity
-                  testID="profile-logout-btn"
-                  activeOpacity={0.8}
-                  onPress={handleConfirmLogout}
-                  style={[
-                    styles.authActionBtn,
-                    isWideWeb ? styles.authActionBtnCompact : { marginTop: SPACING.sm },
-                    {
-                      backgroundColor: colors.crimsonLight,
-                      borderColor: colors.crimson,
-                    },
-                  ]}
-                >
-                  <LogOut size={16} color={colors.crimson} />
-                  <Text
-                    numberOfLines={1}
+            <View style={[isDesktopWeb && styles.desktopGridCell]}>
+              <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
+                <Zap size={16} color={colors.textSecondary} />
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                  {t('otaDiagnosticsTitle', 'APP & OTA DIAGNOSTICS')}
+                </Text>
+              </View>
+
+              {(() => {
+                const otaDiag = OtaUpdateService.getDebugDiagnostics();
+                return (
+                  <View
                     style={[
-                      styles.authActionBtnText,
-                      isWideWeb && styles.authActionBtnTextCompact,
-                      { color: colors.crimson },
+                      styles.card,
+                      SHADOWS.card,
+                      isWideWeb && styles.cardDesktopReset,
+                      isDesktopWeb && styles.cardEqualHeight,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
                     ]}
                   >
-                    {t('logOutBtn')}
-                  </Text>
-                  {!isWideWeb && <ChevronRight size={16} color={colors.crimson} />}
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-
-          {/* RIGHT COLUMN: Preferences + Runtime Diagnostics */}
-          <View style={[isDesktopWeb && styles.desktopCol]}>
-            <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-                {t('appPreferences')}
-              </Text>
-            </View>
-
-            <View
-              style={[
-                styles.card,
-                SHADOWS.card,
-                isWideWeb && styles.cardDesktopReset,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <View style={styles.prefRow}>
-                <View style={styles.prefLeft}>
-                  {mode === 'dark' ? (
-                    <Moon size={20} color={colors.blue} />
-                  ) : (
-                    <Sun size={20} color={colors.amber} />
-                  )}
-                  <View style={styles.prefTextCol}>
-                    <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-                      {t('appearance')}
-                    </Text>
-                    <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
-                      {preference === 'system'
-                        ? `${t('systemMode', 'System')} (${mode === 'dark' ? t('darkMode') : t('lightMode')})`
-                        : mode === 'dark'
-                        ? t('darkMode')
-                        : t('lightMode')}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              <View
-                style={[
-                  styles.themeSegmentedRow,
-                  isWideWeb && { maxWidth: 360 },
-                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                ]}
-              >
-                {(['system', 'light', 'dark'] as const).map((option) => {
-                  const isSelected = preference === option;
-                  const label =
-                    option === 'system'
-                      ? t('systemMode', 'System')
-                      : option === 'light'
-                      ? t('lightMode')
-                      : t('darkMode');
-                  return (
-                    <TouchableOpacity
-                      key={option}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isSelected }}
-                      accessibilityLabel={label}
-                      onPress={() => {
-                        lightImpact();
-                        setPreference(option);
-                      }}
-                      style={[
-                        styles.themeSegmentBtn,
-                        isSelected && {
-                          backgroundColor: colors.accent,
-                          borderColor: colors.accent,
-                        },
-                      ]}
-                    >
-                      <Text
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.78}
-                        style={[
-                          styles.themeSegmentText,
-                          { color: isSelected ? '#FFFFFF' : colors.textSecondary },
-                        ]}
-                      >
-                        {label}
+                    <View style={[styles.diagRow, { borderTopWidth: 0, paddingTop: 2, borderTopColor: colors.borderSubtle }]}>
+                      <Text style={[styles.diagKey, { color: colors.textTertiary }]}>VERSION</Text>
+                      <Text style={[styles.diagVal, { color: colors.textPrimary }]}>
+                        v{otaDiag.appVersion} (build {otaDiag.nativeBuildVersion})
                       </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <View
-                style={[
-                  styles.prefRow,
-                  {
-                    marginTop: SPACING.md,
-                    marginBottom: 0,
-                    paddingTop: SPACING.md,
-                    borderTopWidth: 1,
-                    borderTopColor: colors.borderSubtle,
-                  },
-                ]}
-              >
-                <View style={styles.prefLeft}>
-                  <View style={styles.prefTextCol}>
-                    <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-                      {t('paymentRemindersTitle', 'Payment Reminders')}
-                    </Text>
-                    <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]} numberOfLines={2}>
-                      {t('paymentRemindersDesc', 'Daily reminder for unsettled bill shares')}
-                    </Text>
+                    </View>
+                    <View style={[styles.diagRow, { borderTopColor: colors.borderSubtle }]}>
+                      <Text style={[styles.diagKey, { color: colors.textTertiary }]}>CHANNEL &amp; RUNTIME</Text>
+                      <Text style={[styles.diagVal, { color: colors.textPrimary }]}>
+                        {otaDiag.channel} · {otaDiag.runtimeVersion}
+                      </Text>
+                    </View>
+                    <View style={[styles.diagRow, { borderTopColor: colors.borderSubtle }]}>
+                      <Text style={[styles.diagKey, { color: colors.textTertiary }]}>BUNDLE</Text>
+                      <Text style={[styles.diagVal, { color: colors.textSecondary }]} numberOfLines={1}>
+                        {otaDiag.updateId} ({otaDiag.isEmbeddedLaunch ? 'embedded' : 'ota'})
+                      </Text>
+                    </View>
                   </View>
-                </View>
-                <Switch
-                  testID="profile-payment-reminders-switch"
-                  value={paymentRemindersEnabled}
-                  onValueChange={(next) => {
-                    lightImpact();
-                    setPaymentRemindersEnabled(next);
-                    void syncPaymentReminderPreference(user?.id, next);
-                  }}
-                  trackColor={{ false: colors.surfaceMuted, true: colors.accent }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
+                );
+              })()}
             </View>
-
-            {/* Runtime / OTA Diagnostics Card */}
-            {(() => {
-              const otaDiag = OtaUpdateService.getDebugDiagnostics();
-              return (
-                <View
-                  style={[
-                    styles.card,
-                    SHADOWS.card,
-                    isWideWeb && styles.cardDesktopReset,
-                    { backgroundColor: colors.surface, borderColor: colors.border },
-                  ]}
-                >
-                  <Text style={[styles.prefTitle, { color: colors.textPrimary, marginBottom: 10 }]}>
-                    App &amp; OTA Diagnostics
-                  </Text>
-                  <View style={[styles.diagRow, { borderTopColor: colors.borderSubtle }]}>
-                    <Text style={[styles.diagKey, { color: colors.textTertiary }]}>VERSION</Text>
-                    <Text style={[styles.diagVal, { color: colors.textPrimary }]}>
-                      v{otaDiag.appVersion} (build {otaDiag.nativeBuildVersion})
-                    </Text>
-                  </View>
-                  <View style={[styles.diagRow, { borderTopColor: colors.borderSubtle }]}>
-                    <Text style={[styles.diagKey, { color: colors.textTertiary }]}>CHANNEL &amp; RUNTIME</Text>
-                    <Text style={[styles.diagVal, { color: colors.textPrimary }]}>
-                      {otaDiag.channel} · {otaDiag.runtimeVersion}
-                    </Text>
-                  </View>
-                  <View style={[styles.diagRow, { borderTopColor: colors.borderSubtle }]}>
-                    <Text style={[styles.diagKey, { color: colors.textTertiary }]}>BUNDLE</Text>
-                    <Text style={[styles.diagVal, { color: colors.textSecondary }]} numberOfLines={1}>
-                      {otaDiag.updateId} ({otaDiag.isEmbeddedLaunch ? 'embedded' : 'ota'})
-                    </Text>
-                  </View>
-                </View>
-              );
-            })()}
           </View>
         </View>
 
@@ -1029,6 +1050,11 @@ const styles = StyleSheet.create({
     padding: SPACING.xl,
     marginBottom: SPACING.xl,
   },
+  cardEqualHeight: {
+    flex: 1,
+    marginBottom: 0,
+    justifyContent: 'space-between',
+  },
   userRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1108,12 +1134,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
-  desktopTwoColGrid: {
+  desktopGridRowsContainer: {
+    gap: SPACING.xl,
+    marginBottom: SPACING.lg,
+  },
+  desktopGridRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'stretch',
     gap: SPACING.xl,
   },
-  desktopCol: {
+  desktopGridCell: {
     flex: 1,
     minWidth: 0,
   },
@@ -1238,8 +1268,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   authPreviewDesc: {
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 19,
   },
   authActionBtn: {
     flexDirection: 'row',
@@ -1347,7 +1377,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   prefSubtitle: {
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 18,
     marginTop: 2,
     flexShrink: 1,
   },

@@ -8,6 +8,7 @@ import { BillSession } from '../../types/bill';
 import { Avatar } from '../common/Avatar';
 import { Badge } from '../common/Badge';
 import { QrShareModal } from '../common/QrShareModal';
+import { ActionTooltip } from '../common/ActionTooltip';
 import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
@@ -201,43 +202,50 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
 
       {/* Action Row at the bottom of the receipt card */}
       <View style={[styles.cardActionsRow, isWideWeb && { justifyContent: 'flex-start' }]}>
-        <TouchableOpacity
-          activeOpacity={0.75}
-          onPress={handleShareLink}
-          style={[
-            styles.shareLinkBtn,
-            isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.lg },
-            {
-              backgroundColor: colors.surfaceElevated,
-              borderColor: colors.borderSubtle,
-            },
-          ]}
+        <ActionTooltip
+          label={t('shareLinkCardBtn', 'Share Link')}
+          style={!isWideWeb ? { flex: 1 } : undefined}
         >
-          <Share2 size={13} color={colors.accent} style={{ flexShrink: 0 }} />
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            style={[styles.shareLinkText, { color: colors.accent }]}
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={handleShareLink}
+            style={[
+              styles.shareLinkBtn,
+              isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.lg },
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.borderSubtle,
+              },
+            ]}
           >
-            {t('shareLinkCardBtn')}
-          </Text>
-        </TouchableOpacity>
+            <Share2 size={13} color={colors.accent} style={{ flexShrink: 0 }} />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.shareLinkText, { color: colors.accent }]}
+            >
+              {t('shareLinkCardBtn')}
+            </Text>
+          </TouchableOpacity>
+        </ActionTooltip>
 
-        <TouchableOpacity
-          activeOpacity={0.75}
-          onPress={handleOpenQr}
-          style={[
-            styles.qrBtn,
-            {
-              backgroundColor: colors.surfaceElevated,
-              borderColor: colors.borderSubtle,
-            },
-          ]}
-          accessibilityLabel="Show QR Code"
-        >
-          <QrCode size={16} color={colors.accent} />
-        </TouchableOpacity>
+        <ActionTooltip label={t('qrCodeTooltip', 'Show QR Code')}>
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={handleOpenQr}
+            style={[
+              styles.qrBtn,
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.borderSubtle,
+              },
+            ]}
+            accessibilityLabel="Show QR Code"
+          >
+            <QrCode size={16} color={colors.accent} />
+          </TouchableOpacity>
+        </ActionTooltip>
       </View>
     </TouchableOpacity>
 

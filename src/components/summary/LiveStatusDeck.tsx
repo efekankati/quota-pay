@@ -14,12 +14,14 @@ interface LiveStatusDeckProps {
   bill: BillSession;
   onNudgeParticipant: (participant: Participant) => void;
   noHorizontalMargin?: boolean;
+  isDesktopCard?: boolean;
 }
 
 export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
   bill,
   onNudgeParticipant,
   noHorizontalMargin = false,
+  isDesktopCard = false,
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
@@ -27,7 +29,17 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
   const { lightImpact } = useHaptics();
 
   return (
-    <View style={[styles.container, noHorizontalMargin && { marginHorizontal: 0 }]}>
+    <View
+      style={[
+        styles.container,
+        noHorizontalMargin && { marginHorizontal: 0 },
+        isDesktopCard && [
+          styles.desktopCardShell,
+          SHADOWS.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ],
+      ]}
+    >
       <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
         {t('settlementRealTimeHeader')}
       </Text>
@@ -143,6 +155,11 @@ const styles = StyleSheet.create({
     marginHorizontal: SPACING.lg,
     marginBottom: SPACING.xl,
     ...(Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as any) : {}),
+  },
+  desktopCardShell: {
+    padding: SPACING.xl,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
   },
   sectionTitle: {
     fontSize: 11,

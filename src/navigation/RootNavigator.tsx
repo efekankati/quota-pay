@@ -535,12 +535,8 @@ export const RootNavigator: React.FC = () => {
         : 'home';
 
   const handleDesktopNewSplit = useCallback(() => {
-    if (currentScreen !== 'home') {
-      goToHome();
-    } else {
-      navigateTo('scanner');
-    }
-  }, [currentScreen, goToHome, navigateTo]);
+    navigateTo('scanner');
+  }, [navigateTo]);
 
   // Phone hardware back button handling
   useEffect(() => {

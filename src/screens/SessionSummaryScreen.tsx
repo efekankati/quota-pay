@@ -23,6 +23,7 @@ import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
 import { QrShareModal } from '../components/common/QrShareModal';
+import { ActionTooltip } from '../components/common/ActionTooltip';
 import { LiveStatusDeck } from '../components/summary/LiveStatusDeck';
 import { NudgeDrawer } from '../components/summary/NudgeDrawer';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
@@ -474,30 +475,35 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
             />
           </View>
 
-          {/* Action Row: Copy Link, QR Code & Re-Itemize */}
+          {/* Action Row: Copy Link, Summary, QR Code, Edit Item Shares & Embedded Delete Receipt */}
           <View style={[styles.actionRow, isWideWeb && styles.actionRowDesktop]}>
-            <TouchableOpacity
-              testID="summary-share-link-btn"
-              onPress={handleCopyLink}
-              style={[
-                styles.smallActionBtn,
-                isWideWeb && styles.smallActionBtnDesktop,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.border,
-                },
-              ]}
+            <ActionTooltip
+              label={t('shareTableLink', 'Share Table Link')}
+              style={!isWideWeb ? { flex: 1 } : undefined}
             >
-              <Share2 size={13} color={colors.textPrimary} style={{ flexShrink: 0 }} />
-              <Text
-                style={[styles.smallActionText, { color: colors.textPrimary }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.75}
+              <TouchableOpacity
+                testID="summary-share-link-btn"
+                onPress={handleCopyLink}
+                style={[
+                  styles.smallActionBtn,
+                  isWideWeb && styles.smallActionBtnDesktop,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.border,
+                  },
+                ]}
               >
-                {t('shareTableLink')}
-              </Text>
-            </TouchableOpacity>
+                <Share2 size={13} color={colors.textPrimary} style={{ flexShrink: 0 }} />
+                <Text
+                  style={[styles.smallActionText, { color: colors.textPrimary }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                >
+                  {t('shareTableLink')}
+                </Text>
+              </TouchableOpacity>
+            </ActionTooltip>
 
             <TouchableOpacity
               testID="summary-copy-breakdown-btn"
@@ -522,36 +528,16 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              testID="summary-qr-btn"
-              onPress={() => {
-                lightImpact();
-                setIsQrModalVisible(true);
-              }}
-              style={[
-                styles.smallActionBtn,
-                isWideWeb && styles.smallActionBtnDesktop,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.border,
-                },
-              ]}
+            <ActionTooltip
+              label={t('qrCodeTooltip', 'Show QR Code')}
+              style={!isWideWeb ? { flex: 1 } : undefined}
             >
-              <QrCode size={13} color={colors.textPrimary} style={{ flexShrink: 0 }} />
-              <Text
-                style={[styles.smallActionText, { color: colors.textPrimary }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.75}
-              >
-                QR Code
-              </Text>
-            </TouchableOpacity>
-
-            {!isGuestBrowser && (
               <TouchableOpacity
-                testID="summary-modify-btn"
-                onPress={() => onItemizeAgain(bill.id)}
+                testID="summary-qr-btn"
+                onPress={() => {
+                  lightImpact();
+                  setIsQrModalVisible(true);
+                }}
                 style={[
                   styles.smallActionBtn,
                   isWideWeb && styles.smallActionBtnDesktop,
@@ -561,15 +547,93 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   },
                 ]}
               >
+                <QrCode size={13} color={colors.textPrimary} style={{ flexShrink: 0 }} />
                 <Text
                   style={[styles.smallActionText, { color: colors.textPrimary }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
                   minimumFontScale={0.75}
                 >
-                  {t('modifyItemShares')}
+                  QR Code
                 </Text>
               </TouchableOpacity>
+            </ActionTooltip>
+
+            {!isGuestBrowser && (
+              <ActionTooltip
+                label={t('modifyItemShares', 'Edit Item Shares')}
+                style={!isWideWeb ? { flex: 1 } : undefined}
+              >
+                <TouchableOpacity
+                  testID="summary-modify-btn"
+                  onPress={() => onItemizeAgain(bill.id)}
+                  style={[
+                    styles.smallActionBtn,
+                    isWideWeb && styles.smallActionBtnDesktop,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.smallActionText, { color: colors.textPrimary }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
+                    {t('modifyItemShares')}
+                  </Text>
+                </TouchableOpacity>
+              </ActionTooltip>
+            )}
+
+            {!isGuestBrowser && (
+              <ActionTooltip
+                label={t('deleteReceipt', 'Delete Receipt')}
+                style={!isWideWeb ? { flex: 1 } : undefined}
+              >
+                <TouchableOpacity
+                  testID="summary-delete-receipt-btn"
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    heavyImpact();
+                    showAppAlert(
+                      t('confirmDeleteTitle'),
+                      t('confirmDeleteDesc'),
+                      [
+                        { text: t('cancel'), style: 'cancel' },
+                        {
+                          text: t('confirmDelete'),
+                          onPress: () => {
+                            deleteBill(bill.id);
+                            onBack();
+                          },
+                        },
+                      ],
+                      'warning'
+                    );
+                  }}
+                  style={[
+                    styles.smallActionBtn,
+                    isWideWeb && styles.smallActionBtnDesktop,
+                    {
+                      backgroundColor: colors.crimsonLight,
+                      borderColor: colors.crimson,
+                    },
+                  ]}
+                >
+                  <Trash2 size={13} color={colors.crimson} style={{ flexShrink: 0 }} />
+                  <Text
+                    style={[styles.smallActionText, { color: colors.crimson }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
+                    {t('deleteReceipt')}
+                  </Text>
+                </TouchableOpacity>
+              </ActionTooltip>
             )}
           </View>
         </View>
@@ -619,46 +683,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               </Text>
             </TouchableOpacity>
           )}
-
-        {isDesktopWeb && !isGuestBrowser && (
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => {
-              heavyImpact();
-              showAppAlert(
-                t('confirmDeleteTitle'),
-                t('confirmDeleteDesc'),
-                [
-                  { text: t('cancel'), style: 'cancel' },
-                  {
-                    text: t('confirmDelete'),
-                    onPress: () => {
-                      deleteBill(bill.id);
-                      onBack();
-                    },
-                  },
-                ],
-                'warning'
-              );
-            }}
-            style={[
-              styles.deleteBillBtn,
-              {
-                marginHorizontal: 0,
-                alignSelf: 'flex-start',
-                paddingHorizontal: SPACING.xl,
-                marginTop: SPACING.sm,
-                backgroundColor: colors.crimsonLight,
-                borderColor: colors.crimson,
-              },
-            ]}
-          >
-            <Trash2 size={16} color={colors.crimson} />
-            <Text numberOfLines={1} style={[styles.deleteBillText, { color: colors.crimson }]}>
-              {t('deleteReceipt')}
-            </Text>
-          </TouchableOpacity>
-        )}
             </View>
 
             <View style={[isDesktopWeb && styles.desktopSummaryRightCol]}>
@@ -666,47 +690,9 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               <LiveStatusDeck
                 bill={bill}
                 noHorizontalMargin={isWideWeb}
+                isDesktopCard={isDesktopWeb}
                 onNudgeParticipant={(participant) => setNudgeTarget(participant)}
               />
-
-              {/* Delete Receipt Option (Mobile / Tablet placement) */}
-              {!isDesktopWeb && !isGuestBrowser && (
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => {
-                    heavyImpact();
-                    showAppAlert(
-                      t('confirmDeleteTitle'),
-                      t('confirmDeleteDesc'),
-                      [
-                        { text: t('cancel'), style: 'cancel' },
-                        {
-                          text: t('confirmDelete'),
-                          onPress: () => {
-                            deleteBill(bill.id);
-                            onBack();
-                          },
-                        },
-                      ],
-                      'warning'
-                    );
-                  }}
-                  style={[
-                    styles.deleteBillBtn,
-                    isWideWeb && {
-                      marginHorizontal: 0,
-                      alignSelf: 'flex-start',
-                      paddingHorizontal: SPACING.xl,
-                    },
-                    { backgroundColor: colors.crimsonLight, borderColor: colors.crimson },
-                  ]}
-                >
-                  <Trash2 size={16} color={colors.crimson} />
-                  <Text numberOfLines={1} style={[styles.deleteBillText, { color: colors.crimson }]}>
-                    {t('deleteReceipt')}
-                  </Text>
-                </TouchableOpacity>
-              )}
             </View>
           </View>
         </View>
