@@ -12,7 +12,7 @@ interface AppleBrandIconProps {
  */
 export const AppleBrandIcon: React.FC<AppleBrandIconProps> = ({
   size = 20,
-  color = '#FFFFFF',
+  color = '#1C1917',
 }) => {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

@@ -23,7 +23,7 @@ import { useHaptics } from '../../hooks/useHaptics';
 
 export const CustomAlertModal: React.FC = () => {
   const { isVisible, options, hideAlert } = useAlertStore();
-  const { colors, mode } = useThemeStore();
+  const { colors, shadows, mode } = useThemeStore();
   const { lightImpact } = useHaptics();
   const { width } = useWindowDimensions();
 
@@ -169,7 +169,7 @@ export const CustomAlertModal: React.FC = () => {
                     styles.button,
                     buttons.length > 1 && { flex: 1 },
                     isPrimary
-                      ? [styles.primaryBtn, SHADOWS.glowAccent, { backgroundColor: colors.accent }]
+                      ? [styles.primaryBtn, shadows.glowAccent, { backgroundColor: colors.accent }]
                       : isDestructive
                       ? [styles.destructiveBtn, { backgroundColor: colors.crimsonLight, borderColor: colors.crimson }]
                       : [styles.secondaryBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }],

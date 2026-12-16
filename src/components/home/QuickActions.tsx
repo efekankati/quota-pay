@@ -15,7 +15,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
   onNewBill,
   onScanReceipt,
 }) => {
-  const { colors, mode } = useThemeStore();
+  const { colors, shadows, mode } = useThemeStore();
   const { t } = useLanguageStore();
   const { heavyImpact, lightImpact } = useHaptics();
 
@@ -30,7 +30,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
         }}
         style={[
           styles.mainTactileButton,
-          SHADOWS.glowAccent,
+          shadows.glowAccent,
           { backgroundColor: colors.accent },
         ]}
       >
