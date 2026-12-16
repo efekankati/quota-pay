@@ -24,9 +24,13 @@ interface CookieConsentBannerProps {
 }
 
 export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpenLegal }) => {
-  const { colors: storeColors, mode } = useThemeStore();
+  const { colors: storeColors, mode, isChristmasActive } = useThemeStore();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const colors = isAuthenticated ? storeColors : getThemeColors(mode, 'amber');
+  const colors = isChristmasActive
+    ? getThemeColors('dark', 'christmas')
+    : isAuthenticated
+    ? storeColors
+    : getThemeColors(mode, 'amber');
   const { t } = useLanguageStore();
   const { width } = useWindowDimensions();
   const isWide = width >= 768;

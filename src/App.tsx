@@ -13,6 +13,7 @@ import { RootNavigator } from './navigation/RootNavigator';
 import { CustomAlertModal } from './components/common/CustomAlertModal';
 import { OtaUpdateModal } from './components/common/OtaUpdateModal';
 import { OpeningSplashScreen } from './components/common/OpeningSplashScreen';
+import { ChristmasSnowOverlay } from './components/common/ChristmasSnowOverlay';
 import { checkForApkUpdate } from './utils/apkUpdater';
 
 const LEGAL_DIRECT_PATHS = ['/privacy', '/terms', '/cookies', '/refunds', '/legal', '/contact'];
@@ -310,6 +311,7 @@ export default function App() {
           onRevealStart={handleRevealStart}
         />
       )}
+      <ChristmasSnowOverlay />
     </View>
   );
 }

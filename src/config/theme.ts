@@ -28,6 +28,7 @@ export const FONT_FAMILIES = {
 };
 
 export type ThemePalette = 'amber' | 'emerald' | 'cobalt' | 'plum';
+export type EffectiveThemePalette = ThemePalette | 'christmas';
 
 const AMBER_COLORS = {
   dark: {
@@ -445,12 +446,64 @@ export const THEME_PALETTE_OPTIONS: Array<{
   { id: 'plum', labelKey: 'themePlum', defaultLabel: 'Velvet Plum', accentDark: '#A855F7', accentLight: '#9333EA', surfaceDark: '#1D122A', surfaceLight: '#FCF9FF' },
 ];
 
+export const CHRISTMAS_COLORS: ThemeColors = {
+  background: '#0B1410',
+  surface: '#111E18',
+  surfaceElevated: '#172920',
+  surfaceMuted: '#1E3328',
+  border: '#243D31',
+  borderSubtle: 'rgba(232, 197, 116, 0.14)',
+  textPrimary: '#F8FAF9',
+  textSecondary: '#A8BEB4',
+  textTertiary: '#6F897D',
+  textMuted: '#6F897D',
+  codeText: '#A8BEB4',
+  commentText: '#6F897D',
+  accent: '#D93848',
+  accentHover: '#BE2B3A',
+  accentLight: 'rgba(217, 56, 72, 0.16)',
+  accentSoft: '#2B1418',
+  accentSoftInk: '#F4A0A8',
+  accentGlow: 'rgba(217, 56, 72, 0.35)',
+  onAccent: '#FFFFFF',
+  glass: 'rgba(232, 197, 116, 0.08)',
+  glassBorder: '#243D31',
+  darkBand: '#111E18',
+  darkBandBorder: '#243D31',
+  receiptPaper: '#FFFAF4',
+  receiptInk: '#0B1410',
+  coral: '#D93848',
+  coralLight: 'rgba(217, 56, 72, 0.16)',
+  sage: '#A8BEB4',
+  blue: '#60A5FA',
+  blueLight: 'rgba(96, 165, 250, 0.18)',
+  amber: '#E8C574',
+  amberLight: 'rgba(232, 197, 116, 0.16)',
+  crimson: '#F87171',
+  crimsonLight: 'rgba(248, 113, 113, 0.16)',
+  success: '#2ECC71',
+  successLight: 'rgba(46, 204, 113, 0.16)',
+  warning: '#E8C574',
+  warningLight: 'rgba(232, 197, 116, 0.16)',
+  danger: '#F87171',
+  dangerLight: 'rgba(248, 113, 113, 0.16)',
+  satispayRed: '#D93848',
+  satispayLight: 'rgba(217, 56, 72, 0.16)',
+  applePayBlack: '#0B1410',
+  googlePayWhite: '#F8FAF9',
+  overlay: 'rgba(11, 20, 16, 0.8)',
+  shadowTinted: '#070E0B',
+};
+
 export const WEB_COLORS: { dark: ThemeColors; light: ThemeColors } = COLORS;
 
 export function getThemeColors(
   mode: 'dark' | 'light',
-  palette: ThemePalette = 'amber'
+  palette: EffectiveThemePalette = 'amber'
 ): ThemeColors {
+  if (palette === 'christmas') {
+    return CHRISTMAS_COLORS;
+  }
   const activePalette = THEME_PALETTES[palette] || THEME_PALETTES.amber;
   return activePalette[mode];
 }
@@ -590,7 +643,7 @@ export const SHADOWS = {
 };
 
 export function getThemeShadows(
-  palette: ThemePalette = 'amber',
+  palette: EffectiveThemePalette = 'amber',
   mode: 'dark' | 'light' = 'dark'
 ): typeof SHADOWS {
   const tokens = getThemeColors(mode, palette);

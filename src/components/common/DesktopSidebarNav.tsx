@@ -22,7 +22,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
   onTabChange,
   onNewSplit,
 }) => {
-  const { colors, shadows } = useThemeStore();
+  const { colors, shadows, isChristmasActive } = useThemeStore();
   const { user } = useAuthStore();
   const [isNewSplitHovered, setIsNewSplitHovered] = useState(false);
   const { bills } = useBillStore();
@@ -80,7 +80,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
           <Text numberOfLines={1} style={[styles.brandWordQuota, { color: colors.textPrimary }]}>
             Quota
           </Text>
-          <Text numberOfLines={1} style={[styles.brandWordPay, { color: colors.accent }]}>
+          <Text numberOfLines={1} style={[styles.brandWordPay, { color: isChristmasActive ? '#E8C574' : colors.accent }]}>
             Pay
           </Text>
         </View>

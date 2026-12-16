@@ -7,7 +7,7 @@ import {
   Platform,
   StatusBar,
 } from 'react-native';
-import { ChevronLeft, Moon, Sun } from 'lucide-react-native';
+import { ChevronLeft, Moon, Sun, Snowflake } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
@@ -36,7 +36,7 @@ export const Header: React.FC<HeaderProps> = ({
   hideLanguageSelector = false,
   hideThemeToggle = false,
 }) => {
-  const { colors, mode, toggleTheme } = useThemeStore();
+  const { colors, mode, isChristmasActive, toggleTheme } = useThemeStore();
   const { currentLanguageInfo, t } = useLanguageStore();
   const { lightImpact } = useHaptics();
   const { isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
@@ -140,7 +140,9 @@ export const Header: React.FC<HeaderProps> = ({
                   accessibilityRole="button"
                   accessibilityLabel={mode === 'dark' ? t('switchToLightMode', 'Switch to light mode') : t('switchToDarkMode', 'Switch to dark mode')}
                 >
-                  {mode === 'dark' ? (
+                  {isChristmasActive ? (
+                    <Snowflake size={18} color="#E8C574" aria-hidden={true} />
+                  ) : mode === 'dark' ? (
                     <Sun size={18} color={colors.amber} aria-hidden={true} />
                   ) : (
                     <Moon size={18} color={colors.blue} aria-hidden={true} />

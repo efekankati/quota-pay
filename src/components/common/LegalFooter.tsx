@@ -1,7 +1,7 @@
 import React from 'react';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useThemeStore } from '../../store/useThemeStore';
-import { getThemeColors, ThemePalette } from '../../config/theme';
+import { getThemeColors, EffectiveThemePalette } from '../../config/theme';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useConsentStore } from '../../store/useConsentStore';
 import { LegalPageTarget } from './CookieConsentBanner';
@@ -9,7 +9,7 @@ import { LegalPageTarget } from './CookieConsentBanner';
 interface LegalFooterProps {
   onOpenLegal: (page: LegalPageTarget) => void;
   compact?: boolean;
-  palette?: ThemePalette;
+  palette?: EffectiveThemePalette;
 }
 
 export const LegalFooter: React.FC<LegalFooterProps> = ({

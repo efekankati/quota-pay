@@ -1,21 +1,22 @@
 import React from 'react';
 import { View, Image, StyleSheet, ViewStyle, ImageSourcePropType } from 'react-native';
-import { ThemePalette } from '../../config/theme';
+import { EffectiveThemePalette } from '../../config/theme';
 import { useThemeStore } from '../../store/useThemeStore';
 
 export type QuotaLogoVariant = 'auto' | 'dark' | 'light' | 'badge';
 
-export const QUOTA_MARK_ASSETS: Record<ThemePalette, ImageSourcePropType> = {
+export const QUOTA_MARK_ASSETS: Record<EffectiveThemePalette, ImageSourcePropType> = {
   amber: require('../../../assets/quota-mark-amber.png'),
   emerald: require('../../../assets/quota-mark-emerald.png'),
   cobalt: require('../../../assets/quota-mark-cobalt.png'),
   plum: require('../../../assets/quota-mark-plum.png'),
+  christmas: require('../../../assets/quota-mark-christmas.png'),
 };
 
 interface QuotaLogoProps {
   size?: number;
   variant?: QuotaLogoVariant;
-  palette?: ThemePalette;
+  palette?: EffectiveThemePalette;
   color?: string;
   strokeWidth?: number;
   style?: ViewStyle;
@@ -33,8 +34,8 @@ export const QuotaLogo: React.FC<QuotaLogoProps> = ({
   palette,
   style,
 }) => {
-  const { themePalette, isPaletteUnlocked, colors } = useThemeStore();
-  const activePalette = palette || (isPaletteUnlocked ? themePalette : 'amber');
+  const { effectivePalette, colors } = useThemeStore();
+  const activePalette = palette || effectivePalette;
   const isBadge = variant === 'badge';
   const markSize = isBadge ? Math.round(size * 0.72) : size;
 
