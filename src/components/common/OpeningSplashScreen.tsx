@@ -365,7 +365,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
           >
             <View style={styles.wordmarkRow}>
               <Text style={[styles.wordmarkQuota, { color: colors.textPrimary }]}>Quota</Text>
-              <Text style={[styles.wordmarkPay, { color: isChristmasActive ? '#E8C574' : colors.accent }]}>Pay</Text>
+              <Text style={[styles.wordmarkPay, { color: isChristmasActive ? (mode === 'dark' ? '#E8C574' : '#C82D3D') : colors.accent }]}>Pay</Text>
             </View>
           </Animated.View>
         </View>

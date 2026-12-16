@@ -576,9 +576,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                         {t('appearance')}
                       </Text>
                       <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
-                        {isChristmasActive
-                          ? t('standaloneHolidayTheme', 'Standalone holiday theme')
-                          : preference === 'system'
+                        {preference === 'system'
                           ? `${t('systemMode', 'System')} (${mode === 'dark' ? t('darkMode') : t('lightMode')})`
                           : mode === 'dark'
                           ? t('darkMode')
@@ -593,12 +591,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     style={[
                       styles.themeSegmentedRow,
                       isWideWeb && { flex: 1.35, minWidth: 210, marginBottom: 0 },
-                      isChristmasActive && { opacity: 0.45 },
                       { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                     ]}
                   >
                     {(['system', 'light', 'dark'] as const).map((option) => {
-                      const isSelected = !isChristmasActive && preference === option;
+                      const isSelected = preference === option;
                       const label =
                         option === 'system'
                           ? t('systemMode', 'System')
@@ -645,7 +642,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     </Text>
                     {(() => {
                       const activeOpt = isChristmasActive
-                        ? { id: 'christmas' as const, label: t('themeChristmas', 'Christmas Edition') }
+                        ? { id: 'christmas' as const, label: t('themeChristmas', 'Christmas') }
                         : (() => {
                             const found =
                               THEME_PALETTE_OPTIONS.find((o) => o.id === themePalette) ||
@@ -721,7 +718,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                         activeOpacity={0.82}
                         accessibilityRole="button"
                         accessibilityState={{ selected: isChristmasActive }}
-                        accessibilityLabel={t('themeChristmas', 'Christmas Edition')}
+                        accessibilityLabel={t('themeChristmas', 'Christmas')}
                         onPress={() => {
                           lightImpact();
                           setChristmasTheme(true);
@@ -743,7 +740,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                               { color: isChristmasActive ? colors.textPrimary : colors.textSecondary },
                             ]}
                           >
-                            {t('themeChristmas', 'Christmas Edition')}
+                            {t('themeChristmas', 'Christmas')}
                           </Text>
                         </View>
                         {isChristmasActive ? (

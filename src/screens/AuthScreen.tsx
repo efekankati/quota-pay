@@ -23,7 +23,6 @@ import {
   ArrowLeft,
   Moon,
   Sun,
-  Snowflake,
 } from 'lucide-react-native';
 import { useThemeStore, syncWebScrollbarVars } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -56,7 +55,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 }) => {
   const { mode: themeMode, isChristmasActive, toggleTheme } = useThemeStore();
   const effectiveAuthPalette: EffectiveThemePalette = isChristmasActive ? 'christmas' : 'amber';
-  const colors = getThemeColors(isChristmasActive ? 'dark' : themeMode, effectiveAuthPalette);
+  const colors = getThemeColors(themeMode, effectiveAuthPalette);
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
@@ -261,7 +260,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 >
                   <QuotaLogo variant="badge" size={28} palette={effectiveAuthPalette} />
                   <Text numberOfLines={1} style={[styles.authBrandText, { color: colors.textPrimary }]}>
-                    Quota<Text style={{ color: isChristmasActive ? '#E8C574' : colors.accent }}>Pay</Text>
+                    Quota<Text style={{ color: isChristmasActive ? (themeMode === 'dark' ? '#E8C574' : '#C82D3D') : colors.accent }}>Pay</Text>
                   </Text>
                 </TouchableOpacity>
 
@@ -344,9 +343,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     : t('switchToDarkMode', 'Switch to dark mode')
                 }
               >
-                {isChristmasActive ? (
-                  <Snowflake size={18} color="#E8C574" aria-hidden={true} />
-                ) : themeMode === 'dark' ? (
+                {themeMode === 'dark' ? (
                   <Sun size={18} color={colors.amber} aria-hidden={true} />
                 ) : (
                   <Moon size={18} color={colors.accent} aria-hidden={true} />

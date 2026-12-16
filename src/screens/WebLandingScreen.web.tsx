@@ -306,6 +306,22 @@ const LANDING_CSS = `
   --hot-ink: #E8C574;
   --shadow-rgb: 7, 14, 11;
 }
+.qp-root.qp-christmas-light {
+  --bg: #F5F8F6;
+  --surface: #FFFFFF;
+  --surface-elevated: #EBF1ED;
+  --border: #D5E1DA;
+  --border-subtle: rgba(15, 31, 24, 0.08);
+  --ink: #0F1F18;
+  --body: #476055;
+  --muted: #738B80;
+  --code: #476055;
+  --comment: #738B80;
+  --hot: #C82D3D;
+  --hot-soft: #FCECEF;
+  --hot-ink: #9B1C2A;
+  --shadow-rgb: 15, 31, 24;
+}
 .qp-root :focus-visible {
   outline: 2px solid var(--hot);
   outline-offset: 2px;
@@ -1213,9 +1229,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
     }
 
     const activePalette = isChristmasActive ? 'christmas' : 'amber';
-    const activeMode = isChristmasActive ? 'dark' : mode;
-    const bg = getThemeColors(activeMode, activePalette).background;
-    const activeAccent = getThemeColors(activeMode, activePalette).accent;
+    const bg = getThemeColors(mode, activePalette).background;
+    const activeAccent = getThemeColors(mode, activePalette).accent;
     document.documentElement.style.backgroundColor = bg;
     document.documentElement.style.height = 'auto';
     document.documentElement.style.overflowX = 'clip';
@@ -1594,8 +1609,17 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const rootClassName = isChristmasActive
+    ? mode === 'dark'
+      ? 'qp-root qp-dark qp-christmas'
+      : 'qp-root qp-christmas-light'
+    : mode === 'dark'
+    ? 'qp-root qp-dark'
+    : 'qp-root';
+  const christmasPayColor = mode === 'dark' ? '#E8C574' : '#C82D3D';
+
   return (
-    <div className={`qp-root${isChristmasActive ? ' qp-dark qp-christmas' : mode === 'dark' ? ' qp-dark' : ''}`}>
+    <div className={rootClassName}>
       <main className="qp-stage">
         <nav className="qp-nav" aria-label="Primary">
           <a className="qp-logo" href="#top" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
@@ -1606,7 +1630,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
               height={28}
               className="qp-logo-img"
             />
-            <span>Quota<span style={{ color: isChristmasActive ? '#E8C574' : 'var(--hot)' }}>Pay</span></span>
+            <span>Quota<span style={{ color: isChristmasActive ? christmasPayColor : 'var(--hot)' }}>Pay</span></span>
           </a>
 
           <div className="qp-nav-links">
@@ -1819,7 +1843,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
             height={20}
             className="qp-logo-img-sm"
           />
-          <span>Quota<span style={{ color: isChristmasActive ? '#E8C574' : 'var(--hot)' }}>Pay</span></span>
+          <span>Quota<span style={{ color: isChristmasActive ? christmasPayColor : 'var(--hot)' }}>Pay</span></span>
         </span>
         <div className="qp-footer-links">
           <button type="button" onClick={() => onOpenLegal('privacy')}>Privacy</button>
