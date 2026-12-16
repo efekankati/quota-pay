@@ -58,7 +58,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     markParticipantPaid,
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
-  const { isWideWeb } = useResponsiveLayout();
+  const { isWideWeb, workspaceGutter } = useResponsiveLayout();
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
 
@@ -230,7 +230,10 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       <View
         style={[
           styles.workspaceInner,
-          isWideWeb && styles.workspaceInnerDesktop,
+          isWideWeb && [
+            styles.workspaceInnerDesktop,
+            { paddingHorizontal: workspaceGutter },
+          ],
         ]}
       >
       {/* Diners selector bar */}
@@ -678,9 +681,11 @@ const styles = StyleSheet.create({
   workspaceInner: {
     flex: 1,
     position: 'relative',
+    paddingTop: 24,
+    gap: 16,
   },
   workspaceInnerDesktop: {
-    maxWidth: 880,
+    maxWidth: 960,
     width: '100%',
     alignSelf: 'center',
   },

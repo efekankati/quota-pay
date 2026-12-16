@@ -137,43 +137,59 @@ export const ActionTooltip: React.FC<ActionTooltipProps> = ({
           onTouchMove: handleHide,
         };
 
+  const tooltipNode =
+    visible && label ? (
+      <View
+        pointerEvents="none"
+        style={[
+          styles.tooltipBase,
+          SHADOWS.floating,
+          {
+            backgroundColor: colors.surfaceElevated,
+            borderColor: colors.border,
+          },
+          Platform.OS === 'web' && webPos
+            ? ({
+                position: 'fixed',
+                left: webPos.left,
+                top: webPos.top,
+                zIndex: 99999,
+                transform:
+                  webPos.resolvedPlacement === 'top'
+                    ? 'translate(-50%, -100%)'
+                    : 'translate(-50%, 0%)',
+              } as any)
+            : placement === 'top'
+              ? styles.nativeTop
+              : styles.nativeBottom,
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          style={[styles.tooltipText, { color: colors.textPrimary }]}
+        >
+          {label}
+        </Text>
+      </View>
+    ) : null;
+
+  let renderedTooltip: React.ReactNode = tooltipNode;
+  if (Platform.OS === 'web' && tooltipNode && typeof document !== 'undefined') {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const ReactDOM = require('react-dom');
+      if (typeof ReactDOM?.createPortal === 'function') {
+        renderedTooltip = ReactDOM.createPortal(tooltipNode, document.body);
+      }
+    } catch {
+      renderedTooltip = tooltipNode;
+    }
+  }
+
   return (
     <View ref={wrapperRef} style={[styles.wrapper, style]} {...webHandlers}>
       {children}
-
-      {visible && label ? (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.tooltipBase,
-            SHADOWS.floating,
-            {
-              backgroundColor: colors.surfaceElevated,
-              borderColor: colors.border,
-            },
-            Platform.OS === 'web' && webPos
-              ? ({
-                  position: 'fixed',
-                  left: webPos.left,
-                  top: webPos.top,
-                  transform:
-                    webPos.resolvedPlacement === 'top'
-                      ? 'translate(-50%, -100%)'
-                      : 'translate(-50%, 0%)',
-                } as any)
-              : placement === 'top'
-                ? styles.nativeTop
-                : styles.nativeBottom,
-          ]}
-        >
-          <Text
-            numberOfLines={1}
-            style={[styles.tooltipText, { color: colors.textPrimary }]}
-          >
-            {label}
-          </Text>
-        </View>
-      ) : null}
+      {renderedTooltip}
     </View>
   );
 };

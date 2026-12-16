@@ -21,6 +21,7 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
+import { NotificationBell } from '../components/common/NotificationBell';
 import { QrShareModal } from '../components/common/QrShareModal';
 import { ActionTooltip } from '../components/common/ActionTooltip';
 import { LiveStatusDeck } from '../components/summary/LiveStatusDeck';
@@ -49,7 +50,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
-  const { bills, getBillShareBreakdown, deleteBill, upsertBill, markParticipantPaid } = useBillStore();
+  const { bills, getBillShareBreakdown, deleteBill, upsertBill, markParticipantPaid, setActiveBill } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
@@ -272,6 +273,15 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         subtitle={bill.title}
         showBack={!isGuestBrowser}
         onBack={onBack}
+        rightAction={
+          !isGuestBrowser ? (
+            <NotificationBell
+              onNavigateToBill={(targetId) => {
+                setActiveBill(targetId);
+              }}
+            />
+          ) : undefined
+        }
       />
 
       <ScrollView
@@ -492,16 +502,22 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               label={t('tooltipShareLink', 'Copy & share payment link with participants')}
               style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
             >
-              <TouchableOpacity
+              <Pressable
                 testID="summary-share-link-btn"
                 onPress={handleCopyLink}
-                style={[
+                accessibilityRole="button"
+                style={({ pressed }) => [
                   styles.smallActionBtn,
                   isWideWeb && styles.smallActionBtnDesktop,
                   {
                     backgroundColor: colors.accent,
                     borderColor: colors.accent,
                   },
+                  pressed
+                    ? { transform: [{ scale: 0.97 }], opacity: 0.88 }
+                    : Platform.OS === 'web'
+                    ? ({ cursor: 'pointer' } as any)
+                    : undefined,
                 ]}
               >
                 <Share2 size={15} color={colors.onAccent} style={{ flexShrink: 0 }} />
@@ -513,26 +529,30 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 >
                   {t('shareLinkShort', 'Share Link')}
                 </Text>
-              </TouchableOpacity>
+              </Pressable>
             </ActionTooltip>
 
             <ActionTooltip
               label={t('tooltipQrCode', 'Show scannable QR code for table')}
               style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
             >
-              <TouchableOpacity
+              <Pressable
                 testID="summary-qr-btn"
                 onPress={() => {
                   lightImpact();
                   setIsQrModalVisible(true);
                 }}
-                style={[
+                accessibilityRole="button"
+                style={({ pressed }) => [
                   styles.smallActionBtn,
                   isWideWeb && styles.smallActionBtnDesktop,
                   {
                     backgroundColor: colors.surfaceElevated,
                     borderColor: colors.border,
                   },
+                  pressed
+                    ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
+                    : undefined,
                 ]}
               >
                 <QrCode size={15} color={colors.textPrimary} style={{ flexShrink: 0 }} />
@@ -544,7 +564,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 >
                   {t('qrCodeShort', 'QR Code')}
                 </Text>
-              </TouchableOpacity>
+              </Pressable>
             </ActionTooltip>
 
             {!isGuestBrowser && (
