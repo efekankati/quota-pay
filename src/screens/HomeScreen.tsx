@@ -347,169 +347,96 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <View
           style={[
             isWideWeb && {
-              maxWidth: workspaceMaxWidth,
+              maxWidth: 880,
               width: '100%',
               alignSelf: 'center',
             },
           ]}
         >
-          <View style={[isDesktopWeb && styles.desktopDashboardGrid]}>
-            {/* LEFT COLUMN: Balance Overview + Desktop Quick Actions */}
-            <View style={[isDesktopWeb && styles.desktopLeftCol]}>
-              {isDesktopWeb && (
-                <View style={[styles.deckHeader, styles.desktopSectionHeaderRow]}>
-                  <Text numberOfLines={1} style={[styles.deckTitle, { color: colors.textSecondary }]}>
-                    {t('overviewHeader', 'OVERVIEW')}
-                  </Text>
-                </View>
-              )}
-              <BalanceCard noHorizontalMargin={isWideWeb} />
+          {/* Top Hero Card: Organizer Balance */}
+          <BalanceCard noHorizontalMargin={isWideWeb} />
 
-              {isWideWeb && (
+          {/* Recent & Active Splits directly below */}
+          <View style={[styles.deckHeader, isWideWeb && { marginHorizontal: 0, marginTop: SPACING.md }]}>
+            <Text numberOfLines={1} style={[styles.deckTitle, { color: colors.textSecondary }]}>
+              {t('latestReceiptHeader')}
+            </Text>
+            {validBills.length > 0 && onOpenQuotas && (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={onOpenQuotas}
+                style={[
+                  styles.viewAllBtn,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.borderSubtle,
+                  },
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  style={[styles.viewAllText, { color: colors.accent }]}
+                >
+                  {t('viewAllBtn')} ({validBills.length})
+                </Text>
+                <ChevronRight size={13} color={colors.accent} strokeWidth={2.5} />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <View style={[styles.deckList, isWideWeb && { marginHorizontal: 0 }]}>
+            {validBills.length === 0 ? (
+              <View
+                style={[
+                  styles.emptyStateCard,
+                  SHADOWS.card,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
                 <View
                   style={[
-                    styles.desktopQuickActionsCard,
-                    SHADOWS.card,
-                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    styles.emptyIconBox,
+                    { backgroundColor: colors.accentLight },
                   ]}
                 >
-                  <Text style={[styles.desktopQuickTitle, { color: colors.textPrimary }]}>
-                    {t('startNewSplitTitle', 'Start a New Split')}
-                  </Text>
-                  <Text style={[styles.desktopQuickSubtitle, { color: colors.textSecondary }]}>
-                    {t(
-                      'startNewSplitDesc',
-                      'Upload a receipt photo for instant AI extraction or build an itemized split manually.'
-                    )}
-                  </Text>
-                  <View style={styles.desktopQuickBtnsRow}>
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      onPress={handlePickFromGallery}
-                      accessibilityRole="button"
-                      style={[
-                        styles.desktopQuickPrimaryBtn,
-                        { backgroundColor: colors.accent },
-                      ]}
-                    >
-                      <Upload size={15} color="#FFFFFF" strokeWidth={2.4} />
-                      <Text numberOfLines={1} style={styles.desktopQuickPrimaryText}>
-                        {t('uploadReceiptAction', 'Upload Receipt')}
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      activeOpacity={0.82}
-                      onPress={() => {
-                        lightImpact();
-                        setIsManualModalVisible(true);
-                      }}
-                      accessibilityRole="button"
-                      style={[
-                        styles.desktopQuickSecondaryBtn,
-                        {
-                          backgroundColor: colors.surfaceElevated,
-                          borderColor: colors.border,
-                        },
-                      ]}
-                    >
-                      <PenLine size={15} color={colors.accent} strokeWidth={2.3} />
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.desktopQuickSecondaryText, { color: colors.textPrimary }]}
-                      >
-                        {t('manualModalTitle', 'Manual Split')}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
+                  <Receipt size={32} color={colors.accent} />
                 </View>
-              )}
-            </View>
-
-            {/* RIGHT COLUMN: Recent & Active Splits */}
-            <View style={[isDesktopWeb && styles.desktopRightCol]}>
-              <View style={[styles.deckHeader, isWideWeb && { marginHorizontal: 0 }, isDesktopWeb && styles.desktopSectionHeaderRow]}>
-                <Text numberOfLines={1} style={[styles.deckTitle, { color: colors.textSecondary }]}>
-                  {t('latestReceiptHeader')}
+                <Text
+                  style={[styles.emptyStateTitle, { color: colors.textPrimary }]}
+                >
+                  {t('noActiveBillsTitle')}
                 </Text>
-                {validBills.length > 0 && onOpenQuotas && (
-                  <TouchableOpacity
-                    activeOpacity={0.7}
-                    onPress={onOpenQuotas}
-                    style={[
-                      styles.viewAllBtn,
-                      {
-                        backgroundColor: colors.surfaceElevated,
-                        borderColor: colors.borderSubtle,
-                      },
-                    ]}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.8}
-                      style={[styles.viewAllText, { color: colors.accent }]}
-                    >
-                      {t('viewAllBtn')} ({validBills.length})
-                    </Text>
-                    <ChevronRight size={13} color={colors.accent} strokeWidth={2.5} />
-                  </TouchableOpacity>
-                )}
+                <Text
+                  style={[
+                    styles.emptyStateDesc,
+                    { color: colors.textSecondary },
+                  ]}
+                >
+                  {t('noActiveBillsDesc') ||
+                    'Inquadra uno scontrino con la fotocamera o crea un conto per iniziare a dividere con i tuoi amici.'}
+                </Text>
               </View>
-
-              <View style={[styles.deckList, isWideWeb && { marginHorizontal: 0 }]}>
-                {validBills.length === 0 ? (
-                  <View
-                    style={[
-                      styles.emptyStateCard,
-                      SHADOWS.card,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.emptyIconBox,
-                        { backgroundColor: colors.accentLight },
-                      ]}
-                    >
-                      <Receipt size={32} color={colors.accent} />
-                    </View>
-                    <Text
-                      style={[styles.emptyStateTitle, { color: colors.textPrimary }]}
-                    >
-                      {t('noActiveBillsTitle')}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.emptyStateDesc,
-                        { color: colors.textSecondary },
-                      ]}
-                    >
-                      {t('noActiveBillsDesc') ||
-                        'Inquadra uno scontrino con la fotocamera o crea un conto per iniziare a dividere con i tuoi amici.'}
-                    </Text>
-                  </View>
-                ) : (
-                  validBills.slice(0, isWideWeb ? 3 : 1).map((billItem) => (
-                    <TableCard
-                      key={billItem.id}
-                      bill={billItem}
-                      onPress={() => {
-                        setActiveBill(billItem.id);
-                        onOpenBillDetails(billItem.id);
-                      }}
-                      onLongPress={() => {
-                        setSelectedBillForMenu(billItem);
-                        setIsMenuOpen(true);
-                      }}
-                    />
-                  ))
-                )}
-              </View>
-            </View>
+            ) : (
+              validBills.slice(0, isWideWeb ? 3 : 1).map((billItem) => (
+                <TableCard
+                  key={billItem.id}
+                  bill={billItem}
+                  onPress={() => {
+                    setActiveBill(billItem.id);
+                    onOpenBillDetails(billItem.id);
+                  }}
+                  onLongPress={() => {
+                    setSelectedBillForMenu(billItem);
+                    setIsMenuOpen(true);
+                  }}
+                />
+              ))
+            )}
           </View>
 
           {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
@@ -550,14 +477,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         }}
       />
 
-      {/* Floating Action Button & Menu (Mobile / Narrow viewports only; desktop uses sidebar + quick actions card) */}
-      {!isWideWeb && (
-        <FloatingActionMenu
+      {/* Floating Action Button & Menu */}
+      <FloatingActionMenu
           onCameraPress={onOpenScanner}
           onGalleryPress={handlePickFromGallery}
           onManualPress={() => setIsManualModalVisible(true)}
-        />
-      )}
+      />
 
       {/* Neo-Fintech Receipt Processing Progress Steps & Bars HUD */}
       <ScanningOverlayHUD
