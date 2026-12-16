@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Pressable, Platform } from 'react-native';
 import { ChevronRight, Users, UtensilsCrossed, Share2, QrCode, Trash2 } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
@@ -29,6 +29,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
   const { lightImpact, mediumImpact, heavyImpact } = useHaptics();
   const { isWideWeb } = useResponsiveLayout();
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isDeleteHovered, setIsDeleteHovered] = useState(false);
 
   const grandTotal = bill.taxSummary.grandTotal;
   const totalPaidAmount = bill.participants.reduce((sum, p) => {
@@ -148,30 +149,6 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
             variant={isSettled ? 'accent' : 'amber'}
             style={styles.badge}
           />
-          <ActionTooltip label={t('tooltipDeleteReceipt', 'Delete this receipt and all split shares')}>
-            <TouchableOpacity
-              testID={`table-card-delete-${bill.id}`}
-              activeOpacity={0.75}
-              onPress={handleDeletePress}
-              accessibilityRole="button"
-              accessibilityLabel={t('deleteReceipt', 'Delete Receipt')}
-              style={[
-                styles.compactDeleteBtn,
-                {
-                  backgroundColor: colors.crimsonLight,
-                  borderColor: colors.crimson,
-                },
-              ]}
-            >
-              <Trash2 size={12} color={colors.crimson} style={{ flexShrink: 0 }} />
-              <Text
-                numberOfLines={1}
-                style={[styles.compactDeleteText, { color: colors.crimson }]}
-              >
-                {t('confirmDelete', 'Delete')}
-              </Text>
-            </TouchableOpacity>
-          </ActionTooltip>
         </View>
       </View>
 
@@ -259,50 +236,80 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
       </View>
 
       {/* Action Row at the bottom of the receipt card */}
-      <View style={[styles.cardActionsRow, isWideWeb && { justifyContent: 'flex-start' }]}>
-        <ActionTooltip
-          label={t('shareLinkCardBtn', 'Share Link')}
-          style={!isWideWeb ? { flex: 1 } : undefined}
-        >
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={handleShareLink}
-            style={[
-              styles.shareLinkBtn,
-              isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.lg },
-              {
-                backgroundColor: colors.surfaceElevated,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
+      <View style={styles.cardActionsRow}>
+        <View style={[styles.leftActionsGroup, !isWideWeb && { flex: 1 }]}>
+          <ActionTooltip
+            label={t('shareLinkCardBtn', 'Share Link')}
+            style={!isWideWeb ? { flex: 1 } : undefined}
           >
-            <Share2 size={13} color={colors.accent} style={{ flexShrink: 0 }} />
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              style={[styles.shareLinkText, { color: colors.accent }]}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={handleShareLink}
+              style={[
+                styles.shareLinkBtn,
+                isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.lg },
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.borderSubtle,
+                },
+              ]}
             >
-              {t('shareLinkCardBtn')}
-            </Text>
-          </TouchableOpacity>
-        </ActionTooltip>
+              <Share2 size={13} color={colors.accent} style={{ flexShrink: 0 }} />
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[styles.shareLinkText, { color: colors.accent }]}
+              >
+                {t('shareLinkCardBtn')}
+              </Text>
+            </TouchableOpacity>
+          </ActionTooltip>
 
-        <ActionTooltip label={t('qrCodeTooltip', 'Show QR Code')}>
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={handleOpenQr}
-            style={[
-              styles.qrBtn,
-              {
-                backgroundColor: colors.surfaceElevated,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
-            accessibilityLabel="Show QR Code"
+          <ActionTooltip label={t('qrCodeTooltip', 'Show QR Code')}>
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={handleOpenQr}
+              style={[
+                styles.qrBtn,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.borderSubtle,
+                },
+              ]}
+              accessibilityLabel="Show QR Code"
+            >
+              <QrCode size={16} color={colors.accent} />
+            </TouchableOpacity>
+          </ActionTooltip>
+        </View>
+
+        <ActionTooltip label={t('deleteReceipt', 'Delete receipt')}>
+          <Pressable
+            testID={`table-card-delete-${bill.id}`}
+            onPress={handleDeletePress}
+            onHoverIn={() => setIsDeleteHovered(true)}
+            onHoverOut={() => setIsDeleteHovered(false)}
+            accessibilityRole="button"
+            accessibilityLabel={t('deleteReceipt', 'Delete receipt')}
+            style={({ pressed }) => {
+              const active = isDeleteHovered || pressed;
+              return [
+                styles.qrBtn,
+                {
+                  backgroundColor: active ? colors.crimsonLight : colors.surfaceElevated,
+                  borderColor: active ? colors.crimson : colors.borderSubtle,
+                },
+              ];
+            }}
           >
-            <QrCode size={16} color={colors.accent} />
-          </TouchableOpacity>
+            {({ pressed }) => (
+              <Trash2
+                size={16}
+                color={isDeleteHovered || pressed ? colors.crimson : colors.textSecondary}
+              />
+            )}
+          </Pressable>
         </ActionTooltip>
       </View>
     </TouchableOpacity>
@@ -361,22 +368,6 @@ const styles = StyleSheet.create({
   },
   badge: {
     marginTop: 4,
-  },
-  compactDeleteBtn: {
-    marginTop: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
-  },
-  compactDeleteText: {
-    fontSize: 12,
-    fontWeight: '700',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   progressSection: {
     marginBottom: SPACING.md,
@@ -441,8 +432,15 @@ const styles = StyleSheet.create({
   cardActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    justifyContent: 'space-between',
+    gap: 8,
     marginTop: SPACING.md,
+  },
+  leftActionsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
   },
   shareLinkBtn: {
     flex: 1,
