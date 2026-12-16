@@ -12,6 +12,7 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
 import { FlagIcon } from './FlagIcon';
+import { ActionTooltip } from './ActionTooltip';
 import { FONT_FAMILIES, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
@@ -106,35 +107,46 @@ export const Header: React.FC<HeaderProps> = ({
         <View style={styles.rightSlot}>
           <View style={styles.rightActionsRow}>
             {!hideLanguageSelector && (
-              <TouchableOpacity
-                onPress={() => {
-                  lightImpact();
-                  setIsLangModalVisible(true);
-                }}
-                style={[styles.langPillButton, { backgroundColor: colors.glass, borderColor: colors.border }]}
-                accessibilityRole="button"
-                accessibilityLabel={t('selectLanguageLabel', 'Select Language')}
-              >
-                <FlagIcon code={currentLanguageInfo().code} size={18} />
-                <Text style={[styles.langPillCode, { color: colors.textPrimary }]}>
-                  {currentLanguageInfo().code.toUpperCase()}
-                </Text>
-              </TouchableOpacity>
+              <ActionTooltip label={t('selectLanguageLabel', 'Change language')} placement="bottom">
+                <TouchableOpacity
+                  onPress={() => {
+                    lightImpact();
+                    setIsLangModalVisible(true);
+                  }}
+                  style={[styles.langPillButton, { backgroundColor: colors.glass, borderColor: colors.border }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('selectLanguageLabel', 'Select Language')}
+                >
+                  <FlagIcon code={currentLanguageInfo().code} size={18} />
+                  <Text style={[styles.langPillCode, { color: colors.textPrimary }]}>
+                    {currentLanguageInfo().code.toUpperCase()}
+                  </Text>
+                </TouchableOpacity>
+              </ActionTooltip>
             )}
 
             {!hideThemeToggle && (
-              <TouchableOpacity
-                onPress={handleToggleTheme}
-                style={[styles.iconButton, { backgroundColor: colors.glass, borderColor: colors.border }]}
-                accessibilityRole="button"
-                accessibilityLabel={mode === 'dark' ? t('switchToLightMode', 'Switch to light mode') : t('switchToDarkMode', 'Switch to dark mode')}
+              <ActionTooltip
+                label={
+                  mode === 'dark'
+                    ? t('switchToLightMode', 'Switch to light mode')
+                    : t('switchToDarkMode', 'Switch to dark mode')
+                }
+                placement="bottom"
               >
-                {mode === 'dark' ? (
-                  <Sun size={18} color={colors.amber} aria-hidden={true} />
-                ) : (
-                  <Moon size={18} color={colors.blue} aria-hidden={true} />
-                )}
-              </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleToggleTheme}
+                  style={[styles.iconButton, { backgroundColor: colors.glass, borderColor: colors.border }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={mode === 'dark' ? t('switchToLightMode', 'Switch to light mode') : t('switchToDarkMode', 'Switch to dark mode')}
+                >
+                  {mode === 'dark' ? (
+                    <Sun size={18} color={colors.amber} aria-hidden={true} />
+                  ) : (
+                    <Moon size={18} color={colors.blue} aria-hidden={true} />
+                  )}
+                </TouchableOpacity>
+              </ActionTooltip>
             )}
 
             {rightAction}

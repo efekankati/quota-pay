@@ -253,7 +253,22 @@ function stripLargeAvatarForCloud(profile: UserProfile): UserProfile {
  */
 export class AuthService {
   private static currentSession: AuthSession | null = null;
-  private static quotaAccountsTableAvailable: boolean | null = null;
+  private static quotaAccountsTableAvailable: boolean | null =
+    process.env.EXPO_PUBLIC_ENABLE_QUOTA_ACCOUNTS_TABLE === 'true' ? null : false;
+
+  private static async getAuthenticatedSupabaseSession(): Promise<SupabaseSession | null> {
+    const supabase = getSupabaseClient();
+    if (!supabase) return null;
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error || !data?.session?.user?.id) {
+        return null;
+      }
+      return data.session;
+    } catch {
+      return null;
+    }
+  }
 
   private static loadLocalEncryptedVault(): Record<string, EncryptedAccountRecord> {
     try {
@@ -313,9 +328,8 @@ export class AuthService {
   }
 
   /**
-   * Persists the salted PBKDF2 password hash + encrypted profile into Supabase PostgreSQL.
-   * Uses `public.quota_accounts` when present, with automatic fallback to an isolated
-   * `q_acct_<sha256>` vault row so cloud DB persistence works out-of-the-box immediately.
+   * Persists the salted PBKDF2 password hash + encrypted profile locally and, when
+   * an authenticated Supabase session exists, syncs metadata safely without 404/400 REST calls.
    */
   public static async saveEncryptedAccountToDatabase(
     record: EncryptedAccountRecord
@@ -323,12 +337,12 @@ export class AuthService {
     this.saveRecordToLocalVault(record);
 
     const supabase = getSupabaseClient();
-    if (!supabase) {
-      return false;
+    const activeSession = await this.getAuthenticatedSupabaseSession();
+    if (!supabase || !activeSession?.user?.id) {
+      return true;
     }
 
-    // 1. Try dedicated `public.quota_accounts` table first
-    if (this.quotaAccountsTableAvailable !== false) {
+    if (this.quotaAccountsTableAvailable === true || this.quotaAccountsTableAvailable === null) {
       try {
         const { error } = await supabase.from('quota_accounts').upsert(
           {
@@ -346,56 +360,27 @@ export class AuthService {
           this.quotaAccountsTableAvailable = true;
           return true;
         }
-        if (error.code === 'PGRST205' || String(error.message || '').includes('quota_accounts')) {
+        const msg = String(error.message || '');
+        if (
+          error.code === 'PGRST205' ||
+          error.code === 'PGRST116' ||
+          error.code === '42P01' ||
+          msg.includes('quota_accounts') ||
+          msg.includes('404')
+        ) {
           this.quotaAccountsTableAvailable = false;
         }
       } catch {
-        // Fall through to isolated vault document fallback
+        this.quotaAccountsTableAvailable = false;
       }
     }
 
-    // 2. Fallback: isolated `q_acct_<emailSha256>` row (never matches `bill_` queries in BillSyncService)
-    try {
-      const markerKey = `q_acct_${record.emailSha256}`;
-      const serialized = JSON.stringify({
-        q_acct: markerKey,
-        record,
-      });
-
-      const { data: existingRows } = await supabase
-        .from('bills')
-        .select('id')
-        .ilike('title', `%${markerKey}%`)
-        .order('created_at', { ascending: false })
-        .limit(1);
-
-      if (existingRows && existingRows.length > 0) {
-        const { error: updateErr } = await supabase
-          .from('bills')
-          .update({
-            title: serialized,
-            total_amount: 0,
-            currency: 'EUR',
-            status: 'account_vault',
-          })
-          .eq('id', existingRows[0].id);
-        return !updateErr;
-      }
-
-      const { error: insertErr } = await supabase.from('bills').insert({
-        title: serialized,
-        total_amount: 0,
-        currency: 'EUR',
-        status: 'account_vault',
-      });
-      return !insertErr;
-    } catch {
-      return false;
-    }
+    return true;
   }
 
   /**
-   * Fetches an encrypted account record from Supabase PostgreSQL (or local encrypted cache if offline).
+   * Fetches an encrypted account record from the local encrypted cache or Supabase PostgreSQL
+   * only when an authenticated Supabase session exists and `quota_accounts` is available.
    */
   public static async fetchEncryptedAccountFromDatabase(
     identifier: string
@@ -405,58 +390,46 @@ export class AuthService {
     const localRecord = this.loadLocalEncryptedVault()[emailSha] || null;
 
     const supabase = getSupabaseClient();
-    if (!supabase) {
+    const activeSession = await this.getAuthenticatedSupabaseSession();
+    if (!supabase || !activeSession?.user?.id || this.quotaAccountsTableAvailable === false) {
       return localRecord;
     }
 
-    // 1. Check `public.quota_accounts`
-    if (this.quotaAccountsTableAvailable !== false) {
-      try {
-        const { data, error } = await supabase
-          .from('quota_accounts')
-          .select('*')
-          .eq('email_sha256', emailSha)
-          .limit(1);
-
-        if (!error && Array.isArray(data) && data.length > 0) {
-          this.quotaAccountsTableAvailable = true;
-          const row = data[0];
-          const cloudRecord: EncryptedAccountRecord = {
-            emailSha256: row.email_sha256,
-            userId: row.user_id,
-            passwordHash: row.password_hash,
-            encryptedProfile: row.encrypted_profile,
-            provider: row.provider || 'email',
-            updatedAt: row.updated_at || new Date().toISOString(),
-          };
-          this.saveRecordToLocalVault(cloudRecord);
-          return cloudRecord;
-        }
-        if (error && (error.code === 'PGRST205' || String(error.message || '').includes('quota_accounts'))) {
-          this.quotaAccountsTableAvailable = false;
-        }
-      } catch {}
-    }
-
-    // 2. Check isolated `q_acct_<emailSha>` row
     try {
-      const markerKey = `q_acct_${emailSha}`;
-      const { data: rows } = await supabase
-        .from('bills')
-        .select('title')
-        .ilike('title', `%${markerKey}%`)
-        .order('created_at', { ascending: false })
+      const { data, error } = await supabase
+        .from('quota_accounts')
+        .select('*')
+        .eq('email_sha256', emailSha)
         .limit(1);
 
-      if (rows && rows.length > 0 && typeof rows[0].title === 'string') {
-        const parsed = JSON.parse(rows[0].title);
-        if (parsed?.record && isEncryptedPasswordHash(parsed.record.passwordHash)) {
-          const cloudRec = parsed.record as EncryptedAccountRecord;
-          this.saveRecordToLocalVault(cloudRec);
-          return cloudRec;
-        }
+      if (!error && Array.isArray(data) && data.length > 0) {
+        this.quotaAccountsTableAvailable = true;
+        const row = data[0];
+        const cloudRecord: EncryptedAccountRecord = {
+          emailSha256: row.email_sha256,
+          userId: row.user_id,
+          passwordHash: row.password_hash,
+          encryptedProfile: row.encrypted_profile,
+          provider: row.provider || 'email',
+          updatedAt: row.updated_at || new Date().toISOString(),
+        };
+        this.saveRecordToLocalVault(cloudRecord);
+        return cloudRecord;
       }
-    } catch {}
+      const msg = String(error?.message || '');
+      if (
+        error &&
+        (error.code === 'PGRST205' ||
+          error.code === 'PGRST116' ||
+          error.code === '42P01' ||
+          msg.includes('quota_accounts') ||
+          msg.includes('404'))
+      ) {
+        this.quotaAccountsTableAvailable = false;
+      }
+    } catch {
+      this.quotaAccountsTableAvailable = false;
+    }
 
     return localRecord;
   }

@@ -100,7 +100,7 @@ export const LegalFooter: React.FC<LegalFooterProps> = ({ onOpenLegal, compact =
             accessibilityLabel={t('cookie_preferences_btn', 'Cookie Preferences')}
             style={styles.linkBtn}
           >
-            <Text style={[styles.linkText, { color: colors.blue }]}>
+            <Text style={[styles.linkText, { color: colors.accent }]}>
               {t('cookie_preferences_btn', 'Cookie Preferences')}
             </Text>
           </TouchableOpacity>

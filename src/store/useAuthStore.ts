@@ -615,17 +615,23 @@ export const useAuthStore = create<AuthStoreState>()(
             });
             return;
           }
-          const sbHydrated = await AuthService.hydrateFromSupabaseSession();
-          if (sbHydrated?.success && sbHydrated.user) {
-            set({
-              isAuthenticated: true,
-              user: sbHydrated.user,
-              session: sbHydrated.session || AuthService.createSession(sbHydrated.user, 'google'),
-              schemaVersion: AUTH_SCHEMA_VERSION,
-              isResolvingSession: false,
-              isLoading: false,
-            });
-            return;
+          const shouldHydrateSupabase =
+            Platform.OS !== 'web' ||
+            isOAuthCallbackNow ||
+            hasPendingSupabaseLocalStorageToken();
+          if (shouldHydrateSupabase) {
+            const sbHydrated = await AuthService.hydrateFromSupabaseSession();
+            if (sbHydrated?.success && sbHydrated.user) {
+              set({
+                isAuthenticated: true,
+                user: sbHydrated.user,
+                session: sbHydrated.session || AuthService.createSession(sbHydrated.user, 'google'),
+                schemaVersion: AUTH_SCHEMA_VERSION,
+                isResolvingSession: false,
+                isLoading: false,
+              });
+              return;
+            }
           }
           if (!isOAuthCallbackNow && get().isResolvingSession) {
             set({ isResolvingSession: false, isLoading: false });

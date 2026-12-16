@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, Platform } from 'react-native';
-import { Home, Receipt, User, Plus } from 'lucide-react-native';
+import { Home, Receipt, Plus } from 'lucide-react-native';
 import { QuotaLogo } from './QuotaLogo';
 import { MainTabType } from './OneUIBottomNav';
 import { useThemeStore } from '../../store/useThemeStore';
@@ -50,7 +50,6 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
       Icon: Receipt,
       badge: validBillCount > 0 ? validBillCount : undefined,
     },
-    { id: 'profile', label: t('profileNav', 'Profile'), Icon: User },
   ];
 
   return (
@@ -184,8 +183,8 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
             styles.userCard,
             {
               backgroundColor:
-                activeTab === 'profile' ? colors.surfaceElevated : 'transparent',
-              borderColor: activeTab === 'profile' ? colors.border : 'transparent',
+                activeTab === 'profile' ? colors.accentSoft : 'transparent',
+              borderColor: activeTab === 'profile' ? colors.accent : 'transparent',
             },
           ]}
         >

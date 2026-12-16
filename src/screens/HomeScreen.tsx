@@ -354,6 +354,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <View style={[isDesktopWeb && styles.desktopDashboardGrid]}>
             {/* LEFT COLUMN: Balance Overview + Desktop Quick Actions */}
             <View style={[isDesktopWeb && styles.desktopLeftCol]}>
+              {isDesktopWeb && (
+                <View style={[styles.deckHeader, styles.desktopSectionHeaderRow]}>
+                  <Text numberOfLines={1} style={[styles.deckTitle, { color: colors.textSecondary }]}>
+                    {t('overviewHeader', 'OVERVIEW')}
+                  </Text>
+                </View>
+              )}
               <BalanceCard noHorizontalMargin={isWideWeb} />
 
               {isWideWeb && (
@@ -419,7 +426,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             {/* RIGHT COLUMN: Recent & Active Splits */}
             <View style={[isDesktopWeb && styles.desktopRightCol]}>
-              <View style={[styles.deckHeader, isWideWeb && { marginHorizontal: 0 }]}>
+              <View style={[styles.deckHeader, isWideWeb && { marginHorizontal: 0 }, isDesktopWeb && styles.desktopSectionHeaderRow]}>
                 <Text numberOfLines={1} style={[styles.deckTitle, { color: colors.textSecondary }]}>
                   {t('latestReceiptHeader')}
                 </Text>
@@ -484,7 +491,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     </Text>
                   </View>
                 ) : (
-                  validBills.slice(0, isWideWeb ? 4 : 1).map((billItem) => (
+                  validBills.slice(0, isWideWeb ? 3 : 1).map((billItem) => (
                     <TableCard
                       key={billItem.id}
                       bill={billItem}
@@ -984,6 +991,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: SPACING.sm,
+  },
+  desktopSectionHeaderRow: {
+    marginHorizontal: 0,
+    minHeight: 28,
+    marginBottom: SPACING.sm,
   },
   deckTitle: {
     fontSize: 11,
