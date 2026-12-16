@@ -13,6 +13,7 @@ import { Plus, Camera, Image as ImageIcon, Utensils } from 'lucide-react-native'
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useHaptics } from '../../hooks/useHaptics';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { RADIUS, SHADOWS } from '../../config/theme';
 
 interface FloatingActionMenuProps {
@@ -29,6 +30,7 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
   const { colors, mode } = useThemeStore();
   const { t } = useLanguageStore();
   const { lightImpact, mediumImpact } = useHaptics();
+  const { isWideWeb } = useResponsiveLayout();
 
   const [isOpen, setIsOpen] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
@@ -167,7 +169,15 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
       )}
 
       {/* Floating Container (Positioned right above bottom navigation profile button) */}
-      <View style={styles.container} pointerEvents="box-none">
+      <View
+        style={[
+          styles.container,
+          Platform.OS === 'web' &&
+            isWideWeb &&
+            ({ bottom: 28, right: 28 } as any),
+        ]}
+        pointerEvents="box-none"
+      >
         {/* Floating Action 1: Camera Scanner */}
         {isMounted && (
           <Animated.View
@@ -343,6 +353,7 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
           onPress={toggleMenu}
           style={[
             styles.fabTrigger,
+            isWideWeb && styles.fabTriggerDesktop,
             {
               backgroundColor: colors.accent,
               shadowColor: colors.accent,
@@ -402,6 +413,11 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.45,
     shadowRadius: 12,
     elevation: 8,
+  },
+  fabTriggerDesktop: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
   },
   actionRow: {
     position: 'absolute',
