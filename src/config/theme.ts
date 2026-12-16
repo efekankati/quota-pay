@@ -446,7 +446,7 @@ export const THEME_PALETTE_OPTIONS: Array<{
   { id: 'plum', labelKey: 'themePlum', defaultLabel: 'Velvet Plum', accentDark: '#A855F7', accentLight: '#9333EA', surfaceDark: '#1D122A', surfaceLight: '#FCF9FF' },
 ];
 
-export const CHRISTMAS_COLORS: ThemeColors = {
+export const CHRISTMAS_DARK_COLORS: ThemeColors = {
   background: '#0B1410',
   surface: '#111E18',
   surfaceElevated: '#172920',
@@ -495,6 +495,57 @@ export const CHRISTMAS_COLORS: ThemeColors = {
   shadowTinted: '#070E0B',
 };
 
+export const CHRISTMAS_LIGHT_COLORS: ThemeColors = {
+  background: '#F5F8F6',
+  surface: '#FFFFFF',
+  surfaceElevated: '#EBF1ED',
+  surfaceMuted: '#E0EAE3',
+  border: '#D5E1DA',
+  borderSubtle: 'rgba(15, 31, 24, 0.08)',
+  textPrimary: '#0F1F18',
+  textSecondary: '#476055',
+  textTertiary: '#738B80',
+  textMuted: '#738B80',
+  codeText: '#476055',
+  commentText: '#738B80',
+  accent: '#C82D3D',
+  accentHover: '#AD2230',
+  accentLight: 'rgba(200, 45, 61, 0.10)',
+  accentSoft: '#FCECEF',
+  accentSoftInk: '#9B1C2A',
+  accentGlow: 'rgba(200, 45, 61, 0.28)',
+  onAccent: '#FFFFFF',
+  glass: 'rgba(15, 31, 24, 0.04)',
+  glassBorder: '#D5E1DA',
+  darkBand: '#111E18',
+  darkBandBorder: '#243D31',
+  receiptPaper: '#FFFFFF',
+  receiptInk: '#0F1F18',
+  coral: '#C82D3D',
+  coralLight: 'rgba(200, 45, 61, 0.10)',
+  sage: '#476055',
+  blue: '#2563EB',
+  blueLight: 'rgba(37, 99, 235, 0.10)',
+  amber: '#B5892E',
+  amberLight: 'rgba(181, 137, 46, 0.12)',
+  crimson: '#DC2626',
+  crimsonLight: 'rgba(220, 38, 38, 0.10)',
+  success: '#15803D',
+  successLight: 'rgba(21, 128, 61, 0.12)',
+  warning: '#B5892E',
+  warningLight: 'rgba(181, 137, 46, 0.12)',
+  danger: '#DC2626',
+  dangerLight: 'rgba(220, 38, 38, 0.10)',
+  satispayRed: '#C82D3D',
+  satispayLight: 'rgba(200, 45, 61, 0.10)',
+  applePayBlack: '#0F1F18',
+  googlePayWhite: '#FFFFFF',
+  overlay: 'rgba(15, 31, 24, 0.45)',
+  shadowTinted: '#0F1F18',
+};
+
+export const CHRISTMAS_COLORS = CHRISTMAS_DARK_COLORS;
+
 export const WEB_COLORS: { dark: ThemeColors; light: ThemeColors } = COLORS;
 
 export function getThemeColors(
@@ -502,7 +553,7 @@ export function getThemeColors(
   palette: EffectiveThemePalette = 'amber'
 ): ThemeColors {
   if (palette === 'christmas') {
-    return CHRISTMAS_COLORS;
+    return mode === 'dark' ? CHRISTMAS_DARK_COLORS : CHRISTMAS_LIGHT_COLORS;
   }
   const activePalette = THEME_PALETTES[palette] || THEME_PALETTES.amber;
   return activePalette[mode];

@@ -27,7 +27,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
   const { colors: storeColors, mode, isChristmasActive } = useThemeStore();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const colors = isChristmasActive
-    ? getThemeColors('dark', 'christmas')
+    ? getThemeColors(mode, 'christmas')
     : isAuthenticated
     ? storeColors
     : getThemeColors(mode, 'amber');

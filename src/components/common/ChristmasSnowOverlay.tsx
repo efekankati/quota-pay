@@ -36,7 +36,8 @@ const NativeSnowflake: React.FC<{
   spec: FlakeSpec;
   screenWidth: number;
   screenHeight: number;
-}> = ({ spec, screenWidth, screenHeight }) => {
+  isDark: boolean;
+}> = ({ spec, screenWidth, screenHeight, isDark }) => {
   const fall = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -78,8 +79,22 @@ const NativeSnowflake: React.FC<{
         width: spec.size,
         height: spec.size,
         borderRadius: 999,
-        backgroundColor: spec.isGold ? '#E8C574' : '#FFFFFF',
-        opacity: spec.isGold ? 0.15 : spec.opacity,
+        backgroundColor: spec.isGold
+          ? isDark
+            ? '#E8C574'
+            : '#C69A3D'
+          : isDark
+          ? '#FFFFFF'
+          : spec.id % 2 === 0
+          ? '#7DA3BC'
+          : '#9AB9CE',
+        opacity: spec.isGold
+          ? isDark
+            ? 0.15
+            : 0.24
+          : isDark
+          ? spec.opacity
+          : Math.min(0.52, spec.opacity + 0.14),
         transform: [{ translateY }, { translateX }],
       }}
     />
@@ -88,6 +103,7 @@ const NativeSnowflake: React.FC<{
 
 export const ChristmasSnowOverlay: React.FC = () => {
   const isChristmasActive = useThemeStore((s) => s.isChristmasActive);
+  const isDark = useThemeStore((s) => s.isDark);
   const [reduceMotion, setReduceMotion] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -138,8 +154,9 @@ export const ChristmasSnowOverlay: React.FC = () => {
       vy: 0.25 + Math.random() * 0.5,
       phase: Math.random() * Math.PI * 2,
       swayAmp: 0.22 + Math.random() * 0.35,
-      alpha: 0.14 + Math.random() * 0.28,
+      alpha: isDark ? 0.14 + Math.random() * 0.28 : 0.26 + Math.random() * 0.26,
       isGold: i % 11 === 0,
+      isIceAlt: i % 2 === 0,
     }));
 
     let rafId = 0;
@@ -164,9 +181,15 @@ export const ChristmasSnowOverlay: React.FC = () => {
           ctx.beginPath();
           ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
           if (f.isGold) {
-            ctx.fillStyle = 'rgba(232, 197, 116, 0.15)';
-          } else {
+            ctx.fillStyle = isDark
+              ? 'rgba(232, 197, 116, 0.15)'
+              : 'rgba(198, 154, 61, 0.24)';
+          } else if (isDark) {
             ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha.toFixed(2)})`;
+          } else {
+            ctx.fillStyle = f.isIceAlt
+              ? `rgba(125, 163, 188, ${f.alpha.toFixed(2)})`
+              : `rgba(154, 185, 206, ${f.alpha.toFixed(2)})`;
           }
           ctx.fill();
         }
@@ -187,7 +210,7 @@ export const ChristmasSnowOverlay: React.FC = () => {
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [isChristmasActive, reduceMotion]);
+  }, [isChristmasActive, isDark, reduceMotion]);
 
   const { width: screenWidth, height: screenHeight } = useMemo(
     () => Dimensions.get('window'),
@@ -226,6 +249,7 @@ export const ChristmasSnowOverlay: React.FC = () => {
           spec={spec}
           screenWidth={screenWidth}
           screenHeight={screenHeight}
+          isDark={isDark}
         />
       ))}
     </View>

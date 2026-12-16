@@ -337,7 +337,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
           {/* Palette-aware App Q Logo */}
           <View style={styles.badgeInnerIconBox}>
             <QuotaBrandIcon size={40} />
-            <Sparkles size={14} color={isChristmasActive ? '#E8C574' : colors.accent} style={styles.badgeSparkle} />
+            <Sparkles size={14} color={isChristmasActive && !isLightMode ? '#E8C574' : colors.accent} style={styles.badgeSparkle} />
           </View>
         </Animated.View>
       </View>

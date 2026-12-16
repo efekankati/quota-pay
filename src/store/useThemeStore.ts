@@ -89,15 +89,24 @@ function hexToRgba(hex: string, alpha: number): string {
 
 export function syncWebScrollbarVars(accentHex: string): void {
   if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-  const isChristmas = accentHex.toUpperCase() === '#D93848';
+  const upper = accentHex.toUpperCase();
+  const isChristmasDark = upper === '#D93848';
+  const isChristmasLight = upper === '#C82D3D';
   const rootStyle = document.documentElement.style;
   rootStyle.setProperty('--qp-scroll-track', 'transparent');
-  rootStyle.setProperty('--qp-scroll-thumb', hexToRgba(accentHex, isChristmas ? 0.35 : 0.3));
-  rootStyle.setProperty('--qp-scroll-thumb-hover', hexToRgba(accentHex, isChristmas ? 0.7 : 0.65));
+  rootStyle.setProperty(
+    '--qp-scroll-thumb',
+    hexToRgba(accentHex, isChristmasDark ? 0.35 : isChristmasLight ? 0.28 : 0.3)
+  );
+  rootStyle.setProperty(
+    '--qp-scroll-thumb-hover',
+    hexToRgba(accentHex, isChristmasDark ? 0.7 : isChristmasLight ? 0.62 : 0.65)
+  );
   rootStyle.setProperty('--qp-scroll-thumb-active', accentHex);
 }
 
-const initialColors = getThemeColors('dark', 'christmas');
+const initialSystemMode = detectSystemTheme();
+const initialColors = getThemeColors(initialSystemMode, 'christmas');
 syncWebScrollbarVars(initialColors.accent);
 
 function computeEffective(
@@ -112,16 +121,11 @@ function computeEffective(
   colors: ThemeColors;
   shadows: typeof SHADOWS;
 } {
-  if (christmasEnabled) {
-    return {
-      effectivePalette: 'christmas',
-      resolvedMode: 'dark',
-      isDark: true,
-      colors: getThemeColors('dark', 'christmas'),
-      shadows: getThemeShadows('christmas', 'dark'),
-    };
-  }
-  const activePalette: ThemePalette = isUnlocked ? savedPalette : 'amber';
+  const activePalette: EffectiveThemePalette = christmasEnabled
+    ? 'christmas'
+    : isUnlocked
+    ? savedPalette
+    : 'amber';
   return {
     effectivePalette: activePalette,
     resolvedMode: prefMode,
@@ -141,10 +145,10 @@ export const useThemeStore = create<ThemeStoreState>()(
       isChristmasActive: true,
       effectivePalette: 'christmas',
       isPaletteUnlocked: false,
-      mode: 'dark',
-      isDark: true,
+      mode: initialSystemMode,
+      isDark: initialSystemMode === 'dark',
       colors: initialColors,
-      shadows: getThemeShadows('christmas', 'dark'),
+      shadows: getThemeShadows('christmas', initialSystemMode),
       isManualOverride: false,
 
       setChristmasTheme: (enabled) => {
@@ -188,20 +192,16 @@ export const useThemeStore = create<ThemeStoreState>()(
           preference === 'light' || preference === 'dark' ? preference : 'system';
         const nextMode = resolveThemeMode(nextPref);
         const state = get();
-        const shouldDisableChristmas = state.christmasThemeEnabled && nextPref !== 'system';
-        const nextChristmas = shouldDisableChristmas ? false : state.christmasThemeEnabled;
-        if (shouldDisableChristmas) {
-          try {
-            Promise.resolve(persistentStateStorage.setItem(CHRISTMAS_STORAGE_KEY, 'false')).catch(() => {});
-          } catch {}
-        }
-        const computed = computeEffective(nextChristmas, state.isPaletteUnlocked, state.themePalette, nextMode);
+        const computed = computeEffective(
+          state.christmasThemeEnabled,
+          state.isPaletteUnlocked,
+          state.themePalette,
+          nextMode
+        );
         syncWebScrollbarVars(computed.colors.accent);
         set({
           preference: nextPref,
           themeMode: nextPref,
-          christmasThemeEnabled: nextChristmas,
-          isChristmasActive: nextChristmas,
           effectivePalette: computed.effectivePalette,
           mode: computed.resolvedMode,
           isDark: computed.isDark,
@@ -236,12 +236,17 @@ export const useThemeStore = create<ThemeStoreState>()(
 
       syncSystemColorScheme: (scheme) => {
         const state = get();
-        if (state.christmasThemeEnabled || state.preference !== 'system' || state.isManualOverride) {
+        if (state.preference !== 'system' || state.isManualOverride) {
           return;
         }
         const nextMode = resolveThemeMode('system', scheme);
         if (nextMode !== state.mode) {
-          const computed = computeEffective(false, state.isPaletteUnlocked, state.themePalette, nextMode);
+          const computed = computeEffective(
+            state.christmasThemeEnabled,
+            state.isPaletteUnlocked,
+            state.themePalette,
+            nextMode
+          );
           syncWebScrollbarVars(computed.colors.accent);
           set({
             effectivePalette: computed.effectivePalette,
@@ -272,23 +277,17 @@ export const useThemeStore = create<ThemeStoreState>()(
 
       toggleTheme: () => {
         set((state) => {
-          if (state.christmasThemeEnabled) {
-            try {
-              Promise.resolve(persistentStateStorage.setItem(CHRISTMAS_STORAGE_KEY, 'false')).catch(() => {});
-            } catch {}
-          }
-          const newMode: ThemeMode = state.christmasThemeEnabled
-            ? resolveThemeMode(state.preference)
-            : state.mode === 'dark'
-            ? 'light'
-            : 'dark';
-          const computed = computeEffective(false, state.isPaletteUnlocked, state.themePalette, newMode);
+          const newMode: ThemeMode = state.mode === 'dark' ? 'light' : 'dark';
+          const computed = computeEffective(
+            state.christmasThemeEnabled,
+            state.isPaletteUnlocked,
+            state.themePalette,
+            newMode
+          );
           syncWebScrollbarVars(computed.colors.accent);
           return {
             preference: newMode,
             themeMode: newMode,
-            christmasThemeEnabled: false,
-            isChristmasActive: false,
             effectivePalette: computed.effectivePalette,
             mode: computed.resolvedMode,
             isDark: computed.isDark,
@@ -302,18 +301,16 @@ export const useThemeStore = create<ThemeStoreState>()(
       setMode: (mode) => {
         const validMode: ThemeMode = mode === 'light' ? 'light' : 'dark';
         const state = get();
-        if (state.christmasThemeEnabled) {
-          try {
-            Promise.resolve(persistentStateStorage.setItem(CHRISTMAS_STORAGE_KEY, 'false')).catch(() => {});
-          } catch {}
-        }
-        const computed = computeEffective(false, state.isPaletteUnlocked, state.themePalette, validMode);
+        const computed = computeEffective(
+          state.christmasThemeEnabled,
+          state.isPaletteUnlocked,
+          state.themePalette,
+          validMode
+        );
         syncWebScrollbarVars(computed.colors.accent);
         set({
           preference: validMode,
           themeMode: validMode,
-          christmasThemeEnabled: false,
-          isChristmasActive: false,
           effectivePalette: computed.effectivePalette,
           mode: computed.resolvedMode,
           isDark: computed.isDark,
