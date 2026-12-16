@@ -1197,7 +1197,11 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 
     const bg = COLORS[mode].background;
     document.documentElement.style.backgroundColor = bg;
+    document.documentElement.style.height = 'auto';
+    document.documentElement.style.overflowX = 'clip';
+    document.documentElement.style.overflowY = 'auto';
     document.body.style.backgroundColor = bg;
+    document.body.style.height = 'auto';
     document.body.style.overflowX = 'clip';
     document.body.style.overflowY = 'auto';
   }, [mode]);
@@ -1563,7 +1567,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
   }, []);
 
   const scrollToSection = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   return (

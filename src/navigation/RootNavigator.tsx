@@ -264,8 +264,16 @@ export const RootNavigator: React.FC = () => {
   // Keep body overflow clean and document.title in sync with currentScreen on web
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    if (currentScreen !== 'web_landing') {
+    if (currentScreen === 'web_landing') {
+      document.documentElement.style.overflowY = 'auto';
+      document.documentElement.style.height = 'auto';
+      document.body.style.overflowY = 'auto';
+      document.body.style.height = 'auto';
+    } else {
+      document.documentElement.style.overflowY = 'hidden';
+      document.documentElement.style.height = '100svh';
       document.body.style.overflowY = 'hidden';
+      document.body.style.height = '100svh';
     }
     const nextTitle = SCREEN_TO_WEB_TITLE[currentScreen];
     if (nextTitle) {
@@ -708,7 +716,15 @@ export const RootNavigator: React.FC = () => {
   }
 
   return (
-    <View style={[styles.container, isDesktopShellVisible && styles.desktopShellRow]}>
+    <View
+      style={[
+        styles.container,
+        isDesktopShellVisible && styles.desktopShellRow,
+        Platform.OS === 'web' &&
+          currentScreen !== 'web_landing' &&
+          ({ height: '100svh', maxHeight: '100svh', overflow: 'hidden' } as any),
+      ]}
+    >
       {isDesktopShellVisible && (
         <DesktopSidebarNav
           activeTab={activeTab}
