@@ -198,6 +198,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
             width: '100%',
             alignSelf: 'center',
           },
+          Platform.OS === 'web' && ({ overflowY: 'auto' } as any),
         ]}
         contentContainerStyle={[
           styles.scrollContent,
