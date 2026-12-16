@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
-import { ChevronRight, Users, UtensilsCrossed, Share2, QrCode } from 'lucide-react-native';
+import { ChevronRight, Users, UtensilsCrossed, Share2, QrCode, Trash2 } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useBillStore } from '../../store/useBillStore';
+import { showAppAlert } from '../../store/useAlertStore';
 import { BillSession } from '../../types/bill';
 import { Avatar } from '../common/Avatar';
 import { Badge } from '../common/Badge';
@@ -24,8 +25,8 @@ interface TableCardProps {
 export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
-  const { getBillShareBreakdown } = useBillStore();
-  const { lightImpact, mediumImpact } = useHaptics();
+  const { getBillShareBreakdown, deleteBill } = useBillStore();
+  const { lightImpact, mediumImpact, heavyImpact } = useHaptics();
   const { isWideWeb } = useResponsiveLayout();
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
 
@@ -82,6 +83,27 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
     setIsQrModalOpen(true);
   };
 
+  const handleDeletePress = (e: any) => {
+    if (e && e.stopPropagation) {
+      e.stopPropagation();
+    }
+    heavyImpact();
+    showAppAlert(
+      t('confirmDeleteTitle'),
+      t('confirmDeleteDesc'),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('confirmDelete'),
+          onPress: () => {
+            deleteBill(bill.id);
+          },
+        },
+      ],
+      'warning'
+    );
+  };
+
   return (
     <>
       <TouchableOpacity
@@ -126,6 +148,30 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
             variant={isSettled ? 'accent' : 'amber'}
             style={styles.badge}
           />
+          <ActionTooltip label={t('tooltipDeleteReceipt', 'Delete this receipt and all split shares')}>
+            <TouchableOpacity
+              testID={`table-card-delete-${bill.id}`}
+              activeOpacity={0.75}
+              onPress={handleDeletePress}
+              accessibilityRole="button"
+              accessibilityLabel={t('deleteReceipt', 'Delete Receipt')}
+              style={[
+                styles.compactDeleteBtn,
+                {
+                  backgroundColor: colors.crimsonLight,
+                  borderColor: colors.crimson,
+                },
+              ]}
+            >
+              <Trash2 size={12} color={colors.crimson} style={{ flexShrink: 0 }} />
+              <Text
+                numberOfLines={1}
+                style={[styles.compactDeleteText, { color: colors.crimson }]}
+              >
+                {t('confirmDelete', 'Delete')}
+              </Text>
+            </TouchableOpacity>
+          </ActionTooltip>
         </View>
       </View>
 
@@ -303,6 +349,22 @@ const styles = StyleSheet.create({
   },
   badge: {
     marginTop: 4,
+  },
+  compactDeleteBtn: {
+    marginTop: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  compactDeleteText: {
+    fontSize: 12,
+    fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   progressTrack: {
     height: 5,

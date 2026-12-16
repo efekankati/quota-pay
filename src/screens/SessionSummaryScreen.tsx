@@ -327,33 +327,79 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               </Text>
             </View>
 
-            <View
-              testID="summary-status-badge"
-              style={[
-                styles.statusBadgeLarge,
-                {
-                  backgroundColor: isFullySettled
-                    ? colors.accentLight
-                    : colors.amberLight,
-                  flexShrink: 0,
-                },
-              ]}
-            >
-              <Text
+            <View style={styles.heroTopRightCol}>
+              <View
+                testID="summary-status-badge"
                 style={[
-                  styles.statusBadgeText,
-                  { color: isFullySettled ? colors.accent : colors.amber },
+                  styles.statusBadgeLarge,
+                  {
+                    backgroundColor: isFullySettled
+                      ? colors.accentLight
+                      : colors.amberLight,
+                    flexShrink: 0,
+                  },
                 ]}
               >
-                {isFullySettled
-                  ? t('statusFullySettled')
-                  : bill.participants.length > 1
-                  ? t('statusPaidRatio', {
-                      paid: paidCount,
-                      total: bill.participants.length,
-                    })
-                  : `${progressPercent}% • ${t('statusInCourse')}`}
-              </Text>
+                <Text
+                  style={[
+                    styles.statusBadgeText,
+                    { color: isFullySettled ? colors.accent : colors.amber },
+                  ]}
+                >
+                  {isFullySettled
+                    ? t('statusFullySettled')
+                    : bill.participants.length > 1
+                    ? t('statusPaidRatio', {
+                        paid: paidCount,
+                        total: bill.participants.length,
+                      })
+                    : `${progressPercent}% • ${t('statusInCourse')}`}
+                </Text>
+              </View>
+
+              {!isGuestBrowser && (
+                <ActionTooltip label={t('tooltipDeleteReceipt', 'Delete this receipt and all split shares')}>
+                  <TouchableOpacity
+                    testID="summary-delete-receipt-btn"
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      heavyImpact();
+                      showAppAlert(
+                        t('confirmDeleteTitle'),
+                        t('confirmDeleteDesc'),
+                        [
+                          { text: t('cancel'), style: 'cancel' },
+                          {
+                            text: t('confirmDelete'),
+                            onPress: () => {
+                              deleteBill(bill.id);
+                              onBack();
+                            },
+                          },
+                        ],
+                        'warning'
+                      );
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('deleteReceipt', 'Delete Receipt')}
+                    style={[
+                      styles.compactDeleteBtn,
+                      {
+                        backgroundColor: colors.crimsonLight,
+                        borderColor: colors.crimson,
+                      },
+                    ]}
+                  >
+                    <Trash2 size={12} color={colors.crimson} style={{ flexShrink: 0 }} />
+                    <Text
+                      style={[styles.compactDeleteText, { color: colors.crimson }]}
+                      numberOfLines={1}
+                    >
+                      {t('confirmDelete', 'Delete')}
+                    </Text>
+                  </TouchableOpacity>
+                </ActionTooltip>
+              )}
             </View>
           </View>
 
@@ -526,51 +572,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               </ActionTooltip>
             )}
           </View>
-
-          {!isGuestBrowser && (
-            <View style={[styles.embeddedDeleteRow, { borderTopColor: colors.borderSubtle }]}>
-              <ActionTooltip label={t('tooltipDeleteReceipt', 'Delete this receipt and all split shares')}>
-                <TouchableOpacity
-                  testID="summary-delete-receipt-btn"
-                  activeOpacity={0.75}
-                  onPress={() => {
-                    heavyImpact();
-                    showAppAlert(
-                      t('confirmDeleteTitle'),
-                      t('confirmDeleteDesc'),
-                      [
-                        { text: t('cancel'), style: 'cancel' },
-                        {
-                          text: t('confirmDelete'),
-                          onPress: () => {
-                            deleteBill(bill.id);
-                            onBack();
-                          },
-                        },
-                      ],
-                      'warning'
-                    );
-                  }}
-                  style={[
-                    styles.embeddedDeleteBtn,
-                    !isWideWeb && styles.embeddedDeleteBtnMobile,
-                    {
-                      backgroundColor: colors.crimsonLight,
-                      borderColor: colors.crimson,
-                    },
-                  ]}
-                >
-                  <Trash2 size={14} color={colors.crimson} style={{ flexShrink: 0 }} />
-                  <Text
-                    style={[styles.smallActionText, { color: colors.crimson }]}
-                    numberOfLines={1}
-                  >
-                    {t('deleteReceipt')}
-                  </Text>
-                </TouchableOpacity>
-              </ActionTooltip>
-            </View>
-          )}
         </View>
 
         {!isGuestBrowser &&
@@ -708,6 +709,26 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     marginBottom: SPACING.md,
   },
+  heroTopRightCol: {
+    alignItems: 'flex-end',
+    gap: 6,
+    flexShrink: 0,
+  },
+  compactDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  compactDeleteText: {
+    fontSize: 12,
+    fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
   heroLabel: {
     fontSize: 11,
     fontWeight: '700',
@@ -810,26 +831,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     textAlign: 'center',
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
-  },
-  embeddedDeleteRow: {
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    alignItems: 'flex-start',
-  },
-  embeddedDeleteBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    minHeight: 38,
-    paddingHorizontal: SPACING.md + 2,
-    paddingVertical: 8,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-  },
-  embeddedDeleteBtnMobile: {
-    width: '100%',
   },
   confirmShareBtnText: {
     fontWeight: '800',
