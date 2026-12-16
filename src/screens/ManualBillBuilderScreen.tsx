@@ -654,7 +654,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   onPress={handlePickBillPhoto}
                   style={[
                     styles.addBillPhotoBtn,
-                    isWideWeb && { flex: 0, paddingHorizontal: SPACING.lg },
+                    isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.lg },
                     { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                   ]}
                 >
@@ -2301,7 +2301,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   generateBtnDesktop: {
-    flex: 0,
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
     paddingHorizontal: SPACING.xxl,
   },
   generateBtnText: {

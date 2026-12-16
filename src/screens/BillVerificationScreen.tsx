@@ -1010,7 +1010,9 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   acceptCtaBtnDesktop: {
-    flex: 0,
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
     paddingHorizontal: SPACING.xxl,
   },
   acceptCtaBtnText: {

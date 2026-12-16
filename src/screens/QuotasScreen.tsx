@@ -133,7 +133,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       <View
         style={[
           styles.cardItemWrapper,
-          isDesktopWeb && { flex: 1, minWidth: 0 },
+          isDesktopWeb && { flex: 1, minWidth: 0, maxWidth: '49%' },
         ]}
       >
         <TableCard
@@ -441,7 +441,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   filterPillDesktop: {
-    flex: 0,
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
     minHeight: 38,
     paddingHorizontal: SPACING.lg,
   },

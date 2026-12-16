@@ -1173,7 +1173,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               testID="guest-paid-badge"
               style={[
                 styles.payCtaBtn,
-                isWideWeb && { flex: 0, paddingHorizontal: SPACING.xxl },
+                isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
                 {
                   backgroundColor: colors.accentLight,
                   borderColor: colors.accent,
@@ -1197,7 +1197,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               disabled={shareBreakdown.totalDue <= 0}
               style={[
                 styles.payCtaBtn,
-                isWideWeb && { flex: 0, paddingHorizontal: SPACING.xxl },
+                isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
                 {
                   backgroundColor:
                     shareBreakdown.totalDue > 0 ? colors.accent : colors.surfaceMuted,
