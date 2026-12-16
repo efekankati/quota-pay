@@ -219,17 +219,17 @@ Net settled in 2 taps`,
       <div class="shared-title">Recent<br /><em>shared receipts</em></div>
       <div class="shared-grid">
         <div class="shared-card">
-          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w2"></div><div class="shared-bar w3"></div></div>
+          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w2"></div><span class="shared-status">2 of 2 settled · 100%</span></div>
           <span class="shared-kicker">GROCERIES</span>
           <span class="shared-name">Esselunga weekly run · €62.40</span>
         </div>
         <div class="shared-card">
-          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w3"></div><div class="shared-bar w2"></div></div>
+          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w3"></div><span class="shared-status">75% collected · €36.00 / €48.00</span></div>
           <span class="shared-kicker">DELIVERY</span>
           <span class="shared-name">Friday sushi order · €48.00</span>
         </div>
         <div class="shared-card">
-          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w2"></div><div class="shared-bar w3"></div></div>
+          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w2"></div><span class="shared-status">50% collected · €13.80 / €27.60</span></div>
           <span class="shared-kicker">HOUSEHOLD</span>
           <span class="shared-name">Parquet &amp; cleaning supplies · €27.60</span>
         </div>
@@ -542,9 +542,9 @@ const LANDING_CSS = `
   margin: 0;
   font-family: var(--sans);
   font-weight: 400;
-  font-size: clamp(14px, 1.05vw, 18px);
+  font-size: clamp(14px, 1vw, 17px);
   line-height: 1.55;
-  color: var(--body);
+  color: var(--muted);
   max-width: 34vw;
 }
 .qp-highlight {
@@ -558,23 +558,23 @@ const LANDING_CSS = `
   box-decoration-break: clone;
 }
 .qp-cta-row {
-  margin-top: 20px;
+  margin-top: 22px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 .qp-cta-btn {
   position: relative;
-  height: 40px;
-  padding: 0 22px;
+  min-height: 50px;
+  padding: 14px 28px;
   border: 0;
   border-radius: 999px;
   background: var(--hot);
   color: #FFFFFF;
   font-family: var(--sans);
-  font-weight: 600;
-  font-size: 13px;
+  font-weight: 700;
+  font-size: 15px;
   text-decoration: none;
   cursor: pointer;
   display: inline-flex;
@@ -582,7 +582,26 @@ const LANDING_CSS = `
   justify-content: center;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease;
+  box-shadow: 0 10px 26px rgba(255, 90, 31, 0.28);
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease, box-shadow 0.3s ease;
+}
+.qp-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px;
+  font-family: var(--sans);
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 0.2s ease;
+}
+.qp-cta-secondary:hover {
+  color: var(--ink);
+  text-decoration: underline;
 }
 .qp-cta-btn::after {
   content: "";
@@ -870,6 +889,7 @@ canvas.qp-fx {
 .shared-grid { position: absolute; left: 4.4cqw; right: 4.4cqw; bottom: 4.4cqw; display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 2cqw; }
 .shared-card { display: flex; flex-direction: column; gap: 1.1cqw; min-width: 0; }
 .shared-thumb { aspect-ratio: 4 / 3; border-radius: 1.2cqw; background: #FCF9F6; border: 1px solid #E5D9D0; padding: 1.8cqw; display: flex; flex-direction: column; justify-content: center; gap: 1.1cqw; }
+.shared-status { font-family: var(--mono); font-size: 1.25cqw; font-weight: 500; color: #5C493E; margin-top: 0.4cqw; }
 .shared-bar { height: 0.7cqw; border-radius: 999px; background: #E5D9D0; }
 .shared-bar.w1 { width: 78%; background: #D5C8BE; }
 .shared-bar.w2 { width: 55%; }
@@ -1608,8 +1628,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 Split Your Bill Instantly
               </button>
               <a
-                className="qp-pill-web"
-                style={{ height: 40, padding: '0 20px' }}
+                className="qp-cta-secondary"
                 href={apkUrl}
                 download="quota-pay.apk"
                 onClick={handleGetApkClick}
@@ -1621,7 +1640,14 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     <span>Resolving build...</span>
                   </>
                 ) : (
-                  'Get the Android App'
+                  <>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    <span>or download the Android APK</span>
+                  </>
                 )}
               </a>
               {versionCaption ? <span className="qp-version-caption">{versionCaption}</span> : null}

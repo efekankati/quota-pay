@@ -15,19 +15,22 @@ import { QuotaLogo } from '../components/common/QuotaLogo';
 import {
   Mail,
   Lock,
-  User as UserIcon,
-  Phone,
   Eye,
   EyeOff,
   X,
   CheckCircle2,
   Info,
+  ArrowLeft,
+  Moon,
+  Sun,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Button } from '../components/common/Button';
-import { Header } from '../components/common/Header';
+import { FlagIcon } from '../components/common/FlagIcon';
+import { LanguageSelectorModal } from '../components/common/LanguageSelectorModal';
+import { ActionTooltip } from '../components/common/ActionTooltip';
 import { AppleBrandIcon } from '../components/common/AppleBrandIcon';
 import { GoogleBrandIcon } from '../components/common/GoogleBrandIcon';
 import { LegalFooter } from '../components/common/LegalFooter';
@@ -50,8 +53,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onSuccess,
   onOpenLegal,
 }) => {
-  const { colors } = useThemeStore();
-  const { t } = useLanguageStore();
+  const { colors, mode: themeMode, toggleTheme } = useThemeStore();
+  const { currentLanguageInfo, t } = useLanguageStore();
   const {
     signInWithEmail,
     signUpWithEmail,
@@ -62,17 +65,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     isResolvingSession,
   } = useAuthStore();
   const { lightImpact, mediumImpact, successNotification } = useHaptics();
-  const { isWideWeb } = useResponsiveLayout();
+  const { isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [isLangModalVisible, setIsLangModalVisible] = useState(false);
 
   // Forgot password modal
   const [isForgotPasswordVisible, setIsForgotPasswordVisible] = useState(false);
@@ -107,14 +107,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
 
     if (mode === 'signup') {
-      if (!fullName.trim()) {
-        setFormError(t('invalidNameError'));
-        return;
-      }
-      if (password !== confirmPassword) {
-        setFormError(t('passwordsDontMatch'));
-        return;
-      }
       if (!acceptedTerms) {
         setFormError(
           t(
@@ -125,8 +117,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         return;
       }
 
+      const emailPrefix = cleanEmail.split('@')[0] || '';
+      const derivedName =
+        emailPrefix
+          .replace(/[._-]+/g, ' ')
+          .replace(/\b\w/g, (c) => c.toUpperCase())
+          .trim() || 'QuotaPay User';
+
       mediumImpact();
-      const res = await signUpWithEmail(cleanEmail, password, fullName.trim(), phone.trim());
+      const res = await signUpWithEmail(cleanEmail, password, derivedName, '');
       if (res.success) {
         setIsTransitioning(true);
         successNotification();
@@ -217,11 +216,117 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={[styles.container, { backgroundColor: colors.background }]}
     >
-      <Header
-        title={mode === 'signin' ? t('authTabSignIn') : t('authTabSignUp')}
-        showBack={canGoBack}
-        onBack={canGoBack ? onBack : undefined}
-        hideLanguageSelector={false}
+      <View
+        {...(Platform.OS === 'web' ? ({ role: 'banner' } as any) : {})}
+        style={[
+          styles.authHeader,
+          {
+            backgroundColor: colors.background,
+            borderBottomColor: colors.borderSubtle,
+            paddingHorizontal: workspaceGutter,
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.authHeaderInner,
+            isWideWeb && { maxWidth: workspaceMaxWidth, width: '100%', alignSelf: 'center' },
+          ]}
+        >
+          <View style={styles.authHeaderLeft}>
+            <TouchableOpacity
+              testID="auth-brand-home-link"
+              activeOpacity={0.8}
+              onPress={() => {
+                lightImpact();
+                onBack();
+              }}
+              accessibilityRole="link"
+              accessibilityLabel="QuotaPay — Back to home"
+              style={styles.authBrandLink}
+            >
+              <QuotaLogo variant="badge" size={28} />
+              <Text numberOfLines={1} style={[styles.authBrandText, { color: colors.textPrimary }]}>
+                QuotaPay
+              </Text>
+            </TouchableOpacity>
+
+            {(canGoBack || Platform.OS === 'web') && (
+              <TouchableOpacity
+                testID="auth-back-home-pill"
+                activeOpacity={0.8}
+                onPress={() => {
+                  lightImpact();
+                  onBack();
+                }}
+                accessibilityRole="link"
+                accessibilityLabel={t('backToHome', 'Back to home')}
+                style={[
+                  styles.backHomePill,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <ArrowLeft size={14} color={colors.textSecondary} aria-hidden={true} />
+                <Text numberOfLines={1} style={[styles.backHomeText, { color: colors.textSecondary }]}>
+                  {t('backToHome', 'Back to home')}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <View style={styles.authHeaderRight}>
+            <ActionTooltip label={t('selectLanguageLabel', 'Change language')} placement="bottom">
+              <TouchableOpacity
+                onPress={() => {
+                  lightImpact();
+                  setIsLangModalVisible(true);
+                }}
+                style={[styles.langPillButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                accessibilityRole="button"
+                accessibilityLabel={t('selectLanguageLabel', 'Select Language')}
+              >
+                <FlagIcon code={currentLanguageInfo().code} size={18} />
+                <Text numberOfLines={1} style={[styles.langPillCode, { color: colors.textPrimary }]}>
+                  {currentLanguageInfo().code.toUpperCase()}
+                </Text>
+              </TouchableOpacity>
+            </ActionTooltip>
+
+            <ActionTooltip
+              label={
+                themeMode === 'dark'
+                  ? t('switchToLightMode', 'Switch to light mode')
+                  : t('switchToDarkMode', 'Switch to dark mode')
+              }
+              placement="bottom"
+            >
+              <TouchableOpacity
+                onPress={() => {
+                  lightImpact();
+                  toggleTheme();
+                }}
+                style={[styles.headerIconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  themeMode === 'dark'
+                    ? t('switchToLightMode', 'Switch to light mode')
+                    : t('switchToDarkMode', 'Switch to dark mode')
+                }
+              >
+                {themeMode === 'dark' ? (
+                  <Sun size={18} color={colors.amber} aria-hidden={true} />
+                ) : (
+                  <Moon size={18} color={colors.accent} aria-hidden={true} />
+                )}
+              </TouchableOpacity>
+            </ActionTooltip>
+          </View>
+        </View>
+      </View>
+
+      <LanguageSelectorModal
+        visible={isLangModalVisible}
+        onClose={() => setIsLangModalVisible(false)}
       />
 
       <ScrollView
@@ -244,9 +349,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         >
         {/* Brand Hero */}
         <View style={styles.heroBox}>
-          <QuotaLogo variant="badge" size={56} style={{ marginBottom: SPACING.sm }} />
           <Text style={[styles.heroHeading, { color: colors.textPrimary }]}>
-            {Platform.OS === 'web' ? 'Quota Pay' : t('authTitle')}
+            {mode === 'signin'
+              ? t('authWelcomeBack', 'Welcome back')
+              : t('authCreateAccount', 'Create your account')}
           </Text>
           <Text style={[styles.heroSubheading, { color: colors.textSecondary }]}>
             {t('authSubtitle')}
@@ -344,6 +450,78 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </View>
         ) : null}
 
+        {/* Single-Tap Social Auth */}
+        <View style={[styles.socialContainer, isWideWeb && styles.socialContainerDesktop]}>
+          <TouchableOpacity
+            testID="auth-apple-btn"
+            activeOpacity={0.85}
+            disabled={isBusy}
+            onPress={handleAppleLogin}
+            style={[
+              styles.socialBtn,
+              isWideWeb && styles.socialBtnDesktop,
+              { backgroundColor: colors.applePayBlack, borderColor: colors.border },
+            ]}
+          >
+            <AppleBrandIcon size={20} color="#FFFFFF" />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={styles.socialAppleText}
+            >
+              {t('continueApple')}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            testID="auth-google-btn"
+            accessible={true}
+            focusable={true}
+            accessibilityRole="button"
+            accessibilityLabel={t('continueGoogle')}
+            accessibilityState={{
+              disabled: isBusy || isGoogleSubmitting,
+              busy: isGoogleSubmitting,
+            }}
+            activeOpacity={0.85}
+            disabled={isBusy || isGoogleSubmitting}
+            onPress={handleGoogleLogin}
+            style={[
+              styles.socialBtn,
+              isWideWeb && styles.socialBtnDesktop,
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.border,
+                opacity: isBusy || isGoogleSubmitting ? 0.65 : 1,
+              },
+            ]}
+          >
+            {isGoogleSubmitting ? (
+              <ActivityIndicator size="small" color={colors.textPrimary} />
+            ) : (
+              <GoogleBrandIcon size={20} />
+            )}
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.socialGoogleText, { color: colors.textPrimary }]}
+            >
+              {t('continueGoogle')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Divider */}
+        <View style={styles.dividerRow}>
+          <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+          <Text style={[styles.dividerText, { color: colors.textTertiary }]}>
+            {t('authOrEmailDivider', 'or continue with email')}
+          </Text>
+          <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+        </View>
+
         {/* Auth Input Card */}
         <View
           style={[
@@ -352,31 +530,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             !isWideWeb && { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
           ]}
         >
-          {mode === 'signup' && (
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                {t('fullNameLabel')}
-              </Text>
-              <View
-                style={[
-                  styles.inputWrapper,
-                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                ]}
-              >
-                <UserIcon size={18} color={colors.textSecondary} style={styles.inputIcon} />
-                <TextInput
-                  testID="auth-fullname-input"
-                  value={fullName}
-                  onChangeText={setFullName}
-                  placeholder={t('fullNamePlaceholder')}
-                  placeholderTextColor={colors.textTertiary}
-                  autoCapitalize="words"
-                  style={[styles.inputField, { color: colors.textPrimary }]}
-                />
-              </View>
-            </View>
-          )}
-
           <View style={styles.inputGroup}>
             <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
               {t('emailLabel')}
@@ -404,32 +557,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               />
             </View>
           </View>
-
-          {mode === 'signup' && (
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                {t('phoneLabel')} ({t('optionalLabel', 'Optional')})
-              </Text>
-              <View
-                style={[
-                  styles.inputWrapper,
-                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                ]}
-              >
-                <Phone size={18} color={colors.textSecondary} style={styles.inputIcon} aria-hidden={true} />
-                <TextInput
-                  testID="auth-phone-input"
-                  accessibilityLabel={`${t('phoneLabel')} (${t('optionalLabel', 'Optional')})`}
-                  value={phone}
-                  onChangeText={setPhone}
-                  placeholder="+39 347 1234567"
-                  placeholderTextColor={colors.textTertiary}
-                  keyboardType="phone-pad"
-                  style={[styles.inputField, { color: colors.textPrimary }]}
-                />
-              </View>
-            </View>
-          )}
 
           <View style={styles.inputGroup}>
             <View style={styles.passwordHeaderRow}>
@@ -490,49 +617,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </View>
 
           {mode === 'signup' && (
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                {t('confirmPasswordLabel')}
-              </Text>
-              <View
-                style={[
-                  styles.inputWrapper,
-                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                ]}
-              >
-                <Lock size={18} color={colors.textSecondary} style={styles.inputIcon} />
-                <TextInput
-                  testID="auth-confirm-password-input"
-                  accessibilityLabel={t('confirmPasswordLabel')}
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  placeholder={t('confirmPasswordPlaceholder')}
-                  placeholderTextColor={colors.textTertiary}
-                  secureTextEntry={!showConfirmPassword}
-                  autoCapitalize="none"
-                  style={[styles.inputField, { color: colors.textPrimary }]}
-                />
-                <TouchableOpacity
-                  onPress={() => setShowConfirmPassword(!showConfirmPassword)}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    showConfirmPassword
-                      ? t('hidePassword', 'Hide password')
-                      : t('showPassword', 'Show password')
-                  }
-                  style={styles.eyeBtn}
-                >
-                  {showConfirmPassword ? (
-                    <EyeOff size={18} color={colors.textSecondary} />
-                  ) : (
-                    <Eye size={18} color={colors.textSecondary} />
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-
-          {mode === 'signup' && (
             <View style={styles.consentCheckboxRow}>
               <TouchableOpacity
                 testID="auth-terms-checkbox"
@@ -590,78 +674,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             disabled={isBusy}
             style={{ marginTop: SPACING.md }}
           />
-        </View>
-
-        {/* Divider */}
-        <View style={styles.dividerRow}>
-          <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
-          <Text style={[styles.dividerText, { color: colors.textTertiary }]}>
-            {t('authOrDivider')}
-          </Text>
-          <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
-        </View>
-
-        {/* Social Logins */}
-        <View style={[styles.socialContainer, isWideWeb && styles.socialContainerDesktop]}>
-          <TouchableOpacity
-            testID="auth-apple-btn"
-            activeOpacity={0.85}
-            disabled={isBusy}
-            onPress={handleAppleLogin}
-            style={[
-              styles.socialBtn,
-              isWideWeb && styles.socialBtnDesktop,
-              { backgroundColor: colors.applePayBlack, borderColor: colors.border },
-            ]}
-          >
-            <AppleBrandIcon size={20} color="#FFFFFF" />
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              style={styles.socialAppleText}
-            >
-              {isWideWeb ? 'Apple' : t('continueApple')}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            testID="auth-google-btn"
-            accessible={true}
-            focusable={true}
-            accessibilityRole="button"
-            accessibilityLabel={t('continueGoogle')}
-            accessibilityState={{
-              disabled: isBusy || isGoogleSubmitting,
-              busy: isGoogleSubmitting,
-            }}
-            activeOpacity={0.85}
-            disabled={isBusy || isGoogleSubmitting}
-            onPress={handleGoogleLogin}
-            style={[
-              styles.socialBtn,
-              isWideWeb && styles.socialBtnDesktop,
-              {
-                backgroundColor: colors.surfaceElevated,
-                borderColor: colors.border,
-                opacity: isBusy || isGoogleSubmitting ? 0.65 : 1,
-              },
-            ]}
-          >
-            {isGoogleSubmitting ? (
-              <ActivityIndicator size="small" color={colors.textPrimary} />
-            ) : (
-              <GoogleBrandIcon size={20} />
-            )}
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              style={[styles.socialGoogleText, { color: colors.textPrimary }]}
-            >
-              {isWideWeb ? 'Google' : t('continueGoogle')}
-            </Text>
-          </TouchableOpacity>
         </View>
 
         {/* Bottom Switcher CTA */}
@@ -768,6 +780,82 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  authHeader: {
+    paddingTop: Platform.OS === 'web' ? 14 : 48,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+  },
+  authHeaderInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  authHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minWidth: 0,
+    flexShrink: 1,
+  },
+  authBrandLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  authBrandText: {
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  backHomePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
+  },
+  backHomeText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  authHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  langPillButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  langPillCode: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  headerIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scrollContent: {
     paddingHorizontal: SPACING.lg,

@@ -175,17 +175,29 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
         </View>
       </View>
 
-      {/* Progress Bar */}
-      <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
-        <View
-          style={[
-            styles.progressFill,
-            {
-              backgroundColor: isSettled ? colors.accent : colors.blue,
-              width: `${Math.round(progressRatio * 100)}%`,
-            },
-          ]}
-        />
+      {/* Progress Bar & Explicit Status Label */}
+      <View style={styles.progressSection}>
+        <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                backgroundColor: colors.accent,
+                width: `${Math.round(progressRatio * 100)}%`,
+              },
+            ]}
+          />
+        </View>
+        <View style={styles.progressLabelRow}>
+          <Text
+            numberOfLines={1}
+            style={[styles.progressLabelText, { color: colors.textSecondary }]}
+          >
+            {isSettled
+              ? `${paidCount} of ${totalCount} settled · 100%`
+              : `${Math.round(progressRatio * 100)}% collected · €${totalPaidAmount.toFixed(2)} / €${grandTotal.toFixed(2)}`}
+          </Text>
+        </View>
       </View>
 
       {/* Footer: Diners & Stats */}
@@ -366,15 +378,27 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
+  progressSection: {
+    marginBottom: SPACING.md,
+    gap: 6,
+  },
   progressTrack: {
     height: 5,
     borderRadius: 3,
     overflow: 'hidden',
-    marginBottom: SPACING.md,
   },
   progressFill: {
     height: '100%',
     borderRadius: 3,
+  },
+  progressLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  progressLabelText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   footerRow: {
     flexDirection: 'row',

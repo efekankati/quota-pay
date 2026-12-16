@@ -102,21 +102,55 @@ const isWebLoginPath = (pathname?: string): boolean => {
   return clean === '/login' || clean === '/signin';
 };
 
-const parseInternalWebPath = (pathname?: string): 'home' | 'quotas' | 'profile' | null => {
+const parseInternalWebPath = (
+  pathname?: string
+): Extract<
+  ScreenType,
+  'home' | 'quotas' | 'scanner' | 'manual_builder' | 'verification' | 'itemizer' | 'summary' | 'profile'
+> | null => {
   if (!pathname) return null;
   const clean = pathname.replace(/\/+$/, '').toLowerCase();
   if (clean === '/profile' || clean === '/settings') return 'profile';
   if (clean === '/quotas' || clean === '/bills') return 'quotas';
-  if (clean === '/dashboard' || clean === '/app') return 'home';
+  if (clean === '/scan') return 'scanner';
+  if (clean === '/new-bill') return 'manual_builder';
+  if (clean === '/verify-bill') return 'verification';
+  if (clean === '/itemizer') return 'itemizer';
+  if (clean === '/bill' || clean.startsWith('/bill/')) return 'summary';
+  if (clean === '/home' || clean === '/dashboard' || clean === '/app') return 'home';
   return null;
 };
 
+const parseBillIdFromPath = (pathname?: string): string | null => {
+  if (!pathname) return null;
+  const match = pathname.match(/^\/bill\/([^/?#]+)/i);
+  return match ? decodeURIComponent(match[1]) : null;
+};
+
 const SCREEN_TO_WEB_PATH: Partial<Record<ScreenType, string>> = {
-  home: '/dashboard',
+  home: '/home',
   quotas: '/quotas',
+  scanner: '/scan',
+  manual_builder: '/new-bill',
+  verification: '/verify-bill',
+  itemizer: '/itemizer',
+  summary: '/bill',
   profile: '/profile',
   auth: '/login',
   web_landing: '/',
+};
+
+const SCREEN_TO_WEB_TITLE: Partial<Record<ScreenType, string>> = {
+  web_landing: 'QuotaPay — Split Restaurant Bills & Grocery Receipts in Seconds',
+  auth: 'QuotaPay — Sign In or Register',
+  home: 'QuotaPay — Home',
+  quotas: 'QuotaPay — All Bills (Quotas)',
+  scanner: 'QuotaPay — Receipt Scanner',
+  manual_builder: 'QuotaPay — New Bill',
+  verification: 'QuotaPay — Verify Receipt',
+  itemizer: 'QuotaPay — Assign Items',
+  summary: 'QuotaPay — Receipt Summary',
+  profile: 'QuotaPay — Profile & Settings',
 };
 
 export const RootNavigator: React.FC = () => {
@@ -125,7 +159,7 @@ export const RootNavigator: React.FC = () => {
   const { isWideWeb, isDesktopWeb } = useResponsiveLayout();
   const { setActiveBill, bills, upsertBill, ensureBillExists } = useBillStore();
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
-  const intendedPostLoginScreenRef = useRef<'home' | 'quotas' | 'profile'>(
+  const intendedPostLoginScreenRef = useRef<ScreenType>(
     Platform.OS === 'web' ? 'profile' : 'home'
   );
 
@@ -227,11 +261,15 @@ export const RootNavigator: React.FC = () => {
 
   const [history, setHistory] = useState<ScreenType[]>([]);
 
-  // Keep body overflow clean: WebLandingScreen scrolls document.body, internal views scroll their own container
+  // Keep body overflow clean and document.title in sync with currentScreen on web
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     if (currentScreen !== 'web_landing') {
       document.body.style.overflowY = 'hidden';
+    }
+    const nextTitle = SCREEN_TO_WEB_TITLE[currentScreen];
+    if (nextTitle) {
+      document.title = nextTitle;
     }
   }, [currentScreen]);
 
@@ -288,7 +326,12 @@ export const RootNavigator: React.FC = () => {
     }
   }, [isAuthenticated, isResolvingSession, isGuestSession, currentScreen]);
   const [activeBillId, setActiveBillId] = useState<string>(
-    initialUrlInfo?.billId || bills[0]?.id || ''
+    initialUrlInfo?.billId ||
+      (Platform.OS === 'web' && typeof window !== 'undefined'
+        ? parseBillIdFromPath(window.location?.pathname)
+        : null) ||
+      bills[0]?.id ||
+      ''
   );
   const [activeParticipantId, setActiveParticipantId] = useState<string>(
     initialUrlInfo?.claimId || savedGuestTabSession.participantId || 'user_me'
@@ -346,35 +389,44 @@ export const RootNavigator: React.FC = () => {
   }, [initialUrlInfo?.billId, initialUrlInfo?.claimId, activeBillId]);
 
   // Push navigation
-  const navigateTo = useCallback((screen: ScreenType) => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (isLegalScreen(screen)) {
-        const targetPath = LEGAL_SCREEN_PATHS[screen];
-        if (window.location?.pathname !== targetPath) {
-          window.history.pushState(null, '', targetPath);
+  const navigateTo = useCallback(
+    (screen: ScreenType, billIdOverride?: string) => {
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        if (isLegalScreen(screen)) {
+          const targetPath = LEGAL_SCREEN_PATHS[screen];
+          if (window.location?.pathname !== targetPath) {
+            window.history.pushState(null, '', targetPath);
+          }
+        } else if (screen === 'auth') {
+          setWebPostLoginPath('/profile');
+          if (!isWebLoginPath(window.location?.pathname)) {
+            window.history.pushState(null, '', '/login');
+          }
+        } else if (screen === 'summary') {
+          const idForPath = billIdOverride || activeBillId;
+          const targetPath = idForPath ? `/bill/${encodeURIComponent(idForPath)}` : '/bill';
+          if (window.location?.pathname !== targetPath) {
+            window.history.pushState(null, '', targetPath);
+          }
+        } else if (SCREEN_TO_WEB_PATH[screen]) {
+          const targetPath = SCREEN_TO_WEB_PATH[screen]!;
+          if (window.location?.pathname !== targetPath) {
+            window.history.pushState(null, '', targetPath);
+          }
+        } else if (
+          parseLegalPath(window.location?.pathname) ||
+          isWebLoginPath(window.location?.pathname)
+        ) {
+          window.history.pushState(null, '', '/home');
         }
-      } else if (screen === 'auth') {
-        setWebPostLoginPath('/profile');
-        if (!isWebLoginPath(window.location?.pathname)) {
-          window.history.pushState(null, '', '/login');
-        }
-      } else if (SCREEN_TO_WEB_PATH[screen]) {
-        const targetPath = SCREEN_TO_WEB_PATH[screen]!;
-        if (window.location?.pathname !== targetPath) {
-          window.history.pushState(null, '', targetPath);
-        }
-      } else if (
-        parseLegalPath(window.location?.pathname) ||
-        isWebLoginPath(window.location?.pathname)
-      ) {
-        window.history.pushState(null, '', '/dashboard');
       }
-    }
-    setCurrentScreen((prev) => {
-      setHistory((hist) => [...hist, prev]);
-      return screen;
-    });
-  }, []);
+      setCurrentScreen((prev) => {
+        setHistory((hist) => [...hist, prev]);
+        return screen;
+      });
+    },
+    [activeBillId]
+  );
 
   const openIbanSetup = useCallback(() => {
     setOpenIbanTrigger((n) => n + 1);
@@ -409,6 +461,10 @@ export const RootNavigator: React.FC = () => {
       const pathname = window.location?.pathname;
       const legalRoute = parseLegalPath(pathname);
       const internalRoute = parseInternalWebPath(pathname);
+      const pathBillId = parseBillIdFromPath(pathname);
+      if (pathBillId) {
+        setActiveBillId(pathBillId);
+      }
       if (legalRoute) {
         setCurrentScreen(legalRoute);
       } else if (!isAuthenticated && isWebLoginPath(pathname)) {
@@ -427,6 +483,8 @@ export const RootNavigator: React.FC = () => {
               ? 'profile'
               : getUnauthenticatedEntryScreen()
         );
+      } else if (isAuthenticated && (pathname === '/' || pathname === '')) {
+        setCurrentScreen('home');
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -454,7 +512,7 @@ export const RootNavigator: React.FC = () => {
         targetScreen = getUnauthenticatedEntryScreen();
       }
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        const targetPath = SCREEN_TO_WEB_PATH[targetScreen] || (targetScreen === 'web_landing' ? '/' : '/dashboard');
+        const targetPath = SCREEN_TO_WEB_PATH[targetScreen] || (targetScreen === 'web_landing' ? '/' : '/home');
         if (window.location?.pathname !== targetPath) {
           try {
             window.history.replaceState(null, '', targetPath);
@@ -680,7 +738,7 @@ export const RootNavigator: React.FC = () => {
             onOpenScanner={() => navigateTo('scanner')}
             onOpenBillDetails={(id) => {
               setActiveBillId(id);
-              navigateTo('summary');
+              navigateTo('summary', id);
             }}
             onOpenItemizer={(id) => {
               setActiveBillId(id);
@@ -705,7 +763,7 @@ export const RootNavigator: React.FC = () => {
           <QuotasScreen
             onOpenBillDetails={(id) => {
               setActiveBillId(id);
-              navigateTo('summary');
+              navigateTo('summary', id);
             }}
             onOpenScanner={() => navigateTo('scanner')}
             onOpenItemizer={(id) => {
@@ -732,7 +790,7 @@ export const RootNavigator: React.FC = () => {
             onOpenLegal={openLegalPage}
             onOpenBillDetails={(id) => {
               setActiveBillId(id);
-              navigateTo('summary');
+              navigateTo('summary', id);
             }}
             openIbanTrigger={openIbanTrigger}
           />
@@ -743,13 +801,11 @@ export const RootNavigator: React.FC = () => {
             onBack={goToHome}
             onProceedToItemizer={(newBillId) => {
               setActiveBillId(newBillId);
-              setHistory(['home']);
-              setCurrentScreen('itemizer');
+              navigateTo('itemizer');
             }}
             onProceedToVerification={(newBillId) => {
               setActiveBillId(newBillId);
-              setHistory(['home']);
-              setCurrentScreen('verification');
+              navigateTo('verification');
             }}
           />
         )}
