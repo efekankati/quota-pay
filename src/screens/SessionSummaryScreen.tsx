@@ -6,9 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
   Platform,
-  Share,
 } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
 import {
   CheckCircle2,
   QrCode,
@@ -16,7 +14,7 @@ import {
   Trash2,
   ShieldCheck,
   Clock,
-  FileText,
+  Pencil,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
@@ -265,44 +263,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     await ShareService.shareTableLink(bill, devUrl);
   };
 
-  const handleShareItemizedSummary = async () => {
-    successNotification();
-    const lines = bill.participants.map((p) => {
-      const breakdown = getBillShareBreakdown(bill.id, p.id);
-      const count = bill.items.reduce((acc, it) => {
-        if (it.isCoperto) return acc;
-        const qty = it.claimedQuantities?.[p.id] ?? (it.assignedParticipantIds.includes(p.id) ? 1 : 0);
-        return acc + (qty > 0 ? qty : 0);
-      }, 0);
-      const isOrg = Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-      const settled = bill.isManual ? p.status === 'paid' : isOrg || p.status === 'paid';
-      return `• ${p.name}: ${count} item${count === 1 ? '' : 's'} — €${breakdown.totalDue.toFixed(2)} (${settled ? 'Paid' : 'Pending'})`;
-    });
-
-    const summaryText = [
-      `QuotaPay · ${bill.restaurantName} (Total: €${grandTotal.toFixed(2)})`,
-      ...lines,
-      universalLink ? `Split link: ${universalLink}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    try {
-      await Clipboard.setStringAsync(summaryText);
-    } catch {}
-
-    if (Platform.OS === 'web') {
-      showAppAlert('Summary Copied', 'Itemized breakdown copied to clipboard.', [{ text: 'OK' }], 'success');
-      return;
-    }
-
-    try {
-      await Share.share({ message: summaryText });
-    } catch {
-      showAppAlert('Summary Copied', 'Itemized breakdown copied to clipboard.', [{ text: 'OK' }], 'success');
-    }
-  };
-
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
@@ -475,11 +435,11 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
             />
           </View>
 
-          {/* Action Row: Copy Link, Summary, QR Code, Edit Item Shares & Embedded Delete Receipt */}
+          {/* Action Row: Share Link, QR Code & Edit Items */}
           <View style={[styles.actionRow, isWideWeb && styles.actionRowDesktop]}>
             <ActionTooltip
-              label={t('shareTableLink', 'Share Table Link')}
-              style={!isWideWeb ? { flex: 1 } : undefined}
+              label={t('tooltipShareLink', 'Copy & share payment link with participants')}
+              style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
             >
               <TouchableOpacity
                 testID="summary-share-link-btn"
@@ -488,49 +448,26 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   styles.smallActionBtn,
                   isWideWeb && styles.smallActionBtnDesktop,
                   {
-                    backgroundColor: colors.surfaceElevated,
-                    borderColor: colors.border,
+                    backgroundColor: colors.accent,
+                    borderColor: colors.accent,
                   },
                 ]}
               >
-                <Share2 size={13} color={colors.textPrimary} style={{ flexShrink: 0 }} />
+                <Share2 size={15} color={colors.onAccent} style={{ flexShrink: 0 }} />
                 <Text
-                  style={[styles.smallActionText, { color: colors.textPrimary }]}
+                  style={[styles.smallActionText, { color: colors.onAccent }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.75}
+                  minimumFontScale={0.9}
                 >
-                  {t('shareTableLink')}
+                  {t('shareLinkShort', 'Share Link')}
                 </Text>
               </TouchableOpacity>
             </ActionTooltip>
 
-            <TouchableOpacity
-              testID="summary-copy-breakdown-btn"
-              onPress={handleShareItemizedSummary}
-              style={[
-                styles.smallActionBtn,
-                isWideWeb && styles.smallActionBtnDesktop,
-                {
-                  backgroundColor: colors.accent,
-                  borderColor: colors.accent,
-                },
-              ]}
-            >
-              <FileText size={13} color="#FFFFFF" style={{ flexShrink: 0 }} />
-              <Text
-                style={[styles.smallActionText, { color: '#FFFFFF' }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.75}
-              >
-                Summary
-              </Text>
-            </TouchableOpacity>
-
             <ActionTooltip
-              label={t('qrCodeTooltip', 'Show QR Code')}
-              style={!isWideWeb ? { flex: 1 } : undefined}
+              label={t('tooltipQrCode', 'Show scannable QR code for table')}
+              style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
             >
               <TouchableOpacity
                 testID="summary-qr-btn"
@@ -547,22 +484,22 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   },
                 ]}
               >
-                <QrCode size={13} color={colors.textPrimary} style={{ flexShrink: 0 }} />
+                <QrCode size={15} color={colors.textPrimary} style={{ flexShrink: 0 }} />
                 <Text
                   style={[styles.smallActionText, { color: colors.textPrimary }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.75}
+                  minimumFontScale={0.9}
                 >
-                  QR Code
+                  {t('qrCodeShort', 'QR Code')}
                 </Text>
               </TouchableOpacity>
             </ActionTooltip>
 
             {!isGuestBrowser && (
               <ActionTooltip
-                label={t('modifyItemShares', 'Edit Item Shares')}
-                style={!isWideWeb ? { flex: 1 } : undefined}
+                label={t('tooltipEditItems', 'Adjust who ordered each item')}
+                style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
               >
                 <TouchableOpacity
                   testID="summary-modify-btn"
@@ -576,23 +513,23 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                     },
                   ]}
                 >
+                  <Pencil size={14} color={colors.textPrimary} style={{ flexShrink: 0 }} />
                   <Text
                     style={[styles.smallActionText, { color: colors.textPrimary }]}
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    minimumFontScale={0.75}
+                    minimumFontScale={0.9}
                   >
-                    {t('modifyItemShares')}
+                    {t('editItemsShort', 'Edit Items')}
                   </Text>
                 </TouchableOpacity>
               </ActionTooltip>
             )}
+          </View>
 
-            {!isGuestBrowser && (
-              <ActionTooltip
-                label={t('deleteReceipt', 'Delete Receipt')}
-                style={!isWideWeb ? { flex: 1 } : undefined}
-              >
+          {!isGuestBrowser && (
+            <View style={[styles.embeddedDeleteRow, { borderTopColor: colors.borderSubtle }]}>
+              <ActionTooltip label={t('tooltipDeleteReceipt', 'Delete this receipt and all split shares')}>
                 <TouchableOpacity
                   testID="summary-delete-receipt-btn"
                   activeOpacity={0.75}
@@ -615,27 +552,25 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                     );
                   }}
                   style={[
-                    styles.smallActionBtn,
-                    isWideWeb && styles.smallActionBtnDesktop,
+                    styles.embeddedDeleteBtn,
+                    !isWideWeb && styles.embeddedDeleteBtnMobile,
                     {
                       backgroundColor: colors.crimsonLight,
                       borderColor: colors.crimson,
                     },
                   ]}
                 >
-                  <Trash2 size={13} color={colors.crimson} style={{ flexShrink: 0 }} />
+                  <Trash2 size={14} color={colors.crimson} style={{ flexShrink: 0 }} />
                   <Text
                     style={[styles.smallActionText, { color: colors.crimson }]}
                     numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.75}
                   >
                     {t('deleteReceipt')}
                   </Text>
                 </TouchableOpacity>
               </ActionTooltip>
-            )}
-          </View>
+            </View>
+          )}
         </View>
 
         {!isGuestBrowser &&
@@ -844,7 +779,7 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: 'row',
-    gap: SPACING.sm,
+    gap: 10,
   },
   actionRowDesktop: {
     flexWrap: 'wrap',
@@ -852,29 +787,49 @@ const styles = StyleSheet.create({
   smallActionBtn: {
     flex: 1,
     minHeight: 42,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
-    gap: 4,
+    paddingHorizontal: 10,
+    gap: 6,
   },
   smallActionBtnDesktop: {
     flexGrow: 0,
     flexShrink: 0,
     flexBasis: 'auto',
-    paddingHorizontal: SPACING.md + 2,
+    paddingHorizontal: SPACING.md + 4,
     gap: 6,
   },
   smallActionText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
     letterSpacing: -0.2,
     flexShrink: 1,
     textAlign: 'center',
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  embeddedDeleteRow: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    alignItems: 'flex-start',
+  },
+  embeddedDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: SPACING.md + 2,
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  embeddedDeleteBtnMobile: {
+    width: '100%',
   },
   confirmShareBtnText: {
     fontWeight: '800',

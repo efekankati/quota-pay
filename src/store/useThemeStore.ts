@@ -1,11 +1,24 @@
 import { Appearance, Platform } from 'react-native';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { COLORS, getThemeColors } from '../config/theme';
+import {
+  SHADOWS,
+  ThemeColors,
+  ThemePalette,
+  getThemeColors,
+  getThemeShadows,
+} from '../config/theme';
 import { persistentStateStorage } from '../services/storage/persistentStorage';
 
 export type ThemeMode = 'dark' | 'light';
 export type ThemePreference = 'system' | 'light' | 'dark';
+
+function normalizePalette(raw: unknown): ThemePalette {
+  if (raw === 'emerald' || raw === 'cobalt' || raw === 'plum' || raw === 'amber') {
+    return raw;
+  }
+  return 'amber';
+}
 
 export function detectSystemTheme(): ThemeMode {
   try {
@@ -38,10 +51,14 @@ function resolveThemeMode(
 
 interface ThemeStoreState {
   preference: ThemePreference;
+  themeMode: ThemePreference;
+  themePalette: ThemePalette;
   mode: ThemeMode;
-  colors: typeof COLORS.dark;
+  colors: ThemeColors;
+  shadows: typeof SHADOWS;
   isManualOverride: boolean;
   setPreference: (preference: ThemePreference) => void;
+  setThemePalette: (palette: ThemePalette) => void;
   syncSystemColorScheme: (scheme: 'light' | 'dark' | null | undefined) => void;
   resetToSystem: () => void;
   toggleTheme: () => void;
@@ -54,19 +71,35 @@ export const useThemeStore = create<ThemeStoreState>()(
   persist(
     (set, get) => ({
       preference: 'system',
+      themeMode: 'system',
+      themePalette: 'amber',
       mode: initialSystemMode,
-      colors: getThemeColors(initialSystemMode),
+      colors: getThemeColors(initialSystemMode, 'amber'),
+      shadows: getThemeShadows('amber', initialSystemMode),
       isManualOverride: false,
 
       setPreference: (preference) => {
         const nextPref: ThemePreference =
           preference === 'light' || preference === 'dark' ? preference : 'system';
         const nextMode = resolveThemeMode(nextPref);
+        const palette = get().themePalette;
         set({
           preference: nextPref,
+          themeMode: nextPref,
           mode: nextMode,
-          colors: getThemeColors(nextMode),
+          colors: getThemeColors(nextMode, palette),
+          shadows: getThemeShadows(palette, nextMode),
           isManualOverride: nextPref !== 'system',
+        });
+      },
+
+      setThemePalette: (palette) => {
+        const nextPalette = normalizePalette(palette);
+        const activeMode = get().mode;
+        set({
+          themePalette: nextPalette,
+          colors: getThemeColors(activeMode, nextPalette),
+          shadows: getThemeShadows(nextPalette, activeMode),
         });
       },
 
@@ -79,17 +112,21 @@ export const useThemeStore = create<ThemeStoreState>()(
         if (nextMode !== state.mode) {
           set({
             mode: nextMode,
-            colors: getThemeColors(nextMode),
+            colors: getThemeColors(nextMode, state.themePalette),
+            shadows: getThemeShadows(state.themePalette, nextMode),
           });
         }
       },
 
       resetToSystem: () => {
         const nextMode = detectSystemTheme();
+        const palette = get().themePalette;
         set({
           preference: 'system',
+          themeMode: 'system',
           mode: nextMode,
-          colors: getThemeColors(nextMode),
+          colors: getThemeColors(nextMode, palette),
+          shadows: getThemeShadows(palette, nextMode),
           isManualOverride: false,
         });
       },
@@ -99,8 +136,10 @@ export const useThemeStore = create<ThemeStoreState>()(
           const newMode: ThemeMode = state.mode === 'dark' ? 'light' : 'dark';
           return {
             preference: newMode,
+            themeMode: newMode,
             mode: newMode,
-            colors: getThemeColors(newMode),
+            colors: getThemeColors(newMode, state.themePalette),
+            shadows: getThemeShadows(state.themePalette, newMode),
             isManualOverride: true,
           };
         });
@@ -108,25 +147,31 @@ export const useThemeStore = create<ThemeStoreState>()(
 
       setMode: (mode) => {
         const validMode: ThemeMode = mode === 'light' ? 'light' : 'dark';
+        const palette = get().themePalette;
         set({
           preference: validMode,
+          themeMode: validMode,
           mode: validMode,
-          colors: getThemeColors(validMode),
+          colors: getThemeColors(validMode, palette),
+          shadows: getThemeShadows(palette, validMode),
           isManualOverride: true,
         });
       },
     }),
     {
       name: 'quota_theme_storage',
-      version: 5,
+      version: 6,
       storage: createJSONStorage(() => persistentStateStorage),
       partialize: (state) =>
         ({
           preference: state.preference,
+          themeMode: state.themeMode,
+          themePalette: state.themePalette,
           mode: state.mode,
           isManualOverride: state.isManualOverride,
         }) as unknown as ThemeStoreState,
       migrate: (persisted: any, version: number) => {
+        const resolvedPalette = normalizePalette(persisted?.themePalette);
         const hasExplicitOverride =
           version >= 4 &&
           persisted?.isManualOverride === true &&
@@ -134,6 +179,8 @@ export const useThemeStore = create<ThemeStoreState>()(
         if (!hasExplicitOverride) {
           return {
             preference: 'system' as ThemePreference,
+            themeMode: 'system' as ThemePreference,
+            themePalette: resolvedPalette,
             mode: detectSystemTheme(),
             isManualOverride: false,
           };
@@ -141,11 +188,14 @@ export const useThemeStore = create<ThemeStoreState>()(
         const explicitMode: ThemeMode = persisted?.mode === 'light' ? 'light' : 'dark';
         return {
           preference: explicitMode,
+          themeMode: explicitMode,
+          themePalette: resolvedPalette,
           mode: explicitMode,
           isManualOverride: true,
         };
       },
       merge: (persisted: any, currentState: ThemeStoreState): ThemeStoreState => {
+        const resolvedPalette = normalizePalette(persisted?.themePalette);
         const hasManualOverride =
           persisted?.isManualOverride === true && persisted?.preference !== 'system';
         const resolvedPreference: ThemePreference = hasManualOverride
@@ -157,10 +207,13 @@ export const useThemeStore = create<ThemeStoreState>()(
         return {
           ...currentState,
           preference: resolvedPreference,
+          themeMode: resolvedPreference,
+          themePalette: resolvedPalette,
           mode: resolvedMode,
           isManualOverride: hasManualOverride,
-          // Always compute colors dynamically from getThemeColors(mode) so current orange tokens load immediately
-          colors: getThemeColors(resolvedMode),
+          // Compute colors & hue-tinted shadows dynamically for the active palette and mode
+          colors: getThemeColors(resolvedMode, resolvedPalette),
+          shadows: getThemeShadows(resolvedPalette, resolvedMode),
         };
       },
     }

@@ -29,6 +29,7 @@ import {
   Camera,
   Image as ImageIcon,
   Trash2,
+  Check,
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useThemeStore } from '../store/useThemeStore';
@@ -46,7 +47,7 @@ import { OtaUpdateService } from '../services/updates/OtaUpdateService';
 import { syncPaymentReminderPreference } from '../services/notifications';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { showAppAlert } from '../store/useAlertStore';
-import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
+import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, THEME_PALETTE_OPTIONS, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
@@ -65,7 +66,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenBillDetails,
   openIbanTrigger,
 }) => {
-  const { colors, mode, preference, setPreference } = useThemeStore();
+  const { colors, mode, preference, themePalette, setPreference, setThemePalette } = useThemeStore();
   const { paymentRemindersEnabled, setPaymentRemindersEnabled } = useSettingsStore();
   const { user, linkOrganizerIban, updateProfile, logout } = useAuthStore();
   const { getTotalBalances } = useBillStore();
@@ -479,7 +480,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
                 <View style={[styles.ibanDisplayBox, { backgroundColor: colors.background, borderColor: colors.borderSubtle }]}>
                   <CreditCard size={18} color={colors.accent} aria-hidden={true} />
-                  <Text style={[styles.ibanMono, { color: colors.textPrimary }]} numberOfLines={1}>
+                  <Text style={[styles.ibanMono, { color: colors.textPrimary }]} numberOfLines={user?.bankAccount?.iban ? 1 : 2}>
                     {user?.bankAccount?.iban || t('ibanNotConfigured', 'Add your IBAN to show P2P bank instructions')}
                   </Text>
                 </View>
@@ -579,6 +580,72 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       </TouchableOpacity>
                     );
                   })}
+                </View>
+
+                <View style={styles.paletteSection}>
+                  <Text style={[styles.paletteLabel, { color: colors.textTertiary }]}>
+                    {t('themePaletteLabel', 'COLOR PALETTE')}
+                  </Text>
+                  <View style={styles.paletteGrid}>
+                    {THEME_PALETTE_OPTIONS.map((opt) => {
+                      const isActive = themePalette === opt.id;
+                      const dotAccent = mode === 'dark' ? opt.accentDark : opt.accentLight;
+                      const dotSurface = mode === 'dark' ? opt.surfaceDark : opt.surfaceLight;
+                      const paletteTitle = t(opt.labelKey as any, opt.defaultLabel);
+                      return (
+                        <TouchableOpacity
+                          key={opt.id}
+                          testID={`profile-palette-${opt.id}`}
+                          activeOpacity={0.82}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isActive }}
+                          accessibilityLabel={paletteTitle}
+                          onPress={() => {
+                            lightImpact();
+                            setThemePalette(opt.id);
+                          }}
+                          style={[
+                            styles.paletteSwatchBtn,
+                            {
+                              backgroundColor: isActive
+                                ? colors.accentLight
+                                : colors.surfaceElevated,
+                              borderColor: isActive ? colors.accent : colors.border,
+                            },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.paletteDotOuter,
+                              {
+                                backgroundColor: dotSurface,
+                                borderColor: dotAccent,
+                              },
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.paletteDotInner,
+                                { backgroundColor: dotAccent },
+                              ]}
+                            />
+                          </View>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.paletteSwatchText,
+                              { color: isActive ? colors.textPrimary : colors.textSecondary },
+                            ]}
+                          >
+                            {paletteTitle}
+                          </Text>
+                          {isActive ? (
+                            <Check size={14} color={colors.accent} strokeWidth={2.8} />
+                          ) : null}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                 </View>
 
                 <View
@@ -1405,6 +1472,54 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     flexShrink: 1,
     textAlign: 'center',
+  },
+  paletteSection: {
+    marginTop: SPACING.md,
+  },
+  paletteLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    marginBottom: 8,
+  },
+  paletteGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  paletteSwatchBtn: {
+    flexGrow: 1,
+    flexBasis: '46%',
+    minWidth: 132,
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  paletteDotOuter: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  paletteDotInner: {
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+  },
+  paletteSwatchText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    flex: 1,
+    minWidth: 0,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   modalOverlay: {
     flex: 1,

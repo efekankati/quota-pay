@@ -565,7 +565,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <Text
                   accessibilityRole="link"
                   onPress={() => onOpenLegal?.('terms')}
-                  style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '700' }}
+                  style={{ color: colors.accent, textDecorationLine: 'underline', fontWeight: '700' }}
                 >
                   {t('legal_terms', 'Terms & Conditions')}
                 </Text>{' '}
@@ -573,7 +573,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <Text
                   accessibilityRole="link"
                   onPress={() => onOpenLegal?.('privacy')}
-                  style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '700' }}
+                  style={{ color: colors.accent, textDecorationLine: 'underline', fontWeight: '700' }}
                 >
                   {t('legal_privacy', 'Privacy Policy')}
                 </Text>
