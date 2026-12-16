@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useThemeStore } from '../../store/useThemeStore';
+import { getThemeColors, ThemePalette } from '../../config/theme';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useConsentStore } from '../../store/useConsentStore';
 import { LegalPageTarget } from './CookieConsentBanner';
@@ -8,10 +9,16 @@ import { LegalPageTarget } from './CookieConsentBanner';
 interface LegalFooterProps {
   onOpenLegal: (page: LegalPageTarget) => void;
   compact?: boolean;
+  palette?: ThemePalette;
 }
 
-export const LegalFooter: React.FC<LegalFooterProps> = ({ onOpenLegal, compact = false }) => {
-  const { colors } = useThemeStore();
+export const LegalFooter: React.FC<LegalFooterProps> = ({
+  onOpenLegal,
+  compact = false,
+  palette,
+}) => {
+  const { colors: storeColors, mode } = useThemeStore();
+  const colors = palette ? getThemeColors(mode, palette) : storeColors;
   const { t } = useLanguageStore();
   const { openPreferences } = useConsentStore();
 

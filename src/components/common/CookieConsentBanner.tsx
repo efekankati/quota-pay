@@ -12,9 +12,10 @@ import {
 } from 'react-native';
 import { ShieldCheck, X } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useConsentStore } from '../../store/useConsentStore';
-import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
+import { getThemeColors, RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
 export type LegalPageTarget = 'privacy' | 'terms' | 'cookies' | 'refunds' | 'legal';
 
@@ -23,7 +24,9 @@ interface CookieConsentBannerProps {
 }
 
 export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpenLegal }) => {
-  const { colors } = useThemeStore();
+  const { colors: storeColors, mode } = useThemeStore();
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const colors = isAuthenticated ? storeColors : getThemeColors(mode, 'amber');
   const { t } = useLanguageStore();
   const { width } = useWindowDimensions();
   const isWide = width >= 768;

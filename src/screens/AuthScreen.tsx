@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -24,7 +24,7 @@ import {
   Moon,
   Sun,
 } from 'lucide-react-native';
-import { useThemeStore } from '../store/useThemeStore';
+import { useThemeStore, syncWebScrollbarVars } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Button } from '../components/common/Button';
@@ -36,7 +36,7 @@ import { GoogleBrandIcon } from '../components/common/GoogleBrandIcon';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
-import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
+import { FONT_FAMILIES, getThemeColors, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
@@ -53,7 +53,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onSuccess,
   onOpenLegal,
 }) => {
-  const { colors, mode: themeMode, toggleTheme } = useThemeStore();
+  const { mode: themeMode, toggleTheme } = useThemeStore();
+  const colors = getThemeColors(themeMode, 'amber');
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    syncWebScrollbarVars(colors.accent);
+    return () => {
+      syncWebScrollbarVars(useThemeStore.getState().colors.accent);
+    };
+  }, [colors.accent]);
   const { currentLanguageInfo, t } = useLanguageStore();
   const {
     signInWithEmail,
@@ -248,7 +257,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   accessibilityLabel="QuotaPay — Back to home"
                   style={styles.authBrandLink}
                 >
-                  <QuotaLogo variant="badge" size={28} />
+                  <QuotaLogo variant="badge" size={28} palette="amber" />
                   <Text numberOfLines={1} style={[styles.authBrandText, { color: colors.textPrimary }]}>
                     Quota<Text style={{ color: colors.accent }}>Pay</Text>
                   </Text>
@@ -756,7 +765,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         {onOpenLegal && (
           <View style={isWideWeb ? styles.desktopLegalWrap : undefined}>
-            <LegalFooter onOpenLegal={onOpenLegal} compact />
+            <LegalFooter onOpenLegal={onOpenLegal} compact palette="amber" />
           </View>
         )}
       </ScrollView>

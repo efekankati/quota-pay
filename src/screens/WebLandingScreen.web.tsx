@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
-import { useThemeStore } from '../store/useThemeStore';
+import { useThemeStore, syncWebScrollbarVars } from '../store/useThemeStore';
+import { getThemeColors } from '../config/theme';
 import { COLORS } from '../config/theme';
 
 interface WebLandingScreenProps {
@@ -1150,7 +1151,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
   onSignIn,
   onOpenLegal,
 }) => {
-  const { mode, themePalette } = useThemeStore();
+  const { mode } = useThemeStore();
   const beltRef = useRef<HTMLDivElement>(null);
   const codesRef = useRef<HTMLDivElement>(null);
   const cardsRef = useRef<HTMLDivElement>(null);
@@ -1195,7 +1196,8 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
       document.head.appendChild(style);
     }
 
-    const bg = COLORS[mode].background;
+    const bg = getThemeColors(mode, 'amber').background;
+    const amberAccent = getThemeColors(mode, 'amber').accent;
     document.documentElement.style.backgroundColor = bg;
     document.documentElement.style.height = 'auto';
     document.documentElement.style.overflowX = 'clip';
@@ -1204,6 +1206,10 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
     document.body.style.height = 'auto';
     document.body.style.overflowX = 'clip';
     document.body.style.overflowY = 'auto';
+    syncWebScrollbarVars(amberAccent);
+    return () => {
+      syncWebScrollbarVars(useThemeStore.getState().colors.accent);
+    };
   }, [mode]);
 
   const resolveLatestApkUrl = async (): Promise<{ downloadUrl: string; version?: string } | null> => {
@@ -1576,7 +1582,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
         <nav className="qp-nav" aria-label="Primary">
           <a className="qp-logo" href="#top" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
             <img
-              src={`/quota-mark-${themePalette}.png`}
+              src="/quota-mark-amber.png"
               alt="Quota Pay logo"
               width={28}
               height={28}
@@ -1789,7 +1795,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
       <footer className="qp-footer">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 15 }}>
           <img
-            src={`/quota-mark-${themePalette}.png`}
+            src="/quota-mark-amber.png"
             alt="Quota Pay logo"
             width={20}
             height={20}

@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import Svg, { Defs, RadialGradient, Stop, Circle } from 'react-native-svg';
 import { useThemeStore } from '../../store/useThemeStore';
-import { FONT_FAMILIES } from '../../config/theme';
+import { FONT_FAMILIES, getThemeColors } from '../../config/theme';
 import { QUOTA_MARK_ASSETS } from './QuotaLogo';
 import { useHaptics } from '../../hooks/useHaptics';
 
@@ -341,7 +341,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
             ]}
           >
             <Image
-              source={QUOTA_MARK_ASSETS[useThemeStore.getState().themePalette] || QUOTA_MARK_ASSETS.amber}
+              source={QUOTA_MARK_ASSETS.amber}
               style={{
                 width: emblemWidth,
                 height: emblemHeight,
@@ -364,8 +364,8 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
             ]}
           >
             <View style={styles.wordmarkRow}>
-              <Text style={[styles.wordmarkQuota, { color: colors.textPrimary }]}>Quota</Text>
-              <Text style={[styles.wordmarkPay, { color: colors.accent }]}>Pay</Text>
+              <Text style={[styles.wordmarkQuota, { color: getThemeColors(useThemeStore.getState().mode, 'amber').textPrimary }]}>Quota</Text>
+              <Text style={[styles.wordmarkPay, { color: getThemeColors(useThemeStore.getState().mode, 'amber').accent }]}>Pay</Text>
             </View>
           </Animated.View>
         </View>
