@@ -33,8 +33,8 @@ export const QuotaLogo: React.FC<QuotaLogoProps> = ({
   palette,
   style,
 }) => {
-  const { themePalette, colors } = useThemeStore();
-  const activePalette = palette || themePalette;
+  const { themePalette, isPaletteUnlocked, colors } = useThemeStore();
+  const activePalette = palette || (isPaletteUnlocked ? themePalette : 'amber');
   const isBadge = variant === 'badge';
   const markSize = isBadge ? Math.round(size * 0.72) : size;
 
