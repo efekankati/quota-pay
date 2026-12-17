@@ -48,6 +48,7 @@ import { ActionTooltip } from '../components/common/ActionTooltip';
 import { QuotaBrandIcon } from '../components/common/QuotaBrandIcon';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { OtaUpdateService } from '../services/updates/OtaUpdateService';
+import { BillSyncService } from '../services/sync/BillSyncService';
 import { syncPaymentReminderPreference } from '../services/notifications';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { showAppAlert } from '../store/useAlertStore';
@@ -81,6 +82,37 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   // IBAN editing state
   const [isEditingIban, setIsEditingIban] = useState(false);
+  const [isSyncingNow, setIsSyncingNow] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() =>
+    BillSyncService.getLastSyncedAt()
+  );
+  const [lastSyncError, setLastSyncError] = useState<string | null>(() =>
+    BillSyncService.getLastSyncError()
+  );
+
+  useEffect(() => {
+    return BillSyncService.subscribeToSyncStatus(({ lastSyncedAt: ts, lastSyncError: err }) => {
+      setLastSyncedAt(ts);
+      setLastSyncError(err);
+    });
+  }, []);
+
+  const handleManualSync = async () => {
+    if (isSyncingNow) return;
+    lightImpact();
+    setIsSyncingNow(true);
+    try {
+      await Promise.all([
+        useBillStore.getState().syncFromCloud(),
+        useAuthStore.getState().refreshProfileFromCloud(),
+      ]);
+      setLastSyncedAt(BillSyncService.getLastSyncedAt());
+      setLastSyncError(BillSyncService.getLastSyncError());
+      successNotification();
+    } finally {
+      setIsSyncingNow(false);
+    }
+  };
   const [isPaletteDropdownOpen, setIsPaletteDropdownOpen] = useState(false);
   const [dropdownRect, setDropdownRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const paletteTriggerRef = useRef<any>(null);
@@ -1030,6 +1062,47 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       <Text style={[styles.diagVal, { color: colors.textSecondary }]} numberOfLines={1}>
                         {otaDiag.updateId} ({otaDiag.isEmbeddedLaunch ? 'embedded' : 'ota'})
                       </Text>
+                    </View>
+                    <View style={[styles.diagRow, { borderTopColor: colors.borderSubtle }]}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.diagKey, { color: colors.textTertiary }]}>LAST SYNCED</Text>
+                        <Text
+                          style={[
+                            styles.diagVal,
+                            { color: lastSyncError ? colors.danger : colors.textSecondary },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {lastSyncError
+                            ? lastSyncError
+                            : lastSyncedAt
+                              ? new Date(lastSyncedAt).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  second: '2-digit',
+                                })
+                              : 'Not yet synced'}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={handleManualSync}
+                        disabled={isSyncingNow}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                          borderRadius: RADIUS.full,
+                          backgroundColor: colors.accentLight,
+                          borderWidth: 1,
+                          borderColor: colors.accent,
+                          opacity: isSyncingNow ? 0.6 : 1,
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('syncNow', 'Sync Now')}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: colors.accent }}>
+                          {isSyncingNow ? 'Syncing...' : 'Sync Now'}
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
                 );

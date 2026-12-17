@@ -37,7 +37,10 @@ function syncUserScopedStores(userId: string | null): void {
     useNotificationStore.getState().hydrateForUser(userId);
   } catch {}
 }
-import { getSupabaseClient } from '../services/supabase/supabaseClient';
+import {
+  bindSupabaseAutoRefreshLifecycle,
+  getSupabaseClient,
+} from '../services/supabase/supabaseClient';
 import { OtaUpdateService } from '../services/updates/OtaUpdateService';
 import { ENV } from '../config/env';
 
@@ -149,6 +152,7 @@ export interface AuthStoreState extends PersistedAuthSlice {
     account: BankAccount | undefined,
     paymentHandles: PaymentHandles
   ) => Promise<boolean>;
+  refreshProfileFromCloud: () => Promise<boolean>;
   refreshSessionSilently: () => Promise<void>;
   adaptToMergedVersion: () => void;
   logout: () => Promise<void>;
@@ -558,18 +562,23 @@ export const useAuthStore = create<AuthStoreState>()(
           };
         }
 
+        const unbindAutoRefresh = bindSupabaseAutoRefreshLifecycle();
+
         const { data: authListener } = supabase.auth.onAuthStateChange(
           async (event, sbSession) => {
             if (!active) return;
             if (
-              (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') &&
+              (event === 'SIGNED_IN' ||
+                event === 'TOKEN_REFRESHED' ||
+                event === 'INITIAL_SESSION' ||
+                event === 'USER_UPDATED') &&
               sbSession?.user
             ) {
               const current = get();
               const isDifferentUser = Boolean(
                 current.user?.id && current.user.id !== sbSession.user.id
               );
-              if (!current.isAuthenticated || isDifferentUser) {
+              if (!current.isAuthenticated || isDifferentUser || event === 'USER_UPDATED' || event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
                 if (isDifferentUser) {
                   syncUserScopedStores(null);
                 }
@@ -578,7 +587,9 @@ export const useAuthStore = create<AuthStoreState>()(
                   sbSession
                 );
                 if (active && synced.success && synced.user) {
-                  syncUserScopedStores(synced.user.id);
+                  if (!current.isAuthenticated || isDifferentUser) {
+                    syncUserScopedStores(synced.user.id);
+                  }
                   set({
                     isAuthenticated: true,
                     user: synced.user,
@@ -606,6 +617,7 @@ export const useAuthStore = create<AuthStoreState>()(
 
         return () => {
           active = false;
+          unbindAutoRefresh();
           authListener?.subscription?.unsubscribe();
         };
       },
@@ -653,6 +665,23 @@ export const useAuthStore = create<AuthStoreState>()(
         return result.success;
       },
 
+      refreshProfileFromCloud: async () => {
+        const currentUser = get().user;
+        if (!currentUser || !get().isAuthenticated) {
+          return false;
+        }
+        const cloudResult = await AuthService.fetchProfileFromCloud(currentUser);
+        if (cloudResult?.user) {
+          set({
+            user: cloudResult.user,
+            session: cloudResult.session || get().session,
+            schemaVersion: AUTH_SCHEMA_VERSION,
+          });
+          return true;
+        }
+        return false;
+      },
+
       refreshSessionSilently: async () => {
         const isOAuthCallbackNow =
           Platform.OS === 'web' &&
@@ -677,6 +706,7 @@ export const useAuthStore = create<AuthStoreState>()(
               isResolvingSession: false,
               isLoading: false,
             });
+            void get().refreshProfileFromCloud();
             return;
           }
           const shouldHydrateSupabase =
@@ -711,6 +741,7 @@ export const useAuthStore = create<AuthStoreState>()(
             schemaVersion: AUTH_SCHEMA_VERSION,
             isResolvingSession: false,
           });
+          void get().refreshProfileFromCloud();
         } else if (!isOAuthCallbackNow && get().isResolvingSession) {
           set({ isResolvingSession: false });
         }

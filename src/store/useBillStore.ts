@@ -12,6 +12,7 @@ import {
 import { PaymentHandles } from '../types/user';
 import {
   BillSyncService,
+  SyncableBillSession,
   isBillOrganizedByUser,
   isBillOwnedByUser,
 } from '../services/sync/BillSyncService';
@@ -144,6 +145,7 @@ interface BillStoreState {
   ) => void;
   resetStore: () => void;
   hydrateForUser: (userId: string | null) => Promise<void>;
+  syncFromCloud: () => Promise<void>;
 }
 
 // Clean initial dining sessions: start fresh for genuine user receipts
@@ -231,14 +233,18 @@ export const useBillStore = create<BillStoreState>()(
       };
     });
 
-    const newBill: BillSession = {
+    const nowIso = new Date().toISOString();
+    const canonicalOrgId = currentUser?.id || organizer.id;
+    const newBill: SyncableBillSession = {
       id: newId,
       title,
       restaurantName,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
       currency: options?.currency || 'EUR',
       status: isScannedReceipt ? 'itemizing' : 'draft',
-      organizerId: organizer.id,
+      organizerId: canonicalOrgId,
+      ...(currentUser?.email ? { organizerEmail: currentUser.email.trim().toLowerCase() } : {}),
       participants: allParticipants,
       items: normalizedItems,
       copertoPerPerson,
@@ -268,9 +274,7 @@ export const useBillStore = create<BillStoreState>()(
       bills: [newBill, ...state.bills],
       activeBillId: newId,
     }));
-    if (initialItems.length > 0) {
-      BillSyncService.broadcastBillUpdate(newBill);
-    }
+    BillSyncService.broadcastBillUpdate(newBill);
     return newId;
   },
 
@@ -303,6 +307,11 @@ export const useBillStore = create<BillStoreState>()(
         activeBillId: nextActiveId,
       };
     });
+    void BillSyncService.deleteBillInCloud(
+      billId,
+      get().ownerUserId,
+      useAuthStore.getState().user?.email
+    );
   },
 
   updateBillMetadata: (billId, data) => {
@@ -1599,6 +1608,17 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   upsertBill: (incomingBill) => {
+    const asSyncable = incomingBill as SyncableBillSession;
+    if (asSyncable?.deletedAt) {
+      set((state) => ({
+        bills: state.bills.filter((b) => b.id !== incomingBill.id),
+        activeBillId:
+          state.activeBillId === incomingBill.id
+            ? state.bills.find((b) => b.id !== incomingBill.id)?.id || null
+            : state.activeBillId,
+      }));
+      return;
+    }
     set((state) => {
       const effectiveIncoming = BillSyncService.applyPendingLocalActor(incomingBill);
       const existingIndex = state.bills.findIndex((b) => b.id === effectiveIncoming.id);
@@ -1621,18 +1641,18 @@ export const useBillStore = create<BillStoreState>()(
         }
 
         // Skip state mutation if mergedBill is identical to existing (prevents multi-tab twitching & localStorage churn)
-        if (
-          state.activeBillId === effectiveIncoming.id &&
-          JSON.stringify(existing) === JSON.stringify(mergedBill)
-        ) {
+        if (JSON.stringify(existing) === JSON.stringify(mergedBill)) {
           return state;
         }
 
         const updated = [...state.bills];
         updated[existingIndex] = mergedBill;
-        return { bills: updated, activeBillId: effectiveIncoming.id };
+        return { bills: updated, activeBillId: state.activeBillId || effectiveIncoming.id };
       }
-      return { bills: [effectiveIncoming, ...state.bills], activeBillId: effectiveIncoming.id };
+      return {
+        bills: [effectiveIncoming, ...state.bills],
+        activeBillId: state.activeBillId || effectiveIncoming.id,
+      };
     });
   },
 
@@ -1830,43 +1850,94 @@ export const useBillStore = create<BillStoreState>()(
     set((state) => ({
       groups: [newGroup, ...(state.groups || [])],
     }));
+    const ownerId = get().ownerUserId;
+    if (ownerId) {
+      void BillSyncService.saveUserGroupsToCloud(
+        ownerId,
+        get().groups,
+        useAuthStore.getState().user?.email
+      );
+    }
     return newId;
   },
 
   renameGroup: (groupId, newName) => {
     const cleanName = newName.trim();
     if (!cleanName) return;
+    const nowIso = new Date().toISOString();
+    const affectedIds: string[] = [];
     set((state) => ({
       groups: (state.groups || []).map((g) =>
         g.id === groupId ? { ...g, name: cleanName } : g
       ),
-      bills: state.bills.map((b) =>
-        b.groupId === groupId ? { ...b, groupName: cleanName } : b
-      ),
+      bills: state.bills.map((b) => {
+        if (b.groupId === groupId) {
+          affectedIds.push(b.id);
+          return { ...b, groupName: cleanName, updatedAt: nowIso } as SyncableBillSession;
+        }
+        return b;
+      }),
     }));
+    const ownerId = get().ownerUserId;
+    if (ownerId) {
+      void BillSyncService.saveUserGroupsToCloud(
+        ownerId,
+        get().groups,
+        useAuthStore.getState().user?.email
+      );
+    }
+    affectedIds.forEach((bId) => {
+      const updated = get().bills.find((b) => b.id === bId);
+      if (updated) BillSyncService.broadcastBillUpdate(updated);
+    });
   },
 
   deleteGroup: (groupId) => {
+    const nowIso = new Date().toISOString();
+    const affectedIds: string[] = [];
     set((state) => ({
       groups: (state.groups || []).filter((g) => g.id !== groupId),
-      bills: state.bills.map((b) =>
-        b.groupId === groupId ? { ...b, groupId: undefined, groupName: undefined } : b
-      ),
+      bills: state.bills.map((b) => {
+        if (b.groupId === groupId) {
+          affectedIds.push(b.id);
+          return {
+            ...b,
+            groupId: undefined,
+            groupName: undefined,
+            updatedAt: nowIso,
+          } as SyncableBillSession;
+        }
+        return b;
+      }),
     }));
+    const ownerId = get().ownerUserId;
+    if (ownerId) {
+      void BillSyncService.saveUserGroupsToCloud(
+        ownerId,
+        get().groups,
+        useAuthStore.getState().user?.email
+      );
+    }
+    affectedIds.forEach((bId) => {
+      const updated = get().bills.find((b) => b.id === bId);
+      if (updated) BillSyncService.broadcastBillUpdate(updated);
+    });
   },
 
   assignBillToGroup: (billId, groupId) => {
     const targetGroup = groupId
       ? (get().groups || []).find((g) => g.id === groupId)
       : undefined;
+    const nowIso = new Date().toISOString();
     set((state) => ({
       bills: state.bills.map((b) =>
         b.id === billId
-          ? {
+          ? ({
               ...b,
               groupId: targetGroup ? targetGroup.id : undefined,
               groupName: targetGroup ? targetGroup.name : undefined,
-            }
+              updatedAt: nowIso,
+            } as SyncableBillSession)
           : b
       ),
     }));
@@ -1882,9 +1953,11 @@ export const useBillStore = create<BillStoreState>()(
     accountHolder: string,
     paymentHandles?: PaymentHandles
   ) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
       bills: state.bills.map((bill) => ({
         ...bill,
+        updatedAt: nowIso,
         organizerIban: iban,
         organizerBankName: bankName,
         organizerAccountHolder: accountHolder,
@@ -1911,7 +1984,7 @@ export const useBillStore = create<BillStoreState>()(
       }
     });
     BillSyncService.resetSyncState();
-    set({ bills: [], activeBillId: null, ownerUserId: null });
+    set({ bills: [], groups: [], activeBillId: null, ownerUserId: null });
     if (prevOwner) {
       removePersistentItemSync(getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, prevOwner));
     }
@@ -1928,7 +2001,7 @@ export const useBillStore = create<BillStoreState>()(
         if (b.receiptImageUrl) revokeBlobUrl(b.receiptImageUrl);
       });
       BillSyncService.resetSyncState();
-      set({ bills: [], activeBillId: null, ownerUserId: null });
+      set({ bills: [], groups: [], activeBillId: null, ownerUserId: null });
       removePersistentItemSync('quota_bills_storage');
     }
 
@@ -1938,8 +2011,11 @@ export const useBillStore = create<BillStoreState>()(
       return;
     }
 
+    const userEmail = useAuthStore.getState().user?.email;
+
     // Hydrate strictly from this user's namespaced local storage key
     let localBills: BillSession[] = [];
+    let localGroups: BillGroup[] = [];
     let localActiveId: string | null = null;
     try {
       const raw = getPersistentItemSync(
@@ -1949,28 +2025,115 @@ export const useBillStore = create<BillStoreState>()(
         const parsed = JSON.parse(raw);
         const candidateBills = Array.isArray(parsed?.state?.bills) ? parsed.state.bills : [];
         localBills = candidateBills.filter((b: BillSession) =>
-          isBillOwnedByUser(b, normalizedId)
+          isBillOwnedByUser(b, normalizedId, userEmail)
         );
+        if (Array.isArray(parsed?.state?.groups)) {
+          localGroups = parsed.state.groups;
+        }
         localActiveId = parsed?.state?.activeBillId || localBills[0]?.id || null;
       }
     } catch {}
 
     set({
       bills: localBills,
+      groups: localGroups,
       activeBillId: localActiveId,
       ownerUserId: normalizedId,
     });
 
-    // Fetch strictly user-scoped cloud bills from Supabase
+    // Reconcile with Supabase cloud strictly after local namespace hydration
+    await get().syncFromCloud();
+  },
+
+  syncFromCloud: async () => {
+    const ownerId = get().ownerUserId;
+    if (!ownerId) return;
+    const userEmail = useAuthStore.getState().user?.email;
+
     try {
-      const cloudBills = await BillSyncService.fetchUserBillsFromCloud(normalizedId);
-      if (get().ownerUserId !== normalizedId) return; // User switched again mid-fetch
-      for (const cloudBill of cloudBills) {
-        if (isBillOwnedByUser(cloudBill, normalizedId)) {
-          get().upsertBill(cloudBill);
+      const snapshot = await BillSyncService.fetchUserCloudSnapshot(ownerId, userEmail);
+      if (get().ownerUserId !== ownerId) return; // User switched mid-fetch
+      if (snapshot.error) return;
+
+      const cloudById = new Map<string, SyncableBillSession>();
+      snapshot.bills.forEach((b) => cloudById.set(b.id, b));
+
+      const currentLocal = get().bills as SyncableBillSession[];
+      const mergedMap = new Map<string, SyncableBillSession>();
+
+      // 1. Merge existing local bills against cloud & tombstones
+      for (const localBill of currentLocal) {
+        if (snapshot.deletedIds.has(localBill.id)) {
+          if (localBill.receiptImageUrl) revokeBlobUrl(localBill.receiptImageUrl);
+          continue;
+        }
+        const cloudBill = cloudById.get(localBill.id);
+        if (cloudBill) {
+          const localTs = localBill.updatedAt
+            ? Date.parse(localBill.updatedAt)
+            : Date.parse(localBill.createdAt || '0');
+          const cloudTs = cloudBill.updatedAt
+            ? Date.parse(cloudBill.updatedAt)
+            : Date.parse(cloudBill.createdAt || '0');
+          // Cloud wins on tie or newer timestamp; mergeBillSessions preserves paid statuses
+          const resolved =
+            cloudTs >= localTs
+              ? BillSyncService.mergeBillSessions(localBill, cloudBill)
+              : BillSyncService.mergeBillSessions(cloudBill, localBill);
+          mergedMap.set(localBill.id, resolved);
+          cloudById.delete(localBill.id);
+        } else if (isBillOwnedByUser(localBill, ownerId, userEmail)) {
+          mergedMap.set(localBill.id, localBill);
+          // Push offline/unsynced local bill up to cloud
+          BillSyncService.broadcastBillUpdate(localBill);
         }
       }
-    } catch {}
+
+      // 2. Add any new bills from cloud that didn't exist locally
+      for (const cloudBill of cloudById.values()) {
+        if (isBillOwnedByUser(cloudBill, ownerId, userEmail)) {
+          mergedMap.set(cloudBill.id, cloudBill);
+        }
+      }
+
+      const nextBills = Array.from(mergedMap.values()).sort((a, b) => {
+        const aTs = Date.parse(a.createdAt || '0');
+        const bTs = Date.parse(b.createdAt || '0');
+        return bTs - aTs;
+      });
+
+      // 3. Reconcile groups from cloud manifest + bill groupId/groupName + local groups
+      const groupMap = new Map<string, BillGroup>();
+      for (const g of get().groups || []) {
+        groupMap.set(g.id, g);
+      }
+      for (const g of snapshot.groups || []) {
+        groupMap.set(g.id, g);
+      }
+      for (const b of nextBills) {
+        if (b.groupId && b.groupName && !groupMap.has(b.groupId)) {
+          groupMap.set(b.groupId, {
+            id: b.groupId,
+            name: b.groupName,
+            createdAt: b.createdAt || new Date().toISOString(),
+          });
+        }
+      }
+
+      const prevActiveId = get().activeBillId;
+      const nextActiveId =
+        prevActiveId && mergedMap.has(prevActiveId)
+          ? prevActiveId
+          : nextBills[0]?.id || null;
+
+      set({
+        bills: nextBills,
+        groups: Array.from(groupMap.values()),
+        activeBillId: nextActiveId,
+      });
+    } catch (err) {
+      console.warn('[BillStore] syncFromCloud failed:', err);
+    }
   },
     }),
     {

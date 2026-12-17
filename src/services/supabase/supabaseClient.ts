@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { ENV } from '../../config/env';
 import { supabaseAuthStorage } from '../storage/persistentStorage';
@@ -85,3 +85,37 @@ export const getSupabaseClient = (): SupabaseClient | null => {
 };
 
 export const supabase = getSupabaseClient();
+
+let isAutoRefreshBound = false;
+
+/**
+ * Binds React Native AppState to Supabase auto-refresh so expired JWTs
+ * renew immediately when the native app returns to the foreground.
+ */
+export function bindSupabaseAutoRefreshLifecycle(): () => void {
+  if (Platform.OS === 'web' || isAutoRefreshBound) {
+    return () => {};
+  }
+  const client = getSupabaseClient();
+  if (!client) {
+    return () => {};
+  }
+  isAutoRefreshBound = true;
+
+  if (AppState.currentState === 'active') {
+    client.auth.startAutoRefresh();
+  }
+
+  const sub = AppState.addEventListener('change', (nextState) => {
+    if (nextState === 'active') {
+      client.auth.startAutoRefresh();
+    } else {
+      client.auth.stopAutoRefresh();
+    }
+  });
+
+  return () => {
+    isAutoRefreshBound = false;
+    sub.remove();
+  };
+}

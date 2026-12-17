@@ -1,27 +1,44 @@
-import { BillSession, LineItem, Participant } from '../../types/bill';
+import { BillGroup, BillSession, LineItem, Participant } from '../../types/bill';
 import { getSupabaseClient } from '../supabase/supabaseClient';
 import { getPersistentItemSync } from '../storage/persistentStorage';
 import { sanitizeReceiptUrlForPersistence } from '../../utils/imageMemoryManager';
 
+export type SyncableBillSession = BillSession & {
+  updatedAt?: string;
+  organizerEmail?: string;
+  deletedAt?: string;
+};
+
 export function isBillOrganizedByUser(
   bill: BillSession | null | undefined,
-  userId: string | null | undefined
+  userId: string | null | undefined,
+  userEmail?: string | null
 ): boolean {
-  if (!bill || !userId) return false;
-  return bill.organizerId === userId;
+  if (!bill) return false;
+  if (userId && bill.organizerId === userId) return true;
+  const normEmail = userEmail?.trim().toLowerCase();
+  if (normEmail && (bill as SyncableBillSession).organizerEmail?.trim().toLowerCase() === normEmail) {
+    return true;
+  }
+  return false;
 }
 
 export function isBillOwnedByUser(
   bill: BillSession | null | undefined,
-  userId: string | null | undefined
+  userId: string | null | undefined,
+  userEmail?: string | null
 ): boolean {
-  if (!bill || !userId) return false;
-  if (bill.organizerId === userId) return true;
+  if (!bill) return false;
+  if (isBillOrganizedByUser(bill, userId, userEmail)) return true;
+  const normEmail = userEmail?.trim().toLowerCase();
   return Boolean(
     Array.isArray(bill.participants) &&
-      bill.participants.some(
-        (p) => p.id === userId || (p as Participant & { userId?: string }).userId === userId
-      )
+      bill.participants.some((p) => {
+        const pExt = p as Participant & { userId?: string; email?: string };
+        if (userId && (p.id === userId || pExt.userId === userId)) return true;
+        if (normEmail && pExt.email?.trim().toLowerCase() === normEmail) return true;
+        return false;
+      })
   );
 }
 
@@ -41,6 +58,39 @@ class BillSyncServiceImpl {
   private inFlightActors: Map<string, { actorId: string; billSnapshot: BillSession }> = new Map();
   private lastLocalMutationAt: Map<string, number> = new Map();
   private isChannelReady = false;
+  private lastSyncedAt: string | null = null;
+  private lastSyncError: string | null = null;
+  private syncStatusListeners: Set<(status: { lastSyncedAt: string | null; lastSyncError: string | null }) => void> = new Set();
+
+  public getLastSyncedAt(): string | null {
+    return this.lastSyncedAt;
+  }
+
+  public getLastSyncError(): string | null {
+    return this.lastSyncError;
+  }
+
+  public subscribeToSyncStatus(
+    listener: (status: { lastSyncedAt: string | null; lastSyncError: string | null }) => void
+  ): () => void {
+    this.syncStatusListeners.add(listener);
+    return () => {
+      this.syncStatusListeners.delete(listener);
+    };
+  }
+
+  private updateSyncStatus(syncedAt: string | null, error: string | null): void {
+    if (syncedAt) {
+      this.lastSyncedAt = syncedAt;
+    }
+    this.lastSyncError = error;
+    const snapshot = { lastSyncedAt: this.lastSyncedAt, lastSyncError: this.lastSyncError };
+    this.syncStatusListeners.forEach((cb) => {
+      try {
+        cb(snapshot);
+      } catch {}
+    });
+  }
 
   private recordWrittenPayload(billId: string, payloadStr: string): void {
     if (!billId || !payloadStr) return;
@@ -553,20 +603,31 @@ class BillSyncServiceImpl {
     const supabase = getSupabaseClient();
     if (!supabase || !bill || !bill.id || !(await this.canAccessBillsRest(true))) {
       if (bill?.id) this.inFlightActors.delete(bill.id);
+      if (supabase && bill?.id) {
+        console.warn('[BillSync] Skipped saveBillToCloud for bill (no active session):', bill.id);
+        this.updateSyncStatus(null, 'No active Supabase session');
+      }
       return;
     }
 
     // Guard upward syncs: never write a bill under an authenticated user's session if it belongs to another user
+    let activeAuthEmail: string | undefined;
     if (!this.isGuestRouteActive()) {
       try {
-        const { data: sessionData } = await supabase.auth.getSession();
+        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+        if (sessionErr) {
+          console.warn('[BillSync] getSession error during saveBillToCloud:', sessionErr.message);
+        }
         const activeAuthUserId = sessionData?.session?.user?.id;
-        if (activeAuthUserId && !isBillOwnedByUser(bill, activeAuthUserId)) {
+        activeAuthEmail = sessionData?.session?.user?.email?.trim().toLowerCase();
+        if (activeAuthUserId && !isBillOwnedByUser(bill, activeAuthUserId, activeAuthEmail)) {
           console.warn('[BillSync] Blocked cross-account upward sync for bill:', bill.id);
           this.inFlightActors.delete(bill.id);
           return;
         }
-      } catch {}
+      } catch (err) {
+        console.warn('[BillSync] Session check failed during saveBillToCloud:', err);
+      }
     }
 
     try {
@@ -622,8 +683,13 @@ class BillSyncServiceImpl {
 
         cloudSafeBill = {
           ...mergedBill,
+          updatedAt:
+            (mergedBill as SyncableBillSession).updatedAt || new Date().toISOString(),
+          ...(activeAuthEmail && !(mergedBill as SyncableBillSession).organizerEmail
+            ? { organizerEmail: activeAuthEmail }
+            : {}),
           receiptImageUrl: sanitizeReceiptUrlForPersistence(mergedBill.receiptImageUrl),
-        };
+        } as SyncableBillSession;
 
         const payloadStr = JSON.stringify({ q_id: cloudSafeBill.id, bill: cloudSafeBill });
         const grandTotal =
@@ -787,8 +853,10 @@ class BillSyncServiceImpl {
           console.warn('[BillSync] bill_items upsert notice:', errItems);
         }
       }
+      this.updateSyncStatus(new Date().toISOString(), null);
     } catch (err) {
       console.warn('[BillSync] saveBillToCloud failed:', err);
+      this.updateSyncStatus(null, err instanceof Error ? err.message : 'Save failed');
     } finally {
       if (actorParticipantId && bill?.id) {
         const currentPending = this.inFlightActors.get(bill.id);
@@ -800,44 +868,251 @@ class BillSyncServiceImpl {
   }
 
   /**
-   * Fetches all bills belonging strictly to the authenticated userId.
-   * Never returns unfiltered rows from the `bills` table.
+   * Deletes or tombstones a bill in Supabase so deletions on web propagate to mobile.
    */
-  public async fetchUserBillsFromCloud(userId: string): Promise<BillSession[]> {
+  public async deleteBillInCloud(
+    billId: string,
+    userId?: string | null,
+    userEmail?: string | null
+  ): Promise<void> {
     const supabase = getSupabaseClient();
+    if (!supabase || !billId) return;
+
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      if (sessionErr || !sessionData?.session?.user?.id) {
+        console.warn('[BillSync] deleteBillInCloud skipped: no active Supabase session.');
+        return;
+      }
+
+      const { data: rows, error: selectErr } = await supabase
+        .from('bills')
+        .select('id, title')
+        .ilike('title', `%${billId}%`)
+        .limit(5);
+
+      if (selectErr) {
+        console.warn('[BillSync] deleteBillInCloud select error:', selectErr.message);
+        return;
+      }
+
+      if (!rows || rows.length === 0) return;
+
+      const deletedAt = new Date().toISOString();
+      const tombstoneStr = JSON.stringify({
+        q_id: billId,
+        deletedAt,
+        bill: {
+          id: billId,
+          organizerId: userId || sessionData.session.user.id,
+          ...(userEmail ? { organizerEmail: userEmail.trim().toLowerCase() } : {}),
+          deletedAt,
+        },
+      });
+
+      for (const row of rows) {
+        // Prefer writing a tombstone first so devices without a hard DELETE RLS policy still converge
+        const { error: updErr } = await supabase
+          .from('bills')
+          .update({ title: tombstoneStr, status: 'completed' })
+          .eq('id', row.id);
+        if (updErr) {
+          console.warn('[BillSync] deleteBillInCloud tombstone update error:', updErr.message);
+          await supabase.from('bills').delete().eq('id', row.id);
+        }
+      }
+      this.updateSyncStatus(new Date().toISOString(), null);
+    } catch (err) {
+      console.warn('[BillSync] deleteBillInCloud failed:', err);
+    }
+  }
+
+  /**
+   * Persists the user's bill groups manifest to Supabase so groups sync across web & mobile.
+   */
+  public async saveUserGroupsToCloud(
+    userId: string,
+    groups: BillGroup[],
+    userEmail?: string | null
+  ): Promise<void> {
+    const supabase = getSupabaseClient();
+    if (!supabase || !userId) return;
+
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      if (sessionErr || !sessionData?.session?.user?.id) {
+        console.warn('[BillSync] saveUserGroupsToCloud skipped: no active Supabase session.');
+        return;
+      }
+
+      const manifestId = `groups_${userId}`;
+      const payloadStr = JSON.stringify({
+        q_id: manifestId,
+        type: 'quota_groups',
+        userId,
+        ...(userEmail ? { organizerEmail: userEmail.trim().toLowerCase() } : {}),
+        groups,
+        updatedAt: new Date().toISOString(),
+      });
+
+      const { data: existingRows, error: selectErr } = await supabase
+        .from('bills')
+        .select('id')
+        .ilike('title', `%"q_id":"${manifestId}"%`)
+        .limit(1);
+
+      if (selectErr) {
+        console.warn('[BillSync] saveUserGroupsToCloud select error:', selectErr.message);
+        return;
+      }
+
+      if (existingRows && existingRows.length > 0) {
+        const { error: updErr } = await supabase
+          .from('bills')
+          .update({ title: payloadStr })
+          .eq('id', existingRows[0].id);
+        if (updErr) {
+          console.warn('[BillSync] saveUserGroupsToCloud update error:', updErr.message);
+        }
+      } else {
+        const { error: insErr } = await supabase.from('bills').insert({
+          title: payloadStr,
+          total_amount: 0,
+          status: 'completed',
+          currency: 'EUR',
+        });
+        if (insErr) {
+          console.warn('[BillSync] saveUserGroupsToCloud insert error:', insErr.message);
+        }
+      }
+    } catch (err) {
+      console.warn('[BillSync] saveUserGroupsToCloud failed:', err);
+    }
+  }
+
+  /**
+   * Fetches all bills, deletion tombstones, and groups belonging strictly to the authenticated user.
+   * Matches canonical `userId` and normalized `userEmail` (for legacy rows), never leaking other accounts.
+   */
+  public async fetchUserCloudSnapshot(
+    userId: string,
+    userEmail?: string | null
+  ): Promise<{
+    bills: SyncableBillSession[];
+    deletedIds: Set<string>;
+    groups: BillGroup[];
+    error?: string;
+  }> {
+    const supabase = getSupabaseClient();
+    const empty = { bills: [], deletedIds: new Set<string>(), groups: [] as BillGroup[] };
     if (!supabase || !userId) {
-      return [];
+      return empty;
     }
 
     try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      if (sessionErr) {
+        console.warn('[BillSync] fetchUserCloudSnapshot getSession error:', sessionErr.message);
+        this.updateSyncStatus(null, sessionErr.message);
+        return { ...empty, error: sessionErr.message };
+      }
+      if (!sessionData?.session?.user?.id) {
+        console.warn('[BillSync] fetchUserCloudSnapshot: no active Supabase JWT session; skipping cloud read.');
+        this.updateSyncStatus(null, 'Missing Supabase session');
+        return { ...empty, error: 'Missing Supabase session' };
+      }
+
+      const normEmail = userEmail?.trim().toLowerCase();
+      const orFilters = [`title.ilike.%${userId}%`];
+      if (normEmail) {
+        orFilters.push(`title.ilike.%${normEmail}%`);
+      }
+
       const { data, error } = await supabase
         .from('bills')
-        .select('title')
-        .ilike('title', `%${userId}%`)
+        .select('title, created_at')
+        .or(orFilters.join(','))
         .order('created_at', { ascending: false })
-        .limit(50);
+        .limit(100);
 
-      if (error || !data || data.length === 0) return [];
+      if (error) {
+        console.warn('[BillSync] fetchUserCloudSnapshot query error:', error.message);
+        this.updateSyncStatus(null, error.message);
+        return { ...empty, error: error.message };
+      }
 
-      const results: BillSession[] = [];
-      for (const row of data) {
+      const billMap = new Map<string, SyncableBillSession>();
+      const deletedIds = new Set<string>();
+      let latestGroups: BillGroup[] = [];
+      let latestGroupsTs = 0;
+
+      for (const row of data || []) {
         try {
-          if (typeof row.title === 'string' && row.title.startsWith('{')) {
-            const parsed = JSON.parse(row.title);
-            const bill = parsed?.bill as BillSession | undefined;
-            if (bill && isBillOwnedByUser(bill, userId)) {
-              bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
-              results.push(bill);
+          if (typeof row.title !== 'string' || !row.title.startsWith('{')) continue;
+          const parsed = JSON.parse(row.title);
+
+          if (parsed?.type === 'quota_groups' && parsed.userId === userId && Array.isArray(parsed.groups)) {
+            const ts = parsed.updatedAt ? Date.parse(parsed.updatedAt) : 0;
+            if (ts >= latestGroupsTs) {
+              latestGroupsTs = ts;
+              latestGroups = parsed.groups as BillGroup[];
+            }
+            continue;
+          }
+
+          const bill = parsed?.bill as SyncableBillSession | undefined;
+          const isDeleted = Boolean(parsed?.deletedAt || bill?.deletedAt);
+          if (isDeleted) {
+            const delId = parsed?.q_id || bill?.id;
+            if (delId && (!bill || isBillOwnedByUser(bill, userId, normEmail))) {
+              deletedIds.add(delId);
+            }
+            continue;
+          }
+
+          if (bill && bill.id && isBillOwnedByUser(bill, userId, normEmail)) {
+            bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
+            const existing = billMap.get(bill.id);
+            if (!existing) {
+              billMap.set(bill.id, bill);
+            } else {
+              const existingTs = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
+              const nextTs = bill.updatedAt ? Date.parse(bill.updatedAt) : 0;
+              if (nextTs > existingTs) {
+                billMap.set(bill.id, bill);
+              }
             }
           }
         } catch {
           // ignore malformed rows
         }
       }
-      return results;
-    } catch {
-      return [];
+
+      const activeBills = Array.from(billMap.values()).filter((b) => !deletedIds.has(b.id));
+      this.updateSyncStatus(new Date().toISOString(), null);
+      return {
+        bills: activeBills,
+        deletedIds,
+        groups: latestGroups,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Cloud sync error';
+      console.warn('[BillSync] fetchUserCloudSnapshot exception:', msg);
+      this.updateSyncStatus(null, msg);
+      return { ...empty, error: msg };
     }
+  }
+
+  /**
+   * Fetches all bills belonging strictly to the authenticated userId.
+   * Never returns unfiltered rows from the `bills` table.
+   */
+  public async fetchUserBillsFromCloud(
+    userId: string,
+    userEmail?: string | null
+  ): Promise<BillSession[]> {
+    const snapshot = await this.fetchUserCloudSnapshot(userId, userEmail);
+    return snapshot.bills;
   }
 
   /**
