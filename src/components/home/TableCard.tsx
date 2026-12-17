@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { ChevronRight, Users, UtensilsCrossed, Share2, QrCode } from 'lucide-react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Pressable, Platform } from 'react-native';
+import { ChevronRight, Users, UtensilsCrossed, Share2, QrCode, Trash2 } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useBillStore } from '../../store/useBillStore';
+import { showAppAlert } from '../../store/useAlertStore';
 import { BillSession } from '../../types/bill';
 import { Avatar } from '../common/Avatar';
 import { Badge } from '../common/Badge';
 import { QrShareModal } from '../common/QrShareModal';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { ActionTooltip } from '../common/ActionTooltip';
+import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { ShareService } from '../../services/share/ShareService';
 
@@ -22,9 +25,13 @@ interface TableCardProps {
 export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
-  const { getBillShareBreakdown } = useBillStore();
-  const { lightImpact, mediumImpact } = useHaptics();
+  const { getBillShareBreakdown, deleteBill } = useBillStore();
+  const { lightImpact, mediumImpact, heavyImpact } = useHaptics();
+  const { isWideWeb } = useResponsiveLayout();
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isShareHovered, setIsShareHovered] = useState(false);
+  const [isQrHovered, setIsQrHovered] = useState(false);
+  const [isDeleteHovered, setIsDeleteHovered] = useState(false);
 
   const grandTotal = bill.taxSummary.grandTotal;
   const totalPaidAmount = bill.participants.reduce((sum, p) => {
@@ -79,6 +86,27 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
     setIsQrModalOpen(true);
   };
 
+  const handleDeletePress = (e: any) => {
+    if (e && e.stopPropagation) {
+      e.stopPropagation();
+    }
+    heavyImpact();
+    showAppAlert(
+      t('confirmDeleteTitle'),
+      t('confirmDeleteDesc'),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('confirmDelete'),
+          onPress: () => {
+            deleteBill(bill.id);
+          },
+        },
+      ],
+      'warning'
+    );
+  };
+
   return (
     <>
       <TouchableOpacity
@@ -88,6 +116,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
       delayLongPress={350}
       style={[
         styles.cardContainer,
+        SHADOWS.card,
         {
           backgroundColor: colors.surface,
           borderColor: isSettled ? colors.borderSubtle : colors.border,
@@ -125,17 +154,29 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
         </View>
       </View>
 
-      {/* Progress Bar */}
-      <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
-        <View
-          style={[
-            styles.progressFill,
-            {
-              backgroundColor: isSettled ? colors.accent : colors.blue,
-              width: `${Math.round(progressRatio * 100)}%`,
-            },
-          ]}
-        />
+      {/* Progress Bar & Explicit Status Label */}
+      <View style={styles.progressSection}>
+        <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                backgroundColor: colors.accent,
+                width: `${Math.round(progressRatio * 100)}%`,
+              },
+            ]}
+          />
+        </View>
+        <View style={styles.progressLabelRow}>
+          <Text
+            numberOfLines={1}
+            style={[styles.progressLabelText, { color: colors.textSecondary }]}
+          >
+            {isSettled
+              ? `${paidCount} of ${totalCount} settled · 100%`
+              : `${Math.round(progressRatio * 100)}% collected · €${totalPaidAmount.toFixed(2)} / €${grandTotal.toFixed(2)}`}
+          </Text>
+        </View>
       </View>
 
       {/* Footer: Diners & Stats */}
@@ -198,42 +239,99 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
 
       {/* Action Row at the bottom of the receipt card */}
       <View style={styles.cardActionsRow}>
-        <TouchableOpacity
-          activeOpacity={0.75}
-          onPress={handleShareLink}
-          style={[
-            styles.shareLinkBtn,
-            {
-              backgroundColor: colors.surfaceElevated,
-              borderColor: colors.borderSubtle,
-            },
-          ]}
-        >
-          <Share2 size={13} color={colors.accent} style={{ flexShrink: 0 }} />
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            style={[styles.shareLinkText, { color: colors.accent }]}
+        <View style={[styles.leftActionsGroup, !isWideWeb && { flex: 1 }]}>
+          <ActionTooltip
+            label={t('shareLinkCardBtn', 'Share Link')}
+            style={!isWideWeb ? { flex: 1 } : undefined}
           >
-            {t('shareLinkCardBtn')}
-          </Text>
-        </TouchableOpacity>
+            <Pressable
+              onPress={handleShareLink}
+              onHoverIn={() => setIsShareHovered(true)}
+              onHoverOut={() => setIsShareHovered(false)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.shareLinkBtn,
+                isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.lg },
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.borderSubtle,
+                },
+                pressed
+                  ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
+                  : isShareHovered && Platform.OS === 'web'
+                  ? { transform: [{ translateY: -1 }] }
+                  : undefined,
+              ]}
+            >
+              <Share2 size={13} color={colors.accent} style={{ flexShrink: 0 }} />
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[styles.shareLinkText, { color: colors.accent }]}
+              >
+                {t('shareLinkCardBtn')}
+              </Text>
+            </Pressable>
+          </ActionTooltip>
 
-        <TouchableOpacity
-          activeOpacity={0.75}
-          onPress={handleOpenQr}
-          style={[
-            styles.qrBtn,
-            {
-              backgroundColor: colors.surfaceElevated,
-              borderColor: colors.borderSubtle,
-            },
-          ]}
-          accessibilityLabel="Show QR Code"
-        >
-          <QrCode size={16} color={colors.accent} />
-        </TouchableOpacity>
+          <ActionTooltip label={t('qrCodeTooltip', 'Show QR Code')}>
+            <Pressable
+              onPress={handleOpenQr}
+              onHoverIn={() => setIsQrHovered(true)}
+              onHoverOut={() => setIsQrHovered(false)}
+              style={({ pressed }) => [
+                styles.qrBtn,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.borderSubtle,
+                },
+                pressed
+                  ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
+                  : isQrHovered && Platform.OS === 'web'
+                  ? { transform: [{ translateY: -1 }] }
+                  : undefined,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Show QR Code"
+            >
+              <QrCode size={16} color={colors.accent} />
+            </Pressable>
+          </ActionTooltip>
+        </View>
+
+        <ActionTooltip label={t('deleteReceipt', 'Delete receipt')}>
+          <Pressable
+            testID={`table-card-delete-${bill.id}`}
+            onPress={handleDeletePress}
+            onHoverIn={() => setIsDeleteHovered(true)}
+            onHoverOut={() => setIsDeleteHovered(false)}
+            accessibilityRole="button"
+            accessibilityLabel={t('deleteReceipt', 'Delete receipt')}
+            style={({ pressed }) => {
+              const active = isDeleteHovered || pressed;
+              return [
+                styles.qrBtn,
+                {
+                  backgroundColor: active ? colors.crimsonLight : colors.surfaceElevated,
+                  borderColor: active ? colors.crimson : colors.borderSubtle,
+                },
+                pressed
+                  ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
+                  : isDeleteHovered && Platform.OS === 'web'
+                  ? { transform: [{ translateY: -1 }] }
+                  : undefined,
+              ];
+            }}
+          >
+            {({ pressed }) => (
+              <Trash2
+                size={16}
+                color={isDeleteHovered || pressed ? colors.crimson : colors.textSecondary}
+              />
+            )}
+          </Pressable>
+        </ActionTooltip>
       </View>
     </TouchableOpacity>
 
@@ -292,15 +390,27 @@ const styles = StyleSheet.create({
   badge: {
     marginTop: 4,
   },
+  progressSection: {
+    marginBottom: SPACING.md,
+    gap: 6,
+  },
   progressTrack: {
     height: 5,
     borderRadius: 3,
     overflow: 'hidden',
-    marginBottom: SPACING.md,
   },
   progressFill: {
     height: '100%',
     borderRadius: 3,
+  },
+  progressLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  progressLabelText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   footerRow: {
     flexDirection: 'row',
@@ -343,8 +453,15 @@ const styles = StyleSheet.create({
   cardActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    justifyContent: 'space-between',
+    gap: 8,
     marginTop: SPACING.md,
+  },
+  leftActionsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
   },
   shareLinkBtn: {
     flex: 1,
@@ -363,6 +480,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.2,
     flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   qrBtn: {
     width: 36,

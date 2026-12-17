@@ -7,12 +7,15 @@ import {
   Switch,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { ShieldCheck, X } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useConsentStore } from '../../store/useConsentStore';
+import { getThemeColors, RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
 export type LegalPageTarget = 'privacy' | 'terms' | 'cookies' | 'refunds' | 'legal';
 
@@ -21,8 +24,16 @@ interface CookieConsentBannerProps {
 }
 
 export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpenLegal }) => {
-  const { colors } = useThemeStore();
+  const { colors: storeColors, mode, isChristmasActive } = useThemeStore();
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const colors = isChristmasActive
+    ? getThemeColors(mode, 'christmas')
+    : isAuthenticated
+    ? storeColors
+    : getThemeColors(mode, 'amber');
   const { t } = useLanguageStore();
+  const { width } = useWindowDimensions();
+  const isWide = width >= 768;
   const {
     hasDecided,
     preferencesAllowed,
@@ -175,7 +186,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
                 }}
                 accessibilityRole="link"
               >
-                <Text style={[styles.policyLink, { color: colors.blue }]}>
+                <Text style={[styles.policyLink, { color: colors.accent }]}>
                   {t('legal_cookies_link', 'Read Cookie Policy')}
                 </Text>
               </Pressable>
@@ -187,7 +198,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
                 }}
                 accessibilityRole="link"
               >
-                <Text style={[styles.policyLink, { color: colors.blue }]}>
+                <Text style={[styles.policyLink, { color: colors.accent }]}>
                   {t('legal_privacy_link', 'Read Privacy Policy')}
                 </Text>
               </Pressable>
@@ -201,7 +212,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
               accessibilityRole="button"
               style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
             >
-              <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
+              <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
                 {t('cookie_reject_all', 'Reject All')}
               </Text>
             </TouchableOpacity>
@@ -217,7 +228,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
               accessibilityRole="button"
               style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
             >
-              <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
+              <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
                 {t('cookie_save_preferences', 'Save Choices')}
               </Text>
             </TouchableOpacity>
@@ -228,7 +239,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
               accessibilityRole="button"
               style={[styles.equalBtn, { borderColor: colors.accent, backgroundColor: colors.surfaceElevated }]}
             >
-              <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
+              <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
                 {t('cookie_accept_all', 'Accept All')}
               </Text>
             </TouchableOpacity>
@@ -244,29 +255,36 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
       testID="cookie-consent-banner"
       style={[
         styles.bannerContainer,
-        { backgroundColor: colors.surface, borderColor: colors.border },
+        isWide && styles.bannerContainerWide,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          ...(Platform.OS === 'web'
+            ? ({ boxShadow: `0 12px 32px ${colors.shadowTinted}` } as any)
+            : {}),
+        },
       ]}
     >
-      <View style={styles.bannerContent}>
+      <View style={[styles.bannerContent, isWide && styles.bannerContentWide]}>
         <View style={styles.titleRow}>
-          <ShieldCheck size={18} color={colors.accent} aria-hidden={true} />
+          <ShieldCheck size={16} color={colors.accent} aria-hidden={true} />
           <Text
             nativeID="cookie-consent-title"
             accessibilityRole="header"
             style={[styles.bannerTitle, { color: colors.textPrimary }]}
           >
-            {t('cookie_banner_title', 'Privacy & Storage Notice')}
+            {t('cookie_banner_title', 'Privacy & Cookies')}
           </Text>
         </View>
         <Text style={[styles.bannerText, { color: colors.textSecondary }]}>
           {t(
-            'cookie_banner_desc',
-            'We use strictly necessary storage for sign-in sessions and bill splitting. No advertising or analytics trackers are active. Optional preferences and checkout payment SDKs (Stripe) require your choice.'
+            'cookie_banner_desc_short',
+            'We use essential cookies for sign-in and bill splitting. Optional preferences and payment SDKs require your choice.'
           )}{' '}
           <Text
             accessibilityRole="link"
             onPress={() => onOpenLegal('cookies')}
-            style={[styles.inlineLink, { color: colors.blue }]}
+            style={[styles.inlineLink, { color: colors.accent }]}
           >
             {t('legal_cookies', 'Cookie Policy')}
           </Text>
@@ -274,33 +292,40 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
           <Text
             accessibilityRole="link"
             onPress={() => onOpenLegal('privacy')}
-            style={[styles.inlineLink, { color: colors.blue }]}
+            style={[styles.inlineLink, { color: colors.accent }]}
           >
             {t('legal_privacy', 'Privacy Policy')}
           </Text>
         </Text>
       </View>
 
-      <View style={styles.equalButtonsRow}>
-        <TouchableOpacity
-          testID="cookie-reject-all"
-          onPress={rejectAll}
-          accessibilityRole="button"
-          style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
-        >
-          <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
-            {t('cookie_reject_all', 'Reject All')}
-          </Text>
-        </TouchableOpacity>
-
+      <View style={[styles.barButtonsRow, isWide && styles.barButtonsRowWide]}>
         <TouchableOpacity
           testID="cookie-customize"
           onPress={openPreferences}
           accessibilityRole="button"
-          style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
+          style={[
+            styles.barBtn,
+            styles.barBtnGhost,
+            { borderColor: colors.border, backgroundColor: 'transparent' },
+          ]}
         >
-          <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
+          <Text numberOfLines={1} style={[styles.barBtnText, { color: colors.textSecondary }]}>
             {t('cookie_customize', 'Customize')}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          testID="cookie-reject-all"
+          onPress={rejectAll}
+          accessibilityRole="button"
+          style={[
+            styles.barBtn,
+            { borderColor: colors.border, backgroundColor: colors.surfaceElevated },
+          ]}
+        >
+          <Text numberOfLines={1} style={[styles.barBtnText, { color: colors.textPrimary }]}>
+            {t('cookie_essential_only', 'Essential Only')}
           </Text>
         </TouchableOpacity>
 
@@ -308,9 +333,12 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
           testID="cookie-accept-all"
           onPress={acceptAll}
           accessibilityRole="button"
-          style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
+          style={[
+            styles.barBtn,
+            { borderColor: colors.accent, backgroundColor: colors.accent },
+          ]}
         >
-          <Text style={[styles.equalBtnText, { color: colors.textPrimary }]}>
+          <Text numberOfLines={1} style={[styles.barBtnText, { color: colors.onAccent || '#FFFFFF' }]}>
             {t('cookie_accept_all', 'Accept All')}
           </Text>
         </TouchableOpacity>
@@ -325,39 +353,81 @@ const styles = StyleSheet.create({
     bottom: 16,
     left: 16,
     right: 16,
-    maxWidth: 720,
+    maxWidth: 960,
     alignSelf: 'center',
     marginHorizontal: 'auto' as any,
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
-    padding: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     zIndex: 9999,
     gap: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.25,
-    shadowRadius: 16,
-    elevation: 10,
+    ...SHADOWS.floating,
+  },
+  bannerContainerWide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    gap: 20,
   },
   bannerContent: {
-    gap: 6,
+    gap: 4,
+  },
+  bannerContentWide: {
+    flex: 1,
+    minWidth: 0,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   bannerTitle: {
-    fontSize: 15,
+    fontSize: 13.5,
     fontWeight: '700',
   },
   bannerText: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12.5,
+    lineHeight: 18,
   },
   inlineLink: {
     textDecorationLine: 'underline',
     fontWeight: '600',
+  },
+  barButtonsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  barButtonsRowWide: {
+    flexWrap: 'nowrap',
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
+  },
+  barBtn: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
+    minHeight: 36,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  barBtnGhost: {
+    borderRadius: 999,
+  },
+  barBtnText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   equalButtonsRow: {
     flexDirection: 'row',
@@ -379,6 +449,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   modalBackdrop: {
     position: 'fixed' as any,

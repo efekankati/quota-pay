@@ -1,5 +1,6 @@
 import { BillSession, LineItem, Participant } from '../../types/bill';
 import { getSupabaseClient } from '../supabase/supabaseClient';
+import { getPersistentItemSync } from '../storage/persistentStorage';
 import { sanitizeReceiptUrlForPersistence } from '../../utils/imageMemoryManager';
 
 export function isBillOwnedByUser(
@@ -85,6 +86,45 @@ class BillSyncServiceImpl {
 
   constructor() {
     // Channels are lazily initialized on first subscription and torn down via supabase.removeChannel(channel) on unmount
+  }
+
+  private async canAccessBillsRest(allowGuestRoute = true): Promise<boolean> {
+    if (typeof window !== 'undefined' && window.location) {
+      const path = window.location.pathname || '';
+      if (path === '/login' || path.startsWith('/auth/callback')) {
+        return false;
+      }
+      if (allowGuestRoute) {
+        const search = window.location.search || '';
+        if (
+          search.includes('bill=') ||
+          search.includes('claim=') ||
+          search.includes('split=') ||
+          path.includes('/pay/') ||
+          path.includes('/bill/')
+        ) {
+          return true;
+        }
+      }
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase) return false;
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session?.user?.id) {
+        return true;
+      }
+    } catch {}
+
+    try {
+      const cookieRaw = getPersistentItemSync('quota_session_v3_cookie');
+      if (cookieRaw && cookieRaw.includes('"user"')) {
+        return true;
+      }
+    } catch {}
+
+    return false;
   }
 
   /**
@@ -481,7 +521,7 @@ class BillSyncServiceImpl {
     saveGen?: number
   ): Promise<void> {
     const supabase = getSupabaseClient();
-    if (!supabase || !bill || !bill.id) {
+    if (!supabase || !bill || !bill.id || !(await this.canAccessBillsRest(true))) {
       if (bill?.id) this.inFlightActors.delete(bill.id);
       return;
     }
@@ -776,7 +816,7 @@ class BillSyncServiceImpl {
    */
   public async fetchBillFromCloud(billId: string): Promise<BillSession | null> {
     const supabase = getSupabaseClient();
-    if (!supabase || !billId) return null;
+    if (!supabase || !billId || !(await this.canAccessBillsRest(true))) return null;
 
     const existingPromise = this.inFlightFetches.get(billId);
     if (existingPromise) {
@@ -819,7 +859,9 @@ class BillSyncServiceImpl {
     splitId: string
   ): Promise<{ bill: BillSession | null; participantId: string | null }> {
     const supabase = getSupabaseClient();
-    if (!supabase || !splitId) return { bill: null, participantId: null };
+    if (!supabase || !splitId || !(await this.canAccessBillsRest(true))) {
+      return { bill: null, participantId: null };
+    }
 
     try {
       const { data, error } = await supabase
@@ -853,7 +895,7 @@ class BillSyncServiceImpl {
     const supabase = getSupabaseClient();
     const paidAt = new Date().toISOString();
 
-    if (supabase) {
+    if (supabase && (await this.canAccessBillsRest(true))) {
       try {
         await supabase
           .from('bill_splits')

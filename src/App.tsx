@@ -1,8 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { StyleSheet, View, Animated, Platform, Easing, AppState, Appearance, useColorScheme } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import * as Updates from 'expo-updates';
-import { useThemeStore } from './store/useThemeStore';
+import { useThemeStore, syncWebScrollbarVars } from './store/useThemeStore';
 import { useAuthStore } from './store/useAuthStore';
 import { useBillStore } from './store/useBillStore';
 import { useNotificationStore } from './store/useNotificationStore';
@@ -18,9 +17,26 @@ import { RootNavigator } from './navigation/RootNavigator';
 import { CustomAlertModal } from './components/common/CustomAlertModal';
 import { OtaUpdateModal } from './components/common/OtaUpdateModal';
 import { OpeningSplashScreen } from './components/common/OpeningSplashScreen';
+import { ChristmasSnowOverlay } from './components/common/ChristmasSnowOverlay';
 import { checkForApkUpdate } from './utils/apkUpdater';
 
 const LEGAL_DIRECT_PATHS = ['/privacy', '/terms', '/cookies', '/refunds', '/legal', '/contact'];
+
+function getSafeExpoUpdates() {
+  if (Platform.OS === 'web') return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const core = require('expo-modules-core');
+    if (typeof core?.requireOptionalNativeModule === 'function') {
+      const nativeMod = core.requireOptionalNativeModule('ExpoUpdates');
+      if (!nativeMod) return null;
+    }
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    return require('expo-updates') as typeof import('expo-updates');
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const { mode, colors } = useThemeStore();
@@ -67,21 +83,33 @@ export default function App() {
   }, [isAuthenticated, user?.id]);
 
   useEffect(() => {
+    useThemeStore.getState().setAuthPaletteUnlocked(isAuthenticated);
+  }, [isAuthenticated]);
+
+  useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     document.documentElement.style.colorScheme = mode;
     document.documentElement.style.backgroundColor = colors.background;
+    document.documentElement.style.setProperty('--qp-focus-ring', colors.accent);
+    syncWebScrollbarVars(colors.accent);
     document.body.style.backgroundColor = colors.background;
     if (!document.getElementById('quotapay-web-theme-css')) {
       const style = document.createElement('style');
       style.id = 'quotapay-web-theme-css';
       style.textContent = `
+        html, body {
+          overflow-x: clip;
+        }
         body {
           font-family: "Inter", system-ui, -apple-system, sans-serif;
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;
         }
         [role="button"], button, a {
-          transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.24s ease;
+          transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.18s ease;
+        }
+        [role="button"], button {
+          white-space: nowrap;
         }
         [role="button"]:hover, button:hover {
           transform: translateY(-1px);
@@ -89,8 +117,23 @@ export default function App() {
         [role="button"]:active, button:active {
           transform: translateY(0) scale(0.985);
         }
-        input:focus, textarea:focus {
-          outline: none;
+        a:focus-visible,
+        button:focus-visible,
+        input:focus-visible,
+        textarea:focus-visible,
+        select:focus-visible,
+        [role="button"]:focus-visible,
+        [role="link"]:focus-visible,
+        [role="tab"]:focus-visible,
+        [role="checkbox"]:focus-visible,
+        [tabindex]:focus-visible {
+          outline: 2px solid var(--qp-focus-ring, #FF5A1F) !important;
+          outline-offset: 2px !important;
+          border-radius: 6px;
+        }
+        blockquote, q, .qp-quote {
+          hanging-punctuation: first last;
+          text-indent: -0.42em;
         }
         @keyframes qpPageIn {
           from { opacity: 0; transform: translateY(6px); }
@@ -98,6 +141,7 @@ export default function App() {
         }
         #root > div {
           animation: qpPageIn 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+          min-width: 0;
         }
         @media (prefers-reduced-motion: reduce) {
           [role="button"], button, a, #root > div {
@@ -127,6 +171,11 @@ export default function App() {
     setIsDownloadingOta(true);
     void (async () => {
       try {
+        const Updates = getSafeExpoUpdates();
+        if (!Updates?.fetchUpdateAsync) {
+          setIsOtaModalVisible(false);
+          return;
+        }
         const fetched = await Updates.fetchUpdateAsync();
         if (fetched.isNew) {
           await Updates.reloadAsync();
@@ -149,7 +198,14 @@ export default function App() {
   }, [isDownloadingOta]);
 
   useEffect(() => {
-    configureNotificationHandler();
+    if (Platform.OS !== 'web') {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const SplashScreen = require('expo-splash-screen');
+        SplashScreen?.hideAsync?.().catch(() => {});
+      } catch {}
+    }
+
     const cleanupOta = OtaUpdateService.initialize();
     const otaDiag = OtaUpdateService.getDebugDiagnostics();
     console.log(
@@ -168,7 +224,8 @@ export default function App() {
       }
       isCheckingOtaRef.current = true;
       try {
-        if (!Updates.isEnabled) {
+        const Updates = getSafeExpoUpdates();
+        if (!Updates?.isEnabled) {
           console.log('[OTA] Updates.isEnabled is false; skipping checkForUpdateAsync.');
           return;
         }
@@ -216,7 +273,17 @@ export default function App() {
     if (Platform.OS === 'web' || !isAuthenticated || !user?.id || !paymentRemindersEnabled) {
       return;
     }
-    void registerForPaymentReminderNotifications(user.id);
+    const timer = setTimeout(() => {
+      try {
+        configureNotificationHandler();
+        void registerForPaymentReminderNotifications(user.id).catch((err) => {
+          console.warn('[Notifications] Deferred registration error:', err);
+        });
+      } catch (err) {
+        console.warn('[Notifications] Deferred setup error:', err);
+      }
+    }, 600);
+    return () => clearTimeout(timer);
   }, [isAuthenticated, user?.id, paymentRemindersEnabled]);
 
   const handleRevealStart = useCallback(() => {
@@ -267,6 +334,7 @@ export default function App() {
           onRevealStart={handleRevealStart}
         />
       )}
+      <ChristmasSnowOverlay />
     </View>
   );
 }

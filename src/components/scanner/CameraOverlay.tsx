@@ -20,7 +20,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
   onPickImage,
   isScanning,
 }) => {
-  const { colors } = useThemeStore();
+  const { colors, shadows } = useThemeStore();
   const { lightImpact } = useHaptics();
 
   return (
@@ -37,7 +37,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
               onPickImage();
             }
           }}
-          style={[styles.smallActionCircle, { backgroundColor: 'rgba(0,0,0,0.65)' }]}
+          style={[styles.smallActionCircle, { backgroundColor: colors.overlay }]}
           accessibilityLabel="Pick Receipt from Photos"
         >
           <ImageIcon size={22} color="#FFFFFF" />
@@ -60,7 +60,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
           <View
             style={[
               styles.shutterInnerCircle,
-              SHADOWS.glowAccent,
+              shadows.glowAccent,
               { backgroundColor: isScanning ? colors.amber : colors.accent },
             ]}
           >
@@ -81,7 +81,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
           style={[
             styles.smallActionCircle,
             {
-              backgroundColor: flashMode === 'on' ? colors.accent : 'rgba(0,0,0,0.65)',
+              backgroundColor: flashMode === 'on' ? colors.accent : colors.overlay,
               borderColor: flashMode === 'on' ? colors.accent : 'transparent',
               borderWidth: flashMode === 'on' ? 1 : 0,
             },
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
     borderWidth: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: 'rgba(20, 12, 8, 0.48)',
   },
   shutterInnerCircle: {
     width: 62,

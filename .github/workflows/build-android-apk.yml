@@ -9,12 +9,12 @@ on:
       profile:
         description: "EAS build profile to use"
         required: true
-        default: "preview-cloud"
+        default: "production"
         type: choice
         options:
+          - production
           - preview-cloud
           - preview-proxmox
-          - production
           - development
 
 concurrency:
@@ -23,10 +23,10 @@ concurrency:
 
 jobs:
   build-android-apk:
-    name: Build Android APK via EAS
+    name: Validate & Build Android APK via EAS
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
 
     steps:
       - name: Checkout Repository
@@ -44,10 +44,16 @@ jobs:
           node-version: "22"
           cache: "npm"
 
-      - name: Install Dependencies & Validate TypeScript
+      - name: Install Dependencies & Run Startup Validation Gates
+        env:
+          EXPO_PUBLIC_APP_ENV: production
+          EXPO_PUBLIC_SUPABASE_URL: https://nnamvsnorjbsruwhkker.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_VKw5r0KvReUqf5q3lwcIjg_Fte_AMPT
         run: |
           npm install --legacy-peer-deps
+          npx expo-doctor
           npx tsc --noEmit
+          npx expo export --platform android --clear
 
       - name: Verify EXPO_TOKEN Secret
         env:
@@ -64,7 +70,40 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Build Android APK
+      - name: Build Android APK & Rename Artifact to quota-pay.apk
         run: |
-          PROFILE="${{ github.event.inputs.profile || 'preview-cloud' }}"
-          eas build --platform android --profile "$PROFILE" --non-interactive
+          PROFILE="${{ github.event.inputs.profile || 'production' }}"
+          BUILD_JSON=$(eas build --platform android --profile "$PROFILE" --non-interactive --wait --json)
+          APK_URL=$(node -e "const data = JSON.parse(process.argv[1]); const first = Array.isArray(data) ? data[0] : data; console.log(first?.artifacts?.buildUrl || '');" "$BUILD_JSON")
+          if [ -z "$APK_URL" ]; then
+            echo "::error::EAS build completed without an artifacts.buildUrl."
+            exit 1
+          fi
+          curl -fSL "$APK_URL" -o application-eas.apk
+          node scripts/rename-apk.mjs --in application-eas.apk --out quota-pay.apk
+
+      - name: Upload quota-pay.apk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: quota-pay-android-apk
+          path: quota-pay.apk
+          if-no-files-found: error
+
+      - name: Publish quota-pay.apk to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APP_VERSION=$(node -e "console.log(require('./app.json').expo.version || '1.0.0')")
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          else
+            RELEASE_TAG="v${APP_VERSION}-android-${{ github.run_number }}"
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" quota-pay.apk --clobber
+          else
+            gh release create "$RELEASE_TAG" quota-pay.apk \
+              --title "Quota Pay Android (${RELEASE_TAG})" \
+              --notes "Automated Android APK build (${{ github.event.inputs.profile || 'production' }})." \
+              --latest
+          fi

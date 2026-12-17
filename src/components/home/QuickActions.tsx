@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, TouchableOpacity, Text } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Text, Platform } from 'react-native';
 import { Camera, Receipt } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
@@ -15,7 +15,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
   onNewBill,
   onScanReceipt,
 }) => {
-  const { colors, mode } = useThemeStore();
+  const { colors, shadows, mode } = useThemeStore();
   const { t } = useLanguageStore();
   const { heavyImpact, lightImpact } = useHaptics();
 
@@ -30,7 +30,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
         }}
         style={[
           styles.mainTactileButton,
-          SHADOWS.glowAccent,
+          shadows.glowAccent,
           { backgroundColor: colors.accent },
         ]}
       >
@@ -106,6 +106,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   secondaryButton: {
     flex: 1,
@@ -124,5 +125,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 });

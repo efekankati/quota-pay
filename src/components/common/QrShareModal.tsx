@@ -210,7 +210,7 @@ export const QrShareModal: React.FC<QrShareModalProps> = ({
       statusBarTranslucent
       onRequestClose={handleDismiss}
     >
-      <View style={styles.backdropOverlay}>
+      <View style={[styles.backdropOverlay, { backgroundColor: colors.overlay }]}>
         {/* Tap-to-dismiss Backdrop behind the card */}
         <TouchableOpacity
           activeOpacity={1}
@@ -219,12 +219,15 @@ export const QrShareModal: React.FC<QrShareModalProps> = ({
         />
 
         <Animated.View
+          needsOffscreenAlphaCompositing={Platform.OS === 'android'}
+          shouldRasterizeIOS={Platform.OS === 'ios'}
           style={[
             styles.centeredContainer,
             {
               opacity: opacityAnim,
               transform: [{ scale: scaleAnim }],
             },
+            Platform.OS === 'web' ? ({ isolation: 'isolate' } as any) : undefined,
           ]}
         >
           <View
@@ -315,12 +318,12 @@ export const QrShareModal: React.FC<QrShareModalProps> = ({
                 {copied ? (
                   <>
                     <Check size={16} color={colors.accent} strokeWidth={2.5} />
-                    <Text style={[styles.copyBtnText, { color: colors.accent }]}>{t('linkCopiedTitle')}</Text>
+                    <Text numberOfLines={1} style={[styles.copyBtnText, { color: colors.accent }]}>{t('linkCopiedTitle')}</Text>
                   </>
                 ) : (
                   <>
                     <Copy size={16} color={colors.textPrimary} />
-                    <Text style={[styles.copyBtnText, { color: colors.textPrimary }]}>{t('shareTableLink')}</Text>
+                    <Text numberOfLines={1} style={[styles.copyBtnText, { color: colors.textPrimary }]}>{t('shareTableLink')}</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -337,7 +340,6 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     height: '100%',
-    backgroundColor: 'rgba(0, 0, 0, 0.82)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: SPACING.lg,
@@ -444,11 +446,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 4,
+    ...SHADOWS.card,
   },
   centerBadgeInner: {
     width: 28,
@@ -498,6 +496,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   tapDismissHint: {
     fontSize: 11,

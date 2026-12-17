@@ -7,6 +7,7 @@ import {
   RefreshControl,
   TouchableOpacity,
   TextInput,
+  Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -18,6 +19,8 @@ import {
   ChevronDown,
   Check,
   Crown,
+  Upload,
+  PenLine,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
@@ -38,8 +41,9 @@ import { showAppAlert } from '../store/useAlertStore';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
 import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
 import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
-import { SPACING, TYPOGRAPHY, RADIUS } from '../config/theme';
+import { SPACING, TYPOGRAPHY, RADIUS, SHADOWS } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { isBillOwnedByUser } from '../services/sync/BillSyncService';
 import { BillSession } from '../types/bill';
 
@@ -81,6 +85,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const { user } = useAuthStore();
   const { t } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
+  const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
   const [refreshing, setRefreshing] = useState(false);
   const [isManualModalVisible, setIsManualModalVisible] = useState(false);
@@ -324,7 +329,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       />
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        style={Platform.OS === 'web' ? ({ flex: 1, minHeight: 0, overflowY: 'auto' } as any) : undefined}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWideWeb && {
+            paddingHorizontal: workspaceGutter,
+            paddingTop: SPACING.xl,
+            paddingBottom: 24,
+          },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -333,89 +346,124 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
         }
       >
-        {/* Balance Overview Card ("Da incassare" vs "Saldato") */}
-        <BalanceCard />
+        <View
+          style={[
+            isWideWeb && {
+              maxWidth: workspaceMaxWidth,
+              width: '100%',
+              alignSelf: 'center',
+            },
+          ]}
+        >
+          {/* Top Hero Card: Organizer Balance */}
+          <BalanceCard noHorizontalMargin={isWideWeb} />
 
-        {/* Most Recent Receipt Card Section */}
-        <View style={styles.deckHeader}>
-          <Text numberOfLines={1} style={[styles.deckTitle, { color: colors.textSecondary }]}>
-            {t('latestReceiptHeader')}
-          </Text>
-          {validBills.length > 0 && onOpenQuotas && (
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={onOpenQuotas}
-              style={[
-                styles.viewAllBtn,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.borderSubtle,
-                },
-              ]}
-            >
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                style={[styles.viewAllText, { color: colors.accent }]}
+          {/* Recent & Active Splits directly below */}
+          <View style={[styles.deckHeader, isWideWeb && { marginHorizontal: 0, marginTop: SPACING.md }]}>
+            <Text numberOfLines={1} style={[styles.deckTitle, { color: colors.textSecondary }]}>
+              {t('latestReceiptHeader')}
+            </Text>
+            {validBills.length > 0 && onOpenQuotas && (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={onOpenQuotas}
+                style={[
+                  styles.viewAllBtn,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.borderSubtle,
+                  },
+                ]}
               >
-                {t('viewAllBtn')} ({validBills.length})
-              </Text>
-              <ChevronRight size={13} color={colors.accent} strokeWidth={2.5} />
-            </TouchableOpacity>
-          )}
-        </View>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  style={[styles.viewAllText, { color: colors.accent }]}
+                >
+                  {t('viewAllBtn')} ({validBills.length})
+                </Text>
+                <ChevronRight size={13} color={colors.accent} strokeWidth={2.5} />
+              </TouchableOpacity>
+            )}
+          </View>
 
-        <View style={styles.deckList}>
-          {validBills.length === 0 ? (
-            <View
-              style={[
-                styles.emptyStateCard,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.borderSubtle,
-                },
-              ]}
-            >
+          <View
+            style={[
+              styles.deckList,
+              isWideWeb && {
+                marginHorizontal: 0,
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                gap: 16,
+              },
+            ]}
+          >
+            {validBills.length === 0 ? (
               <View
                 style={[
-                  styles.emptyIconBox,
-                  { backgroundColor: colors.accentLight },
+                  styles.emptyStateCard,
+                  SHADOWS.card,
+                  isWideWeb && { width: '100%' },
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
                 ]}
               >
-                <Receipt size={32} color={colors.accent} />
+                <View
+                  style={[
+                    styles.emptyIconBox,
+                    { backgroundColor: colors.accentLight },
+                  ]}
+                >
+                  <Receipt size={32} color={colors.accent} />
+                </View>
+                <Text
+                  style={[styles.emptyStateTitle, { color: colors.textPrimary }]}
+                >
+                  {t('noActiveBillsTitle')}
+                </Text>
+                <Text
+                  style={[
+                    styles.emptyStateDesc,
+                    { color: colors.textSecondary },
+                  ]}
+                >
+                  {t('noActiveBillsDesc') ||
+                    'Inquadra uno scontrino con la fotocamera o crea un conto per iniziare a dividere con i tuoi amici.'}
+                </Text>
               </View>
-              <Text
-                style={[styles.emptyStateTitle, { color: colors.textPrimary }]}
-              >
-                {t('noActiveBillsTitle')}
-              </Text>
-              <Text
-                style={[
-                  styles.emptyStateDesc,
-                  { color: colors.textSecondary },
-                ]}
-              >
-                {t('noActiveBillsDesc') ||
-                  'Inquadra uno scontrino con la fotocamera o crea un conto per iniziare a dividere con i tuoi amici.'}
-              </Text>
-            </View>
-          ) : (
-            <TableCard
-              bill={validBills[0]}
-              onPress={() => {
-                setActiveBill(validBills[0].id);
-                onOpenBillDetails(validBills[0].id);
-              }}
-              onLongPress={() => {
-                setSelectedBillForMenu(validBills[0]);
-                setIsMenuOpen(true);
-              }}
-            />
-          )}
-        </View>
+            ) : (
+              validBills.slice(0, isWideWeb ? 4 : 1).map((billItem) => (
+                <View
+                  key={billItem.id}
+                  style={
+                    isDesktopWeb
+                      ? ({ width: 'calc(50% - 8px)' } as any)
+                      : isWideWeb
+                      ? { width: '100%' }
+                      : undefined
+                  }
+                >
+                  <TableCard
+                    bill={billItem}
+                    onPress={() => {
+                      setActiveBill(billItem.id);
+                      onOpenBillDetails(billItem.id);
+                    }}
+                    onLongPress={() => {
+                      setSelectedBillForMenu(billItem);
+                      setIsMenuOpen(true);
+                    }}
+                  />
+                </View>
+              ))
+            )}
+          </View>
 
-        {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
+          {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
+        </View>
       </ScrollView>
 
       {/* Floating Context Window for Scanned Receipts */}
@@ -452,11 +500,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         }}
       />
 
-      {/* Floating Action Button & Menu (Bottom Right corner, above profile button) */}
+      {/* Floating Action Button & Menu */}
       <FloatingActionMenu
-        onCameraPress={onOpenScanner}
-        onGalleryPress={handlePickFromGallery}
-        onManualPress={() => setIsManualModalVisible(true)}
+          onCameraPress={onOpenScanner}
+          onGalleryPress={handlePickFromGallery}
+          onManualPress={() => setIsManualModalVisible(true)}
       />
 
       {/* Neo-Fintech Receipt Processing Progress Steps & Bars HUD */}
@@ -802,7 +850,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             title={t('createQuota')}
             onPress={handleCreateManualBill}
             disabled={!quotaTitle.trim()}
-            style={{ marginTop: SPACING.sm, marginBottom: SPACING.xs }}
+            style={{
+              marginTop: SPACING.sm,
+              marginBottom: SPACING.xs,
+              ...(isWideWeb ? { alignSelf: 'flex-end', paddingHorizontal: SPACING.xxl } : {}),
+            }}
           />
         </ScrollView>
       </FloatingBottomModal>
@@ -818,6 +870,70 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.md,
     paddingBottom: SPACING.xxxl + 40,
   },
+  desktopDashboardGrid: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.xl,
+  },
+  desktopLeftCol: {
+    flex: 0.95,
+    minWidth: 0,
+  },
+  desktopRightCol: {
+    flex: 1.05,
+    minWidth: 0,
+  },
+  desktopQuickActionsCard: {
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    padding: SPACING.xl,
+    marginBottom: SPACING.xl,
+  },
+  desktopQuickTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+    marginBottom: 4,
+  },
+  desktopQuickSubtitle: {
+    fontSize: 13,
+    lineHeight: 19,
+    marginBottom: SPACING.lg,
+  },
+  desktopQuickBtnsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: SPACING.sm + 2,
+  },
+  desktopQuickPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 42,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.md,
+  },
+  desktopQuickPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  desktopQuickSecondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 42,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  desktopQuickSecondaryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
   deckHeader: {
     marginHorizontal: SPACING.lg,
     marginBottom: SPACING.sm,
@@ -825,6 +941,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: SPACING.sm,
+  },
+  desktopSectionHeaderRow: {
+    marginHorizontal: 0,
+    minHeight: 28,
+    marginBottom: SPACING.sm,
   },
   deckTitle: {
     fontSize: 11,
@@ -847,6 +968,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   deckHint: {
     fontSize: 11,
@@ -859,7 +981,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: 'rgba(20, 12, 8, 0.72)',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.xl,
   },
@@ -876,17 +998,13 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     borderWidth: 1.5,
     padding: SPACING.xl,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.45,
-    shadowRadius: 28,
-    elevation: 16,
+    ...SHADOWS.modal,
   },
   analyzingOverlay: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(20, 12, 8, 0.78)',
     paddingHorizontal: SPACING.xl,
   },
   analyzingCard: {
@@ -897,11 +1015,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: 'center',
     gap: SPACING.md,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.4,
-    shadowRadius: 20,
-    elevation: 12,
+    ...SHADOWS.modal,
   },
   analyzingTitle: {
     fontSize: 16,
@@ -1051,11 +1165,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
     zIndex: 100,
-    elevation: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
+    ...SHADOWS.floating,
   },
   currencyDropdownItem: {
     flexDirection: 'row',
@@ -1104,6 +1214,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   suggestionsRow: {
     flexDirection: 'row',

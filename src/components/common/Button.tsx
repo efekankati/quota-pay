@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  TouchableOpacity,
+  Pressable,
   Text,
   StyleSheet,
   ActivityIndicator,
+  Platform,
   ViewStyle,
   TextStyle,
 } from 'react-native';
@@ -43,8 +44,9 @@ export const Button: React.FC<ButtonProps> = ({
   icon,
   testID,
 }) => {
-  const { colors, mode } = useThemeStore();
+  const { colors, shadows } = useThemeStore();
   const { lightImpact } = useHaptics();
+  const [isHovered, setIsHovered] = useState(false);
 
   const handlePress = () => {
     if (!disabled && !isLoading) {
@@ -59,7 +61,7 @@ export const Button: React.FC<ButtonProps> = ({
         return {
           container: {
             backgroundColor: colors.accent,
-            ...SHADOWS.glowAccent,
+            ...shadows.glowAccent,
           },
           text: {
             color: '#FFFFFF',
@@ -95,13 +97,13 @@ export const Button: React.FC<ButtonProps> = ({
         };
       case 'applePay':
         return {
-          container: { backgroundColor: '#000000', borderWidth: 1, borderColor: '#333333' },
-          text: { color: '#FFFFFF', fontWeight: '600', letterSpacing: -0.3 },
+          container: { backgroundColor: colors.applePayBlack, borderWidth: 1, borderColor: colors.border },
+          text: { color: colors.onAccent, fontWeight: '600', letterSpacing: -0.3 },
         };
       case 'googlePay':
         return {
-          container: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#DDDDDD' },
-          text: { color: '#1F1F1F', fontWeight: '600', letterSpacing: -0.2 },
+          container: { backgroundColor: colors.googlePayWhite, borderWidth: 1, borderColor: colors.border },
+          text: { color: '#1A110C', fontWeight: '600', letterSpacing: -0.2 },
         };
       case 'satispay':
         return {
@@ -124,18 +126,26 @@ export const Button: React.FC<ButtonProps> = ({
   const variantStyles = getVariantStyles();
 
   return (
-    <TouchableOpacity
+    <Pressable
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: disabled || isLoading, busy: isLoading }}
-      activeOpacity={0.8}
       onPress={handlePress}
+      onHoverIn={() => setIsHovered(true)}
+      onHoverOut={() => setIsHovered(false)}
       disabled={disabled || isLoading}
-      style={[
+      style={({ pressed }) => [
         styles.baseButton,
         variantStyles.container,
         disabled && styles.disabledButton,
+        !disabled &&
+          !isLoading &&
+          (pressed
+            ? { transform: [{ scale: 0.97 }], opacity: 0.88 }
+            : isHovered && Platform.OS === 'web'
+            ? { transform: [{ translateY: -1 }] }
+            : undefined),
         style,
       ]}
     >
@@ -161,7 +171,7 @@ export const Button: React.FC<ButtonProps> = ({
           </Text>
         </>
       )}
-    </TouchableOpacity>
+    </Pressable>
   );
 };
 
@@ -182,6 +192,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   disabledButton: {
     opacity: 0.5,

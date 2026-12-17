@@ -32,6 +32,7 @@ import { BillSyncService } from '../services/sync/BillSyncService';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface GuestClaimScreenProps {
   billId: string;
@@ -64,6 +65,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     upsertBill,
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
+  const { isWideWeb, workspaceGutter } = useResponsiveLayout();
 
   // Match the guest user's phone system language on mount
   React.useEffect(() => {
@@ -374,24 +376,40 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         showBack={false}
       />
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
+        ]}
+      >
+        <View
+          style={[
+            isWideWeb && {
+              maxWidth: !selectedGuestId || !currentDiner ? 520 : 860,
+              width: '100%',
+              alignSelf: 'center',
+            },
+          ]}
+        >
         {/* Organizer Settled Protection Banner */}
         <View
           style={[
             styles.organizerSettledCard,
-            { backgroundColor: 'rgba(255, 90, 31, 0.08)', borderColor: '#FF5A1F' },
+            { backgroundColor: colors.accentLight, borderColor: colors.accent },
           ]}
         >
           <View style={styles.settledHeaderRow}>
             <View style={styles.settledBadge}>
-              <CheckCircle2 size={16} color="#FF5A1F" />
-              <Text style={styles.settledBadgeText}>
+              <CheckCircle2 size={16} color={colors.accent} />
+              <Text style={[styles.settledBadgeText, { color: colors.accent }]}>
                 {t('guestOrganizerPaidBanner', { amount: `€${organizerPaidAmount.toFixed(2)}` })}
               </Text>
             </View>
-            <View style={styles.lockBadge}>
-              <Lock size={12} color="#FF5A1F" />
-              <Text style={styles.lockBadgeText}>{t('guestOrganizerShareLocked')}</Text>
+            <View style={[styles.lockBadge, { backgroundColor: colors.accentSoft }]}>
+              <Lock size={12} color={colors.accentSoftInk} />
+              <Text numberOfLines={1} style={[styles.lockBadgeText, { color: colors.accentSoftInk }]}>
+                {t('guestOrganizerShareLocked')}
+              </Text>
             </View>
           </View>
 
@@ -509,6 +527,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 disabled={!typedName.trim()}
                 style={[
                   styles.joinBtn,
+                  isWideWeb && { alignSelf: 'flex-start', paddingHorizontal: SPACING.xxl },
                   {
                     backgroundColor: typedName.trim() ? colors.accent : colors.surfaceMuted,
                     opacity: typedName.trim() ? 1 : 0.6,
@@ -1116,6 +1135,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     )}
 
     {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
+        </View>
   </ScrollView>
 
   {/* Floating Bottom Settlement Bar (when diner is selected) */}
@@ -1124,9 +1144,16 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       style={[
         styles.bottomStickyBar,
         SHADOWS.floating,
+        isWideWeb && { alignItems: 'center' },
         { backgroundColor: colors.surface, borderTopColor: colors.border },
       ]}
     >
+      <View
+        style={[
+          styles.bottomBarInner,
+          isWideWeb && { maxWidth: 860 },
+        ]}
+      >
       <View style={styles.bottomInfo}>
         <Text testID="guest-share-total-text" style={[styles.bottomLabel, { color: colors.textSecondary }]} numberOfLines={1}>
           {t('guestYourShareBreakdown', { total: `€${shareBreakdown.totalDue.toFixed(2)}` })}
@@ -1146,15 +1173,16 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               testID="guest-paid-badge"
               style={[
                 styles.payCtaBtn,
+                isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
                 {
-                  backgroundColor: 'rgba(255, 90, 31, 0.15)',
-                  borderColor: '#FF5A1F',
+                  backgroundColor: colors.accentLight,
+                  borderColor: colors.accent,
                   borderWidth: 1,
                 },
               ]}
             >
-              <CheckCircle2 size={18} color="#FF5A1F" />
-              <Text style={[styles.payCtaBtnText, { color: '#FF5A1F' }]} numberOfLines={1}>
+              <CheckCircle2 size={18} color={colors.accent} />
+              <Text style={[styles.payCtaBtnText, { color: colors.accent }]} numberOfLines={1}>
                 {t('paidAndSettledStatus')}
               </Text>
             </View>
@@ -1169,6 +1197,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               disabled={shareBreakdown.totalDue <= 0}
               style={[
                 styles.payCtaBtn,
+                isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
                 {
                   backgroundColor:
                     shareBreakdown.totalDue > 0 ? colors.accent : colors.surfaceMuted,
@@ -1194,6 +1223,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               />
             </TouchableOpacity>
           )}
+      </View>
         </View>
       )}
     </View>
@@ -1552,13 +1582,16 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderTopWidth: 1,
+  },
+  bottomBarInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: SPACING.sm,
+    width: '100%',
   },
   bottomInfo: {
     flexShrink: 0,
@@ -1586,6 +1619,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 
   /* Equal Split Guest Styles */

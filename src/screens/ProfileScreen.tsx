@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
+  Modal,
   TextInput,
   Image,
   Platform,
@@ -13,6 +15,7 @@ import {
 import {
   Building,
   ChevronRight,
+  ChevronDown,
   CreditCard,
   Moon,
   Phone,
@@ -29,6 +32,7 @@ import {
   Camera,
   Image as ImageIcon,
   Trash2,
+  Check,
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useThemeStore } from '../store/useThemeStore';
@@ -40,13 +44,16 @@ import { NotificationBell } from '../components/common/NotificationBell';
 import { Button } from '../components/common/Button';
 import { FloatingBottomModal } from '../components/common/FloatingBottomModal';
 import { LegalFooter } from '../components/common/LegalFooter';
+import { ActionTooltip } from '../components/common/ActionTooltip';
+import { QuotaBrandIcon } from '../components/common/QuotaBrandIcon';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { OtaUpdateService } from '../services/updates/OtaUpdateService';
 import { syncPaymentReminderPreference } from '../services/notifications';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { showAppAlert } from '../store/useAlertStore';
-import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
+import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, THEME_PALETTE_OPTIONS, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface ProfileScreenProps {
   onBack?: () => void;
@@ -63,14 +70,36 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenBillDetails,
   openIbanTrigger,
 }) => {
-  const { colors, mode, preference, setPreference } = useThemeStore();
+  const { colors, mode, preference, themePalette, isChristmasActive, setChristmasTheme, setPreference, setThemePalette } = useThemeStore();
   const { paymentRemindersEnabled, setPaymentRemindersEnabled } = useSettingsStore();
   const { user, linkOrganizerIban, updateProfile, logout } = useAuthStore();
+  const { getTotalBalances } = useBillStore();
+  const accountBalances = getTotalBalances();
   const { t } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
+  const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
   // IBAN editing state
   const [isEditingIban, setIsEditingIban] = useState(false);
+  const [isPaletteDropdownOpen, setIsPaletteDropdownOpen] = useState(false);
+  const [dropdownRect, setDropdownRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  const paletteTriggerRef = useRef<any>(null);
+
+  const openPaletteDropdown = () => {
+    lightImpact();
+    if (isPaletteDropdownOpen) {
+      setIsPaletteDropdownOpen(false);
+      return;
+    }
+    if (paletteTriggerRef.current?.measureInWindow) {
+      paletteTriggerRef.current.measureInWindow((x: number, y: number, width: number, height: number) => {
+        setDropdownRect({ x, y, width, height });
+        setIsPaletteDropdownOpen(true);
+      });
+    } else {
+      setIsPaletteDropdownOpen(true);
+    }
+  };
   const [ibanInput, setIbanInput] = useState(
     user?.bankAccount?.iban || 'IT60X0542811101000000123456'
   );
@@ -271,361 +300,677 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         }
       />
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* User Identity Card with Edit Action */}
+      <ScrollView
+        style={Platform.OS === 'web' ? ({ flex: 1, minHeight: 0, overflowY: 'auto' } as any) : undefined}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl, paddingBottom: 24 },
+        ]}
+      >
+        <View
+          style={[
+            isWideWeb && {
+              maxWidth: workspaceMaxWidth,
+              width: '100%',
+              alignSelf: 'center',
+            },
+          ]}
+        >
+        {/* User Identity & Quick Stats Card */}
         <View
           style={[
             styles.card,
+            SHADOWS.card,
+            isWideWeb && styles.cardDesktopReset,
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
-          <View style={styles.userRow}>
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => {
-                lightImpact();
-                setIsPhotoMenuOpen(true);
-              }}
-              style={styles.avatarTouchWrapper}
-              accessibilityLabel="Modifica foto profilo"
-            >
+          <View style={[styles.userRow, isWideWeb && styles.userRowDesktop]}>
+            <View style={styles.userIdentityLeft}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => {
+                  lightImpact();
+                  setIsPhotoMenuOpen(true);
+                }}
+                style={styles.avatarTouchWrapper}
+                accessibilityLabel="Modifica foto profilo"
+              >
+                <View
+                  style={[
+                    styles.avatarCircle,
+                    { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                  ]}
+                >
+                  {user?.avatarUrl ? (
+                    <Image
+                      source={{ uri: user.avatarUrl }}
+                      style={styles.avatarImage}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <Text style={[styles.avatarInitials, { color: colors.accent }]}>
+                      {user?.fullName?.slice(0, 2).toUpperCase() || 'QU'}
+                    </Text>
+                  )}
+                </View>
+
+                {/* Camera Action Badge */}
+                <View style={[styles.avatarCameraBadge, { backgroundColor: colors.accent, borderColor: colors.surface }]}>
+                  <Camera size={11} color="#FFFFFF" strokeWidth={2.8} />
+                </View>
+              </TouchableOpacity>
+
+              <View style={styles.userInfo}>
+                <View style={styles.userNameRow}>
+                  <Text style={[styles.userName, { color: colors.textPrimary }]} numberOfLines={1}>
+                    {user?.fullName || 'Quota Organizer'}
+                  </Text>
+                  {isWideWeb && (
+                    <View style={[styles.organizerTagPill, { backgroundColor: colors.accentSoft }]}>
+                      <ShieldCheck size={12} color={colors.accent} />
+                      <Text numberOfLines={1} style={[styles.organizerTagText, { color: colors.accentSoftInk }]}>
+                        {t('organizerBadge', 'Organizer')}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                {user?.email ? (
+                  <View style={styles.contactRow}>
+                    <Mail size={12} color={colors.textSecondary} style={{ flexShrink: 0 }} />
+                    <Text style={[styles.userContactText, { color: colors.textSecondary }]} numberOfLines={1}>
+                      {user.email}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {user?.phoneNumber ? (
+                  <View style={styles.contactRow}>
+                    <Phone size={12} color={colors.textSecondary} style={{ flexShrink: 0 }} />
+                    <Text style={[styles.userContactText, { color: colors.textSecondary }]} numberOfLines={1}>
+                      {user.phoneNumber}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+
+            {isWideWeb ? (
+              <View style={styles.desktopHeroRight}>
+                <View style={[styles.statMiniBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle }]}>
+                  <Text numberOfLines={1} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
+                    {t('toCollect', 'To Collect')}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.statMiniValue, { color: colors.amber }]}>
+                    €{accountBalances.toCollect.toFixed(2)}
+                  </Text>
+                </View>
+                <View style={[styles.statMiniBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle }]}>
+                  <Text numberOfLines={1} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
+                    {t('settled', 'Settled')}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.statMiniValue, { color: colors.accent }]}>
+                    €{accountBalances.settled.toFixed(2)}
+                  </Text>
+                </View>
+                <ActionTooltip label={t('editProfile', 'Edit Details')}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={handleOpenEditProfile}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('editProfile', 'Edit Details')}
+                    style={[
+                      styles.editProfilePillBtn,
+                      { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                    ]}
+                  >
+                    <Edit3 size={14} color={colors.accent} aria-hidden={true} />
+                    <Text numberOfLines={1} style={[styles.editProfilePillText, { color: colors.textPrimary }]}>
+                      {t('editProfile', 'Edit Details')}
+                    </Text>
+                  </TouchableOpacity>
+                </ActionTooltip>
+              </View>
+            ) : (
+              <ActionTooltip label={t('editProfileBtn', 'Edit Profile')}>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={handleOpenEditProfile}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('editProfileBtn', 'Edit Profile')}
+                  style={[
+                    styles.editProfileIconBtn,
+                    { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                  ]}
+                >
+                  <Edit3 size={16} color={colors.accent} aria-hidden={true} />
+                </TouchableOpacity>
+              </ActionTooltip>
+            )}
+          </View>
+        </View>
+
+        {/* Responsive 2x2 Desktop Grid (equal-height rows) / 1-Column Mobile Stack */}
+        <View style={[isDesktopWeb && styles.desktopGridRowsContainer]}>
+          {/* ROW 1: Bank Settlement + App Preferences */}
+          <View style={[isDesktopWeb && styles.desktopGridRow, isPaletteDropdownOpen && { zIndex: 1000 }]}>
+            <View style={[isDesktopWeb && styles.desktopGridCell]}>
+              <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
+                <Building size={16} color={colors.textSecondary} />
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                  {t('bankSettlementSection')}
+                </Text>
+              </View>
+
               <View
                 style={[
-                  styles.avatarCircle,
-                  { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                  styles.card,
+                  SHADOWS.card,
+                  isWideWeb && styles.cardDesktopReset,
+                  isDesktopWeb && styles.cardEqualHeight,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
                 ]}
               >
-                {user?.avatarUrl ? (
-                  <Image
-                    source={{ uri: user.avatarUrl }}
-                    style={styles.avatarImage}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <Text style={[styles.avatarInitials, { color: colors.accent }]}>
-                    {user?.fullName?.slice(0, 2).toUpperCase() || 'QU'}
-                  </Text>
-                )}
-              </View>
+                <View style={styles.sepaCardStack}>
+                  <View style={styles.bankTopRow}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[styles.bankLabel, { color: colors.textSecondary }]}>
+                        {t('bankLabel')}
+                      </Text>
+                      <Text style={[styles.bankName, { color: colors.textPrimary }]}>
+                        {user?.bankAccount?.bankName || t('bankNotConfigured', 'Not configured')}
+                      </Text>
+                    </View>
 
-              {/* Camera Action Badge */}
-              <View style={[styles.avatarCameraBadge, { backgroundColor: colors.accent, borderColor: colors.surface }]}>
-                <Camera size={11} color="#FFFFFF" strokeWidth={2.8} />
-              </View>
-            </TouchableOpacity>
+                    <ActionTooltip label={t('editIban', 'Edit IBAN')}>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel={t('editIban')}
+                        onPress={() => {
+                          lightImpact();
+                          setIsEditingIban(true);
+                        }}
+                        style={[
+                          styles.editIbanBtn,
+                          { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                        ]}
+                      >
+                        <Text numberOfLines={1} style={[styles.editIbanText, { color: colors.accent }]}>
+                          {t('editIban')}
+                        </Text>
+                      </TouchableOpacity>
+                    </ActionTooltip>
+                  </View>
 
-            <View style={styles.userInfo}>
-              <Text style={[styles.userName, { color: colors.textPrimary }]} numberOfLines={1}>
-                {user?.fullName || 'Quota Organizer'}
-              </Text>
+                  <View style={[styles.ibanDisplayBox, { backgroundColor: colors.background, borderColor: colors.borderSubtle }]}>
+                    <CreditCard size={18} color={colors.accent} aria-hidden={true} />
+                    <Text style={[styles.ibanMono, { color: colors.textPrimary }]} numberOfLines={user?.bankAccount?.iban ? 1 : 2}>
+                      {user?.bankAccount?.iban || t('ibanNotConfigured', 'Add your IBAN to show P2P bank instructions')}
+                    </Text>
+                  </View>
 
-              {user?.email ? (
-                <View style={styles.contactRow}>
-                  <Mail size={12} color={colors.textSecondary} style={{ flexShrink: 0 }} />
-                  <Text style={[styles.userContactText, { color: colors.textSecondary }]} numberOfLines={1}>
-                    {user.email}
-                  </Text>
+                  <View
+                    style={[
+                      styles.sepaShieldBox,
+                      {
+                        backgroundColor: user?.bankAccount?.iban
+                          ? colors.accentLight
+                          : colors.surfaceElevated,
+                      },
+                    ]}
+                  >
+                    <Zap
+                      size={16}
+                      color={user?.bankAccount?.iban ? colors.accent : colors.textSecondary}
+                      strokeWidth={2.5}
+                    />
+                    <Text
+                      style={[
+                        styles.sepaShieldText,
+                        {
+                          color: user?.bankAccount?.iban
+                            ? colors.accent
+                            : colors.textSecondary,
+                        },
+                      ]}
+                    >
+                      {user?.bankAccount?.iban
+                        ? t('sepaComplianceText')
+                        : t(
+                            'sepaNotConfiguredHint',
+                            'Add your IBAN so friends can settle directly via SEPA transfer'
+                          )}
+                    </Text>
+                  </View>
                 </View>
-              ) : null}
-
-              {user?.phoneNumber ? (
-                <View style={styles.contactRow}>
-                  <Phone size={12} color={colors.textSecondary} style={{ flexShrink: 0 }} />
-                  <Text style={[styles.userContactText, { color: colors.textSecondary }]} numberOfLines={1}>
-                    {user.phoneNumber}
-                  </Text>
-                </View>
-              ) : null}
+              </View>
             </View>
 
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={handleOpenEditProfile}
-              accessibilityRole="button"
-              accessibilityLabel={t('editProfileBtn', 'Edit Profile')}
-              style={[
-                styles.editProfileIconBtn,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-              ]}
-            >
-              <Edit3 size={16} color={colors.accent} aria-hidden={true} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Account & Persistent Session Section */}
-        <View style={styles.sectionHeader}>
-          <KeyRound size={16} color={colors.textSecondary} />
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-            {t('authSectionTitle')}
-          </Text>
-        </View>
-
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.authPreviewRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <ShieldCheck size={18} color={colors.accent} />
-              <Text style={[styles.authPreviewTitle, { color: colors.textPrimary }]}>
-                {t('activeSessionTitle', 'Active Persistent Session')}
-              </Text>
-            </View>
-            <Text style={[styles.authPreviewDesc, { color: colors.textSecondary, marginTop: 4 }]}>
-              {t(
-                'activeSessionDesc',
-                'Your credentials remain securely signed in across app launches and OTA updates.'
-              )}
-            </Text>
-          </View>
-
-          {onOpenAuth && (
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => {
-                lightImpact();
-                onOpenAuth();
-              }}
-              style={[
-                styles.authActionBtn,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-              ]}
-            >
-              <LogIn size={16} color={colors.accent} />
-              <Text style={[styles.authActionBtnText, { color: colors.textPrimary }]}>
-                {t('switchAccountBtn', 'Switch Account')}
-              </Text>
-              <ChevronRight size={16} color={colors.textTertiary} />
-            </TouchableOpacity>
-          )}
-
-          <TouchableOpacity
-            testID="profile-logout-btn"
-            activeOpacity={0.8}
-            onPress={handleConfirmLogout}
-            style={[
-              styles.authActionBtn,
-              {
-                marginTop: SPACING.sm,
-                backgroundColor: colors.crimsonLight,
-                borderColor: colors.crimson,
-              },
-            ]}
-          >
-            <LogOut size={16} color={colors.crimson} />
-            <Text style={[styles.authActionBtnText, { color: colors.crimson }]}>
-              {t('logOutBtn')}
-            </Text>
-            <ChevronRight size={16} color={colors.crimson} />
-          </TouchableOpacity>
-        </View>
-
-        {/* Bank & SEPA Instant Details Card */}
-        <View style={styles.sectionHeader}>
-          <Building size={16} color={colors.textSecondary} />
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-            {t('bankSettlementSection')}
-          </Text>
-        </View>
-
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.bankTopRow}>
-            <View>
-              <Text style={[styles.bankLabel, { color: colors.textSecondary }]}>
-                {t('bankLabel')}
-              </Text>
-              <Text style={[styles.bankName, { color: colors.textPrimary }]}>
-                {user?.bankAccount?.bankName || t('bankNotConfigured', 'Not configured')}
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={t('editIban')}
-              onPress={() => {
-                lightImpact();
-                setIsEditingIban(true);
-              }}
-              style={[
-                styles.editIbanBtn,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.editIbanText, { color: colors.accent }]}>
-                {t('editIban')}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={[styles.ibanDisplayBox, { backgroundColor: colors.background, borderColor: colors.borderSubtle }]}>
-            <CreditCard size={18} color={colors.accent} aria-hidden={true} />
-            <Text style={[styles.ibanMono, { color: colors.textPrimary }]}>
-              {user?.bankAccount?.iban || t('ibanNotConfigured', 'Add your IBAN to show P2P bank instructions')}
-            </Text>
-          </View>
-
-          <View style={[styles.sepaShieldBox, { backgroundColor: colors.accentLight }]}>
-            <Zap size={16} color={colors.accent} strokeWidth={2.5} />
-            <Text style={[styles.sepaShieldText, { color: colors.accent }]}>
-              {t('sepaComplianceText')}
-            </Text>
-          </View>
-        </View>
-
-        {/* Theme Preference Card */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-            {t('appPreferences')}
-          </Text>
-        </View>
-
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.prefRow}>
-            <View style={styles.prefLeft}>
-              {mode === 'dark' ? (
-                <Moon size={20} color={colors.blue} />
-              ) : (
-                <Sun size={20} color={colors.amber} />
-              )}
-              <View style={styles.prefTextCol}>
-                <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-                  {t('appearance')}
-                </Text>
-                <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
-                  {preference === 'system'
-                    ? `${t('systemMode', 'System')} (${mode === 'dark' ? t('darkMode') : t('lightMode')})`
-                    : mode === 'dark'
-                    ? t('darkMode')
-                    : t('lightMode')}
+            <View style={[isDesktopWeb && styles.desktopGridCell, isPaletteDropdownOpen && { zIndex: 60 }]}>
+              <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
+                <Sun size={16} color={colors.textSecondary} />
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                  {t('appPreferences')}
                 </Text>
               </View>
-            </View>
-          </View>
 
-          <View
-            style={[
-              styles.themeSegmentedRow,
-              { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-            ]}
-          >
-            {(['system', 'light', 'dark'] as const).map((option) => {
-              const isSelected = preference === option;
-              const label =
-                option === 'system'
-                  ? t('systemMode', 'System')
-                  : option === 'light'
-                  ? t('lightMode')
-                  : t('darkMode');
-              return (
-                <TouchableOpacity
-                  key={option}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                  accessibilityLabel={label}
-                  onPress={() => {
-                    lightImpact();
-                    setPreference(option);
-                  }}
+              <View
+                style={[
+                  styles.card,
+                  SHADOWS.card,
+                  isWideWeb && styles.cardDesktopReset,
+                  isDesktopWeb && styles.cardEqualHeight,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.prefRow}>
+                  <View style={styles.prefLeft}>
+                    {mode === 'dark' ? (
+                      <Moon size={20} color={colors.blue} />
+                    ) : (
+                      <Sun size={20} color={colors.amber} />
+                    )}
+                    <View style={styles.prefTextCol}>
+                      <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                        {t('appearance')}
+                      </Text>
+                      <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
+                        {preference === 'system'
+                          ? `${t('systemMode', 'System')} (${mode === 'dark' ? t('darkMode') : t('lightMode')})`
+                          : mode === 'dark'
+                          ? t('darkMode')
+                          : t('lightMode')}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={[styles.appearanceControlsRow, isWideWeb && styles.appearanceControlsRowWide]}>
+                  <View
+                    style={[
+                      styles.themeSegmentedRow,
+                      isWideWeb && { flex: 1.35, minWidth: 210, marginBottom: 0 },
+                      { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                    ]}
+                  >
+                    {(['system', 'light', 'dark'] as const).map((option) => {
+                      const isSelected = preference === option;
+                      const label =
+                        option === 'system'
+                          ? t('systemMode', 'System')
+                          : option === 'light'
+                          ? t('lightMode')
+                          : t('darkMode');
+                      return (
+                        <TouchableOpacity
+                          key={option}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isSelected }}
+                          accessibilityLabel={label}
+                          onPress={() => {
+                            lightImpact();
+                            setPreference(option);
+                          }}
+                          style={[
+                            styles.themeSegmentBtn,
+                            isSelected && {
+                              backgroundColor: colors.accent,
+                              borderColor: colors.accent,
+                            },
+                          ]}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.78}
+                            style={[
+                              styles.themeSegmentText,
+                              { color: isSelected ? '#FFFFFF' : colors.textSecondary },
+                            ]}
+                          >
+                            {label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <View style={[styles.paletteSectionInline, isWideWeb && { flex: 1, minWidth: 165 }]}>
+                    <Text style={[styles.paletteLabel, { color: colors.textTertiary }]}>
+                      {t('themePaletteLabel', 'COLOR PALETTE')}
+                    </Text>
+                    {(() => {
+                      const activeOpt = isChristmasActive
+                        ? { id: 'christmas' as const, label: t('themeChristmas', 'Christmas') }
+                        : (() => {
+                            const found =
+                              THEME_PALETTE_OPTIONS.find((o) => o.id === themePalette) ||
+                              THEME_PALETTE_OPTIONS[0];
+                            return {
+                              id: found.id,
+                              label: t(found.labelKey as any, found.defaultLabel),
+                            };
+                          })();
+                      return (
+                        <TouchableOpacity
+                          ref={paletteTriggerRef}
+                          testID="profile-palette-dropdown-trigger"
+                          activeOpacity={0.82}
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: isPaletteDropdownOpen }}
+                          accessibilityLabel={`${t('themePaletteLabel', 'Color Palette')}: ${activeOpt.label}`}
+                          onPress={openPaletteDropdown}
+                          style={[
+                            styles.paletteDropdownTrigger,
+                            {
+                              backgroundColor: colors.surfaceElevated,
+                              borderColor: isPaletteDropdownOpen ? colors.accent : colors.border,
+                            },
+                          ]}
+                        >
+                          <View style={styles.paletteTriggerLeft}>
+                            <QuotaBrandIcon palette={activeOpt.id} size={18} />
+                            <Text
+                              numberOfLines={1}
+                              style={[styles.paletteSwatchText, { color: colors.textPrimary }]}
+                            >
+                              {activeOpt.label}
+                            </Text>
+                          </View>
+                          <ChevronDown
+                            size={16}
+                            color={colors.textSecondary}
+                            style={isPaletteDropdownOpen ? { transform: [{ rotate: '180deg' }] } : undefined}
+                          />
+                        </TouchableOpacity>
+                      );
+                    })()}
+                  </View>
+                </View>
+
+                <Modal
+                  visible={isPaletteDropdownOpen}
+                  transparent
+                  animationType="none"
+                  onRequestClose={() => setIsPaletteDropdownOpen(false)}
+                >
+                  <Pressable
+                    style={styles.paletteModalBackdrop}
+                    onPress={() => setIsPaletteDropdownOpen(false)}
+                  >
+                    <View
+                      style={[
+                        styles.paletteDropdownMenuPortal,
+                        SHADOWS.floating,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.border,
+                          top: dropdownRect ? dropdownRect.y + dropdownRect.height + 6 : 220,
+                          left: dropdownRect ? dropdownRect.x : 24,
+                          width: dropdownRect ? Math.max(dropdownRect.width, 200) : 220,
+                        },
+                      ]}
+                    >
+                      <TouchableOpacity
+                        key="christmas"
+                        testID="profile-palette-christmas"
+                        activeOpacity={0.82}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isChristmasActive }}
+                        accessibilityLabel={t('themeChristmas', 'Christmas')}
+                        onPress={() => {
+                          lightImpact();
+                          setChristmasTheme(true);
+                          setIsPaletteDropdownOpen(false);
+                        }}
+                        style={[
+                          styles.paletteDropdownItem,
+                          {
+                            backgroundColor: isChristmasActive ? colors.accentLight : 'transparent',
+                          },
+                        ]}
+                      >
+                        <View style={styles.paletteTriggerLeft}>
+                          <QuotaBrandIcon palette="christmas" size={18} />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.paletteSwatchText,
+                              { color: isChristmasActive ? colors.textPrimary : colors.textSecondary },
+                            ]}
+                          >
+                            {t('themeChristmas', 'Christmas')}
+                          </Text>
+                        </View>
+                        {isChristmasActive ? (
+                          <Check size={15} color={colors.accent} strokeWidth={2.8} />
+                        ) : null}
+                      </TouchableOpacity>
+
+                      {THEME_PALETTE_OPTIONS.map((opt) => {
+                        const isActive = !isChristmasActive && themePalette === opt.id;
+                        const paletteTitle = t(opt.labelKey as any, opt.defaultLabel);
+                        return (
+                          <TouchableOpacity
+                            key={opt.id}
+                            testID={`profile-palette-${opt.id}`}
+                            activeOpacity={0.82}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: isActive }}
+                            accessibilityLabel={paletteTitle}
+                            onPress={() => {
+                              lightImpact();
+                              setThemePalette(opt.id);
+                              setIsPaletteDropdownOpen(false);
+                            }}
+                            style={[
+                              styles.paletteDropdownItem,
+                              {
+                                backgroundColor: isActive ? colors.accentLight : 'transparent',
+                              },
+                            ]}
+                          >
+                            <View style={styles.paletteTriggerLeft}>
+                              <QuotaBrandIcon palette={opt.id} size={18} />
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.paletteSwatchText,
+                                  { color: isActive ? colors.textPrimary : colors.textSecondary },
+                                ]}
+                              >
+                                {paletteTitle}
+                              </Text>
+                            </View>
+                            {isActive ? (
+                              <Check size={15} color={colors.accent} strokeWidth={2.8} />
+                            ) : null}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </Pressable>
+                </Modal>
+
+                <View
                   style={[
-                    styles.themeSegmentBtn,
-                    isSelected && {
-                      backgroundColor: colors.accent,
-                      borderColor: colors.accent,
+                    styles.prefRow,
+                    {
+                      marginTop: SPACING.md,
+                      marginBottom: 0,
+                      paddingTop: SPACING.md,
+                      borderTopWidth: 1,
+                      borderTopColor: colors.borderSubtle,
                     },
                   ]}
                 >
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.78}
-                    style={[
-                      styles.themeSegmentText,
-                      { color: isSelected ? '#FFFFFF' : colors.textSecondary },
-                    ]}
-                  >
-                    {label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <View
-            style={[
-              styles.prefRow,
-              {
-                marginTop: SPACING.md,
-                marginBottom: 0,
-                paddingTop: SPACING.md,
-                borderTopWidth: 1,
-                borderTopColor: colors.borderSubtle,
-              },
-            ]}
-          >
-            <View style={styles.prefLeft}>
-              <View style={styles.prefTextCol}>
-                <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-                  {t('paymentRemindersTitle', 'Payment Reminders')}
-                </Text>
-                <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]} numberOfLines={2}>
-                  {t('paymentRemindersDesc', 'Daily reminder for unsettled bill shares')}
-                </Text>
+                  <View style={styles.prefLeft}>
+                    <View style={styles.prefTextCol}>
+                      <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                        {t('paymentRemindersTitle', 'Payment Reminders')}
+                      </Text>
+                      <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
+                        {t('paymentRemindersDesc', 'Daily reminder for unsettled bill shares')}
+                      </Text>
+                    </View>
+                  </View>
+                  <Switch
+                    testID="profile-payment-reminders-switch"
+                    value={paymentRemindersEnabled}
+                    onValueChange={(next) => {
+                      lightImpact();
+                      setPaymentRemindersEnabled(next);
+                      void syncPaymentReminderPreference(user?.id, next);
+                    }}
+                    trackColor={{ false: colors.surfaceMuted, true: colors.accent }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
               </View>
             </View>
-            <Switch
-              testID="profile-payment-reminders-switch"
-              value={paymentRemindersEnabled}
-              onValueChange={(next) => {
-                lightImpact();
-                setPaymentRemindersEnabled(next);
-                void syncPaymentReminderPreference(user?.id, next);
-              }}
-              trackColor={{ false: colors.surfaceMuted, true: colors.accent }}
-              thumbColor="#FFFFFF"
-            />
+          </View>
+
+          {/* ROW 2: Account & Access + Runtime / OTA Diagnostics */}
+          <View style={[isDesktopWeb && styles.desktopGridRow]}>
+            <View style={[isDesktopWeb && styles.desktopGridCell, isPaletteDropdownOpen && { zIndex: 60 }]}>
+              <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
+                <KeyRound size={16} color={colors.textSecondary} />
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                  {t('authSectionTitle')}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.card,
+                  SHADOWS.card,
+                  isWideWeb && styles.cardDesktopReset,
+                  isDesktopWeb && styles.cardEqualHeight,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.authPreviewRow}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <ShieldCheck size={18} color={colors.accent} />
+                    <Text style={[styles.authPreviewTitle, { color: colors.textPrimary }]}>
+                      {t('activeSessionTitle', 'Active Persistent Session')}
+                    </Text>
+                  </View>
+                  <Text style={[styles.authPreviewDesc, { color: colors.textSecondary, marginTop: 6 }]}>
+                    {t(
+                      'activeSessionDesc',
+                      'Your credentials remain securely signed in across app launches and OTA updates.'
+                    )}
+                  </Text>
+                </View>
+
+                <View style={[isWideWeb && styles.desktopAuthActionsRow]}>
+                  {onOpenAuth && (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        lightImpact();
+                        onOpenAuth();
+                      }}
+                      style={[
+                        styles.authActionBtn,
+                        isWideWeb && styles.authActionBtnCompact,
+                        { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                      ]}
+                    >
+                      <LogIn size={16} color={colors.accent} />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.authActionBtnText,
+                          isWideWeb && styles.authActionBtnTextCompact,
+                          { color: colors.textPrimary },
+                        ]}
+                      >
+                        {t('switchAccountBtn', 'Switch Account')}
+                      </Text>
+                      {!isWideWeb && <ChevronRight size={16} color={colors.textTertiary} />}
+                    </TouchableOpacity>
+                  )}
+
+                  <TouchableOpacity
+                    testID="profile-logout-btn"
+                    activeOpacity={0.8}
+                    onPress={handleConfirmLogout}
+                    style={[
+                      styles.authActionBtn,
+                      isWideWeb ? styles.authActionBtnCompact : { marginTop: SPACING.sm },
+                      {
+                        backgroundColor: colors.crimsonLight,
+                        borderColor: colors.crimson,
+                      },
+                    ]}
+                  >
+                    <LogOut size={16} color={colors.crimson} />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.authActionBtnText,
+                        isWideWeb && styles.authActionBtnTextCompact,
+                        { color: colors.crimson },
+                      ]}
+                    >
+                      {t('logOutBtn')}
+                    </Text>
+                    {!isWideWeb && <ChevronRight size={16} color={colors.crimson} />}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+
+            <View style={[isDesktopWeb && styles.desktopGridCell, isPaletteDropdownOpen && { zIndex: 60 }]}>
+              <View style={[styles.sectionHeader, isWideWeb && styles.sectionHeaderDesktop]}>
+                <Zap size={16} color={colors.textSecondary} />
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                  {t('otaDiagnosticsTitle', 'APP & OTA DIAGNOSTICS')}
+                </Text>
+              </View>
+
+              {(() => {
+                const otaDiag = OtaUpdateService.getDebugDiagnostics();
+                return (
+                  <View
+                    style={[
+                      styles.card,
+                      SHADOWS.card,
+                      isWideWeb && styles.cardDesktopReset,
+                      isDesktopWeb && styles.cardEqualHeight,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={[styles.diagRow, { borderTopWidth: 0, paddingTop: 2, borderTopColor: colors.borderSubtle }]}>
+                      <Text style={[styles.diagKey, { color: colors.textTertiary }]}>VERSION</Text>
+                      <Text style={[styles.diagVal, { color: colors.textPrimary }]}>
+                        v{otaDiag.appVersion} (build {otaDiag.nativeBuildVersion})
+                      </Text>
+                    </View>
+                    <View style={[styles.diagRow, { borderTopColor: colors.borderSubtle }]}>
+                      <Text style={[styles.diagKey, { color: colors.textTertiary }]}>CHANNEL &amp; RUNTIME</Text>
+                      <Text style={[styles.diagVal, { color: colors.textPrimary }]}>
+                        {otaDiag.channel} · {otaDiag.runtimeVersion}
+                      </Text>
+                    </View>
+                    <View style={[styles.diagRow, { borderTopColor: colors.borderSubtle }]}>
+                      <Text style={[styles.diagKey, { color: colors.textTertiary }]}>BUNDLE</Text>
+                      <Text style={[styles.diagVal, { color: colors.textSecondary }]} numberOfLines={1}>
+                        {otaDiag.updateId} ({otaDiag.isEmbeddedLaunch ? 'embedded' : 'ota'})
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })()}
+            </View>
           </View>
         </View>
 
-        {/* Runtime / OTA Diagnostics Card */}
-        {(() => {
-          const otaDiag = OtaUpdateService.getDebugDiagnostics();
-          return (
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.prefTitle, { color: colors.textPrimary, marginBottom: 6 }]}>
-                App & OTA Diagnostics
-              </Text>
-              <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
-                Version: v{otaDiag.appVersion} (build {otaDiag.nativeBuildVersion})
-              </Text>
-              <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
-                Channel: {otaDiag.channel} • Runtime: {otaDiag.runtimeVersion}
-              </Text>
-              <Text style={[styles.prefSubtitle, { color: colors.textTertiary }]} numberOfLines={1}>
-                Update ID: {otaDiag.updateId} ({otaDiag.isEmbeddedLaunch ? 'embedded' : 'ota'})
-              </Text>
-            </View>
-          );
-        })()}
-
         {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} />}
+        </View>
       </ScrollView>
 
       {/* Photo Picker Menu Modal */}
@@ -708,18 +1053,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 onPress={handleRemovePhoto}
                 style={[
                   styles.photoActionRow,
-                  { backgroundColor: 'rgba(239, 68, 68, 0.08)', borderColor: 'rgba(239, 68, 68, 0.25)' },
+                  { backgroundColor: colors.crimsonLight, borderColor: colors.crimson },
                 ]}
               >
-                <View style={[styles.photoActionIconCircle, { backgroundColor: 'rgba(239, 68, 68, 0.15)' }]}>
-                  <Trash2 size={18} color="#EF4444" strokeWidth={2.2} />
+                <View style={[styles.photoActionIconCircle, { backgroundColor: colors.crimsonLight }]}>
+                  <Trash2 size={18} color={colors.crimson} strokeWidth={2.2} />
                 </View>
                 <View style={styles.photoActionInfo}>
-                  <Text style={[styles.photoActionTitle, { color: '#EF4444' }]}>
+                  <Text style={[styles.photoActionTitle, { color: colors.crimson }]}>
                     {t('removePhoto', 'Rimuovi foto attuale')}
                   </Text>
                 </View>
-                <ChevronRight size={18} color="#EF4444" />
+                <ChevronRight size={18} color={colors.crimson} />
               </TouchableOpacity>
             )}
           </View>
@@ -819,7 +1164,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           title={t('saveProfileBtn')}
           onPress={handleSaveProfile}
           isLoading={profileSaving}
-          style={{ marginTop: SPACING.md }}
+          style={{
+            marginTop: SPACING.md,
+            ...(isWideWeb ? { alignSelf: 'flex-end', paddingHorizontal: SPACING.xxl } : {}),
+          }}
         />
       </FloatingBottomModal>
 
@@ -884,7 +1232,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <Button
           title={t('save')}
           onPress={handleSaveIban}
-          style={{ marginTop: SPACING.md }}
+          style={{
+            marginTop: SPACING.md,
+            ...(isWideWeb ? { alignSelf: 'flex-end', paddingHorizontal: SPACING.xxl } : {}),
+          }}
         />
       </FloatingBottomModal>
     </View>
@@ -906,10 +1257,153 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: SPACING.lg,
   },
+  cardDesktopReset: {
+    marginHorizontal: 0,
+    padding: SPACING.xl,
+    marginBottom: SPACING.xl,
+  },
+  cardEqualHeight: {
+    flex: 1,
+    marginBottom: 0,
+  },
   userRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
+  },
+  userRowDesktop: {
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: SPACING.lg,
+  },
+  userIdentityLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    flex: 1,
+    minWidth: 240,
+  },
+  userNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    flexWrap: 'wrap',
+    marginBottom: 4,
+  },
+  organizerTagPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: RADIUS.full,
+  },
+  organizerTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  desktopHeroRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm + 2,
+    flexWrap: 'wrap',
+  },
+  statMiniBox: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    minWidth: 116,
+  },
+  statMiniLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+    marginBottom: 2,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  statMiniValue: {
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  editProfilePillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    height: 40,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  editProfilePillText: {
+    fontSize: 13,
+    fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  desktopGridRowsContainer: {
+    gap: SPACING.xl,
+    marginBottom: SPACING.lg,
+  },
+  desktopGridRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: SPACING.xl,
+  },
+  desktopGridCell: {
+    flex: 1,
+    minWidth: 0,
+  },
+  sectionHeaderDesktop: {
+    marginHorizontal: 0,
+    marginBottom: SPACING.sm,
+  },
+  desktopAuthActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: SPACING.sm + 2,
+  },
+  authActionBtnCompact: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: SPACING.lg,
+    gap: 8,
+  },
+  authActionBtnTextCompact: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
+    marginLeft: 0,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  diagRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    gap: SPACING.md,
+  },
+  diagKey: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  diagVal: {
+    fontFamily: 'monospace',
+    fontSize: 12,
+    fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'right',
   },
   avatarTouchWrapper: {
     position: 'relative',
@@ -938,11 +1432,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.25,
-    shadowRadius: 2,
+    ...SHADOWS.card,
   },
   avatarInitials: {
     fontSize: 22,
@@ -958,7 +1448,6 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     fontWeight: '800',
     letterSpacing: -0.3,
-    marginBottom: 4,
     flexShrink: 1,
   },
   contactRow: {
@@ -990,8 +1479,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   authPreviewDesc: {
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 19,
   },
   authActionBtn: {
     flexDirection: 'row',
@@ -1020,12 +1509,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.6,
   },
+  sepaCardStack: {
+    gap: 14,
+  },
   bankTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     gap: SPACING.sm,
-    marginBottom: SPACING.md,
   },
   bankLabel: {
     fontSize: 11,
@@ -1054,7 +1545,6 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     borderRadius: RADIUS.md,
     borderWidth: 1,
-    marginBottom: SPACING.md,
   },
   ibanMono: {
     fontFamily: 'monospace',
@@ -1099,7 +1589,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   prefSubtitle: {
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 18,
     marginTop: 2,
     flexShrink: 1,
   },
@@ -1127,11 +1618,76 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     textAlign: 'center',
   },
+  appearanceControlsRow: {
+    flexDirection: 'column',
+    gap: 12,
+    marginBottom: SPACING.md,
+  },
+  appearanceControlsRowWide: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  paletteSectionInline: {
+    gap: 6,
+  },
+  paletteLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  paletteDropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 40,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    gap: 8,
+  },
+  paletteTriggerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  paletteModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'transparent',
+  },
+  paletteDropdownMenuPortal: {
+    position: 'absolute',
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    padding: 6,
+    gap: 4,
+    zIndex: 9999,
+    elevation: 20,
+  },
+  paletteDropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderRadius: RADIUS.md,
+    gap: 10,
+  },
+  paletteSwatchText: {
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
   modalOverlay: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: 'rgba(20, 12, 8, 0.72)',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.xl,
   },
@@ -1148,11 +1704,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     borderWidth: 1.5,
     padding: SPACING.xl,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.45,
-    shadowRadius: 28,
-    elevation: 16,
+    ...SHADOWS.modal,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -1194,6 +1746,8 @@ const styles = StyleSheet.create({
   },
   textInput: {
     height: 48,
+    maxWidth: 460,
+    width: '100%',
     borderRadius: RADIUS.md,
     borderWidth: 1,
     paddingHorizontal: SPACING.md,

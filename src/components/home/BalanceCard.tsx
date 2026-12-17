@@ -5,9 +5,13 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useBillStore } from '../../store/useBillStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
-import { RADIUS, SPACING } from '../../config/theme';
+import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
-export const BalanceCard: React.FC = () => {
+interface BalanceCardProps {
+  noHorizontalMargin?: boolean;
+}
+
+export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = false }) => {
   const { colors } = useThemeStore();
   const { getTotalBalances } = useBillStore();
   const { user } = useAuthStore();
@@ -16,7 +20,14 @@ export const BalanceCard: React.FC = () => {
   const { toCollect, settled } = getTotalBalances();
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+    <View
+      style={[
+        styles.card,
+        SHADOWS.card,
+        noHorizontalMargin && { marginHorizontal: 0 },
+        { backgroundColor: colors.surface, borderColor: colors.border },
+      ]}
+    >
       {/* Top Banner */}
       <View style={styles.topRow}>
         <View style={styles.topLeftCol}>

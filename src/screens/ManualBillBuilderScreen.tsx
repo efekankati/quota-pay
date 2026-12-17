@@ -43,6 +43,7 @@ import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { showAppAlert } from '../store/useAlertStore';
 import { RADIUS, SPACING, TYPOGRAPHY, SHADOWS } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import {
   base64ToBlobUrl,
   revokeBlobUrl,
@@ -70,10 +71,11 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   onBack,
   onProceedToSummary,
 }) => {
-  const { colors } = useThemeStore();
+  const { colors, shadows } = useThemeStore();
   const { t } = useLanguageStore();
   useAuthStore();
   const { lightImpact, mediumImpact, successNotification } = useHaptics();
+  const { isWideWeb, workspaceGutter } = useResponsiveLayout();
 
   const {
     bills,
@@ -412,14 +414,27 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
       />
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
+        ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        <View
+          style={[
+            isWideWeb && {
+              maxWidth: 860,
+              width: '100%',
+              alignSelf: 'center',
+            },
+          ]}
+        >
         {/* --- SECTION 1: Quota Title & Currency Card --- */}
         <View
           style={[
             styles.venueCard,
+            SHADOWS.card,
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
@@ -564,10 +579,14 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
 
               <TouchableOpacity
                 onPress={handleSaveTitle}
-                style={[styles.saveVenueBtn, { backgroundColor: colors.accent }]}
+                style={[
+                  styles.saveVenueBtn,
+                  isWideWeb && { alignSelf: 'flex-start', paddingHorizontal: SPACING.xl },
+                  { backgroundColor: colors.accent },
+                ]}
               >
                 <Check size={16} color="#FFFFFF" strokeWidth={3} />
-                <Text style={styles.saveVenueBtnText}>{t('saveTitleBtn')}</Text>
+                <Text numberOfLines={1} style={styles.saveVenueBtnText}>{t('saveTitleBtn')}</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -629,12 +648,13 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 </View>
               </View>
             ) : (
-              <View style={styles.billPhotoEmptyRow}>
+              <View style={[styles.billPhotoEmptyRow, isWideWeb && { justifyContent: 'flex-start' }]}>
                 <TouchableOpacity
                   activeOpacity={0.8}
                   onPress={handlePickBillPhoto}
                   style={[
                     styles.addBillPhotoBtn,
+                    isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.lg },
                     { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                   ]}
                 >
@@ -665,6 +685,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           <View
             style={[
               styles.segmentedControl,
+              isWideWeb && { maxWidth: 440 },
               { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
             ]}
           >
@@ -678,7 +699,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 splitMode === 'even' && [
                   styles.activeSegmentTab,
                   { backgroundColor: colors.surface, borderColor: colors.accent },
-                  SHADOWS.glowAccent,
+                  shadows.glowAccent,
                 ],
               ]}
             >
@@ -710,7 +731,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 splitMode === 'by_item' && [
                   styles.activeSegmentTab,
                   { backgroundColor: colors.surface, borderColor: colors.accent },
-                  SHADOWS.glowAccent,
+                  shadows.glowAccent,
                 ],
               ]}
             >
@@ -1323,6 +1344,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
             ))}
           </View>
         </View>
+        </View>
       </ScrollView>
 
       {/* --- SECTION 5: Sticky Summary & Action Footer --- */}
@@ -1333,7 +1355,8 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           SHADOWS.card,
         ]}
       >
-        <View style={styles.footerSummaryRow}>
+        <View style={[isWideWeb && styles.footerInnerDesktop]}>
+        <View style={[styles.footerSummaryRow, isWideWeb && styles.footerSummaryRowDesktop]}>
           <View style={styles.footerSummaryCol}>
             <Text
               numberOfLines={1}
@@ -1402,7 +1425,12 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           testID="manual-generate-share-btn"
           activeOpacity={0.85}
           onPress={handleGenerateAndShare}
-          style={[styles.generateBtn, { backgroundColor: colors.accent }, SHADOWS.glowAccent]}
+          style={[
+            styles.generateBtn,
+            isWideWeb && styles.generateBtnDesktop,
+            { backgroundColor: colors.accent },
+            shadows.glowAccent,
+          ]}
         >
           <Zap size={18} color="#FFFFFF" strokeWidth={3} style={{ flexShrink: 0 }} />
           <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.generateBtnText}>
@@ -1410,6 +1438,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           </Text>
           <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} style={{ flexShrink: 0 }} />
         </TouchableOpacity>
+        </View>
       </View>
 
       {/* --- Add Line Item Modal (By-Item Mode) --- */}
@@ -1668,11 +1697,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
     zIndex: 100,
-    elevation: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
+    ...SHADOWS.floating,
   },
   currencyDropdownItem: {
     flexDirection: 'row',
@@ -1793,6 +1818,8 @@ const styles = StyleSheet.create({
   },
   textInput: {
     height: 44,
+    maxWidth: 480,
+    width: '100%',
     borderRadius: RADIUS.md,
     borderWidth: 1,
     paddingHorizontal: SPACING.md,
@@ -2218,12 +2245,26 @@ const styles = StyleSheet.create({
         } as any)
       : {}),
   },
+  footerInnerDesktop: {
+    maxWidth: 860,
+    width: '100%',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.xl,
+  },
   footerSummaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
     gap: SPACING.xs,
     marginBottom: SPACING.md,
+  },
+  footerSummaryRowDesktop: {
+    flex: 1,
+    maxWidth: 480,
+    marginBottom: 0,
   },
   footerSummaryCol: {
     flex: 1,
@@ -2259,6 +2300,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
+  generateBtnDesktop: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
+    paddingHorizontal: SPACING.xxl,
+  },
   generateBtnText: {
     color: '#FFFFFF',
     fontSize: 14,
@@ -2266,17 +2313,22 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(20, 12, 8, 0.75)',
     justifyContent: 'center',
+    alignItems: 'center',
     padding: SPACING.lg,
   },
   modalDialog: {
+    maxWidth: 460,
+    width: '100%',
     borderRadius: RADIUS.xl,
     borderWidth: 1,
     padding: SPACING.lg,
+    ...SHADOWS.modal,
   },
   modalDialogHeader: {
     flexDirection: 'row',

@@ -1,9 +1,15 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { View, StyleSheet, BackHandler, Platform } from 'react-native';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { View, StyleSheet, BackHandler, Platform, ActivityIndicator } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useBillStore } from '../store/useBillStore';
-import { useAuthStore } from '../store/useAuthStore';
+import {
+  useAuthStore,
+  hasWebOAuthCallbackParams,
+  setWebPostLoginPath,
+} from '../store/useAuthStore';
+import { useThemeStore } from '../store/useThemeStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { subscribeToNotificationResponses } from '../services/notifications';
@@ -22,6 +28,8 @@ import { WebLandingScreen } from '../screens/WebLandingScreen';
 import { ManualBillBuilderScreen } from '../screens/ManualBillBuilderScreen';
 import { LegalPageScreen } from '../screens/LegalPageScreen';
 import { OneUIBottomNav, MainTabType } from '../components/common/OneUIBottomNav';
+import { DesktopSidebarNav } from '../components/common/DesktopSidebarNav';
+import { QuotaLogo } from '../components/common/QuotaLogo';
 import { CookieConsentBanner, LegalPageTarget } from '../components/common/CookieConsentBanner';
 
 export type LegalScreenType =
@@ -88,12 +96,72 @@ const isLegalScreen = (screen: ScreenType): screen is LegalScreenType =>
 const getUnauthenticatedEntryScreen = (): ScreenType =>
   Platform.OS === 'web' ? 'web_landing' : 'auth';
 
-const isWebLoginPath = (pathname?: string): boolean =>
-  Boolean(pathname && pathname.replace(/\/+$/, '').toLowerCase() === '/login');
+const isWebLoginPath = (pathname?: string): boolean => {
+  if (!pathname) return false;
+  const clean = pathname.replace(/\/+$/, '').toLowerCase();
+  return clean === '/login' || clean === '/signin';
+};
+
+const parseInternalWebPath = (
+  pathname?: string
+): Extract<
+  ScreenType,
+  'home' | 'quotas' | 'scanner' | 'manual_builder' | 'verification' | 'itemizer' | 'summary' | 'profile'
+> | null => {
+  if (!pathname) return null;
+  const clean = pathname.replace(/\/+$/, '').toLowerCase();
+  if (clean === '/profile' || clean === '/settings') return 'profile';
+  if (clean === '/quotas' || clean === '/bills') return 'quotas';
+  if (clean === '/scan') return 'scanner';
+  if (clean === '/new-bill') return 'manual_builder';
+  if (clean === '/verify-bill') return 'verification';
+  if (clean === '/itemizer') return 'itemizer';
+  if (clean === '/bill' || clean.startsWith('/bill/')) return 'summary';
+  if (clean === '/home' || clean === '/dashboard' || clean === '/app') return 'home';
+  return null;
+};
+
+const parseBillIdFromPath = (pathname?: string): string | null => {
+  if (!pathname) return null;
+  const match = pathname.match(/^\/bill\/([^/?#]+)/i);
+  return match ? decodeURIComponent(match[1]) : null;
+};
+
+const SCREEN_TO_WEB_PATH: Partial<Record<ScreenType, string>> = {
+  home: '/home',
+  quotas: '/quotas',
+  scanner: '/scan',
+  manual_builder: '/new-bill',
+  verification: '/verify-bill',
+  itemizer: '/itemizer',
+  summary: '/bill',
+  profile: '/profile',
+  auth: '/login',
+  web_landing: '/',
+};
+
+const SCREEN_TO_WEB_TITLE: Partial<Record<ScreenType, string>> = {
+  web_landing: 'QuotaPay — Split Restaurant Bills & Grocery Receipts in Seconds',
+  auth: 'QuotaPay — Sign In or Register',
+  home: 'QuotaPay — Home',
+  quotas: 'QuotaPay — All Bills (Quotas)',
+  scanner: 'QuotaPay — Receipt Scanner',
+  manual_builder: 'QuotaPay — New Bill',
+  verification: 'QuotaPay — Verify Receipt',
+  itemizer: 'QuotaPay — Assign Items',
+  summary: 'QuotaPay — Receipt Summary',
+  profile: 'QuotaPay — Profile & Settings',
+};
 
 export const RootNavigator: React.FC = () => {
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, isResolvingSession } = useAuthStore();
+  const { colors } = useThemeStore();
+  const { isWideWeb, isDesktopWeb } = useResponsiveLayout();
   const { setActiveBill, bills, upsertBill, ensureBillExists } = useBillStore();
+  const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
+  const intendedPostLoginScreenRef = useRef<ScreenType>(
+    Platform.OS === 'web' ? 'profile' : 'home'
+  );
 
   // Check if launched directly with a bill URL on web
   const initialUrlInfo = useMemo(() => {
@@ -131,8 +199,19 @@ export const RootNavigator: React.FC = () => {
 
   const [currentScreen, setCurrentScreen] = useState<ScreenType>(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const legalRoute = parseLegalPath(window.location?.pathname);
+      const pathname = window.location?.pathname;
+      const href = window.location?.href;
+      const legalRoute = parseLegalPath(pathname);
       if (legalRoute) return legalRoute;
+
+      const requestedInternal = parseInternalWebPath(pathname);
+      if (requestedInternal) {
+        intendedPostLoginScreenRef.current = requestedInternal;
+      }
+
+      if (hasWebOAuthCallbackParams(href, pathname)) {
+        return 'profile';
+      }
     }
     if (initialUrlInfo?.billId || initialUrlInfo?.claimId) {
       if (initialUrlInfo.isGuest || initialUrlInfo.claimId) {
@@ -149,20 +228,71 @@ export const RootNavigator: React.FC = () => {
       return 'summary';
     }
     if (!isAuthenticated && Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (isWebLoginPath(window.location?.pathname)) {
+      const pathname = window.location?.pathname;
+      const requestedInternal = parseInternalWebPath(pathname);
+      if (isWebLoginPath(pathname) || requestedInternal) {
+        if (requestedInternal) {
+          setWebPostLoginPath(SCREEN_TO_WEB_PATH[requestedInternal] || '/profile');
+          try {
+            window.history?.replaceState?.(null, '', '/login');
+          } catch {}
+        } else {
+          setWebPostLoginPath('/profile');
+        }
         return 'auth';
       }
       return 'web_landing';
+    }
+    if (isAuthenticated && Platform.OS === 'web' && typeof window !== 'undefined') {
+      const pathname = window.location?.pathname;
+      const requestedInternal = parseInternalWebPath(pathname);
+      if (requestedInternal) {
+        return requestedInternal;
+      }
+      if (isWebLoginPath(pathname)) {
+        try {
+          window.history?.replaceState?.(null, '', '/profile');
+        } catch {}
+        return 'profile';
+      }
     }
     return isAuthenticated ? 'home' : 'auth';
   });
 
   const [history, setHistory] = useState<ScreenType[]>([]);
 
-  // Reactive session guard: keep unauthenticated organizers on WebLandingScreen/AuthScreen
-  // (unless on a shared guest bill link or legal page) and transition cleanly to HomeScreen when authenticated.
+  // Keep body overflow clean and document.title in sync with currentScreen on web
   useEffect(() => {
-    if (isGuestSession || isLegalScreen(currentScreen)) return;
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    if (currentScreen === 'web_landing') {
+      document.documentElement.style.overflowY = 'auto';
+      document.documentElement.style.height = 'auto';
+      document.body.style.overflowY = 'auto';
+      document.body.style.height = 'auto';
+    } else {
+      document.documentElement.style.overflowY = 'hidden';
+      document.documentElement.style.height = '100svh';
+      document.body.style.overflowY = 'hidden';
+      document.body.style.height = '100svh';
+    }
+    const nextTitle = SCREEN_TO_WEB_TITLE[currentScreen];
+    if (nextTitle) {
+      document.title = nextTitle;
+    }
+  }, [currentScreen]);
+
+  // Reactive session guard: transition directly to /profile (or intended post-login route) on web
+  // without ever flashing WebLandingScreen (/) while auth or redirect state resolves.
+  useEffect(() => {
+    if (isGuestSession || isLegalScreen(currentScreen) || isResolvingSession) {
+      wasAuthenticatedRef.current = isAuthenticated;
+      return;
+    }
+
+    const justSignedIn = !wasAuthenticatedRef.current && isAuthenticated;
+    const justSignedOut = wasAuthenticatedRef.current && !isAuthenticated;
+    wasAuthenticatedRef.current = isAuthenticated;
+
     if (
       !isAuthenticated &&
       currentScreen !== 'auth' &&
@@ -170,20 +300,46 @@ export const RootNavigator: React.FC = () => {
       currentScreen !== 'onboarding'
     ) {
       setHistory([]);
-      setCurrentScreen(getUnauthenticatedEntryScreen());
+      if (Platform.OS === 'web' && justSignedOut) {
+        intendedPostLoginScreenRef.current = 'profile';
+        setWebPostLoginPath('/profile');
+        try {
+          window.history?.replaceState?.(null, '', '/login');
+        } catch {}
+        setCurrentScreen('auth');
+      } else {
+        setCurrentScreen(getUnauthenticatedEntryScreen());
+      }
     } else if (
       isAuthenticated &&
-      (currentScreen === 'auth' || currentScreen === 'web_landing') &&
-      history.length === 0
+      (currentScreen === 'web_landing' || (currentScreen === 'auth' && justSignedIn))
     ) {
-      if (Platform.OS === 'web' && typeof window !== 'undefined' && isWebLoginPath(window.location?.pathname)) {
-        window.history.replaceState(null, '', '/');
+      const targetScreen =
+        Platform.OS === 'web'
+          ? parseInternalWebPath(typeof window !== 'undefined' ? window.location?.pathname : undefined) ||
+            intendedPostLoginScreenRef.current ||
+            'profile'
+          : 'home';
+
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        const targetPath = SCREEN_TO_WEB_PATH[targetScreen] || '/profile';
+        if (window.location?.pathname !== targetPath) {
+          try {
+            window.history.replaceState(null, '', targetPath);
+          } catch {}
+        }
       }
-      setCurrentScreen('home');
+      setHistory([]);
+      setCurrentScreen(targetScreen);
     }
-  }, [isAuthenticated, isGuestSession, currentScreen, history.length]);
+  }, [isAuthenticated, isResolvingSession, isGuestSession, currentScreen]);
   const [activeBillId, setActiveBillId] = useState<string>(
-    initialUrlInfo?.billId || bills[0]?.id || ''
+    initialUrlInfo?.billId ||
+      (Platform.OS === 'web' && typeof window !== 'undefined'
+        ? parseBillIdFromPath(window.location?.pathname)
+        : null) ||
+      bills[0]?.id ||
+      ''
   );
   const [activeParticipantId, setActiveParticipantId] = useState<string>(
     initialUrlInfo?.claimId || savedGuestTabSession.participantId || 'user_me'
@@ -241,29 +397,44 @@ export const RootNavigator: React.FC = () => {
   }, [initialUrlInfo?.billId, initialUrlInfo?.claimId, activeBillId]);
 
   // Push navigation
-  const navigateTo = useCallback((screen: ScreenType) => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (isLegalScreen(screen)) {
-        const targetPath = LEGAL_SCREEN_PATHS[screen];
-        if (window.location?.pathname !== targetPath) {
-          window.history.pushState(null, '', targetPath);
+  const navigateTo = useCallback(
+    (screen: ScreenType, billIdOverride?: string) => {
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        if (isLegalScreen(screen)) {
+          const targetPath = LEGAL_SCREEN_PATHS[screen];
+          if (window.location?.pathname !== targetPath) {
+            window.history.pushState(null, '', targetPath);
+          }
+        } else if (screen === 'auth') {
+          setWebPostLoginPath('/profile');
+          if (!isWebLoginPath(window.location?.pathname)) {
+            window.history.pushState(null, '', '/login');
+          }
+        } else if (screen === 'summary') {
+          const idForPath = billIdOverride || activeBillId;
+          const targetPath = idForPath ? `/bill/${encodeURIComponent(idForPath)}` : '/bill';
+          if (window.location?.pathname !== targetPath) {
+            window.history.pushState(null, '', targetPath);
+          }
+        } else if (SCREEN_TO_WEB_PATH[screen]) {
+          const targetPath = SCREEN_TO_WEB_PATH[screen]!;
+          if (window.location?.pathname !== targetPath) {
+            window.history.pushState(null, '', targetPath);
+          }
+        } else if (
+          parseLegalPath(window.location?.pathname) ||
+          isWebLoginPath(window.location?.pathname)
+        ) {
+          window.history.pushState(null, '', '/home');
         }
-      } else if (screen === 'auth') {
-        if (!isWebLoginPath(window.location?.pathname)) {
-          window.history.pushState(null, '', '/login');
-        }
-      } else if (
-        parseLegalPath(window.location?.pathname) ||
-        isWebLoginPath(window.location?.pathname)
-      ) {
-        window.history.pushState(null, '', '/');
       }
-    }
-    setCurrentScreen((prev) => {
-      setHistory((hist) => [...hist, prev]);
-      return screen;
-    });
-  }, []);
+      setCurrentScreen((prev) => {
+        setHistory((hist) => [...hist, prev]);
+        return screen;
+      });
+    },
+    [activeBillId]
+  );
 
   const openIbanSetup = useCallback(() => {
     setOpenIbanTrigger((n) => n + 1);
@@ -291,23 +462,37 @@ export const RootNavigator: React.FC = () => {
     [currentScreen, navigateTo]
   );
 
-  // Sync browser back/forward on legal paths
+  // Sync browser back/forward on legal & app paths
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const handlePopState = () => {
-      const legalRoute = parseLegalPath(window.location?.pathname);
+      const pathname = window.location?.pathname;
+      const legalRoute = parseLegalPath(pathname);
+      const internalRoute = parseInternalWebPath(pathname);
+      const pathBillId = parseBillIdFromPath(pathname);
+      if (pathBillId) {
+        setActiveBillId(pathBillId);
+      }
       if (legalRoute) {
         setCurrentScreen(legalRoute);
-      } else if (!isAuthenticated && isWebLoginPath(window.location?.pathname)) {
+      } else if (!isAuthenticated && isWebLoginPath(pathname)) {
+        setCurrentScreen('auth');
+      } else if (isAuthenticated && internalRoute) {
+        setCurrentScreen(internalRoute);
+      } else if (!isAuthenticated && internalRoute) {
+        intendedPostLoginScreenRef.current = internalRoute;
+        setWebPostLoginPath(SCREEN_TO_WEB_PATH[internalRoute] || '/profile');
         setCurrentScreen('auth');
       } else if (isLegalScreen(currentScreen) || currentScreen === 'auth') {
         setCurrentScreen(
           isGuestSession
             ? 'guest_claim'
             : isAuthenticated
-              ? 'home'
+              ? 'profile'
               : getUnauthenticatedEntryScreen()
         );
+      } else if (isAuthenticated && (pathname === '/' || pathname === '')) {
+        setCurrentScreen('home');
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -316,24 +501,34 @@ export const RootNavigator: React.FC = () => {
 
   // Pop navigation / Back action
   const goBack = useCallback(() => {
-    if (
-      Platform.OS === 'web' &&
-      typeof window !== 'undefined' &&
-      (parseLegalPath(window.location?.pathname) || isWebLoginPath(window.location?.pathname))
-    ) {
-      window.history.replaceState(null, '', '/');
-    }
     setHistory((prev) => {
+      let targetScreen: ScreenType;
+      let nextHistory: ScreenType[] = [];
       if (prev.length > 0) {
-        const nextHistory = [...prev];
-        const lastScreen = nextHistory.pop()!;
-        setCurrentScreen(lastScreen);
-        return nextHistory;
+        nextHistory = [...prev];
+        targetScreen = nextHistory.pop()!;
+      } else {
+        targetScreen = isGuestSession
+          ? 'guest_claim'
+          : isAuthenticated
+            ? Platform.OS === 'web'
+              ? 'profile'
+              : 'home'
+            : getUnauthenticatedEntryScreen();
       }
-      setCurrentScreen(
-        isGuestSession ? 'guest_claim' : isAuthenticated ? 'home' : getUnauthenticatedEntryScreen()
-      );
-      return [];
+      if (!isAuthenticated && targetScreen !== 'web_landing' && targetScreen !== 'auth' && !isGuestSession) {
+        targetScreen = getUnauthenticatedEntryScreen();
+      }
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        const targetPath = SCREEN_TO_WEB_PATH[targetScreen] || (targetScreen === 'web_landing' ? '/' : '/home');
+        if (window.location?.pathname !== targetPath) {
+          try {
+            window.history.replaceState(null, '', targetPath);
+          } catch {}
+        }
+      }
+      setCurrentScreen(targetScreen);
+      return nextHistory;
     });
   }, [isGuestSession, isAuthenticated]);
 
@@ -343,19 +538,38 @@ export const RootNavigator: React.FC = () => {
     if (Platform.OS === 'web' && isGuestSession) {
       setCurrentScreen('guest_claim');
     } else {
-      setCurrentScreen(isAuthenticated ? 'home' : getUnauthenticatedEntryScreen());
+      const dest: ScreenType = isAuthenticated ? 'home' : getUnauthenticatedEntryScreen();
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        const targetPath = SCREEN_TO_WEB_PATH[dest] || '/';
+        if (window.location?.pathname !== targetPath) {
+          try {
+            window.history.pushState(null, '', targetPath);
+          } catch {}
+        }
+      }
+      setCurrentScreen(dest);
     }
   }, [isGuestSession, isAuthenticated]);
 
-  // Samsung One UI Bottom Navigation tab changer
+  // Tab changer (Desktop Sidebar & Mobile Bottom Nav)
   const handleTabChange = useCallback(
     (tab: MainTabType) => {
       if (tab === 'home') {
         goToHome();
       } else if (tab === 'quotas') {
+        if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.pathname !== '/quotas') {
+          try {
+            window.history.pushState(null, '', '/quotas');
+          } catch {}
+        }
         setHistory((hist) => (currentScreen !== 'home' ? [...hist, currentScreen] : ['home']));
         setCurrentScreen('quotas');
       } else if (tab === 'profile') {
+        if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.pathname !== '/profile') {
+          try {
+            window.history.pushState(null, '', '/profile');
+          } catch {}
+        }
         setHistory((hist) => (currentScreen !== 'home' ? [...hist, currentScreen] : ['home']));
         setCurrentScreen('profile');
       }
@@ -363,12 +577,32 @@ export const RootNavigator: React.FC = () => {
     [currentScreen, goToHome]
   );
 
-  // Is bottom navigation active
-  const isBottomNavVisible =
+  // Is bottom navigation active (mobile only on web; desktop web uses DesktopSidebarNav)
+  const isMainTabScreen =
     currentScreen === 'home' || currentScreen === 'quotas' || currentScreen === 'profile';
 
+  const isBottomNavVisible = isMainTabScreen && !isWideWeb;
+
+  const isDesktopShellVisible =
+    isWideWeb &&
+    isAuthenticated &&
+    !isGuestSession &&
+    !isLegalScreen(currentScreen) &&
+    currentScreen !== 'web_landing' &&
+    currentScreen !== 'auth' &&
+    currentScreen !== 'onboarding' &&
+    currentScreen !== 'scanner';
+
   const activeTab: MainTabType =
-    currentScreen === 'quotas' ? 'quotas' : currentScreen === 'profile' ? 'profile' : 'home';
+    currentScreen === 'quotas'
+      ? 'quotas'
+      : currentScreen === 'profile'
+        ? 'profile'
+        : 'home';
+
+  const handleDesktopNewSplit = useCallback(() => {
+    navigateTo('scanner');
+  }, [navigateTo]);
 
   // Phone hardware back button handling
   useEffect(() => {
@@ -466,8 +700,40 @@ export const RootNavigator: React.FC = () => {
     };
   }, [setActiveBill, upsertBill, ensureBillExists]);
 
+  // Seamless hue-matched transition shell while web session / OAuth redirect resolves (never flashes WebLandingScreen)
+  if (Platform.OS === 'web' && isResolvingSession && currentScreen !== 'auth') {
+    return (
+      <View
+        style={[
+          styles.resolvingShell,
+          { backgroundColor: colors.background },
+        ]}
+      >
+        <QuotaLogo variant="badge" size={52} />
+        <ActivityIndicator size="small" color={colors.accent} style={{ marginTop: 16 }} />
+      </View>
+    );
+  }
+
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        isDesktopShellVisible && styles.desktopShellRow,
+        Platform.OS === 'web' &&
+          currentScreen !== 'web_landing' &&
+          ({ height: '100svh', maxHeight: '100svh', overflow: 'hidden' } as any),
+      ]}
+    >
+      {isDesktopShellVisible && (
+        <DesktopSidebarNav
+          activeTab={activeTab}
+          isCompact={!isDesktopWeb}
+          onTabChange={handleTabChange}
+          onNewSplit={handleDesktopNewSplit}
+        />
+      )}
+
       <View
         {...(Platform.OS === 'web' ? ({ role: 'main' } as any) : {})}
         style={[
@@ -488,7 +754,7 @@ export const RootNavigator: React.FC = () => {
             onOpenScanner={() => navigateTo('scanner')}
             onOpenBillDetails={(id) => {
               setActiveBillId(id);
-              navigateTo('summary');
+              navigateTo('summary', id);
             }}
             onOpenItemizer={(id) => {
               setActiveBillId(id);
@@ -513,7 +779,7 @@ export const RootNavigator: React.FC = () => {
           <QuotasScreen
             onOpenBillDetails={(id) => {
               setActiveBillId(id);
-              navigateTo('summary');
+              navigateTo('summary', id);
             }}
             onOpenScanner={() => navigateTo('scanner')}
             onOpenItemizer={(id) => {
@@ -540,7 +806,7 @@ export const RootNavigator: React.FC = () => {
             onOpenLegal={openLegalPage}
             onOpenBillDetails={(id) => {
               setActiveBillId(id);
-              navigateTo('summary');
+              navigateTo('summary', id);
             }}
             openIbanTrigger={openIbanTrigger}
           />
@@ -551,13 +817,11 @@ export const RootNavigator: React.FC = () => {
             onBack={goToHome}
             onProceedToItemizer={(newBillId) => {
               setActiveBillId(newBillId);
-              setHistory(['home']);
-              setCurrentScreen('itemizer');
+              navigateTo('itemizer');
             }}
             onProceedToVerification={(newBillId) => {
               setActiveBillId(newBillId);
-              setHistory(['home']);
-              setCurrentScreen('verification');
+              navigateTo('verification');
             }}
           />
         )}
@@ -711,8 +975,19 @@ export const RootNavigator: React.FC = () => {
             onBack={goBack}
             onOpenLegal={openLegalPage}
             onSuccess={() => {
+              const targetScreen: ScreenType =
+                Platform.OS === 'web'
+                  ? intendedPostLoginScreenRef.current || 'profile'
+                  : 'home';
+              intendedPostLoginScreenRef.current = Platform.OS === 'web' ? 'profile' : 'home';
+              if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                const targetPath = SCREEN_TO_WEB_PATH[targetScreen] || '/profile';
+                try {
+                  window.history.replaceState(null, '', targetPath);
+                } catch {}
+              }
               setHistory([]);
-              setCurrentScreen('home');
+              setCurrentScreen(targetScreen);
             }}
           />
         )}
@@ -743,8 +1018,19 @@ export const RootNavigator: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minWidth: 0,
+  },
+  desktopShellRow: {
+    flexDirection: 'row',
   },
   screenContent: {
     flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+  },
+  resolvingShell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

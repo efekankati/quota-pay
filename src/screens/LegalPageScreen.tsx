@@ -335,6 +335,7 @@ export const LegalPageScreen: React.FC<LegalPageScreenProps> = ({
                   ]}
                 >
                   <Text
+                    numberOfLines={1}
                     style={[
                       styles.tabText,
                       { color: isActive ? colors.textPrimary : colors.textSecondary },
@@ -433,10 +434,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     minHeight: 38,
     justifyContent: 'center',
+    flexShrink: 0,
   },
   tabText: {
     fontSize: 13,
     fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   heroCard: {
     padding: 20,

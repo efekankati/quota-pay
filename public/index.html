@@ -4,20 +4,50 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.quotapay.me https://exp.host https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self' https:; frame-src 'self'; upgrade-insecure-requests" />
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
-  <title>Quota Pay — Smart Receipt Splitting</title>
-  <meta name="description" content="Quota Pay is a smart receipt scanning and group bill-splitting web and mobile app with AI OCR, Italian coperto support, and real-time table sharing." />
+  <title>Quota Pay — Snap the receipt. Split in seconds.</title>
+  <meta name="description" content="Quota Pay scans any restaurant receipt in 0.4s with AI OCR, divides Italian coperto and shared dishes fairly, and sends one live table link to settle in seconds." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://quotapay.me/" />
+
+  <!-- Open Graph / Social Preview -->
+  <meta property="og:site_name" content="Quota Pay" />
+  <meta property="og:title" content="Quota Pay — Snap the receipt. Split in seconds." />
+  <meta property="og:description" content="Scan any restaurant receipt in 0.4s with AI OCR, divide Italian coperto and shared dishes fairly, and settle balances via one live table link." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://quotapay.me/" />
+  <meta property="og:image" content="https://quotapay.me/og-preview.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Quota Pay — AI receipt OCR and instant group bill splitting" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Quota Pay — Snap the receipt. Split in seconds." />
+  <meta name="twitter:description" content="Scan any restaurant receipt in 0.4s with AI OCR, split Italian coperto fairly, and settle balances via one live link." />
+  <meta name="twitter:image" content="https://quotapay.me/og-preview.png" />
 
   <!-- PWA & iOS Home Screen Web App -->
   <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      "name": "QuotaPay",
+      "url": "https://quotapay.me",
+      "logo": "https://quotapay.me/icon-512.png"
+    }
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@300;400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&display=swap" rel="stylesheet" />
   <meta name="theme-color" content="#140C08" media="(prefers-color-scheme: dark)" />
-  <meta name="theme-color" content="#EEF0F2" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#F7F2EE" media="(prefers-color-scheme: light)" />
   <meta name="application-name" content="Quota Pay" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -29,12 +59,12 @@
   <style id="expo-reset">
     :root {
       color-scheme: light dark;
-      --initial-bg: #EEF0F2;
+      --initial-bg: #F7F2EE;
     }
 
     @media (prefers-color-scheme: light) {
       :root {
-        --initial-bg: #EEF0F2;
+        --initial-bg: #F7F2EE;
       }
     }
 
@@ -48,18 +78,20 @@
       margin: 0;
       padding: 0;
       width: 100%;
-      height: 100dvh;
-      min-height: 100dvh;
+      min-height: 100svh;
+      height: auto;
       background-color: var(--initial-bg);
-      overflow: hidden;
+      overflow-x: clip;
+      overflow-y: auto;
     }
 
     body {
       margin: 0;
       width: 100%;
-      height: 100dvh;
-      min-height: 100dvh;
-      overflow: hidden;
+      min-height: 100svh;
+      height: auto;
+      overflow-x: clip;
+      overflow-y: auto;
       background-color: var(--initial-bg);
       padding-top: env(safe-area-inset-top);
       padding-left: env(safe-area-inset-left);
@@ -71,16 +103,18 @@
 
       html,
       body {
-        height: 100vh;
-        min-height: 100vh;
-        max-height: 100vh;
+        height: 100svh;
+        min-height: 100svh;
+        max-height: 100svh;
+        overflow-y: hidden;
       }
     }
 
     #root {
       display: flex;
       width: 100%;
-      height: 100%;
+      min-width: 0;
+      min-height: 100svh;
       flex: 1;
     }
 
@@ -98,6 +132,41 @@
       outline: 2px solid #FF5A1F !important;
       outline-offset: 2px !important;
       border-radius: 6px;
+    }
+
+    /* Modern, theme-aligned custom scrollbars */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--qp-scroll-track, transparent);
+      margin: 4px 0;
+    }
+    ::-webkit-scrollbar-thumb {
+      background-color: var(--qp-scroll-thumb, rgba(255, 107, 53, 0.3));
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: content-box;
+      transition: background-color 150ms ease;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--qp-scroll-thumb-hover, rgba(255, 107, 53, 0.65));
+    }
+    ::-webkit-scrollbar-thumb:active {
+      background-color: var(--qp-scroll-thumb-active, #FF6B35);
+    }
+    ::-webkit-scrollbar-button {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--qp-scroll-thumb, rgba(255, 107, 53, 0.3)) transparent;
     }
   </style>
 </head>

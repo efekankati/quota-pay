@@ -26,8 +26,9 @@ import { ParticipantSelector } from '../components/itemizer/ParticipantSelector'
 import { CopertoBanner } from '../components/itemizer/CopertoBanner';
 import { LineItemRow } from '../components/itemizer/LineItemRow';
 import { Button } from '../components/common/Button';
-import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
+import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface ItemizerScreenProps {
   billId: string;
@@ -57,6 +58,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     markParticipantPaid,
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
+  const { isWideWeb, workspaceGutter } = useResponsiveLayout();
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
 
@@ -225,6 +227,15 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
         onBack={onBack}
       />
 
+      <View
+        style={[
+          styles.workspaceInner,
+          isWideWeb && [
+            styles.workspaceInnerDesktop,
+            { paddingHorizontal: workspaceGutter },
+          ],
+        ]}
+      >
       {/* Diners selector bar */}
       <ParticipantSelector
         participants={bill.participants}
@@ -449,6 +460,11 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       <View
         style={[
           styles.bottomBar,
+          isWideWeb && [
+            styles.bottomBarDesktop,
+            SHADOWS.floating,
+            { borderColor: colors.border },
+          ],
           { backgroundColor: colors.surface, borderTopColor: colors.border },
         ]}
       >
@@ -498,7 +514,11 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                 onProceedToSummary(bill.id);
               }
             }}
-            style={[styles.organizerProceedBtn, { backgroundColor: colors.accent }]}
+            style={[
+              styles.organizerProceedBtn,
+              isWideWeb && styles.proceedBtnDesktop,
+              { backgroundColor: colors.accent },
+            ]}
           >
             <Share2 size={18} color="#FFFFFF" strokeWidth={2.5} />
             <Text
@@ -516,7 +536,11 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             testID="itemizer-confirm-share-btn"
             activeOpacity={0.85}
             onPress={handleOrganizerConfirmAndShare}
-            style={[styles.organizerProceedBtn, { backgroundColor: colors.accent }]}
+            style={[
+              styles.organizerProceedBtn,
+              isWideWeb && styles.proceedBtnDesktop,
+              { backgroundColor: colors.accent },
+            ]}
           >
             <Share2 size={18} color="#FFFFFF" strokeWidth={2.5} />
             <Text
@@ -536,7 +560,11 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
               lightImpact();
               onProceedToPayment(bill.id, selectedParticipantId);
             }}
-            style={[styles.payProceedBtn, { backgroundColor: colors.accent }]}
+            style={[
+              styles.payProceedBtn,
+              isWideWeb && styles.proceedBtnDesktop,
+              { backgroundColor: colors.accent },
+            ]}
           >
             <Text
               style={styles.payProceedBtnText}
@@ -550,6 +578,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
           </TouchableOpacity>
         )}
       </View>
+      </View>
 
       {/* Add Diner Modal */}
       <Modal
@@ -560,11 +589,16 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={[styles.modalBackdrop, { backgroundColor: colors.overlay }]}
+          style={[
+            styles.modalBackdrop,
+            isWideWeb && styles.modalBackdropDesktop,
+            { backgroundColor: colors.overlay },
+          ]}
         >
           <View
             style={[
               styles.modalCard,
+              isWideWeb && [styles.modalCardDesktop, SHADOWS.modal],
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
@@ -628,7 +662,10 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
               title={t('addToTableCta')}
               onPress={handleAddDiner}
               disabled={!newDinerName.trim()}
-              style={{ marginTop: SPACING.md }}
+              style={{
+                marginTop: SPACING.md,
+                ...(isWideWeb ? { alignSelf: 'flex-end', paddingHorizontal: SPACING.xxl } : {}),
+              }}
             />
           </View>
         </KeyboardAvoidingView>
@@ -640,6 +677,17 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  workspaceInner: {
+    flex: 1,
+    position: 'relative',
+    paddingTop: 24,
+    gap: 16,
+  },
+  workspaceInnerDesktop: {
+    maxWidth: 960,
+    width: '100%',
+    alignSelf: 'center',
   },
   emptyContainer: {
     flex: 1,
@@ -737,6 +785,20 @@ const styles = StyleSheet.create({
         } as any)
       : {}),
   },
+  bottomBarDesktop: {
+    left: SPACING.lg,
+    right: SPACING.lg,
+    bottom: SPACING.md,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.xl,
+  },
+  proceedBtnDesktop: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
+    paddingHorizontal: SPACING.xxl,
+  },
   bottomInfo: {
     justifyContent: 'center',
     flexShrink: 0,
@@ -798,12 +860,24 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
   },
+  modalBackdropDesktop: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: SPACING.lg,
+  },
   modalCard: {
     borderTopLeftRadius: RADIUS.xl,
     borderTopRightRadius: RADIUS.xl,
     borderTopWidth: 1,
     padding: SPACING.xl,
     paddingBottom: SPACING.xxxl,
+  },
+  modalCardDesktop: {
+    maxWidth: 460,
+    width: '100%',
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    paddingBottom: SPACING.xl,
   },
   modalHeader: {
     flexDirection: 'row',

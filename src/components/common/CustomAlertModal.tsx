@@ -18,12 +18,12 @@ import {
 } from 'lucide-react-native';
 import { useAlertStore, AlertButton } from '../../store/useAlertStore';
 import { useThemeStore } from '../../store/useThemeStore';
-import { FONT_FAMILIES, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 export const CustomAlertModal: React.FC = () => {
   const { isVisible, options, hideAlert } = useAlertStore();
-  const { colors, mode } = useThemeStore();
+  const { colors, shadows, mode } = useThemeStore();
   const { lightImpact } = useHaptics();
   const { width } = useWindowDimensions();
 
@@ -102,7 +102,7 @@ export const CustomAlertModal: React.FC = () => {
       animationType="fade"
       onRequestClose={hideAlert}
     >
-      <View style={[styles.backdrop, { backgroundColor: 'rgba(0, 0, 0, 0.72)' }]}>
+      <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
         {/* Full-screen backdrop touch dismiss */}
         <TouchableOpacity
           style={StyleSheet.absoluteFill}
@@ -169,7 +169,7 @@ export const CustomAlertModal: React.FC = () => {
                     styles.button,
                     buttons.length > 1 && { flex: 1 },
                     isPrimary
-                      ? [styles.primaryBtn, { backgroundColor: colors.accent }]
+                      ? [styles.primaryBtn, shadows.glowAccent, { backgroundColor: colors.accent }]
                       : isDestructive
                       ? [styles.destructiveBtn, { backgroundColor: colors.crimsonLight, borderColor: colors.crimson }]
                       : [styles.secondaryBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }],
@@ -212,11 +212,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     padding: SPACING.xl,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.35,
-    shadowRadius: 24,
-    elevation: 12,
+    ...SHADOWS.modal,
   },
   iconContainer: {
     marginBottom: SPACING.md,
@@ -259,13 +255,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: SPACING.md,
   },
-  primaryBtn: {
-    shadowColor: '#FF5A1F',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.28,
-    shadowRadius: 12,
-    elevation: 4,
-  },
+  primaryBtn: {},
   secondaryBtn: {
     borderWidth: 1,
   },
@@ -276,5 +266,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 });

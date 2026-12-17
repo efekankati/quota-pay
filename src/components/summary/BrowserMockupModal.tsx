@@ -104,30 +104,30 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
           ]}
         >
           {/* Simulated Browser Chrome / Titlebar */}
-          <View style={[styles.browserBar, { backgroundColor: '#0F172A', borderBottomColor: '#1E293B' }]}>
+          <View style={[styles.browserBar, { backgroundColor: colors.darkBand, borderBottomColor: colors.darkBandBorder }]}>
             <View style={styles.windowDots}>
-              <View style={[styles.dot, { backgroundColor: '#EF4444' }]} />
-              <View style={[styles.dot, { backgroundColor: '#F59E0B' }]} />
+              <View style={[styles.dot, { backgroundColor: colors.crimson }]} />
+              <View style={[styles.dot, { backgroundColor: colors.amber }]} />
               <View style={[styles.dot, { backgroundColor: colors.accent }]} />
             </View>
 
             {/* Address Bar */}
-            <View style={styles.addressBar}>
+            <View style={[styles.addressBar, { backgroundColor: colors.surfaceElevated }]}>
               <Lock size={12} color={colors.accent} />
-              <Text style={styles.addressText} numberOfLines={1}>
+              <Text style={[styles.addressText, { color: colors.textSecondary }]} numberOfLines={1}>
                 {devUrl}
               </Text>
               <TouchableOpacity onPress={handleCopy} style={styles.miniCopyBtn}>
                 {copied ? (
                   <CheckCircle2 size={12} color={colors.accent} />
                 ) : (
-                  <Copy size={12} color="#94A3B8" />
+                  <Copy size={12} color={colors.textTertiary} />
                 )}
               </TouchableOpacity>
             </View>
 
             <TouchableOpacity onPress={onClose} style={styles.closeWindowBtn}>
-              <X size={16} color="#94A3B8" />
+              <X size={16} color={colors.textTertiary} />
             </TouchableOpacity>
           </View>
 
@@ -182,7 +182,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                 style={[
                   styles.itemRowMock,
                   {
-                    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+                    backgroundColor: colors.accentLight,
                     borderColor: colors.accent,
                     marginBottom: SPACING.md,
                   },
@@ -339,17 +339,16 @@ const styles = StyleSheet.create({
   },
   addressBar: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#1E293B',
     paddingHorizontal: SPACING.sm + 2,
     paddingVertical: 5,
     borderRadius: RADIUS.sm,
   },
   addressText: {
     flex: 1,
-    color: '#E2E8F0',
     fontSize: 11,
     fontFamily: 'monospace',
   },

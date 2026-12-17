@@ -5,10 +5,9 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   Platform,
-  Share,
 } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
 import {
   CheckCircle2,
   QrCode,
@@ -16,13 +15,15 @@ import {
   Trash2,
   ShieldCheck,
   Clock,
-  FileText,
+  Pencil,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
+import { NotificationBell } from '../components/common/NotificationBell';
 import { QrShareModal } from '../components/common/QrShareModal';
+import { ActionTooltip } from '../components/common/ActionTooltip';
 import { LiveStatusDeck } from '../components/summary/LiveStatusDeck';
 import { NudgeDrawer } from '../components/summary/NudgeDrawer';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
@@ -30,8 +31,9 @@ import { BillSyncService } from '../services/sync/BillSyncService';
 import { ShareService } from '../services/share/ShareService';
 import { Participant } from '../types/bill';
 import { showAppAlert } from '../store/useAlertStore';
-import { RADIUS, SPACING } from '../config/theme';
+import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface SessionSummaryScreenProps {
   billId: string;
@@ -48,8 +50,9 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
-  const { bills, getBillShareBreakdown, deleteBill, upsertBill, markParticipantPaid } = useBillStore();
+  const { bills, getBillShareBreakdown, deleteBill, upsertBill, markParticipantPaid, setActiveBill } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
+  const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
   const isGuestBrowser =
     Boolean(isGuest) ||
@@ -66,6 +69,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   const bill = bills.find((b) => b.id === billId) || bills[0];
 
   const [nudgeTarget, setNudgeTarget] = useState<Participant | null>(null);
+  const [isDeleteHovered, setIsDeleteHovered] = useState(false);
   const [isQrModalVisible, setIsQrModalVisible] = useState(false);
 
   // Real-time synchronization & polling so guest payments immediately reflect on mobile app & web
@@ -262,44 +266,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     await ShareService.shareTableLink(bill, devUrl);
   };
 
-  const handleShareItemizedSummary = async () => {
-    successNotification();
-    const lines = bill.participants.map((p) => {
-      const breakdown = getBillShareBreakdown(bill.id, p.id);
-      const count = bill.items.reduce((acc, it) => {
-        if (it.isCoperto) return acc;
-        const qty = it.claimedQuantities?.[p.id] ?? (it.assignedParticipantIds.includes(p.id) ? 1 : 0);
-        return acc + (qty > 0 ? qty : 0);
-      }, 0);
-      const isOrg = Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-      const settled = bill.isManual ? p.status === 'paid' : isOrg || p.status === 'paid';
-      return `• ${p.name}: ${count} item${count === 1 ? '' : 's'} — €${breakdown.totalDue.toFixed(2)} (${settled ? 'Paid' : 'Pending'})`;
-    });
-
-    const summaryText = [
-      `QuotaPay · ${bill.restaurantName} (Total: €${grandTotal.toFixed(2)})`,
-      ...lines,
-      universalLink ? `Split link: ${universalLink}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    try {
-      await Clipboard.setStringAsync(summaryText);
-    } catch {}
-
-    if (Platform.OS === 'web') {
-      showAppAlert('Summary Copied', 'Itemized breakdown copied to clipboard.', [{ text: 'OK' }], 'success');
-      return;
-    }
-
-    try {
-      await Share.share({ message: summaryText });
-    } catch {
-      showAppAlert('Summary Copied', 'Itemized breakdown copied to clipboard.', [{ text: 'OK' }], 'success');
-    }
-  };
-
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
@@ -307,6 +273,15 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         subtitle={bill.title}
         showBack={!isGuestBrowser}
         onBack={onBack}
+        rightAction={
+          !isGuestBrowser ? (
+            <NotificationBell
+              onNavigateToBill={(targetId) => {
+                setActiveBill(targetId);
+              }}
+            />
+          ) : undefined
+        }
       />
 
       <ScrollView
@@ -319,20 +294,40 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               touchAction: 'pan-y',
             } as any),
         ]}
-        contentContainerStyle={[styles.scrollContent, Platform.OS === 'web' && { flexGrow: 1 }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWideWeb && {
+            paddingHorizontal: workspaceGutter,
+            paddingTop: SPACING.xl,
+            paddingBottom: 24,
+          },
+        ]}
         nestedScrollEnabled={true}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={true}
       >
-        {/* Settlement Overview Card */}
         <View
           style={[
-            styles.heroCard,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            isWideWeb && {
+              maxWidth: workspaceMaxWidth,
+              width: '100%',
+              alignSelf: 'center',
+            },
           ]}
         >
+          <View style={[isDesktopWeb && styles.desktopSummaryGrid]}>
+            <View style={[isDesktopWeb && styles.desktopSummaryLeftCol]}>
+              {/* Settlement Overview Card */}
+              <View
+                style={[
+                  styles.heroCard,
+                  SHADOWS.card,
+                  isWideWeb && { marginHorizontal: 0 },
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
           <View style={styles.heroTop}>
-            <View style={{ flex: 1, paddingRight: SPACING.sm }}>
+            <View style={{ flex: 1, minWidth: 0, paddingRight: SPACING.sm }}>
               <Text style={[styles.heroLabel, { color: colors.textSecondary }]}>
                 {t('collectedOfTotal')}
               </Text>
@@ -344,33 +339,82 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               </Text>
             </View>
 
-            <View
-              testID="summary-status-badge"
-              style={[
-                styles.statusBadgeLarge,
-                {
-                  backgroundColor: isFullySettled
-                    ? colors.accentLight
-                    : colors.amberLight,
-                  flexShrink: 0,
-                },
-              ]}
-            >
-              <Text
+            <View style={styles.heroTopRightCol}>
+              <View
+                testID="summary-status-badge"
                 style={[
-                  styles.statusBadgeText,
-                  { color: isFullySettled ? colors.accent : colors.amber },
+                  styles.statusBadgeLarge,
+                  {
+                    backgroundColor: isFullySettled
+                      ? colors.accentLight
+                      : colors.amberLight,
+                    flexShrink: 0,
+                  },
                 ]}
               >
-                {isFullySettled
-                  ? t('statusFullySettled')
-                  : bill.participants.length > 1
-                  ? t('statusPaidRatio', {
-                      paid: paidCount,
-                      total: bill.participants.length,
-                    })
-                  : `${progressPercent}% • ${t('statusInCourse')}`}
-              </Text>
+                <Text
+                  style={[
+                    styles.statusBadgeText,
+                    { color: isFullySettled ? colors.accent : colors.amber },
+                  ]}
+                >
+                  {isFullySettled
+                    ? t('statusFullySettled')
+                    : bill.participants.length > 1
+                    ? t('statusPaidRatio', {
+                        paid: paidCount,
+                        total: bill.participants.length,
+                      })
+                    : `${progressPercent}% • ${t('statusInCourse')}`}
+                </Text>
+              </View>
+
+              {!isGuestBrowser && (
+                <ActionTooltip label={t('deleteReceipt', 'Delete receipt')}>
+                  <Pressable
+                    testID="summary-delete-receipt-btn"
+                    onPress={() => {
+                      heavyImpact();
+                      showAppAlert(
+                        t('confirmDeleteTitle'),
+                        t('confirmDeleteDesc'),
+                        [
+                          { text: t('cancel'), style: 'cancel' },
+                          {
+                            text: t('confirmDelete'),
+                            onPress: () => {
+                              deleteBill(bill.id);
+                              onBack();
+                            },
+                          },
+                        ],
+                        'warning'
+                      );
+                    }}
+                    onHoverIn={() => setIsDeleteHovered(true)}
+                    onHoverOut={() => setIsDeleteHovered(false)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('deleteReceipt', 'Delete receipt')}
+                    style={({ pressed }) => {
+                      const active = isDeleteHovered || pressed;
+                      return [
+                        styles.compactDeleteIconBtn,
+                        {
+                          backgroundColor: active ? colors.crimsonLight : colors.surfaceElevated,
+                          borderColor: active ? colors.crimson : colors.borderSubtle,
+                        },
+                      ];
+                    }}
+                  >
+                    {({ pressed }) => (
+                      <Trash2
+                        size={15}
+                        color={isDeleteHovered || pressed ? colors.crimson : colors.textSecondary}
+                      />
+                    )}
+                  </Pressable>
+                </ActionTooltip>
+              )}
             </View>
           </View>
 
@@ -452,98 +496,105 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
             />
           </View>
 
-          {/* Action Row: Copy Link, QR Code & Re-Itemize */}
-          <View style={styles.actionRow}>
-            <TouchableOpacity
-              testID="summary-share-link-btn"
-              onPress={handleCopyLink}
-              style={[
-                styles.smallActionBtn,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.border,
-                },
-              ]}
+          {/* Action Row: Share Link, QR Code & Edit Items */}
+          <View style={[styles.actionRow, isWideWeb && styles.actionRowDesktop]}>
+            <ActionTooltip
+              label={t('tooltipShareLink', 'Copy & share payment link with participants')}
+              style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
             >
-              <Share2 size={13} color={colors.textPrimary} style={{ flexShrink: 0 }} />
-              <Text
-                style={[styles.smallActionText, { color: colors.textPrimary }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.75}
-              >
-                {t('shareTableLink')}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              testID="summary-copy-breakdown-btn"
-              onPress={handleShareItemizedSummary}
-              style={[
-                styles.smallActionBtn,
-                {
-                  backgroundColor: colors.accent,
-                  borderColor: colors.accent,
-                },
-              ]}
-            >
-              <FileText size={13} color="#FFFFFF" style={{ flexShrink: 0 }} />
-              <Text
-                style={[styles.smallActionText, { color: '#FFFFFF' }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.75}
-              >
-                Summary
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              testID="summary-qr-btn"
-              onPress={() => {
-                lightImpact();
-                setIsQrModalVisible(true);
-              }}
-              style={[
-                styles.smallActionBtn,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.border,
-                },
-              ]}
-            >
-              <QrCode size={13} color={colors.textPrimary} style={{ flexShrink: 0 }} />
-              <Text
-                style={[styles.smallActionText, { color: colors.textPrimary }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.75}
-              >
-                QR Code
-              </Text>
-            </TouchableOpacity>
-
-            {!isGuestBrowser && (
-              <TouchableOpacity
-                testID="summary-modify-btn"
-                onPress={() => onItemizeAgain(bill.id)}
-                style={[
+              <Pressable
+                testID="summary-share-link-btn"
+                onPress={handleCopyLink}
+                accessibilityRole="button"
+                style={({ pressed }) => [
                   styles.smallActionBtn,
+                  isWideWeb && styles.smallActionBtnDesktop,
+                  {
+                    backgroundColor: colors.accent,
+                    borderColor: colors.accent,
+                  },
+                  pressed
+                    ? { transform: [{ scale: 0.97 }], opacity: 0.88 }
+                    : Platform.OS === 'web'
+                    ? ({ cursor: 'pointer' } as any)
+                    : undefined,
+                ]}
+              >
+                <Share2 size={15} color={colors.onAccent} style={{ flexShrink: 0 }} />
+                <Text
+                  style={[styles.smallActionText, { color: colors.onAccent }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.9}
+                >
+                  {t('shareLinkShort', 'Share Link')}
+                </Text>
+              </Pressable>
+            </ActionTooltip>
+
+            <ActionTooltip
+              label={t('tooltipQrCode', 'Show scannable QR code for table')}
+              style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
+            >
+              <Pressable
+                testID="summary-qr-btn"
+                onPress={() => {
+                  lightImpact();
+                  setIsQrModalVisible(true);
+                }}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.smallActionBtn,
+                  isWideWeb && styles.smallActionBtnDesktop,
                   {
                     backgroundColor: colors.surfaceElevated,
                     borderColor: colors.border,
                   },
+                  pressed
+                    ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
+                    : undefined,
                 ]}
               >
+                <QrCode size={15} color={colors.textPrimary} style={{ flexShrink: 0 }} />
                 <Text
                   style={[styles.smallActionText, { color: colors.textPrimary }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.75}
+                  minimumFontScale={0.9}
                 >
-                  {t('modifyItemShares')}
+                  {t('qrCodeShort', 'QR Code')}
                 </Text>
-              </TouchableOpacity>
+              </Pressable>
+            </ActionTooltip>
+
+            {!isGuestBrowser && (
+              <ActionTooltip
+                label={t('tooltipEditItems', 'Adjust who ordered each item')}
+                style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
+              >
+                <TouchableOpacity
+                  testID="summary-modify-btn"
+                  onPress={() => onItemizeAgain(bill.id)}
+                  style={[
+                    styles.smallActionBtn,
+                    isWideWeb && styles.smallActionBtnDesktop,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Pencil size={14} color={colors.textPrimary} style={{ flexShrink: 0 }} />
+                  <Text
+                    style={[styles.smallActionText, { color: colors.textPrimary }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.9}
+                  >
+                    {t('editItemsShort', 'Edit Items')}
+                  </Text>
+                </TouchableOpacity>
+              </ActionTooltip>
             )}
           </View>
         </View>
@@ -570,6 +621,11 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               }}
               style={[
                 styles.payoutSection,
+                isWideWeb && {
+                  marginHorizontal: 0,
+                  alignSelf: 'flex-start',
+                  paddingHorizontal: SPACING.xl,
+                },
                 {
                   backgroundColor: colors.accentLight,
                   borderColor: colors.accent,
@@ -583,46 +639,24 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               ]}
             >
               <ShieldCheck size={18} color={colors.accent} />
-              <Text style={{ color: colors.accent, fontWeight: '800', fontSize: 14 }}>
+              <Text numberOfLines={1} style={[styles.confirmShareBtnText, { color: colors.accent }]}>
                 {t('confirmMySharePaidCta')} (€{organizerSettledAmount.toFixed(2)})
               </Text>
             </TouchableOpacity>
           )}
+            </View>
 
-        {/* Live Status Deck with Diner Statuses and Nudge Buttons */}
-        <LiveStatusDeck
-          bill={bill}
-          onNudgeParticipant={(participant) => setNudgeTarget(participant)}
-        />
-
-        {/* Delete Receipt Option (Organizer Only — hidden for guest browser users) */}
-        {!isGuestBrowser && (
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => {
-              heavyImpact();
-              showAppAlert(
-                t('confirmDeleteTitle'),
-                t('confirmDeleteDesc'),
-                [
-                  { text: t('cancel'), style: 'cancel' },
-                  {
-                    text: t('confirmDelete'),
-                    onPress: () => {
-                      deleteBill(bill.id);
-                      onBack();
-                    },
-                  },
-                ],
-                'warning'
-              );
-            }}
-            style={styles.deleteBillBtn}
-          >
-            <Trash2 size={16} color="#EF4444" />
-            <Text style={styles.deleteBillText}>{t('deleteReceipt')}</Text>
-          </TouchableOpacity>
-        )}
+            <View style={[isDesktopWeb && styles.desktopSummaryRightCol]}>
+              {/* Live Status Deck with Diner Statuses and Nudge Buttons */}
+              <LiveStatusDeck
+                bill={bill}
+                noHorizontalMargin={isWideWeb}
+                isDesktopCard={isDesktopWeb}
+                onNudgeParticipant={(participant) => setNudgeTarget(participant)}
+              />
+            </View>
+          </View>
+        </View>
       </ScrollView>
 
       {/* Social Nudge Drawer (WhatsApp / Telegram / SMS) */}
@@ -674,6 +708,19 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.xxxl,
     ...(Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as any) : {}),
   },
+  desktopSummaryGrid: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.xl,
+  },
+  desktopSummaryLeftCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  desktopSummaryRightCol: {
+    flex: 1,
+    minWidth: 0,
+  },
   heroCard: {
     marginHorizontal: SPACING.lg,
     padding: SPACING.xl,
@@ -686,6 +733,20 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     marginBottom: SPACING.md,
+  },
+  heroTopRightCol: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  compactDeleteIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   heroLabel: {
     fontSize: 11,
@@ -723,6 +784,7 @@ const styles = StyleSheet.create({
   },
   splitSubcol: {
     flex: 1,
+    minWidth: 0,
   },
   inlineBadge: {
     flexDirection: 'row',
@@ -757,26 +819,42 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: 'row',
-    gap: SPACING.sm,
+    gap: 10,
+  },
+  actionRowDesktop: {
+    flexWrap: 'wrap',
   },
   smallActionBtn: {
     flex: 1,
     minHeight: 42,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
-    gap: 4,
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  smallActionBtnDesktop: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
+    paddingHorizontal: SPACING.md + 4,
+    gap: 6,
   },
   smallActionText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
     letterSpacing: -0.2,
     flexShrink: 1,
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  confirmShareBtnText: {
+    fontWeight: '800',
+    fontSize: 14,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   payoutSection: {
     marginHorizontal: SPACING.lg,
@@ -824,13 +902,11 @@ const styles = StyleSheet.create({
     marginHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderRadius: RADIUS.lg,
-    backgroundColor: 'rgba(239, 68, 68, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.25)',
   },
   deleteBillText: {
-    color: '#EF4444',
     fontSize: 14,
     fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 });

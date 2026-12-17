@@ -315,15 +315,15 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           <ActivityIndicator size="large" color={colors.accent} />
         </View>
       ) : !isPermissionGranted ? (
-        <View style={[styles.permissionContainer, { backgroundColor: '#0B0F17' }]}>
-          <View style={[styles.permCard, { backgroundColor: '#131B28', borderColor: 'rgba(255,255,255,0.08)' }]}>
+        <View style={[styles.permissionContainer, { backgroundColor: colors.darkBand }]}>
+          <View style={[styles.permCard, { backgroundColor: colors.surface, borderColor: colors.darkBandBorder }]}>
             <View style={[styles.permIconCircle, { backgroundColor: colors.accentLight }]}>
               <Camera size={38} color={colors.accent} />
             </View>
-            <Text style={[styles.permTitle, { color: '#FFFFFF' }]}>
+            <Text style={[styles.permTitle, { color: colors.textPrimary }]}>
               {t('scanReceiptTitle')}
             </Text>
-            <Text style={[styles.permSubtitle, { color: '#94A3B8' }]}>
+            <Text style={[styles.permSubtitle, { color: colors.textTertiary }]}>
               {t('cameraPermissionDesc')}
             </Text>
 
@@ -332,17 +332,17 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
               onPress={handleRequestPermission}
               style={[styles.grantBtn, { backgroundColor: colors.accent }]}
             >
-              <Text style={styles.grantBtnText}>{t('enableCameraBtn')}</Text>
+              <Text numberOfLines={1} style={styles.grantBtnText}>{t('enableCameraBtn')}</Text>
             </TouchableOpacity>
 
             {permission.canAskAgain === false && (
               <TouchableOpacity
                 activeOpacity={0.85}
                 onPress={() => Linking.openSettings()}
-                style={[styles.settingsBtn, { borderColor: 'rgba(255,255,255,0.15)' }]}
+                style={[styles.settingsBtn, { borderColor: colors.darkBandBorder }]}
               >
-                <Settings size={16} color="#FFFFFF" />
-                <Text style={styles.settingsBtnText}>
+                <Settings size={16} color={colors.onAccent} />
+                <Text numberOfLines={1} style={styles.settingsBtnText}>
                   {t('openSettings')}
                 </Text>
               </TouchableOpacity>
@@ -354,8 +354,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
               onPress={handlePickFromGallery}
               style={styles.galleryFallbackBtn}
             >
-              <ImageIcon size={16} color="#FFFFFF" />
-              <Text style={styles.galleryFallbackText}>
+              <ImageIcon size={16} color={colors.onAccent} />
+              <Text numberOfLines={1} style={styles.galleryFallbackText}>
                 {t('pickFromGallery')}
               </Text>
             </TouchableOpacity>
@@ -406,8 +406,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                   style={[
                     styles.headerActionBtn,
                     {
-                      backgroundColor: flashMode === 'on' ? '#FF5A1F' : 'rgba(0,0,0,0.6)',
-                      borderColor: flashMode === 'on' ? '#FF5A1F' : 'rgba(255,255,255,0.2)',
+                      backgroundColor: flashMode === 'on' ? colors.accent : colors.overlay,
+                      borderColor: flashMode === 'on' ? colors.accent : colors.darkBandBorder,
                     },
                   ]}
                   accessibilityLabel="Toggle Torch"
@@ -457,7 +457,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: '#140C08',
   },
   headerAbsoluteWrapper: {
     position: 'absolute',

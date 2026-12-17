@@ -107,6 +107,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete }
       <Header title={t('configTitle')} />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        <View style={styles.centeredColumn}>
         {/* Brand Hero */}
         <View style={styles.heroSection}>
           <QuotaLogo variant="badge" size={64} style={styles.heroLogoImage} />
@@ -288,6 +289,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete }
             </TouchableOpacity>
           </View>
         )}
+        </View>
       </ScrollView>
     </View>
   );
@@ -299,6 +301,13 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: SPACING.xxxl,
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  centeredColumn: {
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
   },
   heroSection: {
     alignItems: 'center',

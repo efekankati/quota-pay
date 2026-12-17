@@ -12,7 +12,7 @@ import {
   LayoutAnimation,
 } from 'react-native';
 import { useThemeStore } from '../../store/useThemeStore';
-import { RADIUS, SPACING } from '../../config/theme';
+import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
 interface FloatingBottomModalProps {
   visible: boolean;
@@ -170,7 +170,7 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
         <Animated.View
           style={[
             styles.backdrop,
-            { opacity: backdropOpacity },
+            { backgroundColor: colors.overlay, opacity: backdropOpacity },
             Platform.OS === 'web' && ({
               backdropFilter: 'blur(8px)',
               WebkitBackdropFilter: 'blur(8px)',
@@ -193,9 +193,12 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
 
         {/* Floating Card: shoots up smoothly from the bottom and shifts above the keyboard */}
         <Animated.View
+          needsOffscreenAlphaCompositing={Platform.OS === 'android'}
+          shouldRasterizeIOS={Platform.OS === 'ios'}
           {...(Platform.OS === 'web' ? ({ role: 'dialog', 'aria-modal': 'true' } as any) : {})}
           style={[
             styles.floatingCard,
+            SHADOWS.modal,
             {
               maxWidth,
               maxHeight: availableCardMaxHeight,
@@ -207,6 +210,7 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
                 { scale: cardScale },
               ],
             },
+            Platform.OS === 'web' ? ({ isolation: 'isolate' } as any) : undefined,
           ]}
         >
           {children}
@@ -231,7 +235,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
   },
   backdropTouch: {
     flex: 1,
@@ -241,11 +244,6 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     borderWidth: 1.5,
     padding: SPACING.xl,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.45,
-    shadowRadius: 28,
-    elevation: 16,
     ...(Platform.OS === 'web' ? ({
       willChange: 'transform, opacity',
       transform: 'translateZ(0)',

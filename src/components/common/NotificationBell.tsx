@@ -25,7 +25,8 @@ import { useBillStore } from '../../store/useBillStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
 import { useHaptics } from '../../hooks/useHaptics';
-import { RADIUS, SPACING } from '../../config/theme';
+import { ActionTooltip } from './ActionTooltip';
+import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
 interface NotificationBellProps {
   onNavigateToIban?: () => void;
@@ -243,36 +244,38 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
   return (
     <>
-      <TouchableOpacity
-        testID="header-notification-bell"
-        onPress={handleOpen}
-        accessibilityRole="button"
-        accessibilityLabel={
-          unreadCount > 0
-            ? `${t('notificationsTitle', 'Notifications')} (${unreadCount})`
-            : t('notificationsTitle', 'Notifications')
-        }
-        style={[
-          styles.bellButton,
-          { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-        ]}
-      >
-        <Bell size={18} color={colors.textPrimary} aria-hidden={true} />
-        {unreadCount > 0 && (
-          <View
-            testID="notification-bell-badge"
-            style={[
-              styles.badge,
-              {
-                backgroundColor: hasSetupAlerts ? colors.amber : colors.accent,
-                borderColor: colors.background,
-              },
-            ]}
-          >
-            <Text style={styles.badgeText}>{badgeLabel}</Text>
-          </View>
-        )}
-      </TouchableOpacity>
+      <ActionTooltip label={t('notificationsTitle', 'Notifications')} placement="bottom">
+        <TouchableOpacity
+          testID="header-notification-bell"
+          onPress={handleOpen}
+          accessibilityRole="button"
+          accessibilityLabel={
+            unreadCount > 0
+              ? `${t('notificationsTitle', 'Notifications')} (${unreadCount})`
+              : t('notificationsTitle', 'Notifications')
+          }
+          style={[
+            styles.bellButton,
+            { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+          ]}
+        >
+          <Bell size={18} color={colors.textPrimary} aria-hidden={true} />
+          {unreadCount > 0 && (
+            <View
+              testID="notification-bell-badge"
+              style={[
+                styles.badge,
+                {
+                  backgroundColor: hasSetupAlerts ? colors.amber : colors.accent,
+                  borderColor: colors.background,
+                },
+              ]}
+            >
+              <Text style={styles.badgeText}>{badgeLabel}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      </ActionTooltip>
 
       <Modal
         visible={isOpen}
@@ -536,11 +539,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     borderWidth: 1,
     overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.4,
-    shadowRadius: 24,
-    elevation: 12,
+    ...SHADOWS.modal,
   },
   drawerHeader: {
     flexDirection: 'row',
@@ -582,10 +581,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: RADIUS.full,
+    flexShrink: 0,
   },
   markAllText: {
     fontSize: 11,
     fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   closeBtn: {
     width: 30,
@@ -627,6 +628,7 @@ const styles = StyleSheet.create({
   },
   itemBody: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   itemTitleRow: {
