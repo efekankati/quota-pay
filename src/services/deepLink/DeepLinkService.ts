@@ -108,6 +108,52 @@ export function fromBase64Url(str: string): string {
 }
 
 export class DeepLinkService {
+  private static pendingDeepLinkUrl: string | null = null;
+  private static initialUrlConsumed = false;
+  private static lastHandledUrl: string | null = null;
+  private static lastHandledAt = 0;
+
+  public static setPendingDeepLink(url: string | null): void {
+    DeepLinkService.pendingDeepLinkUrl = url;
+  }
+
+  public static getPendingDeepLink(): string | null {
+    return DeepLinkService.pendingDeepLinkUrl;
+  }
+
+  public static clearPendingDeepLink(): void {
+    DeepLinkService.pendingDeepLinkUrl = null;
+    DeepLinkService.initialUrlConsumed = true;
+  }
+
+  public static isInitialUrlConsumed(): boolean {
+    return DeepLinkService.initialUrlConsumed;
+  }
+
+  public static shouldHandleIncomingUrl(url: string, isInitial = false): boolean {
+    if (!url) return false;
+    if (isInitial && DeepLinkService.initialUrlConsumed) {
+      return false;
+    }
+    if (
+      !isInitial &&
+      DeepLinkService.lastHandledUrl === url &&
+      Date.now() - DeepLinkService.lastHandledAt < 1500
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  public static markUrlHandled(url: string, isInitial = false): void {
+    DeepLinkService.pendingDeepLinkUrl = null;
+    DeepLinkService.lastHandledUrl = url;
+    DeepLinkService.lastHandledAt = Date.now();
+    if (isInitial) {
+      DeepLinkService.initialUrlConsumed = true;
+    }
+  }
+
   /**
    * Compresses essential bill session fields into an ultra-compact Base64URL string.
    * Strips local device paths and redundant fields for lightweight sharing.

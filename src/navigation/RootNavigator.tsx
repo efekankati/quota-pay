@@ -511,16 +511,22 @@ export const RootNavigator: React.FC = () => {
         nextHistory = [...prev];
         targetScreen = nextHistory.pop()!;
       } else {
-        targetScreen = isGuestSession
-          ? 'guest_claim'
-          : isAuthenticated
-            ? Platform.OS === 'web'
-              ? 'profile'
-              : 'home'
-            : getUnauthenticatedEntryScreen();
+        targetScreen =
+          isGuestSession && Platform.OS === 'web' && !isAuthenticated
+            ? 'guest_claim'
+            : isAuthenticated
+              ? Platform.OS === 'web'
+                ? 'profile'
+                : 'home'
+              : getUnauthenticatedEntryScreen();
       }
       if (!isAuthenticated && targetScreen !== 'web_landing' && targetScreen !== 'auth' && !isGuestSession) {
         targetScreen = getUnauthenticatedEntryScreen();
+      }
+      if (targetScreen !== 'guest_claim' && isGuestSession) {
+        DeepLinkService.clearPendingDeepLink();
+        pendingDeepLinkUrlRef.current = null;
+        setIsGuestSession(false);
       }
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         const targetPath = SCREEN_TO_WEB_PATH[targetScreen] || (targetScreen === 'web_landing' ? '/' : '/home');
@@ -538,13 +544,18 @@ export const RootNavigator: React.FC = () => {
   // Direct Home navigation (clears traveled wizard history)
   const goToHome = useCallback(() => {
     setHistory([]);
-    if (Platform.OS === 'web' && isGuestSession) {
+    if (Platform.OS === 'web' && isGuestSession && !isAuthenticated) {
       setCurrentScreen('guest_claim');
     } else {
+      if (isGuestSession) {
+        DeepLinkService.clearPendingDeepLink();
+        pendingDeepLinkUrlRef.current = null;
+        setIsGuestSession(false);
+      }
       const dest: ScreenType = isAuthenticated ? 'home' : getUnauthenticatedEntryScreen();
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         const targetPath = SCREEN_TO_WEB_PATH[dest] || '/';
-        if (window.location?.pathname !== targetPath) {
+        if (window.location?.pathname !== targetPath || window.location?.search) {
           try {
             window.history.pushState(null, '', targetPath);
           } catch {}
@@ -553,6 +564,24 @@ export const RootNavigator: React.FC = () => {
       setCurrentScreen(dest);
     }
   }, [isGuestSession, isAuthenticated]);
+
+  // Exit guest deep-link mode cleanly back to Home (or auth entry if signed out)
+  const exitGuestToHome = useCallback(() => {
+    DeepLinkService.clearPendingDeepLink();
+    pendingDeepLinkUrlRef.current = null;
+    setIsGuestSession(false);
+    setHistory([]);
+    const dest: ScreenType = isAuthenticated ? 'home' : getUnauthenticatedEntryScreen();
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const targetPath = SCREEN_TO_WEB_PATH[dest] || '/';
+      if (window.location?.pathname !== targetPath || window.location?.search) {
+        try {
+          window.history.replaceState(null, '', targetPath);
+        } catch {}
+      }
+    }
+    setCurrentScreen(dest);
+  }, [isAuthenticated]);
 
   // Tab changer (Desktop Sidebar & Mobile Bottom Nav)
   const handleTabChange = useCallback(
@@ -641,9 +670,10 @@ export const RootNavigator: React.FC = () => {
   }, [currentScreen, isAuthenticated, goBack, goToHome]);
 
   const processIncomingDeepLinkUrl = useCallback(
-    (url: string) => {
-      if (!url) return;
+    (url: string, isInitialLaunch = false) => {
+      if (!DeepLinkService.shouldHandleIncomingUrl(url, isInitialLaunch)) return;
       if (DeepLinkService.isAuthCallbackUrl(url)) {
+        DeepLinkService.markUrlHandled(url, isInitialLaunch);
         useAuthStore.getState().completeOAuthFromUrl(url).catch(() => {});
         return;
       }
@@ -651,8 +681,11 @@ export const RootNavigator: React.FC = () => {
       // Hold pending deep-link billId until auth session finishes hydrating on cold start
       if (isResolvingSessionRef.current) {
         pendingDeepLinkUrlRef.current = url;
+        DeepLinkService.setPendingDeepLink(url);
         return;
       }
+
+      DeepLinkService.markUrlHandled(url, isInitialLaunch);
 
       const { billId, claimId, isGuest, billData, lang } = DeepLinkService.parseBillUrl(url);
       if (lang) {
@@ -696,12 +729,28 @@ export const RootNavigator: React.FC = () => {
         if (claimId) {
           setIsGuestSession(true);
           setActiveParticipantId(claimId);
-          setCurrentScreen('payment');
+          setCurrentScreen((prev) => {
+            if (!isInitialLaunch && prev !== 'payment' && prev !== 'auth' && prev !== 'web_landing') {
+              setHistory((hist) => [...hist, prev]);
+            }
+            return 'payment';
+          });
         } else if (isGuest) {
           setIsGuestSession(true);
-          setCurrentScreen('guest_claim');
+          setCurrentScreen((prev) => {
+            if (!isInitialLaunch && prev !== 'guest_claim' && prev !== 'auth' && prev !== 'web_landing') {
+              setHistory((hist) => [...hist, prev]);
+            }
+            return 'guest_claim';
+          });
         } else {
-          setCurrentScreen('itemizer');
+          setIsGuestSession(false);
+          setCurrentScreen((prev) => {
+            if (!isInitialLaunch && prev !== 'itemizer' && prev !== 'auth' && prev !== 'web_landing') {
+              setHistory((hist) => [...hist, prev]);
+            }
+            return 'itemizer';
+          });
         }
       }
     },
@@ -710,28 +759,30 @@ export const RootNavigator: React.FC = () => {
 
   // Flush any cold-start deep link once auth session hydration completes
   useEffect(() => {
-    if (!isResolvingSession && pendingDeepLinkUrlRef.current) {
-      const pendingUrl = pendingDeepLinkUrlRef.current;
+    if (!isResolvingSession && (pendingDeepLinkUrlRef.current || DeepLinkService.getPendingDeepLink())) {
+      const pendingUrl = pendingDeepLinkUrlRef.current || DeepLinkService.getPendingDeepLink();
       pendingDeepLinkUrlRef.current = null;
-      processIncomingDeepLinkUrl(pendingUrl);
+      if (pendingUrl) {
+        processIncomingDeepLinkUrl(pendingUrl, true);
+      }
     }
   }, [isResolvingSession, processIncomingDeepLinkUrl]);
 
   // Universal Links & Deep Link Ingestion (runs once on mount)
   useEffect(() => {
     const handleUrl = (event: { url: string }) => {
-      processIncomingDeepLinkUrl(event.url);
+      processIncomingDeepLinkUrl(event.url, false);
     };
 
-    if (Platform.OS !== 'web') {
+    if (Platform.OS !== 'web' && !DeepLinkService.isInitialUrlConsumed()) {
       Linking.getInitialURL().then((url) => {
-        if (url) processIncomingDeepLinkUrl(url);
+        if (url) processIncomingDeepLinkUrl(url, true);
       });
     }
 
     const subscription = Linking.addEventListener('url', handleUrl);
     const unsubscribeNotifications = subscribeToNotificationResponses((targetUrl) => {
-      processIncomingDeepLinkUrl(targetUrl);
+      processIncomingDeepLinkUrl(targetUrl, false);
     });
 
     return () => {
@@ -1002,8 +1053,8 @@ export const RootNavigator: React.FC = () => {
               setCurrentScreen('summary');
             }}
             onBackToApp={
-              Platform.OS !== 'web' && isAuthenticated
-                ? () => navigateTo('home')
+              isAuthenticated || Platform.OS !== 'web'
+                ? exitGuestToHome
                 : undefined
             }
           />
