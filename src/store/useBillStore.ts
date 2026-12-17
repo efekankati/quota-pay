@@ -4,9 +4,11 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import {
   BillSession,
   LineItem,
+  P2PPaymentMethod,
   Participant,
   UserShareBreakdown,
 } from '../types/bill';
+import { PaymentHandles } from '../types/user';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { useAuthStore } from './useAuthStore';
 import {
@@ -69,6 +71,17 @@ interface BillStoreState {
     method: NonNullable<Participant['paymentMethod']>,
     amount: number
   ) => void;
+  markParticipantPendingConfirmation: (
+    billId: string,
+    participantId: string,
+    methodUsed: P2PPaymentMethod,
+    amount: number
+  ) => void;
+  confirmParticipantPaid: (
+    billId: string,
+    participantId: string,
+    amount?: number
+  ) => void;
   getBillShareBreakdown: (billId: string, participantId: string) => UserShareBreakdown;
   deleteBill: (billId: string) => void;
   updateBillMetadata: (
@@ -97,7 +110,12 @@ interface BillStoreState {
   getTotalBalances: () => { toCollect: number; settled: number; totalVolume: number };
   upsertBill: (bill: BillSession) => void;
   ensureBillExists: (billId: string) => BillSession;
-  syncOrganizerBankDetails: (iban: string, bankName: string, accountHolder: string) => void;
+  syncOrganizerBankDetails: (
+    iban: string,
+    bankName: string,
+    accountHolder: string,
+    paymentHandles?: PaymentHandles
+  ) => void;
 }
 
 import { persistentStateStorage } from '../services/storage/persistentStorage';
@@ -213,6 +231,9 @@ export const useBillStore = create<BillStoreState>()(
       organizerBankName: currentUser?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.',
       organizerAccountHolder:
         currentUser?.bankAccount?.accountHolder || currentUser?.fullName || organizer.name,
+      organizerRevolutTag: currentUser?.paymentHandles?.revolutTag,
+      organizerPaypalUsername: currentUser?.paymentHandles?.paypalUsername,
+      organizerWiseTag: currentUser?.paymentHandles?.wiseTag,
     };
 
     set((state) => ({
@@ -1145,6 +1166,7 @@ export const useBillStore = create<BillStoreState>()(
           return {
             ...p,
             status: 'paid' as const,
+            paid: true,
             paidAmount: amount,
             paidAt: new Date().toISOString(),
             paymentMethod: method,
@@ -1182,6 +1204,90 @@ export const useBillStore = create<BillStoreState>()(
     const updated = get().bills.find((b) => b.id === billId);
     if (updated) {
       BillSyncService.broadcastBillUpdate(updated, participantId);
+    }
+  },
+
+  markParticipantPendingConfirmation: (billId, participantId, methodUsed, amount) => {
+    set((state) => {
+      const bills = state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const updatedParticipants = bill.participants.map((p) => {
+          if (p.id !== participantId) return p;
+          if (p.status === 'paid') return p;
+          return {
+            ...p,
+            status: 'pending_confirmation' as const,
+            paid: false,
+            paidAmount: amount,
+            paidAt: new Date().toISOString(),
+            paymentMethod: methodUsed,
+            paymentMethodUsed: methodUsed,
+          };
+        });
+        return {
+          ...bill,
+          participants: updatedParticipants,
+          status: bill.status === 'settled' ? ('settled' as const) : ('collecting' as const),
+        };
+      });
+      return { bills };
+    });
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      BillSyncService.broadcastBillUpdate(updated, participantId);
+    }
+  },
+
+  confirmParticipantPaid: (billId, participantId, amount) => {
+    set((state) => {
+      const bills = state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const breakdownAmount = get().getBillShareBreakdown(billId, participantId).totalDue;
+        const updatedParticipants = bill.participants.map((p) => {
+          if (p.id !== participantId) return p;
+          const resolvedAmount =
+            amount !== undefined
+              ? amount
+              : p.paidAmount && p.paidAmount > 0
+              ? p.paidAmount
+              : breakdownAmount;
+          return {
+            ...p,
+            status: 'paid' as const,
+            paid: true,
+            paidAmount: resolvedAmount,
+            paidAt: p.paidAt || new Date().toISOString(),
+            paymentMethod: p.paymentMethodUsed || p.paymentMethod || 'sepa',
+          };
+        });
+
+        const totalPaidAmount = updatedParticipants.reduce((sum, p) => {
+          if (p.status === 'paid') {
+            return sum + (p.paidAmount || 0);
+          }
+          return sum;
+        }, 0);
+
+        const grandTotal = bill.taxSummary.grandTotal;
+        const allPaid =
+          updatedParticipants.length > 0 &&
+          updatedParticipants.every((p) => p.status === 'paid');
+        const allMoneyCovered =
+          grandTotal > 0 &&
+          Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100);
+        const isSettled = allPaid && allMoneyCovered;
+
+        return {
+          ...bill,
+          participants: updatedParticipants,
+          status: isSettled ? ('settled' as const) : ('collecting' as const),
+        };
+      });
+      return { bills };
+    });
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      BillSyncService.broadcastBillUpdate(updated);
     }
   },
 
@@ -1519,6 +1625,9 @@ export const useBillStore = create<BillStoreState>()(
       organizerBankName: currentUser?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.',
       organizerAccountHolder:
         currentUser?.bankAccount?.accountHolder || currentUser?.fullName || 'Quota Organizer',
+      organizerRevolutTag: currentUser?.paymentHandles?.revolutTag,
+      organizerPaypalUsername: currentUser?.paymentHandles?.paypalUsername,
+      organizerWiseTag: currentUser?.paymentHandles?.wiseTag,
       participants: [
         {
           id: currentUser?.id || 'user_me',
@@ -1677,13 +1786,25 @@ export const useBillStore = create<BillStoreState>()(
     return fallbackBill;
   },
 
-  syncOrganizerBankDetails: (iban: string, bankName: string, accountHolder: string) => {
+  syncOrganizerBankDetails: (
+    iban: string,
+    bankName: string,
+    accountHolder: string,
+    paymentHandles?: PaymentHandles
+  ) => {
     set((state) => ({
       bills: state.bills.map((bill) => ({
         ...bill,
         organizerIban: iban,
         organizerBankName: bankName,
         organizerAccountHolder: accountHolder,
+        ...(paymentHandles !== undefined
+          ? {
+              organizerRevolutTag: paymentHandles.revolutTag,
+              organizerPaypalUsername: paymentHandles.paypalUsername,
+              organizerWiseTag: paymentHandles.wiseTag,
+            }
+          : {}),
       })),
     }));
     get().bills.forEach((bill) => {

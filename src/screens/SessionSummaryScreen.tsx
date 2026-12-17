@@ -50,7 +50,15 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
-  const { bills, getBillShareBreakdown, deleteBill, upsertBill, markParticipantPaid, setActiveBill } = useBillStore();
+  const {
+    bills,
+    getBillShareBreakdown,
+    deleteBill,
+    upsertBill,
+    markParticipantPaid,
+    confirmParticipantPaid,
+    setActiveBill,
+  } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
@@ -647,6 +655,70 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
             </View>
 
             <View style={[isDesktopWeb && styles.desktopSummaryRightCol]}>
+              {/* Organizer Verification Queue for P2P Pending Confirmations */}
+              {!isGuestBrowser &&
+                bill.participants
+                  .filter(
+                    (p) =>
+                      !p.isOrganizer &&
+                      p.id !== 'user_me' &&
+                      p.id !== bill.organizerId &&
+                      p.status === 'pending_confirmation'
+                  )
+                  .map((p) => {
+                    const pAmount =
+                      p.paidAmount && p.paidAmount > 0
+                        ? p.paidAmount
+                        : getBillShareBreakdown(bill.id, p.id).totalDue;
+                    const methodLabel = (p.paymentMethodUsed || p.paymentMethod || 'p2p')
+                      .toString()
+                      .toUpperCase();
+                    return (
+                      <View
+                        key={`verify_${p.id}`}
+                        testID={`summary-verify-card-${p.id}`}
+                        style={[
+                          styles.verifyCard,
+                          isWideWeb && { marginHorizontal: 0 },
+                          {
+                            backgroundColor: colors.amberLight,
+                            borderColor: colors.amber,
+                          },
+                        ]}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <View style={styles.verifyBadgeRow}>
+                            <Clock size={13} color={colors.amber} />
+                            <Text style={[styles.verifyBadgeText, { color: colors.amber }]}>
+                              {t('pendingVerificationStatus', 'Marked Paid — Verify')}
+                            </Text>
+                          </View>
+                          <Text
+                            style={[styles.verifyParticipantName, { color: colors.textPrimary }]}
+                            numberOfLines={1}
+                          >
+                            {p.name} • €{pAmount.toFixed(2)} ({methodLabel})
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          testID={`summary-confirm-paid-${p.id}`}
+                          activeOpacity={0.85}
+                          onPress={() => {
+                            lightImpact();
+                            confirmParticipantPaid(bill.id, p.id, pAmount);
+                            successNotification();
+                          }}
+                          style={[styles.verifyConfirmBtn, { backgroundColor: colors.accent }]}
+                        >
+                          <CheckCircle2 size={14} color="#FFFFFF" />
+                          <Text style={styles.verifyConfirmBtnText}>
+                            {t('confirmPaidBtn', 'Confirm')}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  })}
+
               {/* Live Status Deck with Diner Statuses and Nudge Buttons */}
               <LiveStatusDeck
                 bill={bill}
@@ -908,5 +980,43 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  verifyCard: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+    padding: SPACING.md,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1.2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  verifyBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginBottom: 2,
+  },
+  verifyBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  verifyParticipantName: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  verifyConfirmBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: RADIUS.full,
+  },
+  verifyConfirmBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

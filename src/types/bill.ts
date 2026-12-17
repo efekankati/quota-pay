@@ -1,6 +1,14 @@
 export type SplitStrategy = 'by_item' | 'even' | 'custom_shares';
 
-export type ParticipantPaymentStatus = 'pending' | 'paid' | 'processing' | 'failed';
+export type ParticipantPaymentStatus =
+  | 'unpaid'
+  | 'pending'
+  | 'pending_confirmation'
+  | 'paid'
+  | 'processing'
+  | 'failed';
+
+export type P2PPaymentMethod = 'revolut' | 'paypal' | 'wise' | 'sepa' | 'cash';
 
 export interface Participant {
   id: string;
@@ -9,9 +17,11 @@ export interface Participant {
   avatarUrl?: string;
   isOrganizer: boolean;
   status: ParticipantPaymentStatus;
+  paid?: boolean;
   paidAmount?: number;
   paidAt?: string;
-  paymentMethod?: 'apple_pay' | 'google_pay' | 'satispay' | 'cash' | 'card' | 'sepa_iban';
+  paymentMethod?: 'apple_pay' | 'google_pay' | 'satispay' | 'cash' | 'card' | 'sepa_iban' | P2PPaymentMethod;
+  paymentMethodUsed?: P2PPaymentMethod;
   splitId?: string;
   owedAmount?: number;
 }
@@ -61,6 +71,9 @@ export interface BillSession {
   organizerIban?: string;
   organizerBankName?: string;
   organizerAccountHolder?: string;
+  organizerRevolutTag?: string;
+  organizerPaypalUsername?: string;
+  organizerWiseTag?: string;
 }
 
 export interface UserShareBreakdown {
