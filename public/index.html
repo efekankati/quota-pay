@@ -173,6 +173,13 @@
 
 <body>
   <div id="root"></div>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('/sw.js').catch(function () {});
+      });
+    }
+  </script>
   <noscript>
     <main style="max-width:720px;margin:40px auto;padding:24px;font-family:'Inter',system-ui,sans-serif;color:#FFFFFF;background:#140C08;border:1px solid #4D352B;border-radius:20px;">
       <h1 style="font-family:'Newsreader',Georgia,serif;font-weight:400;">Quota Pay — Smart Receipt Splitting</h1>

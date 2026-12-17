@@ -16,6 +16,9 @@ import {
   ShieldCheck,
   Clock,
   Pencil,
+  Copy,
+  Download,
+  Printer,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
@@ -29,7 +32,8 @@ import { NudgeDrawer } from '../components/summary/NudgeDrawer';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { ShareService } from '../services/share/ShareService';
-import { Participant } from '../types/bill';
+import { exportBillToCsv, exportBillToPrintablePdf } from '../utils/exportBillSummary';
+import { Participant, UserShareBreakdown } from '../types/bill';
 import { showAppAlert } from '../store/useAlertStore';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
@@ -49,7 +53,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   onItemizeAgain,
 }) => {
   const { colors } = useThemeStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
   const {
     bills,
     getBillShareBreakdown,
@@ -79,6 +83,16 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   const [nudgeTarget, setNudgeTarget] = useState<Participant | null>(null);
   const [isDeleteHovered, setIsDeleteHovered] = useState(false);
   const [isQrModalVisible, setIsQrModalVisible] = useState(false);
+  const [summaryToast, setSummaryToast] = useState<string | null>(null);
+  const summaryToastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (summaryToastTimerRef.current) {
+        clearTimeout(summaryToastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Real-time synchronization & polling so guest payments immediately reflect on mobile app & web
   React.useEffect(() => {
@@ -274,6 +288,28 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     await ShareService.shareTableLink(bill, devUrl);
   };
 
+  const handleCopyChatSummary = async () => {
+    lightImpact();
+    const breakdowns: Record<string, UserShareBreakdown> = {};
+    bill.participants.forEach((p) => {
+      breakdowns[p.id] = getBillShareBreakdown(bill.id, p.id);
+    });
+    const outcome = await ShareService.copyOrShareChatSummary(
+      bill,
+      universalLink,
+      language,
+      breakdowns
+    );
+    if (outcome === 'copied') {
+      successNotification();
+      setSummaryToast(t('summaryCopiedToast', 'Summary copied for WhatsApp / Telegram!'));
+      if (summaryToastTimerRef.current) {
+        clearTimeout(summaryToastTimerRef.current);
+      }
+      summaryToastTimerRef.current = setTimeout(() => setSummaryToast(null), 2600);
+    }
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
@@ -377,7 +413,39 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 </Text>
               </View>
 
-              {!isGuestBrowser && (
+              <ActionTooltip
+              label={t('tooltipCopySummary', 'Copy WhatsApp / Telegram breakdown')}
+              style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
+            >
+              <Pressable
+                testID="summary-copy-chat-btn"
+                onPress={handleCopyChatSummary}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.smallActionBtn,
+                  isWideWeb && styles.smallActionBtnDesktop,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.border,
+                  },
+                  pressed
+                    ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
+                    : undefined,
+                ]}
+              >
+                <Copy size={14} color={colors.textPrimary} style={{ flexShrink: 0 }} />
+                <Text
+                  style={[styles.smallActionText, { color: colors.textPrimary }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.9}
+                >
+                  {t('copySummaryShort', 'Copy Summary')}
+                </Text>
+              </Pressable>
+            </ActionTooltip>
+
+            {!isGuestBrowser && (
                 <ActionTooltip label={t('deleteReceipt', 'Delete receipt')}>
                   <Pressable
                     testID="summary-delete-receipt-btn"
@@ -575,6 +643,38 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               </Pressable>
             </ActionTooltip>
 
+            <ActionTooltip
+              label={t('tooltipCopySummary', 'Copy WhatsApp / Telegram breakdown')}
+              style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
+            >
+              <Pressable
+                testID="summary-copy-chat-btn"
+                onPress={handleCopyChatSummary}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.smallActionBtn,
+                  isWideWeb && styles.smallActionBtnDesktop,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.border,
+                  },
+                  pressed
+                    ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
+                    : undefined,
+                ]}
+              >
+                <Copy size={14} color={colors.textPrimary} style={{ flexShrink: 0 }} />
+                <Text
+                  style={[styles.smallActionText, { color: colors.textPrimary }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.9}
+                >
+                  {t('copySummaryShort', 'Copy Summary')}
+                </Text>
+              </Pressable>
+            </ActionTooltip>
+
             {!isGuestBrowser && (
               <ActionTooltip
                 label={t('tooltipEditItems', 'Adjust who ordered each item')}
@@ -603,6 +703,61 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   </Text>
                 </TouchableOpacity>
               </ActionTooltip>
+            )}
+          </View>
+
+          {summaryToast && (
+            <View
+              style={[
+                styles.summaryToastBanner,
+                { backgroundColor: colors.accentLight, borderColor: colors.accent },
+              ]}
+            >
+              <CheckCircle2 size={14} color={colors.accent} />
+              <Text style={[styles.summaryToastText, { color: colors.accent }]}>
+                {summaryToast}
+              </Text>
+            </View>
+          )}
+
+          {/* Compact Export Row: CSV & Printable PDF */}
+          <View style={styles.exportRow}>
+            <TouchableOpacity
+              testID="summary-export-csv-btn"
+              activeOpacity={0.8}
+              onPress={() => {
+                lightImpact();
+                void exportBillToCsv(bill);
+              }}
+              style={[
+                styles.exportChipBtn,
+                { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
+              ]}
+            >
+              <Download size={13} color={colors.textSecondary} />
+              <Text style={[styles.exportChipText, { color: colors.textSecondary }]}>
+                {t('exportCsvBtn', 'Export CSV')}
+              </Text>
+            </TouchableOpacity>
+
+            {Platform.OS === 'web' && (
+              <TouchableOpacity
+                testID="summary-export-pdf-btn"
+                activeOpacity={0.8}
+                onPress={() => {
+                  lightImpact();
+                  exportBillToPrintablePdf(bill);
+                }}
+                style={[
+                  styles.exportChipBtn,
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
+                ]}
+              >
+                <Printer size={13} color={colors.textSecondary} />
+                <Text style={[styles.exportChipText, { color: colors.textSecondary }]}>
+                  {t('printPdfBtn', 'Print PDF')}
+                </Text>
+              </TouchableOpacity>
             )}
           </View>
         </View>
@@ -727,6 +882,61 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 onNudgeParticipant={(participant) => setNudgeTarget(participant)}
               />
             </View>
+          </View>
+
+          {summaryToast && (
+            <View
+              style={[
+                styles.summaryToastBanner,
+                { backgroundColor: colors.accentLight, borderColor: colors.accent },
+              ]}
+            >
+              <CheckCircle2 size={14} color={colors.accent} />
+              <Text style={[styles.summaryToastText, { color: colors.accent }]}>
+                {summaryToast}
+              </Text>
+            </View>
+          )}
+
+          {/* Compact Export Row: CSV & Printable PDF */}
+          <View style={styles.exportRow}>
+            <TouchableOpacity
+              testID="summary-export-csv-btn"
+              activeOpacity={0.8}
+              onPress={() => {
+                lightImpact();
+                void exportBillToCsv(bill);
+              }}
+              style={[
+                styles.exportChipBtn,
+                { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
+              ]}
+            >
+              <Download size={13} color={colors.textSecondary} />
+              <Text style={[styles.exportChipText, { color: colors.textSecondary }]}>
+                {t('exportCsvBtn', 'Export CSV')}
+              </Text>
+            </TouchableOpacity>
+
+            {Platform.OS === 'web' && (
+              <TouchableOpacity
+                testID="summary-export-pdf-btn"
+                activeOpacity={0.8}
+                onPress={() => {
+                  lightImpact();
+                  exportBillToPrintablePdf(bill);
+                }}
+                style={[
+                  styles.exportChipBtn,
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
+                ]}
+              >
+                <Printer size={13} color={colors.textSecondary} />
+                <Text style={[styles.exportChipText, { color: colors.textSecondary }]}>
+                  {t('printPdfBtn', 'Print PDF')}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </ScrollView>
@@ -1018,5 +1228,39 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '800',
+  },
+  summaryToastBanner: {
+    marginTop: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  summaryToastText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  exportRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: SPACING.sm + 2,
+    flexWrap: 'wrap',
+  },
+  exportChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  exportChipText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

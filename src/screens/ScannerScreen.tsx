@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Linking,
+  Platform,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
@@ -62,6 +63,41 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   const activeBlobUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && 'caches' in window) {
+      const params = new URLSearchParams(window.location.search || '');
+      if (params.get('shared') === '1') {
+        void (async () => {
+          try {
+            const cache = await window.caches.open('quota-share-target-v1');
+            const cachedRes = await cache.match('/__shared-receipt__');
+            if (cachedRes) {
+              const blob = await cachedRes.blob();
+              await cache.delete('/__shared-receipt__');
+              try {
+                window.history.replaceState({}, '', '/scan');
+              } catch {}
+              const base64 = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                  const res = typeof reader.result === 'string' ? reader.result : '';
+                  const commaIdx = res.indexOf(',');
+                  resolve(commaIdx !== -1 ? res.slice(commaIdx + 1) : res);
+                };
+                reader.onerror = () => reject(new Error('Failed to read shared receipt'));
+                reader.readAsDataURL(blob);
+              });
+              if (base64) {
+                const blobUrl = URL.createObjectURL(blob);
+                await processImageWithGemini(base64, blobUrl);
+              }
+            }
+          } catch (err) {
+            console.warn('[ScannerScreen] Shared receipt load error:', err);
+          }
+        })();
+      }
+    }
+
     return () => {
       if (activeBlobUrlRef.current) {
         revokeBlobUrl(activeBlobUrlRef.current);
