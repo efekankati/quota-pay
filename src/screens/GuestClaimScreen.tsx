@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Linking,
   Platform,
+  BackHandler,
 } from 'react-native';
 import {
   UtensilsCrossed,
@@ -339,10 +340,36 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     });
   }, [bill, organizer, selectedGuestId, activeFilter]);
 
+  const canShowBackToApp = Boolean(user) || isAuthenticated || Platform.OS !== 'web';
+
+  const handleGoHome = useCallback(() => {
+    lightImpact();
+    DeepLinkService.clearPendingDeepLink();
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        window.history.replaceState(null, '', '/home');
+      } catch {}
+    }
+    onBackToApp?.();
+  }, [lightImpact, onBackToApp]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !canShowBackToApp) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleGoHome();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [canShowBackToApp, handleGoHome]);
+
   if (!bill) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <Header title="Quota Web" showBack={false} />
+        <Header
+          title="Quota Web"
+          showBack={canShowBackToApp}
+          onBack={canShowBackToApp ? handleGoHome : undefined}
+        />
         <View style={styles.emptyContainer}>
           <UtensilsCrossed size={48} color={colors.accent} style={{ marginBottom: 16 }} />
           <Text style={{ color: colors.textPrimary, fontSize: 18, fontWeight: '700', marginBottom: 8 }}>
@@ -437,11 +464,12 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Top Header - no back arrow on guest web page */}
+      {/* Top Header - show back button for signed-in / native app users, keep anonymous web clean */}
       <Header
         title={bill.restaurantName}
         subtitle={t('guestClaimTitle')}
-        showBack={false}
+        showBack={canShowBackToApp}
+        onBack={canShowBackToApp ? handleGoHome : undefined}
       />
 
       <ScrollView
