@@ -55,9 +55,15 @@ export const Header: React.FC<HeaderProps> = ({
         {
           backgroundColor: colors.background,
           borderBottomColor: colors.borderSubtle,
-          paddingHorizontal: workspaceGutter,
+          paddingHorizontal: isWideWeb ? workspaceGutter : 16,
         },
-        isWideWeb && { paddingTop: SPACING.md + 4, paddingBottom: SPACING.md },
+        Platform.OS === 'web' && ({
+          paddingTop: 'calc(env(safe-area-inset-top, 0px) + 10px)',
+          paddingBottom: isWideWeb ? SPACING.md : SPACING.sm + 2,
+          zIndex: 50,
+          width: '100%',
+          maxWidth: '100%',
+        } as any),
       ]}
     >
       <View
@@ -171,10 +177,13 @@ const statusBarHeight = Platform.OS === 'ios' ? 44 : Platform.OS === 'web' ? 12 
 
 const styles = StyleSheet.create({
   headerContainer: {
+    width: '100%',
+    maxWidth: '100%',
     paddingTop: statusBarHeight + SPACING.xs + 2,
     paddingBottom: SPACING.md,
     paddingHorizontal: SPACING.lg,
     borderBottomWidth: 1,
+    zIndex: 50,
     overflow: 'visible',
   },
   contentRow: {

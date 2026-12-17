@@ -209,7 +209,7 @@ const styles = StyleSheet.create({
         height: 'auto',
         minHeight: 62,
         paddingTop: 8,
-        paddingBottom: 'max(10px, calc(env(safe-area-inset-bottom) * 0.6))',
+        paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
       } as any)
       : {}),
   },

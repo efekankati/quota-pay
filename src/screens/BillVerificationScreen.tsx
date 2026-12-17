@@ -48,7 +48,8 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   const { t } = useLanguageStore();
   const { bills, addItemToBill, updateLineItem, deleteLineItem } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
-  const { isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
+  const { width, isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
+  const isNarrowMobile = width < 430;
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
 
@@ -288,9 +289,32 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
 
             {/* Section Heading & Add Button */}
             <View style={styles.sectionHeaderRow}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-                {t('recognizedItemsHeading', { count: bill.items.length })}
-              </Text>
+              <View style={styles.sectionTitleCluster}>
+                <Text
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  style={[
+                    styles.sectionTitle,
+                    isNarrowMobile && { fontSize: 14 },
+                    { color: colors.textPrimary },
+                  ]}
+                >
+                  {t('recognizedItemsHeading', { count: bill.items.length }).replace(
+                    /\s*\(\d+\)\s*$/,
+                    ''
+                  )}
+                </Text>
+                <View
+                  style={[
+                    styles.itemCountPill,
+                    { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
+                  ]}
+                >
+                  <Text style={[styles.itemCountPillText, { color: colors.textSecondary }]}>
+                    {bill.items.length}
+                  </Text>
+                </View>
+              </View>
 
               <TouchableOpacity
                 activeOpacity={0.8}
@@ -303,8 +327,8 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                   { backgroundColor: colors.accentLight, borderColor: colors.accent },
                 ]}
               >
-                <PlusCircle size={15} color={colors.accent} />
-                <Text style={[styles.addItemBtnText, { color: colors.accent }]}>
+                <PlusCircle size={14} color={colors.accent} />
+                <Text style={[styles.addItemBtnText, { color: colors.accent }]} numberOfLines={1}>
                   {t('addItemModalTitle')}
                 </Text>
               </TouchableOpacity>
@@ -855,10 +879,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: SPACING.sm,
+    gap: 8,
+  },
+  sectionTitleCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    minWidth: 0,
+    marginRight: 8,
+    gap: 6,
   },
   sectionTitle: {
     fontSize: 15,
     fontWeight: '700',
+    flexShrink: 1,
+  },
+  itemCountPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  itemCountPillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   addItemBtn: {
     flexDirection: 'row',
@@ -868,10 +914,12 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
     borderWidth: 1,
     gap: 4,
+    flexShrink: 0,
   },
   addItemBtnText: {
     fontSize: 12,
     fontWeight: '600',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   itemsList: {
     gap: SPACING.xs,
@@ -968,13 +1016,25 @@ const styles = StyleSheet.create({
 
   /* Floating Bottom Bar */
   bottomStickyBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
+    flexShrink: 0,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderTopWidth: 1,
+    zIndex: 40,
+    ...(Platform.OS === 'web'
+      ? ({
+          position: 'fixed',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
+        } as any)
+      : {
+          position: 'absolute',
+          bottom: 0,
+          left: 0,
+          right: 0,
+        }),
   },
   bottomStickyBarDesktopWrap: {
     position: 'relative',

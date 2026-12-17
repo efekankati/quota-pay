@@ -155,16 +155,11 @@ export default function App() {
       document.head.appendChild(style);
     }
     const themeMetas = document.querySelectorAll('meta[name="theme-color"]');
-    if (themeMetas.length > 0) {
-      themeMetas.forEach((meta) => {
-        meta.setAttribute('content', colors.background);
-      });
-    } else {
-      const meta = document.createElement('meta');
-      meta.setAttribute('name', 'theme-color');
-      meta.setAttribute('content', colors.background);
-      document.head.appendChild(meta);
-    }
+    themeMetas.forEach((meta) => meta.remove());
+    const meta = document.createElement('meta');
+    meta.setAttribute('name', 'theme-color');
+    meta.setAttribute('content', colors.background);
+    document.head.appendChild(meta);
   }, [mode, colors.background]);
 
   const handleApproveOtaUpdate = useCallback(() => {
@@ -320,6 +315,7 @@ export default function App() {
         accessibilityElementsHidden={isSplashVisible}
         importantForAccessibility={isSplashVisible ? 'no-hide-descendants' : 'auto'}
       >
+        <IosPwaInstallBanner />
         <RootNavigator />
       </Animated.View>
       <CustomAlertModal />
@@ -336,7 +332,6 @@ export default function App() {
         />
       )}
       <ChristmasSnowOverlay />
-      <IosPwaInstallBanner />
     </View>
   );
 }

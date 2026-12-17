@@ -762,7 +762,14 @@ export const RootNavigator: React.FC = () => {
         isDesktopShellVisible && styles.desktopShellRow,
         Platform.OS === 'web' &&
           currentScreen !== 'web_landing' &&
-          ({ height: '100svh', maxHeight: '100svh', overflow: 'hidden' } as any),
+          ({
+            height: '100dvh',
+            maxHeight: '100dvh',
+            minHeight: 0,
+            width: '100%',
+            maxWidth: '100vw',
+            overflow: 'hidden',
+          } as any),
       ]}
     >
       {isDesktopShellVisible && (
