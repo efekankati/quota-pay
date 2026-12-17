@@ -56,7 +56,22 @@
             {
               "scheme": "https",
               "host": "quotapay.me",
+              "pathPrefix": "/claim"
+            },
+            {
+              "scheme": "https",
+              "host": "quotapay.me",
               "pathPrefix": "/pay"
+            },
+            {
+              "scheme": "https",
+              "host": "quotapay.me",
+              "pathPrefix": "/s"
+            },
+            {
+              "scheme": "https",
+              "host": "quotapay.me",
+              "pathPrefix": "/join"
             },
             {
               "scheme": "https",
@@ -66,7 +81,22 @@
             {
               "scheme": "https",
               "host": "www.quotapay.me",
+              "pathPrefix": "/claim"
+            },
+            {
+              "scheme": "https",
+              "host": "www.quotapay.me",
               "pathPrefix": "/pay"
+            },
+            {
+              "scheme": "https",
+              "host": "www.quotapay.me",
+              "pathPrefix": "/s"
+            },
+            {
+              "scheme": "https",
+              "host": "www.quotapay.me",
+              "pathPrefix": "/join"
             },
             {
               "scheme": "quota"

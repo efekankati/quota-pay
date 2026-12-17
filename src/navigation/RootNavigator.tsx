@@ -159,6 +159,9 @@ export const RootNavigator: React.FC = () => {
   const { isWideWeb, isDesktopWeb } = useResponsiveLayout();
   const { setActiveBill, bills, upsertBill, ensureBillExists } = useBillStore();
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
+  const pendingDeepLinkUrlRef = useRef<string | null>(null);
+  const isResolvingSessionRef = useRef<boolean>(isResolvingSession);
+  isResolvingSessionRef.current = isResolvingSession;
   const intendedPostLoginScreenRef = useRef<ScreenType>(
     Platform.OS === 'web' ? 'profile' : 'home'
   );
@@ -637,14 +640,21 @@ export const RootNavigator: React.FC = () => {
     return () => backHandlerSubscription.remove();
   }, [currentScreen, isAuthenticated, goBack, goToHome]);
 
-  // Universal Links & Deep Link Ingestion (runs once on mount)
-  useEffect(() => {
-    const handleUrl = (event: { url: string }) => {
-      if (DeepLinkService.isAuthCallbackUrl(event.url)) {
-        useAuthStore.getState().completeOAuthFromUrl(event.url).catch(() => { });
+  const processIncomingDeepLinkUrl = useCallback(
+    (url: string) => {
+      if (!url) return;
+      if (DeepLinkService.isAuthCallbackUrl(url)) {
+        useAuthStore.getState().completeOAuthFromUrl(url).catch(() => {});
         return;
       }
-      const { billId, claimId, isGuest, billData, lang } = DeepLinkService.parseBillUrl(event.url);
+
+      // Hold pending deep-link billId until auth session finishes hydrating on cold start
+      if (isResolvingSessionRef.current) {
+        pendingDeepLinkUrlRef.current = url;
+        return;
+      }
+
+      const { billId, claimId, isGuest, billData, lang } = DeepLinkService.parseBillUrl(url);
       if (lang) {
         useLanguageStore.getState().setLanguage(lang);
       }
@@ -662,7 +672,20 @@ export const RootNavigator: React.FC = () => {
               upsertBill(cloudBill);
             }
           })
-          .catch(() => { });
+          .catch(() => {});
+      } else if (claimId) {
+        BillSyncService.fetchBillBySplitId(claimId)
+          .then(({ bill, participantId }) => {
+            if (bill) {
+              upsertBill(bill);
+              setActiveBillId(bill.id);
+              setActiveBill(bill.id);
+              if (participantId) {
+                setActiveParticipantId(participantId);
+              }
+            }
+          })
+          .catch(() => {});
       }
       if (billId) {
         if (!billData && !isGuest && !claimId) {
@@ -681,24 +704,41 @@ export const RootNavigator: React.FC = () => {
           setCurrentScreen('itemizer');
         }
       }
+    },
+    [setActiveBill, upsertBill, ensureBillExists]
+  );
+
+  // Flush any cold-start deep link once auth session hydration completes
+  useEffect(() => {
+    if (!isResolvingSession && pendingDeepLinkUrlRef.current) {
+      const pendingUrl = pendingDeepLinkUrlRef.current;
+      pendingDeepLinkUrlRef.current = null;
+      processIncomingDeepLinkUrl(pendingUrl);
+    }
+  }, [isResolvingSession, processIncomingDeepLinkUrl]);
+
+  // Universal Links & Deep Link Ingestion (runs once on mount)
+  useEffect(() => {
+    const handleUrl = (event: { url: string }) => {
+      processIncomingDeepLinkUrl(event.url);
     };
 
     if (Platform.OS !== 'web') {
       Linking.getInitialURL().then((url) => {
-        if (url) handleUrl({ url });
+        if (url) processIncomingDeepLinkUrl(url);
       });
     }
 
     const subscription = Linking.addEventListener('url', handleUrl);
     const unsubscribeNotifications = subscribeToNotificationResponses((targetUrl) => {
-      handleUrl({ url: targetUrl });
+      processIncomingDeepLinkUrl(targetUrl);
     });
 
     return () => {
       subscription.remove();
       unsubscribeNotifications();
     };
-  }, [setActiveBill, upsertBill, ensureBillExists]);
+  }, [processIncomingDeepLinkUrl]);
 
   // Seamless hue-matched transition shell while web session / OAuth redirect resolves (never flashes WebLandingScreen)
   if (Platform.OS === 'web' && isResolvingSession && currentScreen !== 'auth') {

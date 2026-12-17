@@ -569,8 +569,10 @@ export class DeepLinkService {
   /**
    * Generates custom app URI scheme: quota://bill/{billId}
    */
-  public static getAppSchemeUri(billId: string): string {
-    return `${ENV.STRIPE_URL_SCHEME}://bill/${billId}`;
+  public static getAppSchemeUri(billId: string, claimId?: string): string {
+    const scheme = ENV.STRIPE_URL_SCHEME || 'quota';
+    const base = `${scheme}://bill/${encodeURIComponent(billId)}`;
+    return claimId ? `${base}?claim=${encodeURIComponent(claimId)}` : base;
   }
 
   /**
@@ -608,10 +610,10 @@ export class DeepLinkService {
         return { billId: null, claimId: null, isGuest: false, billData: null, lang: null };
       }
 
-      // Handle custom scheme: quota://bill/123?claim=456 or quota://pay/split_123
+      // Handle custom scheme: quota://bill/123?claim=456, quota://claim/123, quota://s/123, quota://join/123, quota://pay/split_123
       const cleanUrl = url
-        .replace('quota://pay/', 'https://quota-pay.com/pay/')
-        .replace('quota://', 'https://quota.eu/');
+        .replace(/^quota:\/\/pay\//i, 'https://quotapay.me/pay/')
+        .replace(/^quota:\/\//i, 'https://quotapay.me/');
       const parsed = new URL(cleanUrl);
 
       // Check path segments /pay/:splitId
@@ -628,11 +630,14 @@ export class DeepLinkService {
         parsed.searchParams.get('billId') ||
         parsed.searchParams.get('b');
 
-      // Check path segments /bill/:billId
+      // Check path segments /bill/:billId, /claim/:billId, /s/:billId, /join/:billId
       if (!billId) {
-        const billIndex = pathSegments.indexOf('bill');
-        if (billIndex !== -1 && pathSegments[billIndex + 1]) {
-          billId = pathSegments[billIndex + 1];
+        for (const prefix of ['bill', 'claim', 's', 'join']) {
+          const idx = pathSegments.indexOf(prefix);
+          if (idx !== -1 && pathSegments[idx + 1]) {
+            billId = decodeURIComponent(pathSegments[idx + 1]);
+            break;
+          }
         }
       }
 

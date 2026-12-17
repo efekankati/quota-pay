@@ -3,6 +3,14 @@ import { getSupabaseClient } from '../supabase/supabaseClient';
 import { getPersistentItemSync } from '../storage/persistentStorage';
 import { sanitizeReceiptUrlForPersistence } from '../../utils/imageMemoryManager';
 
+export function isBillOrganizedByUser(
+  bill: BillSession | null | undefined,
+  userId: string | null | undefined
+): boolean {
+  if (!bill || !userId) return false;
+  return bill.organizerId === userId;
+}
+
 export function isBillOwnedByUser(
   bill: BillSession | null | undefined,
   userId: string | null | undefined
@@ -11,7 +19,9 @@ export function isBillOwnedByUser(
   if (bill.organizerId === userId) return true;
   return Boolean(
     Array.isArray(bill.participants) &&
-      bill.participants.some((p) => p.id === userId)
+      bill.participants.some(
+        (p) => p.id === userId || (p as Participant & { userId?: string }).userId === userId
+      )
   );
 }
 
