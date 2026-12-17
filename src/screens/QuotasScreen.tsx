@@ -4,11 +4,14 @@ import {
   Text,
   StyleSheet,
   FlatList,
+  ScrollView,
   TouchableOpacity,
   TextInput,
+  Modal,
   Platform,
 } from 'react-native';
-import { Search, X, Receipt } from 'lucide-react-native';
+import * as Clipboard from 'expo-clipboard';
+import { Search, X, Receipt, FolderPlus, Copy, Check, ArrowRight } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
@@ -16,6 +19,10 @@ import { Header } from '../components/common/Header';
 import { NotificationBell } from '../components/common/NotificationBell';
 import { TableCard } from '../components/home/TableCard';
 import { ReceiptContextMenuModal } from '../components/home/ReceiptContextMenuModal';
+import {
+  formatGroupDebtSummaryText,
+  simplifyGroupDebts,
+} from '../utils/debtSimplifier';
 import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -41,13 +48,18 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   onOpenIbanSetup,
 }) => {
   const { colors } = useThemeStore();
-  const { bills, setActiveBill, deleteBill, getBillShareBreakdown } = useBillStore();
-  const { t } = useLanguageStore();
-  const { lightImpact } = useHaptics();
+  const { bills, groups, setActiveBill, deleteBill, getBillShareBreakdown, createGroup } = useBillStore();
+  const { t, language } = useLanguageStore();
+  const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'active' | 'settled'>('all');
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [isNewGroupModalOpen, setIsNewGroupModalOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupEmoji, setNewGroupEmoji] = useState('');
+  const [groupSummaryCopied, setGroupSummaryCopied] = useState(false);
 
   // Context Menu state
   const [selectedBillForMenu, setSelectedBillForMenu] = useState<BillSession | null>(null);
@@ -68,6 +80,11 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   // Filter and search
   const filteredBills = useMemo(() => {
     return validBills.filter((bill) => {
+      // 0. Group filter
+      if (selectedGroupId && bill.groupId !== selectedGroupId) {
+        return false;
+      }
+
       // 1. Text search
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
@@ -101,7 +118,48 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       if (filterMode === 'settled') return isSettled;
       return true;
     });
-  }, [validBills, searchQuery, filterMode, getBillShareBreakdown]);
+  }, [validBills, selectedGroupId, searchQuery, filterMode, getBillShareBreakdown]);
+
+  const selectedGroup = useMemo(
+    () => (selectedGroupId ? (groups || []).find((g) => g.id === selectedGroupId) || null : null),
+    [groups, selectedGroupId]
+  );
+
+  const selectedGroupBills = useMemo(
+    () => (selectedGroupId ? validBills.filter((b) => b.groupId === selectedGroupId) : []),
+    [validBills, selectedGroupId]
+  );
+
+  const groupDebtSummary = useMemo(() => {
+    if (!selectedGroup) return null;
+    return simplifyGroupDebts(selectedGroupBills, (bill, pId) =>
+      getBillShareBreakdown(bill.id, pId).totalDue
+    );
+  }, [selectedGroup, selectedGroupBills, getBillShareBreakdown]);
+
+  const handleCopyGroupSummary = async () => {
+    if (!selectedGroup || !groupDebtSummary) return;
+    successNotification();
+    const text = formatGroupDebtSummaryText(
+      selectedGroup.emoji ? `${selectedGroup.emoji} ${selectedGroup.name}` : selectedGroup.name,
+      groupDebtSummary,
+      selectedGroupBills.length,
+      language
+    );
+    await Clipboard.setStringAsync(text);
+    setGroupSummaryCopied(true);
+    setTimeout(() => setGroupSummaryCopied(false), 2400);
+  };
+
+  const handleCreateGroup = () => {
+    if (!newGroupName.trim()) return;
+    lightImpact();
+    const id = createGroup(newGroupName.trim(), newGroupEmoji.trim() || undefined);
+    setNewGroupName('');
+    setNewGroupEmoji('');
+    setIsNewGroupModalOpen(false);
+    setSelectedGroupId(id);
+  };
 
   const activeCount = useMemo(() => {
     return validBills.filter((bill) => {
@@ -200,121 +258,288 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
         windowSize={5}
         removeClippedSubviews={Platform.OS !== 'web'}
         ListHeaderComponent={
-          <View style={[isWideWeb && styles.desktopToolbarRow]}>
-            {/* Search Bar */}
-            <View
-              style={[
-                styles.searchBar,
-                SHADOWS.card,
-                isWideWeb && styles.searchBarDesktop,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <Search size={18} color={colors.textSecondary} style={styles.searchIcon} />
-              <TextInput
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                placeholder={t('searchQuotasPlaceholder')}
-                placeholderTextColor={colors.textTertiary}
-                style={[styles.searchInput, { color: colors.textPrimary }]}
-                clearButtonMode="while-editing"
-              />
-              {searchQuery.length > 0 && (
-                <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearBtn}>
-                  <X size={16} color={colors.textSecondary} />
+          <View>
+            <View style={[isWideWeb && styles.desktopToolbarRow]}>
+              {/* Search Bar */}
+              <View
+                style={[
+                  styles.searchBar,
+                  SHADOWS.card,
+                  isWideWeb && styles.searchBarDesktop,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Search size={18} color={colors.textSecondary} style={styles.searchIcon} />
+                <TextInput
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder={t('searchQuotasPlaceholder')}
+                  placeholderTextColor={colors.textTertiary}
+                  style={[styles.searchInput, { color: colors.textPrimary }]}
+                  clearButtonMode="while-editing"
+                />
+                {searchQuery.length > 0 && (
+                  <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearBtn}>
+                    <X size={16} color={colors.textSecondary} />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Pill Filters */}
+              <View style={[styles.filterRow, isWideWeb && styles.filterRowDesktop]}>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    lightImpact();
+                    setFilterMode('all');
+                  }}
+                  style={[
+                    styles.filterPill,
+                    isWideWeb && styles.filterPillDesktop,
+                    {
+                      backgroundColor:
+                        filterMode === 'all' ? colors.accentLight : colors.surface,
+                      borderColor: filterMode === 'all' ? colors.accent : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                    style={[
+                      styles.filterPillText,
+                      { color: filterMode === 'all' ? colors.accent : colors.textSecondary },
+                    ]}
+                  >
+                    {t('filterAllQuotas')} ({validBills.length})
+                  </Text>
                 </TouchableOpacity>
-              )}
+
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    lightImpact();
+                    setFilterMode('active');
+                  }}
+                  style={[
+                    styles.filterPill,
+                    isWideWeb && styles.filterPillDesktop,
+                    {
+                      backgroundColor:
+                        filterMode === 'active' ? colors.accentLight : colors.surface,
+                      borderColor: filterMode === 'active' ? colors.accent : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                    style={[
+                      styles.filterPillText,
+                      { color: filterMode === 'active' ? colors.accent : colors.textSecondary },
+                    ]}
+                  >
+                    {t('filterActiveQuotas')} ({activeCount})
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    lightImpact();
+                    setFilterMode('settled');
+                  }}
+                  style={[
+                    styles.filterPill,
+                    isWideWeb && styles.filterPillDesktop,
+                    {
+                      backgroundColor:
+                        filterMode === 'settled' ? colors.accentLight : colors.surface,
+                      borderColor: filterMode === 'settled' ? colors.accent : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                    style={[
+                      styles.filterPillText,
+                      { color: filterMode === 'settled' ? colors.accent : colors.textSecondary },
+                    ]}
+                  >
+                    {t('filterSettledQuotas')} ({settledCount})
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
-            {/* Pill Filters */}
-            <View style={[styles.filterRow, isWideWeb && styles.filterRowDesktop]}>
+            {/* Subtle Horizontal Group Pill Row */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.groupPillsRow}
+            >
               <TouchableOpacity
+                testID="quotas-group-all-pill"
                 activeOpacity={0.8}
                 onPress={() => {
                   lightImpact();
-                  setFilterMode('all');
+                  setSelectedGroupId(null);
                 }}
                 style={[
-                  styles.filterPill,
-                  isWideWeb && styles.filterPillDesktop,
+                  styles.groupPill,
                   {
-                    backgroundColor:
-                      filterMode === 'all' ? colors.accentLight : colors.surface,
-                    borderColor: filterMode === 'all' ? colors.accent : colors.border,
+                    backgroundColor: !selectedGroupId ? colors.accentLight : colors.surface,
+                    borderColor: !selectedGroupId ? colors.accent : colors.border,
                   },
                 ]}
               >
                 <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.78}
                   style={[
-                    styles.filterPillText,
-                    { color: filterMode === 'all' ? colors.accent : colors.textSecondary },
+                    styles.groupPillText,
+                    { color: !selectedGroupId ? colors.accent : colors.textSecondary },
                   ]}
                 >
-                  {t('filterAllQuotas')} ({validBills.length})
+                  {t('groupAllBills', 'All Bills')}
                 </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => {
-                  lightImpact();
-                  setFilterMode('active');
-                }}
-                style={[
-                  styles.filterPill,
-                  isWideWeb && styles.filterPillDesktop,
-                  {
-                    backgroundColor:
-                      filterMode === 'active' ? colors.accentLight : colors.surface,
-                    borderColor: filterMode === 'active' ? colors.accent : colors.border,
-                  },
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.78}
-                  style={[
-                    styles.filterPillText,
-                    { color: filterMode === 'active' ? colors.accent : colors.textSecondary },
-                  ]}
-                >
-                  {t('filterActiveQuotas')} ({activeCount})
-                </Text>
-              </TouchableOpacity>
+              {(groups || []).map((grp) => {
+                const isSelected = selectedGroupId === grp.id;
+                return (
+                  <TouchableOpacity
+                    key={grp.id}
+                    testID={`quotas-group-pill-${grp.id}`}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      lightImpact();
+                      setSelectedGroupId(isSelected ? null : grp.id);
+                    }}
+                    style={[
+                      styles.groupPill,
+                      {
+                        backgroundColor: isSelected ? colors.accentLight : colors.surface,
+                        borderColor: isSelected ? colors.accent : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.groupPillText,
+                        { color: isSelected ? colors.accent : colors.textSecondary },
+                      ]}
+                    >
+                      {grp.emoji ? `${grp.emoji} ${grp.name}` : grp.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
 
               <TouchableOpacity
+                testID="quotas-new-group-btn"
                 activeOpacity={0.8}
                 onPress={() => {
                   lightImpact();
-                  setFilterMode('settled');
+                  setIsNewGroupModalOpen(true);
                 }}
                 style={[
-                  styles.filterPill,
-                  isWideWeb && styles.filterPillDesktop,
+                  styles.groupPill,
                   {
-                    backgroundColor:
-                      filterMode === 'settled' ? colors.accentLight : colors.surface,
-                    borderColor: filterMode === 'settled' ? colors.accent : colors.border,
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.borderSubtle,
+                    borderStyle: 'dashed',
                   },
                 ]}
               >
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.78}
-                  style={[
-                    styles.filterPillText,
-                    { color: filterMode === 'settled' ? colors.accent : colors.textSecondary },
-                  ]}
-                >
-                  {t('filterSettledQuotas')} ({settledCount})
+                <FolderPlus size={13} color={colors.accent} />
+                <Text style={[styles.groupPillText, { color: colors.accent }]}>
+                  {t('newGroupChip', '+ New Group')}
                 </Text>
               </TouchableOpacity>
-            </View>
+            </ScrollView>
+
+            {/* Group Net Settlement Card (when a specific group is selected) */}
+            {selectedGroup && groupDebtSummary && (
+              <View
+                testID="quotas-group-settlement-card"
+                style={[
+                  styles.groupSettlementCard,
+                  SHADOWS.card,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.groupSettlementHeader}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.groupSettlementKicker, { color: colors.accent }]}>
+                      {t('groupNetSettlementTitle', 'GROUP NET SETTLEMENT')}
+                    </Text>
+                    <Text style={[styles.groupSettlementTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                      {selectedGroup.emoji ? `${selectedGroup.emoji} ` : ''}
+                      {selectedGroup.name} · {t('groupTotalSpendLabel', 'Total Spend')} €{groupDebtSummary.totalSpend.toFixed(2)}
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    testID="quotas-copy-group-summary-btn"
+                    activeOpacity={0.85}
+                    onPress={handleCopyGroupSummary}
+                    style={[
+                      styles.copyGroupBtn,
+                      {
+                        backgroundColor: groupSummaryCopied ? colors.accentLight : colors.surfaceElevated,
+                        borderColor: groupSummaryCopied ? colors.accent : colors.border,
+                      },
+                    ]}
+                  >
+                    {groupSummaryCopied ? (
+                      <Check size={13} color={colors.accent} />
+                    ) : (
+                      <Copy size={13} color={colors.textPrimary} />
+                    )}
+                    <Text
+                      style={[
+                        styles.copyGroupBtnText,
+                        { color: groupSummaryCopied ? colors.accent : colors.textPrimary },
+                      ]}
+                    >
+                      {groupSummaryCopied
+                        ? t('groupSummaryCopied', 'Group summary copied!')
+                        : t('copyGroupSummaryBtn', 'Copy Group Summary')}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {groupDebtSummary.transfers.length === 0 ? (
+                  <Text style={[styles.groupAllSettledText, { color: colors.accent }]}>
+                    ✓ {t('groupAllSettled', 'All settled! No transfers needed.')}
+                  </Text>
+                ) : (
+                  <View style={styles.transfersList}>
+                    {groupDebtSummary.transfers.map((tr, idx) => (
+                      <View
+                        key={`${tr.from}_${tr.to}_${idx}`}
+                        style={[
+                          styles.transferRow,
+                          { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
+                        ]}
+                      >
+                        <Text style={[styles.transferNames, { color: colors.textPrimary }]} numberOfLines={1}>
+                          {tr.from}{' '}
+                          <ArrowRight size={12} color={colors.textTertiary} />{' '}
+                          {tr.to}
+                        </Text>
+                        <Text style={[styles.transferAmount, { color: colors.accent }]}>
+                          €{tr.amount.toFixed(2)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
           </View>
         }
         ListEmptyComponent={
@@ -372,6 +597,81 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
           deleteBill(id);
         }}
       />
+
+      {/* Create New Group Modal */}
+      <Modal
+        visible={isNewGroupModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsNewGroupModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
+                {t('createGroupTitle', 'New Multi-Receipt Group')}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setIsNewGroupModalOpen(false)}
+                style={[styles.modalCloseBtn, { backgroundColor: colors.surfaceElevated }]}
+              >
+                <X size={16} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              value={newGroupName}
+              onChangeText={setNewGroupName}
+              placeholder={t('groupNamePlaceholder', 'e.g. Rome Trip, Housemates')}
+              placeholderTextColor={colors.textTertiary}
+              style={[
+                styles.modalInput,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+
+            <TextInput
+              value={newGroupEmoji}
+              onChangeText={setNewGroupEmoji}
+              placeholder={t('groupEmojiPlaceholder', 'Emoji (optional, e.g. 🍕)')}
+              placeholderTextColor={colors.textTertiary}
+              style={[
+                styles.modalInput,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+
+            <TouchableOpacity
+              testID="quotas-create-group-submit"
+              activeOpacity={0.85}
+              onPress={handleCreateGroup}
+              disabled={!newGroupName.trim()}
+              style={[
+                styles.modalSubmitBtn,
+                {
+                  backgroundColor: colors.accent,
+                  opacity: newGroupName.trim() ? 1 : 0.5,
+                },
+              ]}
+            >
+              <Text style={styles.modalSubmitText}>{t('save', 'Save')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -485,5 +785,137 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 18,
+  },
+  groupPillsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: SPACING.md,
+  },
+  groupPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  groupPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  groupSettlementCard: {
+    padding: SPACING.md,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    marginBottom: SPACING.lg,
+  },
+  groupSettlementHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: SPACING.sm,
+    flexWrap: 'wrap',
+  },
+  groupSettlementKicker: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    marginBottom: 2,
+  },
+  groupSettlementTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  copyGroupBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  copyGroupBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  groupAllSettledText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  transfersList: {
+    gap: 6,
+  },
+  transferRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  transferNames: {
+    fontSize: 13,
+    fontWeight: '700',
+    flex: 1,
+    marginRight: 8,
+  },
+  transferAmount: {
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACING.lg,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    padding: SPACING.xl,
+    gap: 12,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  modalCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  modalSubmitBtn: {
+    borderRadius: RADIUS.full,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  modalSubmitText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
   },
 });

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { Platform } from 'react-native';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import {
+  BillGroup,
   BillSession,
   LineItem,
   P2PPaymentMethod,
@@ -19,6 +20,7 @@ import {
 
 interface BillStoreState {
   bills: BillSession[];
+  groups: BillGroup[];
   activeBillId: string | null;
 
   // Actions
@@ -110,6 +112,10 @@ interface BillStoreState {
   getTotalBalances: () => { toCollect: number; settled: number; totalVolume: number };
   upsertBill: (bill: BillSession) => void;
   ensureBillExists: (billId: string) => BillSession;
+  createGroup: (name: string, emoji?: string) => string;
+  renameGroup: (groupId: string, newName: string) => void;
+  deleteGroup: (groupId: string) => void;
+  assignBillToGroup: (billId: string, groupId?: string) => void;
   syncOrganizerBankDetails: (
     iban: string,
     bankName: string,
@@ -127,6 +133,7 @@ export const useBillStore = create<BillStoreState>()(
   persist(
     (set, get) => ({
       bills: INITIAL_BILLS,
+      groups: [],
       activeBillId: null,
 
   setActiveBill: (billId) => set({ activeBillId: billId }),
@@ -1786,6 +1793,64 @@ export const useBillStore = create<BillStoreState>()(
     return fallbackBill;
   },
 
+  createGroup: (name, emoji) => {
+    const cleanName = name.trim();
+    const newId = `grp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newGroup: BillGroup = {
+      id: newId,
+      name: cleanName || 'Trip Group',
+      emoji: emoji?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    set((state) => ({
+      groups: [newGroup, ...(state.groups || [])],
+    }));
+    return newId;
+  },
+
+  renameGroup: (groupId, newName) => {
+    const cleanName = newName.trim();
+    if (!cleanName) return;
+    set((state) => ({
+      groups: (state.groups || []).map((g) =>
+        g.id === groupId ? { ...g, name: cleanName } : g
+      ),
+      bills: state.bills.map((b) =>
+        b.groupId === groupId ? { ...b, groupName: cleanName } : b
+      ),
+    }));
+  },
+
+  deleteGroup: (groupId) => {
+    set((state) => ({
+      groups: (state.groups || []).filter((g) => g.id !== groupId),
+      bills: state.bills.map((b) =>
+        b.groupId === groupId ? { ...b, groupId: undefined, groupName: undefined } : b
+      ),
+    }));
+  },
+
+  assignBillToGroup: (billId, groupId) => {
+    const targetGroup = groupId
+      ? (get().groups || []).find((g) => g.id === groupId)
+      : undefined;
+    set((state) => ({
+      bills: state.bills.map((b) =>
+        b.id === billId
+          ? {
+              ...b,
+              groupId: targetGroup ? targetGroup.id : undefined,
+              groupName: targetGroup ? targetGroup.name : undefined,
+            }
+          : b
+      ),
+    }));
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      BillSyncService.broadcastBillUpdate(updated);
+    }
+  },
+
   syncOrganizerBankDetails: (
     iban: string,
     bankName: string,
@@ -1821,9 +1886,13 @@ export const useBillStore = create<BillStoreState>()(
           ...b,
           receiptImageUrl: sanitizeReceiptUrlForPersistence(b.receiptImageUrl),
         })),
+        groups: state.groups || [],
         activeBillId: state.activeBillId,
       }),
-      migrate: (persistedState: any) => persistedState || { bills: [], activeBillId: null },
+      migrate: (persistedState: any) =>
+        persistedState
+          ? { groups: [], ...persistedState }
+          : { bills: [], groups: [], activeBillId: null },
       onRehydrateStorage: () => (state) => {
         if (!state?.bills) return;
         const activeUserName = useAuthStore.getState().user?.fullName || 'Organizer';
