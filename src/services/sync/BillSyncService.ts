@@ -131,28 +131,40 @@ class BillSyncServiceImpl {
       if (existingKey) {
         const cloudP = mergedParticipantsMap.get(existingKey)!;
         const isOrg = Boolean(localP.isOrganizer || cloudP.isOrganizer || existingKey === 'user_me');
+        const isCloudPaid = cloudP.status === 'paid' || cloudP.paid === true;
+        const isLocalPaid = localP.status === 'paid' || localP.paid === true;
         const isPaid = isOrg
           ? Boolean(
-              localP.status === 'paid' ||
-                cloudP.status === 'paid' ||
+              isLocalPaid ||
+                isCloudPaid ||
                 (localP.paidAmount || 0) > 0 ||
                 (cloudP.paidAmount || 0) > 0
             )
-          : Boolean(cloudP.status === 'paid' || localP.status === 'paid');
+          : Boolean(isCloudPaid || isLocalPaid);
+        const isPendingConfirmation =
+          !isPaid &&
+          (cloudP.status === 'pending_confirmation' || localP.status === 'pending_confirmation');
+        const resolvedStatus = isPaid
+          ? ('paid' as const)
+          : isPendingConfirmation
+          ? ('pending_confirmation' as const)
+          : localP.status;
         mergedParticipantsMap.set(existingKey, {
           ...cloudP,
           ...localP,
           id: existingKey,
-          status: isPaid ? 'paid' : localP.status,
+          status: resolvedStatus,
+          paid: isPaid ? true : localP.paid,
           paidAmount: isOrg
             ? (localP.paidAmount && localP.paidAmount > 0
                 ? localP.paidAmount
                 : cloudP.paidAmount || localP.paidAmount || 0)
-            : (isPaid
+            : (isPaid || isPendingConfirmation
                 ? Math.max(cloudP.paidAmount || 0, localP.paidAmount || 0)
                 : localP.paidAmount),
           paidAt: cloudP.paidAt || localP.paidAt,
-          paymentMethod: cloudP.paymentMethod || localP.paymentMethod,
+          paymentMethod: localP.paymentMethod || cloudP.paymentMethod,
+          paymentMethodUsed: localP.paymentMethodUsed || cloudP.paymentMethodUsed,
         });
       } else {
         mergedParticipantsMap.set(localP.id, { ...localP });
@@ -321,6 +333,12 @@ class BillSyncServiceImpl {
     return {
       ...cloudBill,
       ...localBill,
+      organizerIban: localBill.organizerIban || cloudBill.organizerIban,
+      organizerBankName: localBill.organizerBankName || cloudBill.organizerBankName,
+      organizerAccountHolder: localBill.organizerAccountHolder || cloudBill.organizerAccountHolder,
+      organizerRevolutTag: localBill.organizerRevolutTag ?? cloudBill.organizerRevolutTag,
+      organizerPaypalUsername: localBill.organizerPaypalUsername ?? cloudBill.organizerPaypalUsername,
+      organizerWiseTag: localBill.organizerWiseTag ?? cloudBill.organizerWiseTag,
       receiptImageUrl: cleanReceiptUrl,
       status: mergedStatus,
       participants: mergedParticipants,

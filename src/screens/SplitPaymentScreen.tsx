@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -6,26 +6,34 @@ import {
   ScrollView,
   Platform,
   TouchableOpacity,
+  Modal,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { ShieldCheck, UtensilsCrossed, Zap, Copy, Check, Building2 } from 'lucide-react-native';
+import {
+  ShieldCheck,
+  UtensilsCrossed,
+  Copy,
+  Check,
+  Building2,
+  ExternalLink,
+  QrCode,
+  CheckCircle2,
+  Clock,
+  X,
+} from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
-import { useConsentStore } from '../store/useConsentStore';
-import { StripeService } from '../services/payment/StripeService';
 import { Header } from '../components/common/Header';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { SplitCalculationSummary } from '../components/payment/SplitCalculationSummary';
-import { ApplePayButton } from '../components/payment/ApplePayButton';
-import { GooglePayButton } from '../components/payment/GooglePayButton';
-import { SatispayButton } from '../components/payment/SatispayButton';
-import { usePaymentSheet } from '../hooks/usePaymentSheet';
 import { useHaptics } from '../hooks/useHaptics';
 import { showAppAlert, useAlertStore } from '../store/useAlertStore';
 import { BillSyncService } from '../services/sync/BillSyncService';
+import { P2PPaymentService } from '../services/payment/P2PPaymentService';
+import { P2PPaymentMethod } from '../types/bill';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
@@ -48,36 +56,44 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
-  const { bills, setTipPercentage, setTipCustomAmount, upsertBill } = useBillStore();
+  const {
+    bills,
+    setTipPercentage,
+    setTipCustomAmount,
+    upsertBill,
+    getBillShareBreakdown,
+    markParticipantPendingConfirmation,
+  } = useBillStore();
   const { user } = useAuthStore();
-  const { paymentSdksAllowed } = useConsentStore();
   const { isVisible: isAlertVisible } = useAlertStore();
-  const { successNotification } = useHaptics();
+  const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceGutter } = useResponsiveLayout();
   const [ibanCopied, setIbanCopied] = useState(false);
+  const [showSepaQrModal, setShowSepaQrModal] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [selectedMethodUsed, setSelectedMethodUsed] = useState<P2PPaymentMethod>('sepa');
+  const [isSubmittingSent, setIsSubmittingSent] = useState(false);
   const ibanCopyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), 3200);
+  };
 
   React.useEffect(() => {
-    if (Platform.OS !== 'web' || paymentSdksAllowed) {
-      StripeService.initialize().catch((err) =>
-        console.warn('[Stripe] Checkout initialization notice:', err)
-      );
-    }
     return () => {
       if (ibanCopyTimerRef.current) {
         clearTimeout(ibanCopyTimerRef.current);
       }
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
     };
-  }, [paymentSdksAllowed]);
-  const {
-    isProcessing,
-    errorMessage,
-    share,
-    payWithApplePay,
-    payWithGooglePay,
-    payWithSatispay,
-    payWithSepaIban,
-  } = usePaymentSheet(billId, participantId);
+  }, []);
+
+  const share = getBillShareBreakdown(billId, participantId);
 
   const isGuestBrowser =
     Boolean(isGuest) ||
@@ -94,7 +110,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
   const bill = bills.find((b) => b.id === billId) || bills[0];
   const participant = bill?.participants.find((p) => p.id === participantId);
 
-  // Pull live bill on mount & auto-route already-paid participants to Table Summary
+  // Pull live bill on mount & subscribe to real-time updates
   React.useEffect(() => {
     if (!billId) return;
     let isMounted = true;
@@ -105,19 +121,27 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
         }
       })
       .catch(() => {});
+
+    const unsubscribe = BillSyncService.subscribeToBillUpdates((updated) => {
+      if (updated?.id === billId && isMounted) {
+        upsertBill(updated);
+      }
+    });
+
     return () => {
       isMounted = false;
+      unsubscribe();
     };
   }, [billId, upsertBill]);
 
   React.useEffect(() => {
-    if (participant?.status === 'paid' && !isProcessing && !isAlertVisible) {
+    if (participant?.status === 'paid' && !isSubmittingSent && !isAlertVisible) {
       const timer = setTimeout(() => {
         onPaymentSuccess(billId);
       }, 250);
       return () => clearTimeout(timer);
     }
-  }, [participant?.status, isProcessing, isAlertVisible, billId, onPaymentSuccess]);
+  }, [participant?.status, isSubmittingSent, isAlertVisible, billId, onPaymentSuccess]);
   const organizerParticipant = bill?.participants.find(
     (p) => Boolean(p.isOrganizer) || p.id === bill?.organizerId || p.id === 'user_me'
   );
@@ -127,78 +151,108 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
     participantId === 'user_me';
 
   const organizerIban =
-    bill?.organizerIban ||
-    user?.bankAccount?.iban ||
-    'IT60X0542811101000000123456';
+    bill?.organizerIban !== undefined
+      ? bill.organizerIban
+      : user?.bankAccount?.iban || '';
   const organizerBankName =
     bill?.organizerBankName ||
     user?.bankAccount?.bankName ||
-    'Intesa Sanpaolo S.p.A.';
+    'SEPA Bank';
   const organizerHolderName =
     bill?.organizerAccountHolder ||
     organizerParticipant?.name?.replace(/\s*\(Organizer\)/i, '') ||
     user?.bankAccount?.accountHolder ||
     user?.fullName ||
     'Organizer';
+  const organizerRevolutTag =
+    bill?.organizerRevolutTag ?? user?.paymentHandles?.revolutTag;
+  const organizerPaypalUsername =
+    bill?.organizerPaypalUsername ?? user?.paymentHandles?.paypalUsername;
+  const organizerWiseTag =
+    bill?.organizerWiseTag ?? user?.paymentHandles?.wiseTag;
+
+  const hasAnyP2PMethod = Boolean(
+    organizerRevolutTag ||
+      organizerPaypalUsername ||
+      organizerWiseTag ||
+      organizerIban
+  );
+
+  const billNote = bill?.restaurantName
+    ? `${bill.restaurantName} - Quota`
+    : 'Quota Bill';
+
+  const sepaQrMatrix = useMemo(() => {
+    if (!organizerIban) return [];
+    return P2PPaymentService.buildSepaEpcQrMatrix({
+      beneficiaryName: organizerHolderName,
+      iban: organizerIban,
+      amount: share.totalDue,
+      reference: billNote,
+    });
+  }, [organizerIban, organizerHolderName, share.totalDue, billNote]);
 
   const handleCopyOrganizerIban = async () => {
+    if (!organizerIban) return;
     successNotification();
+    setSelectedMethodUsed('sepa');
     await Clipboard.setStringAsync(organizerIban);
     setIbanCopied(true);
+    showToast(`IBAN copied — Transfer €${share.totalDue.toFixed(2)}`);
     if (ibanCopyTimerRef.current) {
       clearTimeout(ibanCopyTimerRef.current);
     }
     ibanCopyTimerRef.current = setTimeout(() => setIbanCopied(false), 2400);
   };
 
-  const directRecipientSummary = `€${share.totalDue.toFixed(2)} → ${organizerHolderName} (${organizerBankName} • ${organizerIban.slice(0, 10)}...)`;
-
-  const handleApplePay = async () => {
-    const success = await payWithApplePay();
-    if (success) {
-      showAppAlert(
-        t('applePaySuccessTitle'),
-        directRecipientSummary,
-        [{ text: t('viewTableSummaryCta'), onPress: () => onPaymentSuccess(billId) }],
-        'success'
-      );
-    }
+  const handleOpenRevolut = async () => {
+    if (!organizerRevolutTag) return;
+    lightImpact();
+    setSelectedMethodUsed('revolut');
+    await P2PPaymentService.openRevolut(
+      organizerRevolutTag,
+      share.totalDue,
+      billNote,
+      (msg) => showToast(msg)
+    );
   };
 
-  const handleGooglePay = async () => {
-    const success = await payWithGooglePay();
-    if (success) {
-      showAppAlert(
-        t('googlePaySuccessTitle'),
-        directRecipientSummary,
-        [{ text: t('viewTableSummaryCta'), onPress: () => onPaymentSuccess(billId) }],
-        'success'
-      );
-    }
+  const handleOpenPayPal = async () => {
+    if (!organizerPaypalUsername) return;
+    lightImpact();
+    setSelectedMethodUsed('paypal');
+    await P2PPaymentService.openPayPal(organizerPaypalUsername, share.totalDue);
   };
 
-  const handleSatispay = async () => {
-    const success = await payWithSatispay();
-    if (success) {
-      showAppAlert(
-        t('satispaySuccessTitle'),
-        directRecipientSummary,
-        [{ text: t('viewTableSummaryCta'), onPress: () => onPaymentSuccess(billId) }],
-        'success'
-      );
-    }
+  const handleOpenWise = async () => {
+    if (!organizerWiseTag) return;
+    lightImpact();
+    setSelectedMethodUsed('wise');
+    await P2PPaymentService.openWise(
+      organizerWiseTag,
+      share.totalDue,
+      billNote,
+      (msg) => showToast(msg)
+    );
   };
 
-  const handleSepaTransfer = async () => {
-    const success = await payWithSepaIban(organizerIban);
-    if (success) {
-      showAppAlert(
-        t('sepaTransferSentTitle'),
-        directRecipientSummary,
-        [{ text: t('viewTableSummaryCta'), onPress: () => onPaymentSuccess(billId) }],
-        'zap'
-      );
-    }
+  const handleMarkSent = () => {
+    if (isSubmittingSent) return;
+    setIsSubmittingSent(true);
+    successNotification();
+    markParticipantPendingConfirmation(
+      billId,
+      participantId,
+      selectedMethodUsed,
+      share.totalDue
+    );
+    setIsSubmittingSent(false);
+    showAppAlert(
+      t('pendingVerificationStatus', 'Marked Paid — Verify'),
+      t('waitingOrganizerConfirm', 'Waiting for organizer confirmation'),
+      [{ text: t('viewTableSummaryCta'), onPress: () => onPaymentSuccess(billId) }],
+      'success'
+    );
   };
 
   return (
@@ -285,162 +339,299 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                 ],
               ]}
             >
-              {/* Error message banner if any */}
-              {errorMessage && (
+              {/* Toast notification for clipboard / universal-link fallbacks */}
+              {toastMessage && (
                 <View
                   style={[
-                    styles.errorCard,
+                    styles.toastBanner,
                     isWideWeb && { marginHorizontal: 0 },
-                    { backgroundColor: colors.crimsonLight, borderColor: colors.crimson },
+                    { backgroundColor: colors.accentLight, borderColor: colors.accent },
                   ]}
                 >
-                  <Text style={[styles.errorText, { color: colors.crimson }]}>
-                    {errorMessage}
-                  </Text>
+                  <Check size={14} color={colors.accent} strokeWidth={2.6} />
+                  <Text style={[styles.toastText, { color: colors.accent }]}>{toastMessage}</Text>
                 </View>
               )}
 
-              {/* Payment Methods Section Header (Direct to Organizer's Bank / IBAN) */}
+              {/* Payment Methods Section Header (Zero-Fee P2P to Organizer) */}
               <View style={[styles.paymentSectionHeader, isWideWeb && { marginHorizontal: 0 }]}>
                 <Text style={[styles.paymentTitle, { color: colors.textSecondary }]}>
-                  {t('instantPaymentMethodHeader')} • {organizerHolderName.toUpperCase()} ({organizerBankName})
+                  {t('instantPaymentMethodHeader')} • {organizerHolderName.toUpperCase()}
                 </Text>
               </View>
 
-              {/* Native Apple Pay Button (Guideline 3.1.5 Compliant) */}
-              {(Platform.OS === 'ios' || Platform.OS === 'web') && (
-                <ApplePayButton
-                  amount={share.totalDue}
-                  onPress={handleApplePay}
-                  isLoading={isProcessing}
-                  noHorizontalMargin={isWideWeb}
-                />
-              )}
-
-              {/* Native Google Pay Button */}
-              {(Platform.OS === 'android' || Platform.OS === 'web') && (
-                <GooglePayButton
-                  testID="payment-google-pay-btn"
-                  amount={share.totalDue}
-                  onPress={handleGooglePay}
-                  isLoading={isProcessing}
-                  noHorizontalMargin={isWideWeb}
-                />
-              )}
-
-              {/* Direct Italian Satispay deep link fallback */}
-              <SatispayButton
-                testID="payment-satispay-btn"
-                amount={share.totalDue}
-                onPress={handleSatispay}
-                isLoading={isProcessing}
-                noHorizontalMargin={isWideWeb}
-              />
-
-              {/* SEPA Instant IBAN Bank Transfer Option */}
-              <TouchableOpacity
-                testID="payment-sepa-btn"
-                activeOpacity={0.85}
-                onPress={handleSepaTransfer}
-                disabled={isProcessing}
-                style={[
-                  styles.sepaPayButton,
-                  isWideWeb && { marginHorizontal: 0 },
-                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                ]}
-              >
-                <View style={[styles.sepaIconCircle, { backgroundColor: colors.accentLight }]}>
-                  <Zap size={18} color={colors.accent} strokeWidth={2.5} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.sepaPayTitle, { color: colors.textPrimary }]}>
-                    {t('sepaInstantBtnTitle')}
-                  </Text>
-                  <Text style={[styles.sepaPaySubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
-                    {organizerHolderName} • {organizerBankName}
-                  </Text>
-                </View>
-                <Text style={[styles.sepaPayAmount, { color: colors.accent }]}>
-                  €{share.totalDue.toFixed(2)}
-                </Text>
-              </TouchableOpacity>
-
-              {/* Organizer IBAN Direct Copy Card underneath the payment options */}
-              <View
-                style={[
-                  styles.organizerIbanCard,
-                  isWideWeb && { marginHorizontal: 0, marginBottom: SPACING.sm },
-                  {
-                    backgroundColor: isWideWeb ? colors.background : colors.surface,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <View style={styles.organizerIbanHeader}>
-                  <View style={[styles.ibanIconCircle, { backgroundColor: colors.surfaceElevated }]}>
-                    <Building2 size={16} color={colors.accent} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.organizerIbanLabel, { color: colors.textSecondary }]}>
-                      {t('organizerIbanLabel')}
-                    </Text>
-                    <Text
-                      style={[styles.organizerIbanHolder, { color: colors.textPrimary }]}
-                      numberOfLines={1}
-                    >
-                      {organizerHolderName} • {organizerBankName}
-                    </Text>
-                  </View>
-                </View>
-
+              {!hasAnyP2PMethod && (
                 <View
                   style={[
-                    styles.ibanCopyRow,
+                    styles.emptyP2PCard,
+                    isWideWeb && { marginHorizontal: 0 },
+                    { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[styles.emptyP2PText, { color: colors.textSecondary }]}>
+                    {t(
+                      'noPayoutMethodsConfigured',
+                      'Organizer hasn’t configured P2P payout methods yet.'
+                    )}
+                  </Text>
+                </View>
+              )}
+
+              {/* 1. Pay with Revolut */}
+              {Boolean(organizerRevolutTag) && (
+                <TouchableOpacity
+                  testID="payment-revolut-btn"
+                  activeOpacity={0.85}
+                  onPress={handleOpenRevolut}
+                  style={[
+                    styles.p2pMethodCard,
+                    isWideWeb && { marginHorizontal: 0 },
                     {
                       backgroundColor: colors.surfaceElevated,
-                      borderColor: ibanCopied ? colors.accent : colors.borderSubtle,
+                      borderColor:
+                        selectedMethodUsed === 'revolut' ? '#0075EB' : colors.border,
                     },
                   ]}
                 >
-                  <Text
-                    style={[styles.ibanValueText, { color: colors.textPrimary }]}
-                    selectable
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                  >
-                    {organizerIban}
+                  <View style={[styles.p2pBrandBadge, { backgroundColor: '#0075EB' }]}>
+                    <Text style={styles.p2pBrandBadgeText}>R</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.p2pTitleRow}>
+                      <Text style={[styles.sepaPayTitle, { color: colors.textPrimary }]}>
+                        {t('payWithRevolut', 'Pay with Revolut')}
+                      </Text>
+                      <ExternalLink size={13} color={colors.textTertiary} />
+                    </View>
+                    <Text style={[styles.sepaPaySubtitle, { color: colors.textSecondary }]}>
+                      {t(
+                        'payWithRevolutNote',
+                        'Friends without Revolut can pay by card or Apple/Google Pay on Revolut’s page'
+                      )}
+                    </Text>
+                  </View>
+                  <Text style={[styles.sepaPayAmount, { color: '#0075EB' }]}>
+                    €{share.totalDue.toFixed(2)}
                   </Text>
+                </TouchableOpacity>
+              )}
 
-                  <TouchableOpacity
-                    testID="payment-copy-iban-btn"
-                    activeOpacity={0.8}
-                    onPress={handleCopyOrganizerIban}
+              {/* 2. Pay with PayPal */}
+              {Boolean(organizerPaypalUsername) && (
+                <TouchableOpacity
+                  testID="payment-paypal-btn"
+                  activeOpacity={0.85}
+                  onPress={handleOpenPayPal}
+                  style={[
+                    styles.p2pMethodCard,
+                    isWideWeb && { marginHorizontal: 0 },
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor:
+                        selectedMethodUsed === 'paypal' ? '#003087' : colors.border,
+                    },
+                  ]}
+                >
+                  <View style={[styles.p2pBrandBadge, { backgroundColor: '#003087' }]}>
+                    <Text style={styles.p2pBrandBadgeText}>P</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.p2pTitleRow}>
+                      <Text style={[styles.sepaPayTitle, { color: colors.textPrimary }]}>
+                        {t('payWithPaypal', 'Pay with PayPal')}
+                      </Text>
+                      <ExternalLink size={13} color={colors.textTertiary} />
+                    </View>
+                    <Text style={[styles.sepaPaySubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
+                      paypal.me/{organizerPaypalUsername}
+                    </Text>
+                  </View>
+                  <Text style={[styles.sepaPayAmount, { color: '#0070BA' }]}>
+                    €{share.totalDue.toFixed(2)}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {/* 3. Pay with Wise */}
+              {Boolean(organizerWiseTag) && (
+                <TouchableOpacity
+                  testID="payment-wise-btn"
+                  activeOpacity={0.85}
+                  onPress={handleOpenWise}
+                  style={[
+                    styles.p2pMethodCard,
+                    isWideWeb && { marginHorizontal: 0 },
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor:
+                        selectedMethodUsed === 'wise' ? '#163300' : colors.border,
+                    },
+                  ]}
+                >
+                  <View style={[styles.p2pBrandBadge, { backgroundColor: '#9FE870' }]}>
+                    <Text style={[styles.p2pBrandBadgeText, { color: '#163300' }]}>W</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.p2pTitleRow}>
+                      <Text style={[styles.sepaPayTitle, { color: colors.textPrimary }]}>
+                        {t('payWithWise', 'Pay with Wise')}
+                      </Text>
+                      <ExternalLink size={13} color={colors.textTertiary} />
+                    </View>
+                    <Text style={[styles.sepaPaySubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
+                      {organizerHolderName} • Wise
+                    </Text>
+                  </View>
+                  <Text style={[styles.sepaPayAmount, { color: colors.accent }]}>
+                    €{share.totalDue.toFixed(2)}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {/* 4. SEPA Bank Transfer (IBAN + EPC069-12 QR + Copy IBAN & Amount) */}
+              {Boolean(organizerIban) && (
+                <View
+                  style={[
+                    styles.organizerIbanCard,
+                    isWideWeb && { marginHorizontal: 0, marginBottom: SPACING.md },
+                    {
+                      backgroundColor: isWideWeb ? colors.background : colors.surface,
+                      borderColor:
+                        selectedMethodUsed === 'sepa' ? colors.accent : colors.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.organizerIbanHeader}>
+                    <View style={[styles.ibanIconCircle, { backgroundColor: colors.surfaceElevated }]}>
+                      <Building2 size={16} color={colors.accent} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.organizerIbanLabel, { color: colors.textSecondary }]}>
+                        {t('sepaBankTransferTitle', 'SEPA Bank Transfer (IBAN)')}
+                      </Text>
+                      <Text
+                        style={[styles.organizerIbanHolder, { color: colors.textPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {organizerHolderName} • {organizerBankName}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      testID="payment-sepa-qr-toggle-btn"
+                      onPress={() => {
+                        lightImpact();
+                        setSelectedMethodUsed('sepa');
+                        setShowSepaQrModal(true);
+                      }}
+                      style={[
+                        styles.sepaQrChip,
+                        { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                      ]}
+                    >
+                      <QrCode size={14} color={colors.accent} />
+                      <Text style={[styles.sepaQrChipText, { color: colors.accent }]}>
+                        {t('showSepaQrBtn', 'Show SEPA QR')}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <View
                     style={[
-                      styles.copyIbanBtn,
+                      styles.ibanCopyRow,
                       {
-                        backgroundColor: ibanCopied ? colors.accentLight : colors.accent,
-                        borderColor: colors.accent,
+                        backgroundColor: colors.surfaceElevated,
+                        borderColor: ibanCopied ? colors.accent : colors.borderSubtle,
                       },
                     ]}
                   >
-                    {ibanCopied ? (
-                      <>
-                        <Check size={14} color={colors.accent} strokeWidth={2.8} />
-                        <Text numberOfLines={1} style={[styles.copyIbanBtnText, { color: colors.accent }]}>
-                          {t('ibanCopiedBtn')}
-                        </Text>
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={14} color="#FFFFFF" strokeWidth={2.4} />
-                        <Text numberOfLines={1} style={[styles.copyIbanBtnText, { color: '#FFFFFF' }]}>
-                          {t('copyIbanBtn')}
-                        </Text>
-                      </>
-                    )}
+                    <Text
+                      style={[styles.ibanValueText, { color: colors.textPrimary }]}
+                      selectable
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                    >
+                      {organizerIban}
+                    </Text>
+
+                    <TouchableOpacity
+                      testID="payment-copy-iban-btn"
+                      activeOpacity={0.8}
+                      onPress={handleCopyOrganizerIban}
+                      style={[
+                        styles.copyIbanBtn,
+                        {
+                          backgroundColor: ibanCopied ? colors.accentLight : colors.accent,
+                          borderColor: colors.accent,
+                        },
+                      ]}
+                    >
+                      {ibanCopied ? (
+                        <>
+                          <Check size={14} color={colors.accent} strokeWidth={2.8} />
+                          <Text numberOfLines={1} style={[styles.copyIbanBtnText, { color: colors.accent }]}>
+                            {t('ibanAmountCopiedBtn', 'Copied IBAN & Amount!')}
+                          </Text>
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={14} color="#FFFFFF" strokeWidth={2.4} />
+                          <Text numberOfLines={1} style={[styles.copyIbanBtnText, { color: '#FFFFFF' }]}>
+                            {t('copyIbanAndAmountBtn', 'Copy IBAN & Amount')}
+                          </Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {/* Guest "I've Sent €XX.XX" -> Organizer Confirmation Loop */}
+              {participant?.status === 'pending_confirmation' ? (
+                <View
+                  testID="p2p-pending-confirmation-card"
+                  style={[
+                    styles.pendingConfirmCard,
+                    isWideWeb && { marginHorizontal: 0 },
+                    { backgroundColor: colors.amberLight, borderColor: colors.amber },
+                  ]}
+                >
+                  <Clock size={18} color={colors.amber} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.pendingConfirmTitle, { color: colors.amber }]}>
+                      {t('pendingVerificationStatus', 'Marked Paid — Verify')}
+                    </Text>
+                    <Text style={[styles.pendingConfirmSub, { color: colors.textSecondary }]}>
+                      {t('waitingOrganizerConfirm', 'Waiting for organizer confirmation')}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => onPaymentSuccess(billId)}
+                    style={[styles.viewSummarySmallBtn, { backgroundColor: colors.amber }]}
+                  >
+                    <Text style={styles.viewSummarySmallBtnText}>OK</Text>
                   </TouchableOpacity>
                 </View>
-              </View>
+              ) : (
+                <TouchableOpacity
+                  testID="p2p-ive-sent-btn"
+                  activeOpacity={0.85}
+                  onPress={handleMarkSent}
+                  disabled={isSubmittingSent || share.totalDue <= 0}
+                  style={[
+                    styles.iveSentBtn,
+                    isWideWeb && { marginHorizontal: 0 },
+                    {
+                      backgroundColor: colors.accent,
+                      opacity: share.totalDue > 0 ? 1 : 0.5,
+                    },
+                  ]}
+                >
+                  <CheckCircle2 size={20} color="#FFFFFF" strokeWidth={2.4} />
+                  <Text style={styles.iveSentBtnText}>
+                    {t('iveSentPaymentCta', { amount: `€${share.totalDue.toFixed(2)}` })}
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               {/* Compliance & Checkout Legal Notice */}
               <View style={[styles.complianceRow, isWideWeb && { marginHorizontal: 0 }]}>
@@ -474,6 +665,63 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
           {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
         </View>
       </ScrollView>
+
+      {/* Expandable SEPA EPC069-12 QR Code Modal */}
+      <Modal
+        visible={showSepaQrModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowSepaQrModal(false)}
+      >
+        <View style={styles.qrModalBackdrop}>
+          <View
+            style={[
+              styles.qrModalCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.qrModalHeader}>
+              <Text style={[styles.qrModalTitle, { color: colors.textPrimary }]}>
+                {t('sepaBankTransferTitle', 'SEPA Bank Transfer (IBAN)')}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setShowSepaQrModal(false)}
+                style={[styles.qrModalCloseBtn, { backgroundColor: colors.surfaceElevated }]}
+              >
+                <X size={18} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={[styles.qrModalAmount, { color: colors.accent }]}>
+              €{share.totalDue.toFixed(2)}
+            </Text>
+            <Text style={[styles.qrModalSub, { color: colors.textSecondary }]}>
+              {organizerHolderName} • {organizerIban}
+            </Text>
+            <View style={styles.qrWhiteFrame}>
+              {sepaQrMatrix.length > 0 && (
+                <View style={{ width: 200, height: 200 }}>
+                  {sepaQrMatrix.map((row, rIdx) => (
+                    <View key={rIdx} style={{ flexDirection: 'row', flex: 1 }}>
+                      {row.map((dark, cIdx) => (
+                        <View
+                          key={cIdx}
+                          style={{
+                            flex: 1,
+                            backgroundColor: dark ? '#0F172A' : '#FFFFFF',
+                          }}
+                        />
+                      ))}
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+            <Text style={[styles.qrModalHint, { color: colors.textTertiary }]}>
+              EPC069-12 v3.1 (SCT) • Scan with your banking app
+            </Text>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -660,5 +908,172 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  toastBanner: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  toastText: {
+    fontSize: 12,
+    fontWeight: '700',
+    flex: 1,
+  },
+  emptyP2PCard: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+    padding: SPACING.md,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  emptyP2PText: {
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  p2pMethodCard: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+    padding: SPACING.md,
+    borderRadius: 16,
+    borderWidth: 1.2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  p2pBrandBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  p2pBrandBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  p2pTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sepaQrChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  sepaQrChipText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  iveSentBtn: {
+    marginHorizontal: SPACING.lg,
+    marginTop: SPACING.xs,
+    marginBottom: SPACING.md,
+    minHeight: 52,
+    borderRadius: RADIUS.full,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: SPACING.lg,
+  },
+  iveSentBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  pendingConfirmCard: {
+    marginHorizontal: SPACING.lg,
+    marginTop: SPACING.xs,
+    marginBottom: SPACING.md,
+    padding: SPACING.md,
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  pendingConfirmTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  pendingConfirmSub: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  viewSummarySmallBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+  },
+  viewSummarySmallBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  qrModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACING.lg,
+  },
+  qrModalCard: {
+    width: '100%',
+    maxWidth: 340,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    padding: SPACING.xl,
+    alignItems: 'center',
+  },
+  qrModalHeader: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.sm,
+  },
+  qrModalTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  qrModalCloseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qrModalAmount: {
+    fontSize: 26,
+    fontWeight: '900',
+    marginBottom: 4,
+  },
+  qrModalSub: {
+    fontSize: 11,
+    textAlign: 'center',
+    marginBottom: SPACING.md,
+  },
+  qrWhiteFrame: {
+    padding: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: RADIUS.lg,
+    marginBottom: SPACING.md,
+  },
+  qrModalHint: {
+    fontSize: 11,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

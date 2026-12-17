@@ -8,6 +8,12 @@ export interface BankAccount {
   isSepaInstantSupported: boolean;
 }
 
+export interface PaymentHandles {
+  revolutTag?: string;
+  paypalUsername?: string;
+  wiseTag?: string;
+}
+
 export interface UserProfile {
   id: string;
   fullName: string;
@@ -19,6 +25,7 @@ export interface UserProfile {
   stripeAccountId?: string;
   kycStatus: KycStatus;
   bankAccount?: BankAccount;
+  paymentHandles?: PaymentHandles;
   isOrganizerEligible: boolean;
   createdAt: string;
 }

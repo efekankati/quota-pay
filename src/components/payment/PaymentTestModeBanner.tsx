@@ -25,11 +25,17 @@ export const PaymentTestModeBanner: React.FC<PaymentTestModeBannerProps> = ({ am
 
   const [isExpanded, setIsExpanded] = useState(false);
 
+  const isStripeConfigured = Boolean(process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY);
+
   useEffect(() => {
-    if (isTestMode && Platform.OS === 'web') {
+    if (isStripeConfigured && isTestMode && Platform.OS === 'web') {
       StripeService.checkBrowserPaymentSupport(amount).catch(() => {});
     }
-  }, [isTestMode, amount]);
+  }, [isStripeConfigured, isTestMode, amount]);
+
+  if (!isStripeConfigured) {
+    return null;
+  }
 
   const handleRefreshCheck = () => {
     StripeService.checkBrowserPaymentSupport(amount).catch(() => {});

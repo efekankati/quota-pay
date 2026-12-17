@@ -1,10 +1,119 @@
 import { Share, Platform } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { BillSession } from '../../types/bill';
+import { BillSession, UserShareBreakdown } from '../../types/bill';
 import { BillSyncService } from '../sync/BillSyncService';
 import { useLanguageStore } from '../../store/useLanguageStore';
 
 export class ShareService {
+  /**
+   * Builds a clean, WhatsApp/Telegram-ready text breakdown of the bill,
+   * each participant's share & status, and the direct settlement link.
+   */
+  public static formatBillChatSummary(
+    bill: BillSession,
+    shareUrl: string,
+    language = 'en',
+    breakdowns?: Record<string, UserShareBreakdown>
+  ): string {
+    const grandTotal = bill.taxSummary?.grandTotal ?? bill.manualTotalAmount ?? 0;
+    const dateStr = (() => {
+      try {
+        return new Date(bill.createdAt).toLocaleDateString(
+          language === 'it' ? 'it-IT' : language === 'tr' ? 'tr-TR' : 'en-GB',
+          { day: '2-digit', month: 'short', year: 'numeric' }
+        );
+      } catch {
+        return bill.createdAt.slice(0, 10);
+      }
+    })();
+
+    const headerLabel =
+      language === 'it'
+        ? `🧾 *${bill.restaurantName}* — €${grandTotal.toFixed(2)} (${dateStr})`
+        : language === 'tr'
+        ? `🧾 *${bill.restaurantName}* — €${grandTotal.toFixed(2)} (${dateStr})`
+        : `🧾 *${bill.restaurantName}* — €${grandTotal.toFixed(2)} (${dateStr})`;
+
+    const lines: string[] = [headerLabel, ''];
+
+    const participantCount = Math.max(bill.participants.length, 1);
+    const evenShare = Math.round((grandTotal / participantCount) * 100) / 100;
+
+    bill.participants.forEach((p) => {
+      const bd = breakdowns?.[p.id];
+      const amount =
+        p.status === 'paid' && p.paidAmount && p.paidAmount > 0
+          ? p.paidAmount
+          : bd
+          ? bd.totalDue
+          : p.owedAmount !== undefined
+          ? p.owedAmount
+          : evenShare;
+
+      const statusIcon =
+        p.status === 'paid'
+          ? '✅'
+          : p.status === 'pending_confirmation'
+          ? '🕒'
+          : '⏳';
+
+      const notes: string[] = [];
+      if (bd && bd.copertoShare > 0) {
+        notes.push(
+          language === 'it'
+            ? 'incl. coperto'
+            : language === 'tr'
+            ? 'kuver dahil'
+            : 'incl. coperto'
+        );
+      }
+      const noteSuffix = notes.length > 0 ? ` (${notes.join(', ')})` : '';
+      lines.push(`${statusIcon} ${p.name}: €${amount.toFixed(2)}${noteSuffix}`);
+    });
+
+    const ctaLabel =
+      language === 'it'
+        ? 'Salda la tua quota qui:'
+        : language === 'tr'
+        ? 'Payını buradan öde:'
+        : 'Claim & settle here:';
+
+    lines.push('', `${ctaLabel} ${shareUrl.trim()}`);
+    return lines.join('\n');
+  }
+
+  /**
+   * Copies the formatted chat summary to clipboard and opens the native Share Sheet on mobile.
+   */
+  public static async copyOrShareChatSummary(
+    bill: BillSession,
+    shareUrl: string,
+    language?: string,
+    breakdowns?: Record<string, UserShareBreakdown>
+  ): Promise<'shared' | 'copied'> {
+    const lang = language || useLanguageStore.getState().language;
+    const summary = this.formatBillChatSummary(bill, shareUrl, lang, breakdowns);
+
+    try {
+      await Clipboard.setStringAsync(summary);
+    } catch {}
+
+    if (Platform.OS !== 'web') {
+      try {
+        const result = await Share.share({
+          message: summary,
+          title: `Quota • ${bill.restaurantName}`,
+        });
+        if (result.action === Share.sharedAction) {
+          return 'shared';
+        }
+      } catch {
+        // Fallback to clipboard confirmation
+      }
+    }
+
+    return 'copied';
+  }
   /**
    * Invokes the phone's native sharing system (iOS UIActivityViewController, Android ShareSheet, or Web Share API)
    * Formats the URL cleanly so pasting it into any app or browser always recognizes it as a valid clickable link.

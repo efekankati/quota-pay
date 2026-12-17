@@ -7,6 +7,32 @@ import { SepaPayoutResult } from '../../types/payment';
  */
 export class SepaPayoutService {
   /**
+   * Validates any SEPA IBAN (15–34 alphanumeric characters) using ISO 7064 MOD-97-10.
+   */
+  public static validateSepaIban(iban: string): boolean {
+    const cleanIban = iban.toUpperCase().replace(/\s+/g, '');
+    if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(cleanIban)) {
+      return false;
+    }
+    const rearranged = cleanIban.substring(4) + cleanIban.substring(0, 4);
+    let numericString = '';
+    for (let i = 0; i < rearranged.length; i++) {
+      const code = rearranged.charCodeAt(i);
+      if (code >= 65 && code <= 90) {
+        numericString += (code - 55).toString();
+      } else {
+        numericString += rearranged.charAt(i);
+      }
+    }
+    let remainder = 0;
+    for (let i = 0; i < numericString.length; i += 7) {
+      const block = remainder.toString() + numericString.substring(i, i + 7);
+      remainder = parseInt(block, 10) % 97;
+    }
+    return remainder === 1;
+  }
+
+  /**
    * Validates Italian IBAN structure: IT + 2 check digits + 1 CIN letter + 5 ABI + 5 CAB + 12 Account No. (Total 27 chars)
    */
   public static validateItalianIban(iban: string): boolean {
@@ -14,24 +40,7 @@ export class SepaPayoutService {
     if (!/^IT\d{2}[A-Z]\d{10}[0-9A-Z]{12}$/.test(cleanIban)) {
       return false;
     }
-    // MOD-97 checksum calculation
-    const rearranged = cleanIban.substring(4) + cleanIban.substring(0, 4);
-    let numericString = '';
-    for (let i = 0; i < rearranged.length; i++) {
-      const code = rearranged.charCodeAt(i);
-      if (code >= 65 && code <= 90) {
-        numericString += (code - 55).toString(); // A=10, B=11, ...
-      } else {
-        numericString += rearranged.charAt(i);
-      }
-    }
-    // Large integer mod 97
-    let remainder = 0;
-    for (let i = 0; i < numericString.length; i += 7) {
-      const block = remainder.toString() + numericString.substring(i, i + 7);
-      remainder = parseInt(block, 10) % 97;
-    }
-    return remainder === 1;
+    return this.validateSepaIban(cleanIban);
   }
 
   /**
