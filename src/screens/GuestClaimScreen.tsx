@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   ScrollView,
   TextInput,
   TouchableOpacity,
+  Linking,
   Platform,
 } from 'react-native';
 import {
@@ -20,9 +21,12 @@ import {
   Minus,
   Users,
   Clock,
+  Smartphone,
+  X,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
+import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
 import { Avatar } from '../components/common/Avatar';
@@ -54,6 +58,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   onOpenLegal,
 }) => {
   const { colors } = useThemeStore();
+  const { user, isAuthenticated } = useAuthStore();
   const { t, syncWithSystemLanguage } = useLanguageStore();
   const {
     bills,
@@ -230,6 +235,69 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
 
   const [typedName, setTypedName] = useState('');
   const [activeFilter, setActiveFilter] = useState<GuestFilter>('all');
+  const [autoJoinToast, setAutoJoinToast] = useState<string | null>(null);
+  const [openInAppDismissed, setOpenInAppDismissed] = useState(false);
+  const autoJoinedBillIdRef = useRef<string | null>(null);
+
+  const isMobileWebBrowser = useMemo(() => {
+    if (Platform.OS !== 'web' || typeof navigator === 'undefined') return false;
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  }, []);
+
+  // Auto-join table using authenticated user's account name without duplicate seats
+  useEffect(() => {
+    if (!bill || !isAuthenticated || !user?.id) return;
+    if (autoJoinedBillIdRef.current === bill.id && selectedGuestId) {
+      const stillExists = bill.participants.some((p) => p.id === selectedGuestId);
+      if (stillExists) return;
+    }
+
+    const displayName =
+      user.fullName?.trim() ||
+      (user.email ? user.email.split('@')[0] : '') ||
+      'Guest';
+    const normalizedEmail = user.email?.trim().toLowerCase();
+
+    const existingMatch = bill.participants.find((p) => {
+      const pExt = p as typeof p & { userId?: string; email?: string };
+      if (pExt.userId && pExt.userId === user.id) return true;
+      if (p.id === user.id) return true;
+      if (normalizedEmail && pExt.email && pExt.email.toLowerCase() === normalizedEmail) {
+        return true;
+      }
+      if (bill.organizerId === user.id && p.isOrganizer) return true;
+      return false;
+    });
+
+    if (existingMatch) {
+      autoJoinedBillIdRef.current = bill.id;
+      setSelectedGuestId(existingMatch.id);
+      DeepLinkService.saveGuestTabSession(bill.id, {
+        participantId: existingMatch.id,
+        screen: existingMatch.status === 'paid' ? 'summary' : 'guest_claim',
+      });
+      return;
+    }
+
+    autoJoinedBillIdRef.current = bill.id;
+    const newId = addParticipant(bill.id, {
+      name: displayName,
+      avatarUrl: user.avatarUrl,
+      isOrganizer: false,
+      userId: user.id,
+      email: user.email,
+    });
+    setSelectedGuestId(newId);
+    DeepLinkService.saveGuestTabSession(bill.id, {
+      participantId: newId,
+      screen: 'guest_claim',
+    });
+    setAutoJoinToast(
+      t('joinedTableAsToast', { name: displayName })
+    );
+    const timer = setTimeout(() => setAutoJoinToast(null), 3500);
+    return () => clearTimeout(timer);
+  }, [bill, isAuthenticated, user?.id, user?.fullName, user?.email, user?.avatarUrl, selectedGuestId, addParticipant, t]);
 
   // Filter items (must be declared before any early return so hook order never changes between renders)
   const filteredItems = useMemo(() => {
@@ -391,6 +459,69 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
             },
           ]}
         >
+        {/* Mobile-Web Fallback Pill: Open in QuotaPay App */}
+        {isMobileWebBrowser && !openInAppDismissed && (
+          <View
+            testID="guest-open-in-app-pill"
+            style={[
+              styles.openInAppPill,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => {
+                lightImpact();
+                const schemeUrl = DeepLinkService.getAppSchemeUri(
+                  bill.id,
+                  selectedGuestId || undefined
+                );
+                if (typeof window !== 'undefined') {
+                  window.location.href = schemeUrl;
+                } else {
+                  Linking.openURL(schemeUrl).catch(() => {});
+                }
+              }}
+              style={styles.openInAppMainBtn}
+            >
+              <Smartphone size={14} color={colors.accent} />
+              <Text style={[styles.openInAppText, { color: colors.textPrimary }]}>
+                {t('openInAppPill', 'Open in QuotaPay App')}
+              </Text>
+              <ArrowRight size={13} color={colors.accent} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setOpenInAppDismissed(true)}
+              accessibilityLabel={t('close', 'Close')}
+              style={styles.openInAppCloseBtn}
+            >
+              <X size={13} color={colors.textTertiary} />
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Non-blocking Auto-Join Confirmation Toast */}
+        {autoJoinToast && (
+          <View
+            testID="guest-auto-join-toast"
+            style={[
+              styles.autoJoinToast,
+              {
+                backgroundColor: colors.successLight,
+                borderColor: colors.success,
+              },
+            ]}
+          >
+            <CheckCircle2 size={15} color={colors.success} />
+            <Text style={[styles.autoJoinToastText, { color: colors.success }]}>
+              {autoJoinToast}
+            </Text>
+          </View>
+        )}
+
         {/* Organizer Settled Protection Banner */}
         <View
           style={[
@@ -1719,5 +1850,45 @@ const styles = StyleSheet.create({
   equalStatusText: {
     fontSize: 13,
     fontWeight: '600',
+  },
+  openInAppPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    paddingLeft: 14,
+    paddingRight: 8,
+    paddingVertical: 7,
+    marginBottom: SPACING.sm,
+    alignSelf: 'center',
+  },
+  openInAppMainBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingRight: 8,
+  },
+  openInAppText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  openInAppCloseBtn: {
+    padding: 4,
+  },
+  autoJoinToast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    marginBottom: SPACING.sm,
+  },
+  autoJoinToastText: {
+    fontSize: 13,
+    fontWeight: '700',
+    flex: 1,
   },
 });

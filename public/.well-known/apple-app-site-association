@@ -1,0 +1,17 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "<APPLE_TEAM_ID>.eu.quota.app",
+        "paths": [
+          "/bill/*",
+          "/claim/*",
+          "/pay/*",
+          "/s/*",
+          "/join/*"
+        ]
+      }
+    ]
+  }
+}

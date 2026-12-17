@@ -10,7 +10,11 @@ import {
   UserShareBreakdown,
 } from '../types/bill';
 import { PaymentHandles } from '../types/user';
-import { BillSyncService, isBillOwnedByUser } from '../services/sync/BillSyncService';
+import {
+  BillSyncService,
+  isBillOrganizedByUser,
+  isBillOwnedByUser,
+} from '../services/sync/BillSyncService';
 import { useAuthStore } from './useAuthStore';
 import {
   base64ToBlobUrl,
@@ -48,7 +52,13 @@ interface BillStoreState {
       grandTotal?: number;
     }
   ) => string;
-  addParticipant: (billId: string, participantData: Omit<Participant, 'id' | 'status'>) => string;
+  addParticipant: (
+    billId: string,
+    participantData: Omit<Participant, 'id' | 'status'> & {
+      userId?: string;
+      email?: string;
+    }
+  ) => string;
   removeParticipant: (billId: string, participantId: string) => void;
   setItems: (billId: string, items: LineItem[], copertoTotal: number, grandTotal: number) => void;
   addItemToBill: (
@@ -1530,7 +1540,7 @@ export const useBillStore = create<BillStoreState>()(
     let totalVolume = 0;
 
     bills.forEach((bill) => {
-      if (activeUserId && !isBillOwnedByUser(bill, activeUserId)) {
+      if (activeUserId && !isBillOrganizedByUser(bill, activeUserId)) {
         return;
       }
       // Ignore empty bills

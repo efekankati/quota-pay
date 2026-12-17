@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
+Allow: /.well-known/
 Allow: /favicon.ico
 Allow: /icon-192.png
 Allow: /icon-512.png
@@ -7,6 +8,7 @@ Allow: /apple-touch-icon.png
 
 User-agent: Googlebot
 Allow: /
+Allow: /.well-known/
 
 User-agent: Googlebot-Image
 Allow: /favicon.ico
