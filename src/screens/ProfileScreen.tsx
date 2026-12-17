@@ -48,7 +48,7 @@ import { ActionTooltip } from '../components/common/ActionTooltip';
 import { QuotaBrandIcon } from '../components/common/QuotaBrandIcon';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { OtaUpdateService } from '../services/updates/OtaUpdateService';
-import { BillSyncService } from '../services/sync/BillSyncService';
+import { AccountSyncDiagnostics, AccountSyncService } from '../services/sync/AccountSyncService';
 import { syncPaymentReminderPreference } from '../services/notifications';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { showAppAlert } from '../store/useAlertStore';
@@ -82,36 +82,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   // IBAN editing state
   const [isEditingIban, setIsEditingIban] = useState(false);
-  const [isSyncingNow, setIsSyncingNow] = useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() =>
-    BillSyncService.getLastSyncedAt()
-  );
-  const [lastSyncError, setLastSyncError] = useState<string | null>(() =>
-    BillSyncService.getLastSyncError()
+  const [syncDiag, setSyncDiag] = useState<AccountSyncDiagnostics>(() =>
+    AccountSyncService.getDiagnostics()
   );
 
   useEffect(() => {
-    return BillSyncService.subscribeToSyncStatus(({ lastSyncedAt: ts, lastSyncError: err }) => {
-      setLastSyncedAt(ts);
-      setLastSyncError(err);
+    return AccountSyncService.subscribeToDiagnostics((nextDiag) => {
+      setSyncDiag(nextDiag);
     });
   }, []);
 
   const handleManualSync = async () => {
-    if (isSyncingNow) return;
+    if (syncDiag.isSyncing) return;
     lightImpact();
-    setIsSyncingNow(true);
-    try {
-      await Promise.all([
-        useBillStore.getState().syncFromCloud(),
-        useAuthStore.getState().refreshProfileFromCloud(),
-      ]);
-      setLastSyncedAt(BillSyncService.getLastSyncedAt());
-      setLastSyncError(BillSyncService.getLastSyncError());
-      successNotification();
-    } finally {
-      setIsSyncingNow(false);
-    }
+    await AccountSyncService.syncAllFromCloud({ force: true });
+    setSyncDiag(AccountSyncService.getDiagnostics());
+    successNotification();
   };
   const [isPaletteDropdownOpen, setIsPaletteDropdownOpen] = useState(false);
   const [dropdownRect, setDropdownRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
@@ -1065,18 +1051,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     </View>
                     <View style={[styles.diagRow, { borderTopColor: colors.borderSubtle }]}>
                       <View style={{ flex: 1 }}>
-                        <Text style={[styles.diagKey, { color: colors.textTertiary }]}>LAST SYNCED</Text>
+                        <Text style={[styles.diagKey, { color: colors.textTertiary }]}>
+                          LAST SYNCED{syncDiag.pendingOutboxCount > 0 ? ` · ${syncDiag.pendingOutboxCount} PENDING` : ''}
+                        </Text>
                         <Text
                           style={[
                             styles.diagVal,
-                            { color: lastSyncError ? colors.danger : colors.textSecondary },
+                            { color: syncDiag.lastSyncError ? colors.danger : colors.textSecondary },
                           ]}
                           numberOfLines={1}
                         >
-                          {lastSyncError
-                            ? lastSyncError
-                            : lastSyncedAt
-                              ? new Date(lastSyncedAt).toLocaleTimeString([], {
+                          {syncDiag.lastSyncError
+                            ? syncDiag.lastSyncError
+                            : syncDiag.lastSyncedAt
+                              ? new Date(syncDiag.lastSyncedAt).toLocaleTimeString([], {
                                   hour: '2-digit',
                                   minute: '2-digit',
                                   second: '2-digit',
@@ -1086,7 +1074,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       </View>
                       <TouchableOpacity
                         onPress={handleManualSync}
-                        disabled={isSyncingNow}
+                        disabled={syncDiag.isSyncing}
                         style={{
                           paddingHorizontal: 12,
                           paddingVertical: 6,
@@ -1094,13 +1082,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                           backgroundColor: colors.accentLight,
                           borderWidth: 1,
                           borderColor: colors.accent,
-                          opacity: isSyncingNow ? 0.6 : 1,
+                          opacity: syncDiag.isSyncing ? 0.6 : 1,
                         }}
                         accessibilityRole="button"
                         accessibilityLabel={t('syncNow', 'Sync Now')}
                       >
                         <Text style={{ fontSize: 12, fontWeight: '700', color: colors.accent }}>
-                          {isSyncingNow ? 'Syncing...' : 'Sync Now'}
+                          {syncDiag.isSyncing ? 'Syncing...' : 'Sync Now'}
                         </Text>
                       </TouchableOpacity>
                     </View>

@@ -8,7 +8,7 @@ import { useNotificationStore } from './store/useNotificationStore';
 import { usePaymentStore } from './store/usePaymentStore';
 import { useSettingsStore } from './store/useSettingsStore';
 import { setActiveStorageUserId } from './services/storage/persistentStorage';
-import { BillSyncService, isBillOwnedByUser } from './services/sync/BillSyncService';
+import { AccountSyncService } from './services/sync/AccountSyncService';
 import { OtaUpdateService } from './services/updates/OtaUpdateService';
 import {
   configureNotificationHandler,
@@ -76,23 +76,23 @@ export default function App() {
       return;
     }
 
-    if (useBillStore.getState().ownerUserId !== activeUserId) {
-      void useBillStore.getState().hydrateForUser(activeUserId);
-    } else {
-      void useBillStore.getState().syncFromCloud();
-    }
     if (useNotificationStore.getState().ownerUserId !== activeUserId) {
       useNotificationStore.getState().hydrateForUser(activeUserId);
     }
-    void useAuthStore.getState().refreshProfileFromCloud();
 
-    const activeEmail = user?.email;
-    const unsubscribeRealtime = BillSyncService.subscribeToBillUpdates((cloudBill) => {
-      if (useBillStore.getState().ownerUserId !== activeUserId) return;
-      if (isBillOwnedByUser(cloudBill, activeUserId, activeEmail)) {
-        useBillStore.getState().upsertBill(cloudBill);
-      }
-    });
+    if (useBillStore.getState().ownerUserId !== activeUserId) {
+      void useBillStore
+        .getState()
+        .hydrateForUser(activeUserId)
+        .then(() => AccountSyncService.syncAllFromCloud());
+    } else {
+      void AccountSyncService.syncAllFromCloud();
+    }
+
+    const unsubscribeRealtime = AccountSyncService.subscribeToAccountRealtime(
+      activeUserId,
+      user?.email
+    );
 
     return () => {
       unsubscribeRealtime();
@@ -268,7 +268,7 @@ export default function App() {
       useAuthStore.getState().refreshSessionSilently().catch(() => {});
       const authState = useAuthStore.getState();
       if (authState.isAuthenticated && authState.user?.id) {
-        void useBillStore.getState().syncFromCloud();
+        void AccountSyncService.syncAllFromCloud();
       }
       void checkAndPromptExpoUpdate();
     };
@@ -284,16 +284,27 @@ export default function App() {
         triggerForegroundSync();
       }
     };
-    if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibilityChange);
+    const handleWebFocusOrOnline = () => {
+      triggerForegroundSync();
+    };
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+      }
+      window.addEventListener('focus', handleWebFocusOrOnline);
+      window.addEventListener('online', handleWebFocusOrOnline);
     }
 
     return () => {
       cleanupOta();
       cleanupAuth();
       appStateSub.remove();
-      if (Platform.OS === 'web' && typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', handleVisibilityChange);
+        }
+        window.removeEventListener('focus', handleWebFocusOrOnline);
+        window.removeEventListener('online', handleWebFocusOrOnline);
       }
       revealAnimRef.current?.stop();
       contentScale.stopAnimation();

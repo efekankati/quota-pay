@@ -489,11 +489,31 @@ class BillSyncServiceImpl {
           },
           (payload: any) => {
             try {
+              if (payload?.eventType === 'DELETE') {
+                const oldRow = payload?.old;
+                let deletedId: string | undefined;
+                if (oldRow && typeof oldRow.title === 'string' && oldRow.title.startsWith('{')) {
+                  try {
+                    const parsedOld = JSON.parse(oldRow.title);
+                    deletedId = parsedOld?.q_id || parsedOld?.bill?.id;
+                  } catch {}
+                }
+                if (deletedId) {
+                  this.notifyListeners({
+                    id: deletedId,
+                    deletedAt: new Date().toISOString(),
+                  } as SyncableBillSession);
+                }
+                return;
+              }
               const row = payload?.new;
               if (row && typeof row.title === 'string' && row.title.startsWith('{')) {
                 const parsed = JSON.parse(row.title);
                 if (parsed?.bill) {
-                  const incoming = parsed.bill as BillSession;
+                  const incoming = parsed.bill as SyncableBillSession;
+                  if (parsed.deletedAt && !incoming.deletedAt) {
+                    incoming.deletedAt = parsed.deletedAt;
+                  }
                   if (
                     incoming?.id &&
                     (this.isOwnWrittenPayload(incoming.id, row.title) ||
@@ -542,8 +562,8 @@ class BillSyncServiceImpl {
   public async saveBillToCloud(
     bill: BillSession,
     actorParticipantId?: string
-  ): Promise<void> {
-    if (!bill || !bill.id) return;
+  ): Promise<boolean> {
+    if (!bill || !bill.id) return false;
     const billId = bill.id;
     const nextGen = (this.localSaveGen.get(billId) || 0) + 1;
     this.localSaveGen.set(billId, nextGen);
@@ -569,6 +589,7 @@ class BillSyncServiceImpl {
       this.inFlightActors.delete(billId);
     }
 
+    let lastSuccess = false;
     let loop = this.activeSaveLoops.get(billId);
     if (!loop) {
       let createdLoop: Promise<void> | null = null;
@@ -577,7 +598,11 @@ class BillSyncServiceImpl {
           while (this.pendingSavePayloads.has(billId)) {
             const entry = this.pendingSavePayloads.get(billId)!;
             this.pendingSavePayloads.delete(billId);
-            await this.performSaveBillToCloud(entry.bill, entry.actorParticipantId, entry.gen);
+            lastSuccess = await this.performSaveBillToCloud(
+              entry.bill,
+              entry.actorParticipantId,
+              entry.gen
+            );
           }
         } finally {
           if (createdLoop && this.activeSaveLoops.get(billId) === createdLoop) {
@@ -589,6 +614,17 @@ class BillSyncServiceImpl {
       loop = createdLoop;
     }
     await loop;
+    return lastSuccess;
+  }
+
+  /**
+   * Waits for all in-flight bill save loops to drain before pulling from cloud.
+   */
+  public async waitForPendingSaves(): Promise<void> {
+    const active = Array.from(this.activeSaveLoops.values());
+    if (active.length > 0) {
+      await Promise.allSettled(active);
+    }
   }
 
   /**
@@ -599,7 +635,7 @@ class BillSyncServiceImpl {
     bill: BillSession,
     actorParticipantId?: string,
     saveGen?: number
-  ): Promise<void> {
+  ): Promise<boolean> {
     const supabase = getSupabaseClient();
     if (!supabase || !bill || !bill.id || !(await this.canAccessBillsRest(true))) {
       if (bill?.id) this.inFlightActors.delete(bill.id);
@@ -607,7 +643,7 @@ class BillSyncServiceImpl {
         console.warn('[BillSync] Skipped saveBillToCloud for bill (no active session):', bill.id);
         this.updateSyncStatus(null, 'No active Supabase session');
       }
-      return;
+      return false;
     }
 
     // Guard upward syncs: never write a bill under an authenticated user's session if it belongs to another user
@@ -623,7 +659,7 @@ class BillSyncServiceImpl {
         if (activeAuthUserId && !isBillOwnedByUser(bill, activeAuthUserId, activeAuthEmail)) {
           console.warn('[BillSync] Blocked cross-account upward sync for bill:', bill.id);
           this.inFlightActors.delete(bill.id);
-          return;
+          return false;
         }
       } catch (err) {
         console.warn('[BillSync] Session check failed during saveBillToCloud:', err);
@@ -639,6 +675,8 @@ class BillSyncServiceImpl {
         .limit(1);
       if (initialSelectError) {
         console.warn('[BillSync] Initial select error:', initialSelectError);
+        this.updateSyncStatus(null, initialSelectError.message);
+        return false;
       }
 
       let rowId: string | number | null =
@@ -652,6 +690,7 @@ class BillSyncServiceImpl {
         receiptImageUrl: sanitizeReceiptUrlForPersistence(mergedBill.receiptImageUrl),
       };
 
+      let didWriteCloud = false;
       const maxAttempts = rowId !== null ? 24 : 1;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         if (attempt > 0 && rowId !== null) {
@@ -698,6 +737,7 @@ class BillSyncServiceImpl {
 
         if (rowId !== null) {
           if (existingTitle === payloadStr) {
+            didWriteCloud = true;
             break;
           }
           // Atomic optimistic compare-and-swap on `bills.title` so concurrent guests
@@ -718,11 +758,28 @@ class BillSyncServiceImpl {
 
           const { data: casUpdated, error: casError } = await casQuery.select('id');
           if (!casError && casUpdated && casUpdated.length > 0) {
+            didWriteCloud = true;
             break;
+          }
+
+          if (!casError && (!casUpdated || casUpdated.length === 0)) {
+            // Check whether the row still exists with the exact same title -> RLS blocked UPDATE
+            const { data: checkRow } = await supabase
+              .from('bills')
+              .select('id, title')
+              .eq('id', rowId)
+              .limit(1);
+            if (checkRow && checkRow.length > 0 && checkRow[0].title === existingTitle) {
+              console.warn('[BillSync] RLS blocked mutation on bills UPDATE for bill:', bill.id);
+              this.updateSyncStatus(null, 'RLS blocked mutation');
+              return false;
+            }
           }
 
           if (casError && attempt === maxAttempts - 1) {
             console.warn('[BillSync] CAS update error after retries:', casError);
+            this.updateSyncStatus(null, casError.message);
+            return false;
           }
         } else {
           this.recordWrittenPayload(bill.id, payloadStr);
@@ -738,9 +795,16 @@ class BillSyncServiceImpl {
             .limit(1);
           if (insertError) {
             console.warn('[BillSync] Insert bill error:', insertError);
+            this.updateSyncStatus(null, insertError.message);
+            return false;
           }
           if (inserted && inserted.length > 0) {
             rowId = inserted[0].id;
+            didWriteCloud = true;
+          } else {
+            console.warn('[BillSync] RLS blocked mutation on bills INSERT for bill:', bill.id);
+            this.updateSyncStatus(null, 'RLS blocked mutation');
+            return false;
           }
           break;
         }
@@ -854,9 +918,11 @@ class BillSyncServiceImpl {
         }
       }
       this.updateSyncStatus(new Date().toISOString(), null);
+      return didWriteCloud;
     } catch (err) {
       console.warn('[BillSync] saveBillToCloud failed:', err);
       this.updateSyncStatus(null, err instanceof Error ? err.message : 'Save failed');
+      return false;
     } finally {
       if (actorParticipantId && bill?.id) {
         const currentPending = this.inFlightActors.get(bill.id);
@@ -869,20 +935,22 @@ class BillSyncServiceImpl {
 
   /**
    * Deletes or tombstones a bill in Supabase so deletions on web propagate to mobile.
+   * Returns true if confirmed deleted/tombstoned (or already absent), false on error/RLS block.
    */
   public async deleteBillInCloud(
     billId: string,
     userId?: string | null,
     userEmail?: string | null
-  ): Promise<void> {
+  ): Promise<boolean> {
     const supabase = getSupabaseClient();
-    if (!supabase || !billId) return;
+    if (!supabase || !billId) return false;
 
     try {
       const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
       if (sessionErr || !sessionData?.session?.user?.id) {
         console.warn('[BillSync] deleteBillInCloud skipped: no active Supabase session.');
-        return;
+        this.updateSyncStatus(null, 'No active Supabase session');
+        return false;
       }
 
       const { data: rows, error: selectErr } = await supabase
@@ -893,10 +961,11 @@ class BillSyncServiceImpl {
 
       if (selectErr) {
         console.warn('[BillSync] deleteBillInCloud select error:', selectErr.message);
-        return;
+        this.updateSyncStatus(null, selectErr.message);
+        return false;
       }
 
-      if (!rows || rows.length === 0) return;
+      if (!rows || rows.length === 0) return true;
 
       const deletedAt = new Date().toISOString();
       const tombstoneStr = JSON.stringify({
@@ -911,19 +980,48 @@ class BillSyncServiceImpl {
       });
 
       for (const row of rows) {
-        // Prefer writing a tombstone first so devices without a hard DELETE RLS policy still converge
-        const { error: updErr } = await supabase
+        const { data: updatedRows, error: updErr } = await supabase
           .from('bills')
           .update({ title: tombstoneStr, status: 'completed' })
-          .eq('id', row.id);
-        if (updErr) {
-          console.warn('[BillSync] deleteBillInCloud tombstone update error:', updErr.message);
-          await supabase.from('bills').delete().eq('id', row.id);
+          .eq('id', row.id)
+          .select('id');
+
+        if (!updErr && updatedRows && updatedRows.length > 0) {
+          continue;
+        }
+
+        // Fallback to hard DELETE if update returned 0 rows or errored
+        const { data: deletedRows, error: delErr } = await supabase
+          .from('bills')
+          .delete()
+          .eq('id', row.id)
+          .select('id');
+
+        if (delErr) {
+          console.warn('[BillSync] deleteBillInCloud error:', delErr.message);
+          this.updateSyncStatus(null, delErr.message);
+          return false;
+        }
+        if (!deletedRows || deletedRows.length === 0) {
+          const { data: stillExists } = await supabase
+            .from('bills')
+            .select('id')
+            .eq('id', row.id)
+            .limit(1);
+          if (stillExists && stillExists.length > 0) {
+            console.warn('[BillSync] RLS blocked mutation on bills DELETE/UPDATE for bill:', billId);
+            this.updateSyncStatus(null, 'RLS blocked mutation');
+            return false;
+          }
         }
       }
       this.updateSyncStatus(new Date().toISOString(), null);
+      return true;
     } catch (err) {
-      console.warn('[BillSync] deleteBillInCloud failed:', err);
+      const msg = err instanceof Error ? err.message : 'Delete failed';
+      console.warn('[BillSync] deleteBillInCloud failed:', msg);
+      this.updateSyncStatus(null, msg);
+      return false;
     }
   }
 
