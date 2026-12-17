@@ -6,6 +6,8 @@ import {
   ScrollView,
   TouchableOpacity,
   Pressable,
+  Modal,
+  TextInput,
   Platform,
 } from 'react-native';
 import {
@@ -19,6 +21,8 @@ import {
   Copy,
   Download,
   Printer,
+  FolderPlus,
+  X,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
@@ -56,11 +60,14 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   const { t, language } = useLanguageStore();
   const {
     bills,
+    groups,
     getBillShareBreakdown,
     deleteBill,
     upsertBill,
     markParticipantPaid,
     confirmParticipantPaid,
+    assignBillToGroup,
+    createGroup,
     setActiveBill,
   } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
@@ -84,6 +91,8 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   const [isDeleteHovered, setIsDeleteHovered] = useState(false);
   const [isQrModalVisible, setIsQrModalVisible] = useState(false);
   const [summaryToast, setSummaryToast] = useState<string | null>(null);
+  const [isGroupPickerOpen, setIsGroupPickerOpen] = useState(false);
+  const [inlineGroupName, setInlineGroupName] = useState('');
   const summaryToastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   React.useEffect(() => {
@@ -759,6 +768,35 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 </Text>
               </TouchableOpacity>
             )}
+
+            {!isGuestBrowser && (
+              <TouchableOpacity
+                testID="summary-add-to-group-btn"
+                activeOpacity={0.8}
+                onPress={() => {
+                  lightImpact();
+                  setIsGroupPickerOpen(true);
+                }}
+                style={[
+                  styles.exportChipBtn,
+                  {
+                    backgroundColor: bill.groupId ? colors.accentLight : colors.surfaceElevated,
+                    borderColor: bill.groupId ? colors.accent : colors.borderSubtle,
+                  },
+                ]}
+              >
+                <FolderPlus size={13} color={bill.groupId ? colors.accent : colors.textSecondary} />
+                <Text
+                  style={[
+                    styles.exportChipText,
+                    { color: bill.groupId ? colors.accent : colors.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {bill.groupName || t('addToGroupChip', 'Add to Group')}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
@@ -937,6 +975,35 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 </Text>
               </TouchableOpacity>
             )}
+
+            {!isGuestBrowser && (
+              <TouchableOpacity
+                testID="summary-add-to-group-btn"
+                activeOpacity={0.8}
+                onPress={() => {
+                  lightImpact();
+                  setIsGroupPickerOpen(true);
+                }}
+                style={[
+                  styles.exportChipBtn,
+                  {
+                    backgroundColor: bill.groupId ? colors.accentLight : colors.surfaceElevated,
+                    borderColor: bill.groupId ? colors.accent : colors.borderSubtle,
+                  },
+                ]}
+              >
+                <FolderPlus size={13} color={bill.groupId ? colors.accent : colors.textSecondary} />
+                <Text
+                  style={[
+                    styles.exportChipText,
+                    { color: bill.groupId ? colors.accent : colors.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {bill.groupName || t('addToGroupChip', 'Add to Group')}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </ScrollView>
@@ -965,6 +1032,124 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         subtitle={t('qrModalDefaultSubtitle')}
         amount={grandTotal}
       />
+
+      {/* Lightweight Assign to Group Modal */}
+      <Modal
+        visible={isGroupPickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsGroupPickerOpen(false)}
+      >
+        <View style={styles.groupModalBackdrop}>
+          <View
+            style={[
+              styles.groupModalCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.groupModalHeader}>
+              <Text style={[styles.groupModalTitle, { color: colors.textPrimary }]}>
+                {t('selectGroupTitle', 'Assign to Group')}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setIsGroupPickerOpen(false)}
+                style={[styles.groupModalCloseBtn, { backgroundColor: colors.surfaceElevated }]}
+              >
+                <X size={16} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            {(groups || []).map((grp) => {
+              const isSelected = bill.groupId === grp.id;
+              return (
+                <TouchableOpacity
+                  key={grp.id}
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    lightImpact();
+                    assignBillToGroup(bill.id, grp.id);
+                    setIsGroupPickerOpen(false);
+                  }}
+                  style={[
+                    styles.groupOptionRow,
+                    {
+                      backgroundColor: isSelected ? colors.accentLight : colors.surfaceElevated,
+                      borderColor: isSelected ? colors.accent : colors.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.groupOptionText,
+                      { color: isSelected ? colors.accent : colors.textPrimary },
+                    ]}
+                  >
+                    {grp.emoji ? `${grp.emoji} ${grp.name}` : grp.name}
+                  </Text>
+                  {isSelected && <CheckCircle2 size={16} color={colors.accent} />}
+                </TouchableOpacity>
+              );
+            })}
+
+            {bill.groupId && (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => {
+                  lightImpact();
+                  assignBillToGroup(bill.id, undefined);
+                  setIsGroupPickerOpen(false);
+                }}
+                style={[
+                  styles.groupOptionRow,
+                  { backgroundColor: colors.crimsonLight, borderColor: colors.crimson },
+                ]}
+              >
+                <Text style={[styles.groupOptionText, { color: colors.crimson }]}>
+                  {t('removeFromGroupBtn', 'Remove from Group')}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <View style={styles.inlineCreateGroupRow}>
+              <TextInput
+                value={inlineGroupName}
+                onChangeText={setInlineGroupName}
+                placeholder={t('groupNamePlaceholder', 'e.g. Rome Trip, Housemates')}
+                placeholderTextColor={colors.textTertiary}
+                style={[
+                  styles.inlineGroupInput,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.border,
+                    color: colors.textPrimary,
+                  },
+                ]}
+              />
+              <TouchableOpacity
+                activeOpacity={0.85}
+                disabled={!inlineGroupName.trim()}
+                onPress={() => {
+                  if (!inlineGroupName.trim()) return;
+                  lightImpact();
+                  const newId = createGroup(inlineGroupName.trim());
+                  assignBillToGroup(bill.id, newId);
+                  setInlineGroupName('');
+                  setIsGroupPickerOpen(false);
+                }}
+                style={[
+                  styles.inlineCreateBtn,
+                  {
+                    backgroundColor: colors.accent,
+                    opacity: inlineGroupName.trim() ? 1 : 0.5,
+                  },
+                ]}
+              >
+                <Text style={styles.inlineCreateBtnText}>{t('save', 'Save')}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -1262,5 +1447,74 @@ const styles = StyleSheet.create({
   exportChipText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  groupModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACING.lg,
+  },
+  groupModalCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    padding: SPACING.xl,
+    gap: 10,
+  },
+  groupModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  groupModalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  groupModalCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  groupOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  groupOptionText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  inlineCreateGroupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  inlineGroupInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13,
+  },
+  inlineCreateBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: RADIUS.md,
+  },
+  inlineCreateBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
   },
 });

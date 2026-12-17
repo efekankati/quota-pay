@@ -333,6 +333,8 @@ class BillSyncServiceImpl {
     return {
       ...cloudBill,
       ...localBill,
+      groupId: localBill.groupId ?? cloudBill.groupId,
+      groupName: localBill.groupName ?? cloudBill.groupName,
       organizerIban: localBill.organizerIban || cloudBill.organizerIban,
       organizerBankName: localBill.organizerBankName || cloudBill.organizerBankName,
       organizerAccountHolder: localBill.organizerAccountHolder || cloudBill.organizerAccountHolder,

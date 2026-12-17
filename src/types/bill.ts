@@ -48,6 +48,13 @@ export interface ItalianTaxSummary {
   grandTotal: number;
 }
 
+export interface BillGroup {
+  id: string;
+  name: string;
+  emoji?: string;
+  createdAt: string;
+}
+
 export interface BillSession {
   id: string;
   title: string; // e.g. "Osteria da Fortunata - Roma"
@@ -56,6 +63,8 @@ export interface BillSession {
   currency: string; // "EUR", "USD", "GBP", "CHF", "TRY"
   status: 'draft' | 'itemizing' | 'collecting' | 'settled';
   organizerId: string;
+  groupId?: string;
+  groupName?: string;
   participants: Participant[];
   items: LineItem[];
   copertoPerPerson: number;
