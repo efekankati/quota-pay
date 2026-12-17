@@ -16,6 +16,7 @@ interface PaymentState {
   setSupportedMethods: (methods: { applePay: boolean; googlePay: boolean }) => void;
   setIsCheckingSupport: (checking: boolean) => void;
   setTunnelDomain: (domain: string | null) => void;
+  resetStore: () => void;
 }
 
 export const usePaymentStore = create<PaymentState>((set) => ({
@@ -33,4 +34,12 @@ export const usePaymentStore = create<PaymentState>((set) => ({
     set({ applePaySupported: applePay, googlePaySupported: googlePay }),
   setIsCheckingSupport: (checking: boolean) => set({ isCheckingSupport: checking }),
   setTunnelDomain: (domain: string | null) => set({ tunnelDomain: domain }),
+  resetStore: () =>
+    set({
+      isTestMode: ENV.PAYMENT_TEST_MODE,
+      stripeKey: ENV.STRIPE_TEST_PUBLISHABLE_KEY,
+      applePaySupported: null,
+      googlePaySupported: null,
+      isCheckingSupport: false,
+    }),
 }));

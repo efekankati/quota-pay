@@ -4,7 +4,11 @@ import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import { useThemeStore } from './store/useThemeStore';
 import { useAuthStore } from './store/useAuthStore';
+import { useBillStore } from './store/useBillStore';
+import { useNotificationStore } from './store/useNotificationStore';
+import { usePaymentStore } from './store/usePaymentStore';
 import { useSettingsStore } from './store/useSettingsStore';
+import { setActiveStorageUserId } from './services/storage/persistentStorage';
 import { OtaUpdateService } from './services/updates/OtaUpdateService';
 import {
   configureNotificationHandler,
@@ -42,6 +46,25 @@ export default function App() {
   useEffect(() => {
     useThemeStore.getState().syncSystemColorScheme(systemColorScheme);
   }, [systemColorScheme]);
+
+  // Enforce strict cross-account store & storage isolation whenever active user changes
+  useEffect(() => {
+    const activeUserId = isAuthenticated && user?.id ? user.id : null;
+    if (!activeUserId) {
+      useBillStore.getState().resetStore();
+      useNotificationStore.getState().resetStore();
+      usePaymentStore.getState().resetStore();
+      setActiveStorageUserId(null);
+      return;
+    }
+
+    if (useBillStore.getState().ownerUserId !== activeUserId) {
+      void useBillStore.getState().hydrateForUser(activeUserId);
+    }
+    if (useNotificationStore.getState().ownerUserId !== activeUserId) {
+      useNotificationStore.getState().hydrateForUser(activeUserId);
+    }
+  }, [isAuthenticated, user?.id]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;

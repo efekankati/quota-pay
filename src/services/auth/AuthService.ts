@@ -914,6 +914,9 @@ export class AuthService {
     const redirectTo = this.getGoogleOAuthRedirectUri();
 
     try {
+      // Clear any stale local Supabase session before starting a fresh Google OAuth flow
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+
       if (Platform.OS === 'web') {
         const { data, error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
@@ -944,6 +947,7 @@ export class AuthService {
           redirectTo,
           skipBrowserRedirect: true,
           queryParams: {
+            access_type: 'offline',
             prompt: 'select_account',
           },
         },
@@ -1164,7 +1168,23 @@ export class AuthService {
     const supabase = getSupabaseClient();
     if (supabase) {
       try {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch {}
+    }
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        const ls = window.localStorage;
+        if (ls) {
+          const keysToRemove: string[] = [];
+          for (let i = 0; i < ls.length; i++) {
+            const k = ls.key(i);
+            if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
+              keysToRemove.push(k);
+            }
+          }
+          keysToRemove.forEach((k) => ls.removeItem(k));
+        }
       } catch {}
     }
   }

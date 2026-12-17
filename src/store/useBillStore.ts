@@ -7,17 +7,27 @@ import {
   Participant,
   UserShareBreakdown,
 } from '../types/bill';
-import { BillSyncService } from '../services/sync/BillSyncService';
+import { BillSyncService, isBillOwnedByUser } from '../services/sync/BillSyncService';
 import { useAuthStore } from './useAuthStore';
 import {
   base64ToBlobUrl,
   revokeBlobUrl,
   sanitizeReceiptUrlForPersistence,
 } from '../utils/imageMemoryManager';
+import {
+  createUserScopedStateStorage,
+  getPersistentItemSync,
+  getUserScopedStorageKey,
+  removePersistentItemSync,
+  setActiveStorageUserId,
+} from '../services/storage/persistentStorage';
+
+export const BILL_STORAGE_BASE_KEY = 'quota_bills_v2';
 
 interface BillStoreState {
   bills: BillSession[];
   activeBillId: string | null;
+  ownerUserId: string | null;
 
   // Actions
   setActiveBill: (billId: string) => void;
@@ -98,9 +108,9 @@ interface BillStoreState {
   upsertBill: (bill: BillSession) => void;
   ensureBillExists: (billId: string) => BillSession;
   syncOrganizerBankDetails: (iban: string, bankName: string, accountHolder: string) => void;
+  resetStore: () => void;
+  hydrateForUser: (userId: string | null) => Promise<void>;
 }
-
-import { persistentStateStorage } from '../services/storage/persistentStorage';
 
 // Clean initial dining sessions: start fresh for genuine user receipts
 const INITIAL_BILLS: BillSession[] = [];
@@ -110,6 +120,7 @@ export const useBillStore = create<BillStoreState>()(
     (set, get) => ({
       bills: INITIAL_BILLS,
       activeBillId: null,
+      ownerUserId: null,
 
   setActiveBill: (billId) => set({ activeBillId: billId }),
 
@@ -1399,12 +1410,16 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   getTotalBalances: () => {
-    const { bills } = get();
+    const { bills, ownerUserId } = get();
+    const activeUserId = ownerUserId || useAuthStore.getState().user?.id || null;
     let toCollect = 0;
     let settled = 0;
     let totalVolume = 0;
 
     bills.forEach((bill) => {
+      if (activeUserId && !isBillOwnedByUser(bill, activeUserId)) {
+        return;
+      }
       // Ignore empty bills
       if (!bill.taxSummary || bill.taxSummary.grandTotal <= 0) {
         return;
@@ -1690,17 +1705,89 @@ export const useBillStore = create<BillStoreState>()(
       BillSyncService.broadcastBillUpdate(bill);
     });
   },
+
+  resetStore: () => {
+    const currentBills = get().bills;
+    const prevOwner = get().ownerUserId;
+    currentBills.forEach((b) => {
+      if (b.receiptImageUrl) {
+        revokeBlobUrl(b.receiptImageUrl);
+      }
+    });
+    BillSyncService.resetSyncState();
+    set({ bills: [], activeBillId: null, ownerUserId: null });
+    if (prevOwner) {
+      removePersistentItemSync(getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, prevOwner));
+    }
+    removePersistentItemSync('quota_bills_storage');
+  },
+
+  hydrateForUser: async (userId: string | null) => {
+    const normalizedId = userId && userId.trim().length > 0 ? userId.trim() : null;
+    const currentOwner = get().ownerUserId;
+
+    if (currentOwner !== normalizedId) {
+      // Immediately clear in-memory bills & sync queues BEFORE switching storage scope or fetching
+      get().bills.forEach((b) => {
+        if (b.receiptImageUrl) revokeBlobUrl(b.receiptImageUrl);
+      });
+      BillSyncService.resetSyncState();
+      set({ bills: [], activeBillId: null, ownerUserId: null });
+      removePersistentItemSync('quota_bills_storage');
+    }
+
+    setActiveStorageUserId(normalizedId);
+
+    if (!normalizedId) {
+      return;
+    }
+
+    // Hydrate strictly from this user's namespaced local storage key
+    let localBills: BillSession[] = [];
+    let localActiveId: string | null = null;
+    try {
+      const raw = getPersistentItemSync(
+        getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, normalizedId)
+      );
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const candidateBills = Array.isArray(parsed?.state?.bills) ? parsed.state.bills : [];
+        localBills = candidateBills.filter((b: BillSession) =>
+          isBillOwnedByUser(b, normalizedId)
+        );
+        localActiveId = parsed?.state?.activeBillId || localBills[0]?.id || null;
+      }
+    } catch {}
+
+    set({
+      bills: localBills,
+      activeBillId: localActiveId,
+      ownerUserId: normalizedId,
+    });
+
+    // Fetch strictly user-scoped cloud bills from Supabase
+    try {
+      const cloudBills = await BillSyncService.fetchUserBillsFromCloud(normalizedId);
+      if (get().ownerUserId !== normalizedId) return; // User switched again mid-fetch
+      for (const cloudBill of cloudBills) {
+        if (isBillOwnedByUser(cloudBill, normalizedId)) {
+          get().upsertBill(cloudBill);
+        }
+      }
+    } catch {}
+  },
     }),
     {
-      name: 'quota_bills_storage',
-      version: 1,
-      storage: createJSONStorage(() => persistentStateStorage),
+      name: BILL_STORAGE_BASE_KEY,
+      version: 2,
+      storage: createJSONStorage(() => createUserScopedStateStorage(BILL_STORAGE_BASE_KEY)),
       partialize: (state) => ({
         bills: state.bills.slice(0, 25).map((b) => ({
           ...b,
           receiptImageUrl: sanitizeReceiptUrlForPersistence(b.receiptImageUrl),
         })),
         activeBillId: state.activeBillId,
+        ownerUserId: state.ownerUserId,
       }),
       migrate: (persistedState: any) => persistedState || { bills: [], activeBillId: null },
       onRehydrateStorage: () => (state) => {

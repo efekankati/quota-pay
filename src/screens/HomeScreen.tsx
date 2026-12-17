@@ -40,6 +40,7 @@ import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
 import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
 import { SPACING, TYPOGRAPHY, RADIUS } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { isBillOwnedByUser } from '../services/sync/BillSyncService';
 import { BillSession } from '../types/bill';
 
 const CURRENCIES = [
@@ -275,14 +276,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   };
 
-  // Filter out any empty bills (no items and 0 total) that might have been left over
+  // Filter out any empty bills (no items and 0 total) and any bills not belonging to the active user
   const validBills = bills.filter(
     (b) =>
-      (b.items && b.items.length > 0) ||
-      (b.taxSummary && b.taxSummary.grandTotal > 0) ||
-      (b.manualTotalAmount && b.manualTotalAmount > 0) ||
-      b.isManual ||
-      b.status === 'draft'
+      (!user?.id || isBillOwnedByUser(b, user.id)) &&
+      ((b.items && b.items.length > 0) ||
+        (b.taxSummary && b.taxSummary.grandTotal > 0) ||
+        (b.manualTotalAmount && b.manualTotalAmount > 0) ||
+        b.isManual ||
+        b.status === 'draft')
   );
 
   // Auto-prune any lingering ghost bills from persistent store

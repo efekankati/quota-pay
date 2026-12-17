@@ -11,7 +11,9 @@ import {
 import { Search, X, Receipt } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
+import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { isBillOwnedByUser } from '../services/sync/BillSyncService';
 import { Header } from '../components/common/Header';
 import { NotificationBell } from '../components/common/NotificationBell';
 import { TableCard } from '../components/home/TableCard';
@@ -41,6 +43,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
 }) => {
   const { colors } = useThemeStore();
   const { bills, setActiveBill, deleteBill, getBillShareBreakdown } = useBillStore();
+  const { user } = useAuthStore();
   const { t } = useLanguageStore();
   const { lightImpact } = useHaptics();
 
@@ -51,17 +54,18 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   const [selectedBillForMenu, setSelectedBillForMenu] = useState<BillSession | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
-  // Filter out ghost empty drafts
+  // Filter out ghost empty drafts and any bills not belonging to the active user
   const validBills = useMemo(() => {
     return bills.filter(
       (b) =>
-        b.isManual ||
-        (b.items && b.items.length > 0) ||
-        (b.taxSummary && b.taxSummary.grandTotal > 0) ||
-        (b.manualTotalAmount && b.manualTotalAmount > 0) ||
-        b.status !== 'draft'
+        (!user?.id || isBillOwnedByUser(b, user.id)) &&
+        (b.isManual ||
+          (b.items && b.items.length > 0) ||
+          (b.taxSummary && b.taxSummary.grandTotal > 0) ||
+          (b.manualTotalAmount && b.manualTotalAmount > 0) ||
+          b.status !== 'draft')
     );
-  }, [bills]);
+  }, [bills, user?.id]);
 
   // Filter and search
   const filteredBills = useMemo(() => {
