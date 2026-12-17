@@ -42,18 +42,28 @@ async function downloadAndInstallApk(apkUrl: string): Promise<void> {
 }
 
 export async function checkForApkUpdate(): Promise<void> {
-  if (Platform.OS !== 'android') {
+  if (Platform.OS !== 'android' || __DEV__) {
+    return;
+  }
+
+  // Skip self-update APK check when running inside Expo Go
+  if (Application.applicationId === 'host.exp.exponent') {
     return;
   }
 
   try {
     const response = await fetch(`${VERSION_CHECK_URL}?t=${Date.now()}`);
     if (!response.ok) {
-      console.warn(`[apkUpdater] Version check failed with status ${response.status}`);
       return;
     }
 
-    const remote = (await response.json()) as RemoteAppVersion;
+    const contentType = response.headers.get('content-type') || '';
+    const rawText = await response.text();
+    if (!contentType.includes('application/json') && !rawText.trim().startsWith('{')) {
+      return;
+    }
+
+    const remote = JSON.parse(rawText) as RemoteAppVersion;
     if (
       typeof remote?.versionCode !== 'number' ||
       typeof remote?.versionName !== 'string' ||
