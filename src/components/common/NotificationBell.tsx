@@ -401,8 +401,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                   </Text>
                   {activityItems.map((item) => {
                     const isPositive = item.kind === 'settled' || item.kind === 'paid';
-                    const iconColor = isPositive ? colors.accent : colors.blue;
-                    const iconBg = isPositive ? colors.accentLight : colors.blueLight;
+                    const iconColor = isPositive ? colors.success : colors.warning;
+                    const iconBg = isPositive ? colors.successLight : colors.warningLight;
                     return (
                       <TouchableOpacity
                         key={item.id}
@@ -507,11 +507,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1,
     position: 'relative',
+    overflow: 'visible',
   },
   badge: {
     position: 'absolute',
-    top: -4,
-    right: -4,
+    top: -2,
+    right: -2,
     minWidth: 18,
     height: 18,
     borderRadius: 9,
@@ -519,6 +520,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 10,
   },
   badgeText: {
     color: '#FFFFFF',

@@ -5,7 +5,7 @@ import { FONT_FAMILIES, RADIUS, SPACING } from '../../config/theme';
 
 interface BadgeProps {
   label: string;
-  variant?: 'accent' | 'blue' | 'amber' | 'crimson' | 'muted';
+  variant?: 'accent' | 'success' | 'warning' | 'danger' | 'blue' | 'amber' | 'crimson' | 'muted';
   style?: ViewStyle;
 }
 
@@ -18,6 +18,12 @@ export const Badge: React.FC<BadgeProps> = ({
 
   const getColors = () => {
     switch (variant) {
+      case 'success':
+        return { bg: colors.successLight, text: colors.success };
+      case 'warning':
+        return { bg: colors.warningLight, text: colors.warning };
+      case 'danger':
+        return { bg: colors.dangerLight, text: colors.danger };
       case 'accent':
         return { bg: colors.accentSoft, text: colors.accentSoftInk };
       case 'blue':
