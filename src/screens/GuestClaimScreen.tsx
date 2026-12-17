@@ -445,6 +445,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       />
 
       <ScrollView
+        style={{ flex: 1, minHeight: 0 }}
         contentContainerStyle={[
           styles.scrollContent,
           isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
@@ -1734,13 +1735,25 @@ const styles = StyleSheet.create({
 
   /* Floating Bottom Bar */
   bottomStickyBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
+    flexShrink: 0,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderTopWidth: 1,
+    zIndex: 40,
+    ...(Platform.OS === 'web'
+      ? ({
+          position: 'fixed',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
+        } as any)
+      : {
+          position: 'absolute',
+          bottom: 0,
+          left: 0,
+          right: 0,
+        }),
   },
   bottomBarInner: {
     flexDirection: 'row',

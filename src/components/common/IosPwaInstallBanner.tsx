@@ -3,9 +3,35 @@ import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native
 import { Share, X } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
-import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
+import { SPACING } from '../../config/theme';
 
 const DISMISS_STORAGE_KEY = 'quota_ios_pwa_banner_dismissed';
+
+const TRANSACTIONAL_WEB_PATH_PREFIXES = [
+  '/bill',
+  '/claim',
+  '/pay',
+  '/s/',
+  '/join',
+  '/scan',
+  '/verify-bill',
+  '/itemizer',
+  '/new-bill',
+];
+
+function isTransactionalRoute(): boolean {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+  const path = (window.location?.pathname || '').toLowerCase();
+  const search = (window.location?.search || '').toLowerCase();
+  if (
+    search.includes('bill=') ||
+    search.includes('claim=') ||
+    search.includes('split=')
+  ) {
+    return true;
+  }
+  return TRANSACTIONAL_WEB_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
 
 function isIosSafariBrowser(): boolean {
   if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof navigator === 'undefined') {
@@ -17,8 +43,8 @@ function isIosSafariBrowser(): boolean {
   if (!isIos || !isSafari) return false;
 
   const isStandalone =
-    Boolean((window.navigator as any).standalone) ||
-    Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches);
+    (window.navigator as any).standalone === true ||
+    window.matchMedia?.('(display-mode: standalone)')?.matches === true;
 
   return !isStandalone;
 }
@@ -29,7 +55,7 @@ export const IosPwaInstallBanner: React.FC = () => {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    if (!isIosSafariBrowser()) return;
+    if (!isIosSafariBrowser() || isTransactionalRoute()) return;
     try {
       const dismissed = window.localStorage?.getItem(DISMISS_STORAGE_KEY);
       if (dismissed === '1') return;
@@ -53,21 +79,17 @@ export const IosPwaInstallBanner: React.FC = () => {
   return (
     <View
       testID="ios-pwa-install-banner"
-      pointerEvents="box-none"
-      style={styles.wrapper}
+      style={[
+        styles.wrapper,
+        {
+          backgroundColor: colors.surfaceElevated,
+          borderBottomColor: colors.borderSubtle,
+        },
+      ]}
     >
-      <View
-        style={[
-          styles.pill,
-          SHADOWS.floating,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-          },
-        ]}
-      >
+      <View style={styles.pill}>
         <View style={[styles.iconBadge, { backgroundColor: colors.accentLight }]}>
-          <Share size={15} color={colors.accent} strokeWidth={2.4} />
+          <Share size={14} color={colors.accent} strokeWidth={2.4} />
         </View>
         <Text
           style={[styles.text, { color: colors.textPrimary }]}
@@ -83,7 +105,7 @@ export const IosPwaInstallBanner: React.FC = () => {
           onPress={handleDismiss}
           accessibilityRole="button"
           accessibilityLabel={t('close', 'Close')}
-          style={[styles.closeBtn, { backgroundColor: colors.surfaceElevated }]}
+          style={[styles.closeBtn, { backgroundColor: colors.surface }]}
         >
           <X size={14} color={colors.textSecondary} />
         </TouchableOpacity>
@@ -94,23 +116,24 @@ export const IosPwaInstallBanner: React.FC = () => {
 
 const styles = StyleSheet.create({
   wrapper: {
-    position: 'absolute',
-    left: SPACING.md,
-    right: SPACING.md,
-    bottom: SPACING.md,
-    alignItems: 'center',
-    zIndex: 40,
+    width: '100%',
+    paddingHorizontal: SPACING.md,
+    paddingBottom: SPACING.xs + 2,
+    borderBottomWidth: 1,
+    flexShrink: 0,
+    ...(Platform.OS === 'web'
+      ? ({
+          paddingTop: 'calc(env(safe-area-inset-top, 0px) + 6px)',
+        } as any)
+      : { paddingTop: SPACING.xs }),
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm + 2,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
-    maxWidth: 420,
+    maxWidth: 960,
     width: '100%',
+    alignSelf: 'center',
   },
   iconBadge: {
     width: 28,

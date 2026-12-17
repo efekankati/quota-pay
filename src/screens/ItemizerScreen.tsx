@@ -767,11 +767,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   bottomBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    minHeight: 88,
+    flexShrink: 0,
+    minHeight: 80,
     borderTopWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -779,11 +776,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.sm,
     gap: SPACING.sm,
+    zIndex: 40,
     ...(Platform.OS === 'web'
       ? ({
+          position: 'fixed',
+          bottom: 0,
+          left: 0,
+          right: 0,
           paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
         } as any)
-      : {}),
+      : {
+          position: 'absolute',
+          bottom: 0,
+          left: 0,
+          right: 0,
+        }),
   },
   bottomBarDesktop: {
     left: SPACING.lg,

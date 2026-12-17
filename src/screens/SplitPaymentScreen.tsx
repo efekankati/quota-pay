@@ -265,6 +265,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
       />
 
       <ScrollView
+        style={{ flex: 1, minHeight: 0 }}
         contentContainerStyle={[
           styles.scrollContent,
           isWideWeb && {
@@ -732,7 +733,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingTop: SPACING.md,
-    paddingBottom: SPACING.xxxl,
+    paddingBottom: Platform.OS === 'web' ? 110 : SPACING.xxxl,
   },
   desktopCheckoutGrid: {
     flexDirection: 'row',

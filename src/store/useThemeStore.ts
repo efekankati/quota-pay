@@ -87,12 +87,27 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-export function syncWebScrollbarVars(accentHex: string): void {
+export function syncWebScrollbarVars(accentHex: string, backgroundHex?: string, mode?: ThemeMode): void {
   if (Platform.OS !== 'web' || typeof document === 'undefined') return;
   const upper = accentHex.toUpperCase();
   const isChristmasDark = upper === '#D93848';
   const isChristmasLight = upper === '#C82D3D';
   const rootStyle = document.documentElement.style;
+  if (backgroundHex) {
+    rootStyle.backgroundColor = backgroundHex;
+    if (document.body) {
+      document.body.style.backgroundColor = backgroundHex;
+    }
+    const existing = document.querySelectorAll('meta[name="theme-color"]');
+    existing.forEach((m) => m.remove());
+    const meta = document.createElement('meta');
+    meta.setAttribute('name', 'theme-color');
+    meta.setAttribute('content', backgroundHex);
+    document.head.appendChild(meta);
+  }
+  if (mode) {
+    rootStyle.colorScheme = mode;
+  }
   rootStyle.setProperty('--qp-scroll-track', 'transparent');
   rootStyle.setProperty(
     '--qp-scroll-thumb',
@@ -107,7 +122,7 @@ export function syncWebScrollbarVars(accentHex: string): void {
 
 const initialSystemMode = detectSystemTheme();
 const initialColors = getThemeColors(initialSystemMode, 'christmas');
-syncWebScrollbarVars(initialColors.accent);
+syncWebScrollbarVars(initialColors.accent, initialColors.background, initialSystemMode);
 
 function computeEffective(
   christmasEnabled: boolean,
@@ -160,7 +175,7 @@ export const useThemeStore = create<ThemeStoreState>()(
         const state = get();
         const prefMode = resolveThemeMode(state.preference);
         const computed = computeEffective(enabled, state.isPaletteUnlocked, state.themePalette, prefMode);
-        syncWebScrollbarVars(computed.colors.accent);
+        syncWebScrollbarVars(computed.colors.accent, computed.colors.background, computed.resolvedMode);
         set({
           christmasThemeEnabled: enabled,
           isChristmasActive: enabled,
@@ -176,7 +191,7 @@ export const useThemeStore = create<ThemeStoreState>()(
         const state = get();
         const prefMode = resolveThemeMode(state.preference);
         const computed = computeEffective(state.christmasThemeEnabled, unlocked, state.themePalette, prefMode);
-        syncWebScrollbarVars(computed.colors.accent);
+        syncWebScrollbarVars(computed.colors.accent, computed.colors.background, computed.resolvedMode);
         set({
           isPaletteUnlocked: unlocked,
           effectivePalette: computed.effectivePalette,
@@ -198,7 +213,7 @@ export const useThemeStore = create<ThemeStoreState>()(
           state.themePalette,
           nextMode
         );
-        syncWebScrollbarVars(computed.colors.accent);
+        syncWebScrollbarVars(computed.colors.accent, computed.colors.background, computed.resolvedMode);
         set({
           preference: nextPref,
           themeMode: nextPref,
@@ -221,7 +236,7 @@ export const useThemeStore = create<ThemeStoreState>()(
         }
         const prefMode = resolveThemeMode(state.preference);
         const computed = computeEffective(false, state.isPaletteUnlocked, nextPalette, prefMode);
-        syncWebScrollbarVars(computed.colors.accent);
+        syncWebScrollbarVars(computed.colors.accent, computed.colors.background, computed.resolvedMode);
         set({
           themePalette: nextPalette,
           christmasThemeEnabled: false,
@@ -247,7 +262,7 @@ export const useThemeStore = create<ThemeStoreState>()(
             state.themePalette,
             nextMode
           );
-          syncWebScrollbarVars(computed.colors.accent);
+          syncWebScrollbarVars(computed.colors.accent, computed.colors.background, computed.resolvedMode);
           set({
             effectivePalette: computed.effectivePalette,
             mode: computed.resolvedMode,
@@ -262,7 +277,7 @@ export const useThemeStore = create<ThemeStoreState>()(
         const nextMode = detectSystemTheme();
         const state = get();
         const computed = computeEffective(state.christmasThemeEnabled, state.isPaletteUnlocked, state.themePalette, nextMode);
-        syncWebScrollbarVars(computed.colors.accent);
+        syncWebScrollbarVars(computed.colors.accent, computed.colors.background, computed.resolvedMode);
         set({
           preference: 'system',
           themeMode: 'system',
@@ -284,7 +299,7 @@ export const useThemeStore = create<ThemeStoreState>()(
             state.themePalette,
             newMode
           );
-          syncWebScrollbarVars(computed.colors.accent);
+          syncWebScrollbarVars(computed.colors.accent, computed.colors.background, computed.resolvedMode);
           return {
             preference: newMode,
             themeMode: newMode,
@@ -307,7 +322,7 @@ export const useThemeStore = create<ThemeStoreState>()(
           state.themePalette,
           validMode
         );
-        syncWebScrollbarVars(computed.colors.accent);
+        syncWebScrollbarVars(computed.colors.accent, computed.colors.background, computed.resolvedMode);
         set({
           preference: validMode,
           themeMode: validMode,

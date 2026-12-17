@@ -414,6 +414,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
       />
 
       <ScrollView
+        style={{ flex: 1, minHeight: 0 }}
         contentContainerStyle={[
           styles.scrollContent,
           isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
