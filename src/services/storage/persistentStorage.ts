@@ -11,6 +11,7 @@ const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60;
 const MAX_SAFE_COOKIE_BYTES = 3500;
 
 const memoryCache = new Map<string, string>();
+let activeStorageUserId: string | null = null;
 let testDiskDirOverride: string | null = null;
 let injectedNodeFs: NodeFsLike | null = null;
 let injectedNodePath: NodePathLike | null = null;
@@ -508,6 +509,44 @@ export const persistentStateStorage: StateStorage = {
   setItem: (name: string, value: string): void => setPersistentItemSync(name, value),
   removeItem: (name: string): void => removePersistentItemSync(name),
 };
+
+export function setActiveStorageUserId(userId: string | null): void {
+  activeStorageUserId = userId && userId.trim().length > 0 ? userId.trim() : null;
+}
+
+export function getActiveStorageUserId(): string | null {
+  return activeStorageUserId;
+}
+
+export function getUserScopedStorageKey(baseKey: string, userId?: string | null): string {
+  const effectiveId = userId !== undefined ? userId : activeStorageUserId;
+  if (!effectiveId || !effectiveId.trim()) {
+    return `${baseKey}_guest`;
+  }
+  return `${baseKey}_${sanitizeKey(effectiveId.trim())}`;
+}
+
+/**
+ * User-isolated StateStorage adapter for Zustand `persist` middleware.
+ * Never reads from or writes to another user's namespace, and refuses to
+ * persist authenticated slices when no active user is signed in.
+ */
+export function createUserScopedStateStorage(baseKey: string): StateStorage {
+  return {
+    getItem: (): string | null => {
+      if (!activeStorageUserId) return null;
+      return getPersistentItemSync(getUserScopedStorageKey(baseKey, activeStorageUserId));
+    },
+    setItem: (_name: string, value: string): void => {
+      if (!activeStorageUserId) return;
+      setPersistentItemSync(getUserScopedStorageKey(baseKey, activeStorageUserId), value);
+    },
+    removeItem: (): void => {
+      if (!activeStorageUserId) return;
+      removePersistentItemSync(getUserScopedStorageKey(baseKey, activeStorageUserId));
+    },
+  };
+}
 
 /**
  * Async-compatible SupportedStorage adapter for `@supabase/supabase-js` GoTrueClient.

@@ -3,6 +3,18 @@ import { getSupabaseClient } from '../supabase/supabaseClient';
 import { getPersistentItemSync } from '../storage/persistentStorage';
 import { sanitizeReceiptUrlForPersistence } from '../../utils/imageMemoryManager';
 
+export function isBillOwnedByUser(
+  bill: BillSession | null | undefined,
+  userId: string | null | undefined
+): boolean {
+  if (!bill || !userId) return false;
+  if (bill.organizerId === userId) return true;
+  return Boolean(
+    Array.isArray(bill.participants) &&
+      bill.participants.some((p) => p.id === userId)
+  );
+}
+
 class BillSyncServiceImpl {
   private channel: any = null;
   private listeners: Set<(bill: BillSession) => void> = new Set();
@@ -38,6 +50,28 @@ class BillSyncServiceImpl {
 
   public hasPendingLocalSave(billId: string): boolean {
     return this.activeSaveLoops.has(billId) || this.pendingSavePayloads.has(billId);
+  }
+
+  public resetSyncState(): void {
+    this.pendingSavePayloads.clear();
+    this.inFlightActors.clear();
+    this.recentlyWrittenPayloads.clear();
+    this.localSaveGen.clear();
+    this.lastLocalMutationAt.clear();
+    this.inFlightFetches.clear();
+  }
+
+  private isGuestRouteActive(): boolean {
+    if (typeof window === 'undefined' || !window.location) return false;
+    const path = window.location.pathname || '';
+    const search = window.location.search || '';
+    return (
+      search.includes('bill=') ||
+      search.includes('claim=') ||
+      search.includes('split=') ||
+      path.includes('/pay/') ||
+      path.includes('/bill/')
+    );
   }
 
   /**
@@ -512,6 +546,19 @@ class BillSyncServiceImpl {
       return;
     }
 
+    // Guard upward syncs: never write a bill under an authenticated user's session if it belongs to another user
+    if (!this.isGuestRouteActive()) {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const activeAuthUserId = sessionData?.session?.user?.id;
+        if (activeAuthUserId && !isBillOwnedByUser(bill, activeAuthUserId)) {
+          console.warn('[BillSync] Blocked cross-account upward sync for bill:', bill.id);
+          this.inFlightActors.delete(bill.id);
+          return;
+        }
+      } catch {}
+    }
+
     try {
       const { data: initialRows, error: initialSelectError } = await supabase
         .from('bills')
@@ -739,6 +786,47 @@ class BillSyncServiceImpl {
           this.inFlightActors.delete(bill.id);
         }
       }
+    }
+  }
+
+  /**
+   * Fetches all bills belonging strictly to the authenticated userId.
+   * Never returns unfiltered rows from the `bills` table.
+   */
+  public async fetchUserBillsFromCloud(userId: string): Promise<BillSession[]> {
+    const supabase = getSupabaseClient();
+    if (!supabase || !userId) {
+      return [];
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('bills')
+        .select('title')
+        .ilike('title', `%${userId}%`)
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+      if (error || !data || data.length === 0) return [];
+
+      const results: BillSession[] = [];
+      for (const row of data) {
+        try {
+          if (typeof row.title === 'string' && row.title.startsWith('{')) {
+            const parsed = JSON.parse(row.title);
+            const bill = parsed?.bill as BillSession | undefined;
+            if (bill && isBillOwnedByUser(bill, userId)) {
+              bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
+              results.push(bill);
+            }
+          }
+        } catch {
+          // ignore malformed rows
+        }
+      }
+      return results;
+    } catch {
+      return [];
     }
   }
 

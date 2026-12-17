@@ -1,6 +1,6 @@
 {
   "name": "quota",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Quota - Neo-Fintech Group Expense & Bill-Splitting App for Italy and the EU",
   "main": "index.js",
   "scripts": {

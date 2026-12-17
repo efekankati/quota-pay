@@ -13,7 +13,30 @@ import {
 import {
   hasRuntimeAuthBypassMarker,
   persistentStateStorage,
+  setActiveStorageUserId,
 } from '../services/storage/persistentStorage';
+
+function syncUserScopedStores(userId: string | null): void {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { useBillStore } = require('./useBillStore');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { useNotificationStore } = require('./useNotificationStore');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { usePaymentStore } = require('./usePaymentStore');
+
+    if (!userId) {
+      useBillStore.getState().resetStore();
+      useNotificationStore.getState().resetStore();
+      usePaymentStore.getState().resetStore();
+      setActiveStorageUserId(null);
+      return;
+    }
+
+    void useBillStore.getState().hydrateForUser(userId);
+    useNotificationStore.getState().hydrateForUser(userId);
+  } catch {}
+}
 import { getSupabaseClient } from '../services/supabase/supabaseClient';
 import { OtaUpdateService } from '../services/updates/OtaUpdateService';
 import { ENV } from '../config/env';
@@ -128,7 +151,8 @@ export interface AuthStoreState extends PersistedAuthSlice {
   ) => Promise<boolean>;
   refreshSessionSilently: () => Promise<void>;
   adaptToMergedVersion: () => void;
-  logout: () => void;
+  logout: () => Promise<void>;
+  switchAccount: () => Promise<void>;
 }
 
 export const DEFAULT_USER: UserProfile = {
@@ -307,6 +331,7 @@ export const useAuthStore = create<AuthStoreState>()(
         set({ isLoading: true, error: null });
         const response = await AuthService.signInWithEmail({ email, password: pass });
         if (response.success && response.user) {
+          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'email');
           set({
             isAuthenticated: true,
@@ -332,6 +357,7 @@ export const useAuthStore = create<AuthStoreState>()(
           phoneNumber: phone,
         });
         if (response.success && response.user) {
+          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'email');
           set({
             isAuthenticated: true,
@@ -367,6 +393,7 @@ export const useAuthStore = create<AuthStoreState>()(
         const pendingPhone = get().phonePending || '+39 347 1234567';
         const response = await AuthService.verifyPhoneOtp(pendingPhone, code);
         if (response.success && response.user) {
+          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'phone');
           set({
             isAuthenticated: true,
@@ -391,6 +418,7 @@ export const useAuthStore = create<AuthStoreState>()(
         set({ isLoading: true, error: null });
         const response = await AuthService.signInWithApple();
         if (response.success && response.user) {
+          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'apple');
           set({
             isAuthenticated: true,
@@ -416,6 +444,7 @@ export const useAuthStore = create<AuthStoreState>()(
         }
         const response = await AuthService.signInWithGoogle();
         if (response.success && response.user) {
+          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'google');
           set({
             isAuthenticated: true,
@@ -444,6 +473,7 @@ export const useAuthStore = create<AuthStoreState>()(
         set({ isLoading: true, isResolvingSession: true, error: null });
         const response = await AuthService.completeOAuthFromUrl(url);
         if (response.success && response.user) {
+          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'google');
           set({
             isAuthenticated: true,
@@ -536,14 +566,19 @@ export const useAuthStore = create<AuthStoreState>()(
               sbSession?.user
             ) {
               const current = get();
-              const provider =
-                (sbSession.user.app_metadata?.provider as string | undefined) || '';
-              if (!current.isAuthenticated || (provider === 'google' && current.user?.id !== sbSession.user.id)) {
+              const isDifferentUser = Boolean(
+                current.user?.id && current.user.id !== sbSession.user.id
+              );
+              if (!current.isAuthenticated || isDifferentUser) {
+                if (isDifferentUser) {
+                  syncUserScopedStores(null);
+                }
                 const synced = await AuthService.syncSupabaseUserToQuotaAccount(
                   sbSession.user,
                   sbSession
                 );
                 if (active && synced.success && synced.user) {
+                  syncUserScopedStores(synced.user.id);
                   set({
                     isAuthenticated: true,
                     user: synced.user,
@@ -556,7 +591,8 @@ export const useAuthStore = create<AuthStoreState>()(
                 }
               }
             } else if (event === 'SIGNED_OUT') {
-              if (active && get().session?.provider === 'google') {
+              if (active) {
+                syncUserScopedStores(null);
                 set({
                   isAuthenticated: false,
                   user: null,
@@ -691,7 +727,9 @@ export const useAuthStore = create<AuthStoreState>()(
         set(reconciled);
       },
 
-      logout: () => {
+      logout: async () => {
+        syncUserScopedStores(null);
+        await AuthService.signOut().catch(() => {});
         set({
           isAuthenticated: false,
           user: null,
@@ -701,7 +739,10 @@ export const useAuthStore = create<AuthStoreState>()(
           error: null,
           schemaVersion: AUTH_SCHEMA_VERSION,
         });
-        AuthService.signOut().catch(() => {});
+      },
+
+      switchAccount: async () => {
+        await get().logout();
       },
     };
     },
