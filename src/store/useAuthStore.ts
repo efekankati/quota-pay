@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { Platform } from 'react-native';
-import { BankAccount, UserProfile } from '../types/user';
+import { BankAccount, PaymentHandles, UserProfile } from '../types/user';
 import {
   AUTH_SCHEMA_VERSION,
   AuthService,
@@ -144,7 +144,11 @@ export interface AuthStoreState extends PersistedAuthSlice {
   }>;
   completeOAuthFromUrl: (url: string) => Promise<{ success: boolean; error?: string }>;
   initializeAuthListener: () => () => void;
-  linkOrganizerIban: (account: BankAccount) => Promise<boolean>;
+  linkOrganizerIban: (account: BankAccount, paymentHandles?: PaymentHandles) => Promise<boolean>;
+  updatePayoutMethods: (
+    account: BankAccount | undefined,
+    paymentHandles: PaymentHandles
+  ) => Promise<boolean>;
   refreshSessionSilently: () => Promise<void>;
   adaptToMergedVersion: () => void;
   logout: () => Promise<void>;
@@ -606,7 +610,7 @@ export const useAuthStore = create<AuthStoreState>()(
         };
       },
 
-      linkOrganizerIban: async (account: BankAccount) => {
+      linkOrganizerIban: async (account: BankAccount, paymentHandles?: PaymentHandles) => {
         const currentUser = get().user;
         if (!currentUser) {
           return false;
@@ -614,6 +618,30 @@ export const useAuthStore = create<AuthStoreState>()(
         set({ isLoading: true });
         const result = await AuthService.updateUserProfile(currentUser, {
           bankAccount: account,
+          ...(paymentHandles !== undefined ? { paymentHandles } : {}),
+          isOrganizerEligible: true,
+          kycStatus: 'verified',
+        });
+        set({
+          user: result.user,
+          session: result.session || get().session,
+          isLoading: false,
+        });
+        return result.success;
+      },
+
+      updatePayoutMethods: async (
+        account: BankAccount | undefined,
+        paymentHandles: PaymentHandles
+      ) => {
+        const currentUser = get().user;
+        if (!currentUser) {
+          return false;
+        }
+        set({ isLoading: true });
+        const result = await AuthService.updateUserProfile(currentUser, {
+          bankAccount: account && account.iban.trim().length > 0 ? account : undefined,
+          paymentHandles,
           isOrganizerEligible: true,
           kycStatus: 'verified',
         });

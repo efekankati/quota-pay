@@ -698,6 +698,13 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                             {t('paidAndSettledStatus')}
                           </Text>
                         </>
+                      ) : currentDiner.status === 'pending_confirmation' ? (
+                        <>
+                          <Clock size={15} color={colors.amber} />
+                          <Text style={[styles.equalStatusText, { color: colors.amber }]}>
+                            {t('pendingVerificationStatus', 'Marked Paid — Verify')}
+                          </Text>
+                        </>
                       ) : (
                         <>
                           <Clock size={15} color={colors.amber} />
@@ -1184,6 +1191,24 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               <CheckCircle2 size={18} color={colors.accent} />
               <Text style={[styles.payCtaBtnText, { color: colors.accent }]} numberOfLines={1}>
                 {t('paidAndSettledStatus')}
+              </Text>
+            </View>
+          ) : currentDiner.status === 'pending_confirmation' ? (
+            <View
+              testID="guest-pending-confirmation-badge"
+              style={[
+                styles.payCtaBtn,
+                isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
+                {
+                  backgroundColor: colors.amberLight,
+                  borderColor: colors.amber,
+                  borderWidth: 1,
+                },
+              ]}
+            >
+              <Clock size={18} color={colors.amber} />
+              <Text style={[styles.payCtaBtnText, { color: colors.amber }]} numberOfLines={1}>
+                {t('pendingVerificationStatus', 'Marked Paid — Verify')}
               </Text>
             </View>
           ) : (

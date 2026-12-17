@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { makeRedirectUri } from 'expo-auth-session';
 import type { Session as SupabaseSession, User as SupabaseUser } from '@supabase/supabase-js';
-import { BankAccount, UserProfile } from '../../types/user';
+import { BankAccount, PaymentHandles, UserProfile } from '../../types/user';
 import { ENV } from '../../config/env';
 import { getSupabaseClient } from '../supabase/supabaseClient';
 import {
@@ -142,6 +142,59 @@ export interface EncryptedAccountRecord {
   updatedAt: string;
 }
 
+export function normalizeRevolutTag(raw?: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw
+    .trim()
+    .replace(/^https?:\/\/(www\.)?revolut\.me\//i, '')
+    .replace(/^revolut\.me\//i, '')
+    .replace(/^@+/, '')
+    .replace(/\/+$/, '')
+    .trim();
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function normalizePaypalUsername(raw?: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw
+    .trim()
+    .replace(/^https?:\/\/(www\.)?paypal\.me\//i, '')
+    .replace(/^paypal\.me\//i, '')
+    .replace(/^@+/, '')
+    .replace(/\/+$/, '')
+    .trim();
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function normalizeWiseTag(raw?: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (/^https?:\/\/(www\.)?wise\.com\/pay\//i.test(trimmed) && !/^https?:\/\/(www\.)?wise\.com\/pay\/me\//i.test(trimmed)) {
+    return trimmed;
+  }
+  const cleaned = trimmed
+    .replace(/^https?:\/\/(www\.)?wise\.com\/pay\/me\//i, '')
+    .replace(/^wise\.com\/pay\/me\//i, '')
+    .replace(/^@+/, '')
+    .replace(/\/+$/, '')
+    .trim();
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function normalizePaymentHandles(raw?: Partial<PaymentHandles>): PaymentHandles | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const revolutTag = normalizeRevolutTag(raw.revolutTag);
+  const paypalUsername = normalizePaypalUsername(raw.paypalUsername);
+  const wiseTag = normalizeWiseTag(raw.wiseTag);
+  if (!revolutTag && !paypalUsername && !wiseTag) return undefined;
+  return {
+    ...(revolutTag ? { revolutTag } : {}),
+    ...(paypalUsername ? { paypalUsername } : {}),
+    ...(wiseTag ? { wiseTag } : {}),
+  };
+}
+
 /**
  * Non-destructively adapts any persisted UserProfile (from an older or newer git-merged OTA bundle)
  * to the current runtime schema while preserving 100% of custom fields, IBAN, and preferences.
@@ -191,6 +244,11 @@ export function adaptUserProfileToCurrentSchema(
         }
       : undefined;
 
+  const rawHandles = (rawUser.paymentHandles || fallbackOverrides?.paymentHandles) as
+    | Partial<PaymentHandles>
+    | undefined;
+  const normalizedHandles = normalizePaymentHandles(rawHandles);
+
   return {
     ...(rawUser as unknown as UserProfile),
     id:
@@ -226,6 +284,7 @@ export function adaptUserProfileToCurrentSchema(
     isOrganizerEligible:
       typeof rawUser.isOrganizerEligible === 'boolean' ? rawUser.isOrganizerEligible : true,
     bankAccount: normalizedBank,
+    paymentHandles: normalizedHandles,
     createdAt:
       typeof rawUser.createdAt === 'string' && rawUser.createdAt.length > 0
         ? rawUser.createdAt
@@ -1032,6 +1091,11 @@ export class AuthService {
           : undefined
         : currentUser.avatarUrl;
 
+    const mergedHandles =
+      'paymentHandles' in updates
+        ? normalizePaymentHandles(updates.paymentHandles)
+        : normalizePaymentHandles(currentUser.paymentHandles);
+
     const updatedUser = adaptUserProfileToCurrentSchema(
       {
         ...currentUser,
@@ -1047,6 +1111,7 @@ export class AuthService {
             ? updates.phoneNumber.trim()
             : currentUser.phoneNumber,
         avatarUrl: permanentAvatarUrl,
+        paymentHandles: mergedHandles,
       },
       currentUser
     );
@@ -1091,6 +1156,9 @@ export class AuthService {
                 iban: updatedUser.bankAccount?.iban || null,
                 bank_name: updatedUser.bankAccount?.bankName || null,
                 account_holder: updatedUser.bankAccount?.accountHolder || null,
+                revolut_tag: updatedUser.paymentHandles?.revolutTag || null,
+                paypal_username: updatedUser.paymentHandles?.paypalUsername || null,
+                wise_tag: updatedUser.paymentHandles?.wiseTag || null,
               },
             });
           }

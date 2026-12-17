@@ -72,7 +72,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const { colors, mode, preference, themePalette, isChristmasActive, setChristmasTheme, setPreference, setThemePalette } = useThemeStore();
   const { paymentRemindersEnabled, setPaymentRemindersEnabled } = useSettingsStore();
-  const { user, linkOrganizerIban, updateProfile, logout } = useAuthStore();
+  const { user, updatePayoutMethods, updateProfile, logout } = useAuthStore();
   const { getTotalBalances } = useBillStore();
   const accountBalances = getTotalBalances();
   const { t } = useLanguageStore();
@@ -106,14 +106,34 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [bankNameInput, setBankNameInput] = useState(
     user?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.'
   );
+  const [beneficiaryNameInput, setBeneficiaryNameInput] = useState(
+    user?.bankAccount?.accountHolder || user?.fullName || ''
+  );
+  const [revolutTagInput, setRevolutTagInput] = useState(
+    user?.paymentHandles?.revolutTag || ''
+  );
+  const [paypalUsernameInput, setPaypalUsernameInput] = useState(
+    user?.paymentHandles?.paypalUsername || ''
+  );
+  const [wiseTagInput, setWiseTagInput] = useState(
+    user?.paymentHandles?.wiseTag || ''
+  );
+
+  const syncPayoutModalInputs = () => {
+    setIbanInput(user?.bankAccount?.iban || '');
+    setBankNameInput(user?.bankAccount?.bankName || '');
+    setBeneficiaryNameInput(user?.bankAccount?.accountHolder || user?.fullName || '');
+    setRevolutTagInput(user?.paymentHandles?.revolutTag || '');
+    setPaypalUsernameInput(user?.paymentHandles?.paypalUsername || '');
+    setWiseTagInput(user?.paymentHandles?.wiseTag || '');
+  };
 
   useEffect(() => {
     if (openIbanTrigger && openIbanTrigger > 0) {
-      setIbanInput(user?.bankAccount?.iban || '');
-      setBankNameInput(user?.bankAccount?.bankName || '');
+      syncPayoutModalInputs();
       setIsEditingIban(true);
     }
-  }, [openIbanTrigger, user?.bankAccount?.iban, user?.bankAccount?.bankName]);
+  }, [openIbanTrigger, user?.bankAccount?.iban, user?.bankAccount?.bankName, user?.bankAccount?.accountHolder, user?.paymentHandles?.revolutTag, user?.paymentHandles?.paypalUsername, user?.paymentHandles?.wiseTag]);
 
   // Profile details editing state
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -261,20 +281,39 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const handleSaveIban = async () => {
-    if (!ibanInput.trim()) return;
     const cleanIban = ibanInput.replace(/\s+/g, '').toUpperCase();
-    const cleanBank = bankNameInput.trim() || 'Banca';
-    const holder = user?.fullName || 'Quota Organizer';
-    await linkOrganizerIban({
-      iban: cleanIban,
-      accountHolder: holder,
-      bankName: cleanBank,
-      isSepaInstantSupported: true,
-    });
-    useBillStore.getState().syncOrganizerBankDetails(cleanIban, cleanBank, holder);
+    const cleanBank = bankNameInput.trim() || 'SEPA Bank';
+    const holder = beneficiaryNameInput.trim() || user?.fullName || 'Quota Organizer';
+    const nextHandles = {
+      revolutTag: revolutTagInput.trim() || undefined,
+      paypalUsername: paypalUsernameInput.trim() || undefined,
+      wiseTag: wiseTagInput.trim() || undefined,
+    };
+    const hasAnyHandle = Boolean(
+      nextHandles.revolutTag || nextHandles.paypalUsername || nextHandles.wiseTag
+    );
+    if (!cleanIban && !hasAnyHandle) return;
+
+    const bankAccountPayload = cleanIban
+      ? {
+          iban: cleanIban,
+          accountHolder: holder,
+          bankName: cleanBank,
+          isSepaInstantSupported: true,
+        }
+      : undefined;
+
+    await updatePayoutMethods(bankAccountPayload, nextHandles);
+    const savedHandles = useAuthStore.getState().user?.paymentHandles || {};
+    useBillStore.getState().syncOrganizerBankDetails(cleanIban, cleanBank, holder, savedHandles);
     setIsEditingIban(false);
     successNotification();
-    showAppAlert(t('ibanUpdatedTitle'), t('ibanUpdatedDesc'), [{ text: 'OK' }], 'zap');
+    showAppAlert(
+      t('payoutMethodsUpdatedTitle', 'Payout Methods Updated!'),
+      t('payoutMethodsUpdatedDesc', 'Your IBAN and P2P payment handles are now live for friends.'),
+      [{ text: 'OK' }],
+      'zap'
+    );
   };
 
   return (
@@ -287,8 +326,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <NotificationBell
             onNavigateToIban={() => {
               lightImpact();
-              setIbanInput(user?.bankAccount?.iban || '');
-              setBankNameInput(user?.bankAccount?.bankName || '');
+              syncPayoutModalInputs();
               setIsEditingIban(true);
             }}
             onNavigateToProfile={handleOpenEditProfile}
@@ -489,6 +527,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                         accessibilityLabel={t('editIban')}
                         onPress={() => {
                           lightImpact();
+                          syncPayoutModalInputs();
                           setIsEditingIban(true);
                         }}
                         style={[
@@ -508,6 +547,36 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     <Text style={[styles.ibanMono, { color: colors.textPrimary }]} numberOfLines={user?.bankAccount?.iban ? 1 : 2}>
                       {user?.bankAccount?.iban || t('ibanNotConfigured', 'Add your IBAN to show P2P bank instructions')}
                     </Text>
+                  </View>
+
+                  {/* Active P2P Payout Method Pills */}
+                  <View style={styles.payoutPillsRow}>
+                    {[
+                      { key: 'iban', label: 'IBAN', active: Boolean(user?.bankAccount?.iban) },
+                      { key: 'revolut', label: 'Revolut', active: Boolean(user?.paymentHandles?.revolutTag) },
+                      { key: 'paypal', label: 'PayPal', active: Boolean(user?.paymentHandles?.paypalUsername) },
+                      { key: 'wise', label: 'Wise', active: Boolean(user?.paymentHandles?.wiseTag) },
+                    ].map((pill) => (
+                      <View
+                        key={pill.key}
+                        style={[
+                          styles.payoutPill,
+                          {
+                            backgroundColor: pill.active ? colors.accentLight : colors.surfaceElevated,
+                            borderColor: pill.active ? colors.accent : colors.borderSubtle,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.payoutPillText,
+                            { color: pill.active ? colors.accent : colors.textTertiary },
+                          ]}
+                        >
+                          {pill.active ? `✓ ${pill.label}` : pill.label}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
 
                   <View
@@ -1193,12 +1262,34 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
         <View style={styles.inputGroup}>
           <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+            {t('beneficiaryNameLabel', 'BENEFICIARY NAME')}
+          </Text>
+          <TextInput
+            value={beneficiaryNameInput}
+            onChangeText={setBeneficiaryNameInput}
+            placeholder={user?.fullName || 'Mario Rossi'}
+            placeholderTextColor={colors.textTertiary}
+            style={[
+              styles.textInput,
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.border,
+                color: colors.textPrimary,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={styles.inputGroup}>
+          <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
             {t('ibanLabel')}
           </Text>
           <TextInput
             value={ibanInput}
             onChangeText={setIbanInput}
             autoCapitalize="characters"
+            placeholder="IT60X0542811101000000123456"
+            placeholderTextColor={colors.textTertiary}
             style={[
               styles.textInput,
               {
@@ -1218,6 +1309,74 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <TextInput
             value={bankNameInput}
             onChangeText={setBankNameInput}
+            placeholder="Intesa Sanpaolo / Fineco"
+            placeholderTextColor={colors.textTertiary}
+            style={[
+              styles.textInput,
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.border,
+                color: colors.textPrimary,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={styles.inputGroup}>
+          <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+            {t('revolutTagLabel', 'REVOLUT REVTAG')}
+          </Text>
+          <TextInput
+            value={revolutTagInput}
+            onChangeText={setRevolutTagInput}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="@mariorossi or https://revolut.me/mariorossi"
+            placeholderTextColor={colors.textTertiary}
+            style={[
+              styles.textInput,
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.border,
+                color: colors.textPrimary,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={styles.inputGroup}>
+          <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+            {t('paypalUsernameLabel', 'PAYPAL.ME USERNAME')}
+          </Text>
+          <TextInput
+            value={paypalUsernameInput}
+            onChangeText={setPaypalUsernameInput}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="mariorossi or https://paypal.me/mariorossi"
+            placeholderTextColor={colors.textTertiary}
+            style={[
+              styles.textInput,
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.border,
+                color: colors.textPrimary,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={styles.inputGroup}>
+          <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+            {t('wiseTagLabel', 'WISE TAG OR PAY LINK')}
+          </Text>
+          <TextInput
+            value={wiseTagInput}
+            onChangeText={setWiseTagInput}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="mariorossi or https://wise.com/pay/..."
+            placeholderTextColor={colors.textTertiary}
             style={[
               styles.textInput,
               {
@@ -1511,6 +1670,21 @@ const styles = StyleSheet.create({
   },
   sepaCardStack: {
     gap: 14,
+  },
+  payoutPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  payoutPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  payoutPillText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   bankTopRow: {
     flexDirection: 'row',

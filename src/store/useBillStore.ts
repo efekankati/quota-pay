@@ -2,11 +2,14 @@ import { create } from 'zustand';
 import { Platform } from 'react-native';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import {
+  BillGroup,
   BillSession,
   LineItem,
+  P2PPaymentMethod,
   Participant,
   UserShareBreakdown,
 } from '../types/bill';
+import { PaymentHandles } from '../types/user';
 import { BillSyncService, isBillOwnedByUser } from '../services/sync/BillSyncService';
 import { useAuthStore } from './useAuthStore';
 import {
@@ -26,6 +29,7 @@ export const BILL_STORAGE_BASE_KEY = 'quota_bills_v2';
 
 interface BillStoreState {
   bills: BillSession[];
+  groups: BillGroup[];
   activeBillId: string | null;
   ownerUserId: string | null;
 
@@ -79,6 +83,17 @@ interface BillStoreState {
     method: NonNullable<Participant['paymentMethod']>,
     amount: number
   ) => void;
+  markParticipantPendingConfirmation: (
+    billId: string,
+    participantId: string,
+    methodUsed: P2PPaymentMethod,
+    amount: number
+  ) => void;
+  confirmParticipantPaid: (
+    billId: string,
+    participantId: string,
+    amount?: number
+  ) => void;
   getBillShareBreakdown: (billId: string, participantId: string) => UserShareBreakdown;
   deleteBill: (billId: string) => void;
   updateBillMetadata: (
@@ -107,7 +122,16 @@ interface BillStoreState {
   getTotalBalances: () => { toCollect: number; settled: number; totalVolume: number };
   upsertBill: (bill: BillSession) => void;
   ensureBillExists: (billId: string) => BillSession;
-  syncOrganizerBankDetails: (iban: string, bankName: string, accountHolder: string) => void;
+  createGroup: (name: string, emoji?: string) => string;
+  renameGroup: (groupId: string, newName: string) => void;
+  deleteGroup: (groupId: string) => void;
+  assignBillToGroup: (billId: string, groupId?: string) => void;
+  syncOrganizerBankDetails: (
+    iban: string,
+    bankName: string,
+    accountHolder: string,
+    paymentHandles?: PaymentHandles
+  ) => void;
   resetStore: () => void;
   hydrateForUser: (userId: string | null) => Promise<void>;
 }
@@ -119,6 +143,7 @@ export const useBillStore = create<BillStoreState>()(
   persist(
     (set, get) => ({
       bills: INITIAL_BILLS,
+      groups: [],
       activeBillId: null,
       ownerUserId: null,
 
@@ -224,6 +249,9 @@ export const useBillStore = create<BillStoreState>()(
       organizerBankName: currentUser?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.',
       organizerAccountHolder:
         currentUser?.bankAccount?.accountHolder || currentUser?.fullName || organizer.name,
+      organizerRevolutTag: currentUser?.paymentHandles?.revolutTag,
+      organizerPaypalUsername: currentUser?.paymentHandles?.paypalUsername,
+      organizerWiseTag: currentUser?.paymentHandles?.wiseTag,
     };
 
     set((state) => ({
@@ -1156,6 +1184,7 @@ export const useBillStore = create<BillStoreState>()(
           return {
             ...p,
             status: 'paid' as const,
+            paid: true,
             paidAmount: amount,
             paidAt: new Date().toISOString(),
             paymentMethod: method,
@@ -1193,6 +1222,90 @@ export const useBillStore = create<BillStoreState>()(
     const updated = get().bills.find((b) => b.id === billId);
     if (updated) {
       BillSyncService.broadcastBillUpdate(updated, participantId);
+    }
+  },
+
+  markParticipantPendingConfirmation: (billId, participantId, methodUsed, amount) => {
+    set((state) => {
+      const bills = state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const updatedParticipants = bill.participants.map((p) => {
+          if (p.id !== participantId) return p;
+          if (p.status === 'paid') return p;
+          return {
+            ...p,
+            status: 'pending_confirmation' as const,
+            paid: false,
+            paidAmount: amount,
+            paidAt: new Date().toISOString(),
+            paymentMethod: methodUsed,
+            paymentMethodUsed: methodUsed,
+          };
+        });
+        return {
+          ...bill,
+          participants: updatedParticipants,
+          status: bill.status === 'settled' ? ('settled' as const) : ('collecting' as const),
+        };
+      });
+      return { bills };
+    });
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      BillSyncService.broadcastBillUpdate(updated, participantId);
+    }
+  },
+
+  confirmParticipantPaid: (billId, participantId, amount) => {
+    set((state) => {
+      const bills = state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const breakdownAmount = get().getBillShareBreakdown(billId, participantId).totalDue;
+        const updatedParticipants = bill.participants.map((p) => {
+          if (p.id !== participantId) return p;
+          const resolvedAmount =
+            amount !== undefined
+              ? amount
+              : p.paidAmount && p.paidAmount > 0
+              ? p.paidAmount
+              : breakdownAmount;
+          return {
+            ...p,
+            status: 'paid' as const,
+            paid: true,
+            paidAmount: resolvedAmount,
+            paidAt: p.paidAt || new Date().toISOString(),
+            paymentMethod: p.paymentMethodUsed || p.paymentMethod || 'sepa',
+          };
+        });
+
+        const totalPaidAmount = updatedParticipants.reduce((sum, p) => {
+          if (p.status === 'paid') {
+            return sum + (p.paidAmount || 0);
+          }
+          return sum;
+        }, 0);
+
+        const grandTotal = bill.taxSummary.grandTotal;
+        const allPaid =
+          updatedParticipants.length > 0 &&
+          updatedParticipants.every((p) => p.status === 'paid');
+        const allMoneyCovered =
+          grandTotal > 0 &&
+          Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100);
+        const isSettled = allPaid && allMoneyCovered;
+
+        return {
+          ...bill,
+          participants: updatedParticipants,
+          status: isSettled ? ('settled' as const) : ('collecting' as const),
+        };
+      });
+      return { bills };
+    });
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      BillSyncService.broadcastBillUpdate(updated);
     }
   },
 
@@ -1534,6 +1647,9 @@ export const useBillStore = create<BillStoreState>()(
       organizerBankName: currentUser?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.',
       organizerAccountHolder:
         currentUser?.bankAccount?.accountHolder || currentUser?.fullName || 'Quota Organizer',
+      organizerRevolutTag: currentUser?.paymentHandles?.revolutTag,
+      organizerPaypalUsername: currentUser?.paymentHandles?.paypalUsername,
+      organizerWiseTag: currentUser?.paymentHandles?.wiseTag,
       participants: [
         {
           id: currentUser?.id || 'user_me',
@@ -1692,13 +1808,83 @@ export const useBillStore = create<BillStoreState>()(
     return fallbackBill;
   },
 
-  syncOrganizerBankDetails: (iban: string, bankName: string, accountHolder: string) => {
+  createGroup: (name, emoji) => {
+    const cleanName = name.trim();
+    const newId = `grp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newGroup: BillGroup = {
+      id: newId,
+      name: cleanName || 'Trip Group',
+      emoji: emoji?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    set((state) => ({
+      groups: [newGroup, ...(state.groups || [])],
+    }));
+    return newId;
+  },
+
+  renameGroup: (groupId, newName) => {
+    const cleanName = newName.trim();
+    if (!cleanName) return;
+    set((state) => ({
+      groups: (state.groups || []).map((g) =>
+        g.id === groupId ? { ...g, name: cleanName } : g
+      ),
+      bills: state.bills.map((b) =>
+        b.groupId === groupId ? { ...b, groupName: cleanName } : b
+      ),
+    }));
+  },
+
+  deleteGroup: (groupId) => {
+    set((state) => ({
+      groups: (state.groups || []).filter((g) => g.id !== groupId),
+      bills: state.bills.map((b) =>
+        b.groupId === groupId ? { ...b, groupId: undefined, groupName: undefined } : b
+      ),
+    }));
+  },
+
+  assignBillToGroup: (billId, groupId) => {
+    const targetGroup = groupId
+      ? (get().groups || []).find((g) => g.id === groupId)
+      : undefined;
+    set((state) => ({
+      bills: state.bills.map((b) =>
+        b.id === billId
+          ? {
+              ...b,
+              groupId: targetGroup ? targetGroup.id : undefined,
+              groupName: targetGroup ? targetGroup.name : undefined,
+            }
+          : b
+      ),
+    }));
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      BillSyncService.broadcastBillUpdate(updated);
+    }
+  },
+
+  syncOrganizerBankDetails: (
+    iban: string,
+    bankName: string,
+    accountHolder: string,
+    paymentHandles?: PaymentHandles
+  ) => {
     set((state) => ({
       bills: state.bills.map((bill) => ({
         ...bill,
         organizerIban: iban,
         organizerBankName: bankName,
         organizerAccountHolder: accountHolder,
+        ...(paymentHandles !== undefined
+          ? {
+              organizerRevolutTag: paymentHandles.revolutTag,
+              organizerPaypalUsername: paymentHandles.paypalUsername,
+              organizerWiseTag: paymentHandles.wiseTag,
+            }
+          : {}),
       })),
     }));
     get().bills.forEach((bill) => {
@@ -1786,10 +1972,14 @@ export const useBillStore = create<BillStoreState>()(
           ...b,
           receiptImageUrl: sanitizeReceiptUrlForPersistence(b.receiptImageUrl),
         })),
+        groups: state.groups || [],
         activeBillId: state.activeBillId,
         ownerUserId: state.ownerUserId,
       }),
-      migrate: (persistedState: any) => persistedState || { bills: [], activeBillId: null },
+      migrate: (persistedState: any) =>
+        persistedState
+          ? { groups: [], ...persistedState }
+          : { bills: [], groups: [], activeBillId: null },
       onRehydrateStorage: () => (state) => {
         if (!state?.bills) return;
         const activeUserName = useAuthStore.getState().user?.fullName || 'Organizer';
