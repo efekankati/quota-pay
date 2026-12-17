@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { ENV } from '../config/env';
 import { persistentStateStorage } from '../services/storage/persistentStorage';
+import { AccountSyncService } from '../services/sync/AccountSyncService';
 
 interface SettingsState {
   geminiApiKey: string;
@@ -10,7 +11,7 @@ interface SettingsState {
   setGeminiApiKey: (key: string) => void;
   clearGeminiApiKey: () => void;
   setIsAiModalVisible: (visible: boolean) => void;
-  setPaymentRemindersEnabled: (enabled: boolean) => void;
+  setPaymentRemindersEnabled: (enabled: boolean, opts?: { skipCloudSync?: boolean }) => void;
 }
 
 export const EMBEDDED_GEMINI_KEY = '';
@@ -27,8 +28,12 @@ export const useSettingsStore = create<SettingsState>()(
       setGeminiApiKey: (key: string) => set({ geminiApiKey: key.trim() }),
       clearGeminiApiKey: () => set({ geminiApiKey: '' }),
       setIsAiModalVisible: (visible: boolean) => set({ isAiModalVisible: visible }),
-      setPaymentRemindersEnabled: (enabled: boolean) =>
-        set({ paymentRemindersEnabled: enabled }),
+      setPaymentRemindersEnabled: (enabled: boolean, opts?: { skipCloudSync?: boolean }) => {
+        set({ paymentRemindersEnabled: enabled });
+        if (!opts?.skipCloudSync) {
+          AccountSyncService.schedulePreferencesPush();
+        }
+      },
     }),
     {
       name: 'quota_settings_storage',

@@ -9,6 +9,7 @@ import {
   LanguageInfo,
 } from '../i18n/translations';
 import { AutoTranslateService } from '../services/ai/AutoTranslateService';
+import { AccountSyncService } from '../services/sync/AccountSyncService';
 
 const VALID_LANGUAGES: SupportedLanguage[] = ['en', 'it', 'tr', 'es', 'de', 'fr'];
 
@@ -89,7 +90,7 @@ const isGuestUrlSession = (): boolean => {
 interface LanguageStoreState {
   language: SupportedLanguage;
   runtimeTranslations: Record<SupportedLanguage, Record<string, string>>;
-  setLanguage: (lang: SupportedLanguage) => void;
+  setLanguage: (lang: SupportedLanguage, opts?: { skipCloudSync?: boolean }) => void;
   syncWithSystemLanguage: () => void;
   /**
    * Universal translation helper:
@@ -150,7 +151,12 @@ export const useLanguageStore = create<LanguageStoreState>()(
         fr: {},
       },
 
-      setLanguage: (lang) => set({ language: lang }),
+      setLanguage: (lang, opts) => {
+        set({ language: lang });
+        if (!opts?.skipCloudSync) {
+          AccountSyncService.schedulePreferencesPush();
+        }
+      },
 
       syncWithSystemLanguage: () => {
         const explicitLang = getExplicitUrlLang();

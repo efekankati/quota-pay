@@ -18,6 +18,7 @@ import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { isBillOwnedByUser } from '../services/sync/BillSyncService';
+import { AccountSyncService } from '../services/sync/AccountSyncService';
 import { Header } from '../components/common/Header';
 import { NotificationBell } from '../components/common/NotificationBell';
 import { TableCard } from '../components/home/TableCard';
@@ -88,11 +89,11 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
     lightImpact();
     setRefreshing(true);
     try {
-      await Promise.all([syncFromCloud(), refreshProfileFromCloud()]);
+      await AccountSyncService.syncAllFromCloud({ force: true });
     } finally {
       setRefreshing(false);
     }
-  }, [lightImpact, syncFromCloud, refreshProfileFromCloud]);
+  }, [lightImpact]);
 
   // Filter and search
   const filteredBills = useMemo(() => {

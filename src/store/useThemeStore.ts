@@ -10,6 +10,7 @@ import {
   getThemeShadows,
 } from '../config/theme';
 import { persistentStateStorage } from '../services/storage/persistentStorage';
+import { AccountSyncService } from '../services/sync/AccountSyncService';
 
 const CHRISTMAS_STORAGE_KEY = 'quota_seasonal_christmas_v1';
 
@@ -65,10 +66,10 @@ interface ThemeStoreState {
   colors: ThemeColors;
   shadows: typeof SHADOWS;
   isManualOverride: boolean;
-  setChristmasTheme: (enabled: boolean) => void;
+  setChristmasTheme: (enabled: boolean, opts?: { skipCloudSync?: boolean }) => void;
   setAuthPaletteUnlocked: (unlocked: boolean) => void;
-  setPreference: (preference: ThemePreference) => void;
-  setThemePalette: (palette: ThemePalette) => void;
+  setPreference: (preference: ThemePreference, opts?: { skipCloudSync?: boolean }) => void;
+  setThemePalette: (palette: ThemePalette, opts?: { skipCloudSync?: boolean }) => void;
   syncSystemColorScheme: (scheme: 'light' | 'dark' | null | undefined) => void;
   resetToSystem: () => void;
   toggleTheme: () => void;
@@ -166,7 +167,7 @@ export const useThemeStore = create<ThemeStoreState>()(
       shadows: getThemeShadows('christmas', initialSystemMode),
       isManualOverride: false,
 
-      setChristmasTheme: (enabled) => {
+      setChristmasTheme: (enabled, opts) => {
         try {
           Promise.resolve(
             persistentStateStorage.setItem(CHRISTMAS_STORAGE_KEY, enabled ? 'true' : 'false')
@@ -185,6 +186,9 @@ export const useThemeStore = create<ThemeStoreState>()(
           colors: computed.colors,
           shadows: computed.shadows,
         });
+        if (!opts?.skipCloudSync) {
+          AccountSyncService.schedulePreferencesPush();
+        }
       },
 
       setAuthPaletteUnlocked: (unlocked) => {
@@ -202,7 +206,7 @@ export const useThemeStore = create<ThemeStoreState>()(
         });
       },
 
-      setPreference: (preference) => {
+      setPreference: (preference, opts) => {
         const nextPref: ThemePreference =
           preference === 'light' || preference === 'dark' ? preference : 'system';
         const nextMode = resolveThemeMode(nextPref);
@@ -224,9 +228,12 @@ export const useThemeStore = create<ThemeStoreState>()(
           shadows: computed.shadows,
           isManualOverride: nextPref !== 'system',
         });
+        if (!opts?.skipCloudSync) {
+          AccountSyncService.schedulePreferencesPush();
+        }
       },
 
-      setThemePalette: (palette) => {
+      setThemePalette: (palette, opts) => {
         const nextPalette = normalizePalette(palette);
         const state = get();
         if (state.christmasThemeEnabled) {
@@ -247,6 +254,9 @@ export const useThemeStore = create<ThemeStoreState>()(
           colors: computed.colors,
           shadows: computed.shadows,
         });
+        if (!opts?.skipCloudSync) {
+          AccountSyncService.schedulePreferencesPush();
+        }
       },
 
       syncSystemColorScheme: (scheme) => {
