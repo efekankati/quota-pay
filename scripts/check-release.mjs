@@ -192,8 +192,93 @@ function validatePublicHeaders() {
   }
 }
 
+function validateAndroidReleaseConfig() {
+  const appJsonPath = path.join(ROOT, 'app.json');
+  if (!fs.existsSync(appJsonPath)) {
+    throw new Error('Missing app.json file.');
+  }
+  const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
+  const androidPkg = appJson?.expo?.android?.package;
+  const versionCode = appJson?.expo?.android?.versionCode;
+
+  if (typeof androidPkg !== 'string' || !androidPkg.trim()) {
+    throw new Error('app.json is missing a valid expo.android.package.');
+  }
+  if (!Number.isInteger(versionCode) || versionCode <= 0) {
+    throw new Error(
+      `app.json expo.android.versionCode must be a positive integer (found: ${JSON.stringify(versionCode)}).`
+    );
+  }
+
+  const easJsonPath = path.join(ROOT, 'eas.json');
+  if (!fs.existsSync(easJsonPath)) {
+    throw new Error('Missing eas.json file.');
+  }
+  const easJson = JSON.parse(fs.readFileSync(easJsonPath, 'utf8'));
+  if (easJson?.cli?.appVersionSource !== 'remote') {
+    throw new Error(
+      `eas.json cli.appVersionSource must be "remote" to prevent CI versionCode downgrades (found: ${JSON.stringify(easJson?.cli?.appVersionSource)}).`
+    );
+  }
+
+  const apkProfiles = ['production', 'preview-cloud', 'preview-proxmox'];
+  for (const profileName of apkProfiles) {
+    const profile = easJson?.build?.[profileName];
+    if (!profile) continue;
+    if (profile.autoIncrement !== true) {
+      throw new Error(`eas.json build.${profileName} must set "autoIncrement": true.`);
+    }
+    if (profile.credentialsSource !== 'remote') {
+      throw new Error(`eas.json build.${profileName} must set "credentialsSource": "remote".`);
+    }
+  }
+  if (!easJson?.build?.production) {
+    throw new Error('eas.json is missing build.production profile.');
+  }
+
+  const assetlinksPath = path.join(ROOT, 'public', '.well-known', 'assetlinks.json');
+  if (!fs.existsSync(assetlinksPath)) {
+    throw new Error('Missing public/.well-known/assetlinks.json.');
+  }
+  let assetlinks;
+  try {
+    assetlinks = JSON.parse(fs.readFileSync(assetlinksPath, 'utf8'));
+  } catch (err) {
+    throw new Error(`public/.well-known/assetlinks.json is invalid JSON: ${err.message}`);
+  }
+  if (!Array.isArray(assetlinks) || assetlinks.length === 0) {
+    throw new Error('public/.well-known/assetlinks.json must be a non-empty JSON array.');
+  }
+
+  const androidEntry = assetlinks.find(
+    (entry) => entry?.target?.namespace === 'android_app'
+  );
+  if (!androidEntry) {
+    throw new Error('public/.well-known/assetlinks.json is missing an android_app target entry.');
+  }
+  if (androidEntry.target.package_name !== androidPkg) {
+    throw new Error(
+      `assetlinks.json package_name ("${androidEntry.target.package_name}") does not match app.json expo.android.package ("${androidPkg}").`
+    );
+  }
+
+  const fingerprints = androidEntry.target.sha256_cert_fingerprints;
+  if (!Array.isArray(fingerprints) || fingerprints.length === 0) {
+    throw new Error('assetlinks.json sha256_cert_fingerprints must be a non-empty array.');
+  }
+  const sha256Pattern = /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/;
+  for (const fp of fingerprints) {
+    if (typeof fp !== 'string' || !sha256Pattern.test(fp)) {
+      throw new Error(
+        `assetlinks.json contains an invalid or placeholder SHA-256 fingerprint: "${fp}". Expected 64 uppercase hex chars separated by colons.`
+      );
+    }
+  }
+}
+
 function main() {
   validatePublicHeaders();
+  validateAndroidReleaseConfig();
   const base = getBaseRef();
   if (!base) {
     console.error('Unable to determine git history range.');

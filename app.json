@@ -108,7 +108,7 @@
           ]
         }
       ],
-      "versionCode": 6
+      "versionCode": 11
     },
     "web": {
       "favicon": "./assets/favicon.png",
