@@ -81,8 +81,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenIbanSetup,
 }) => {
   const { colors } = useThemeStore();
-  const { bills, createBill, setActiveBill, updateBillMetadata, setItems, deleteBill } = useBillStore();
-  const { user } = useAuthStore();
+  const { bills, createBill, setActiveBill, updateBillMetadata, setItems, deleteBill, syncFromCloud } = useBillStore();
+  const { user, refreshProfileFromCloud } = useAuthStore();
   const { t } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
@@ -122,8 +122,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const onRefresh = async () => {
     lightImpact();
     setRefreshing(true);
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    setRefreshing(false);
+    try {
+      await Promise.all([syncFromCloud(), refreshProfileFromCloud()]);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const handleAddParticipant = () => {
