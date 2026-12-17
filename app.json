@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quota Pay",
     "slug": "quota",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -78,7 +78,7 @@
           ]
         }
       ],
-      "versionCode": 5
+      "versionCode": 6
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -111,7 +111,7 @@
       ],
       "./plugins/withAndroidModifiers"
     ],
-    "runtimeVersion": "1.1.0",
+    "runtimeVersion": "1.2.0",
     "updates": {
       "enabled": true,
       "url": "https://u.expo.dev/7f79dd2e-07c2-4a1e-8453-e57ed5a42fab",
