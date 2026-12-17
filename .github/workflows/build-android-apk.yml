@@ -82,6 +82,65 @@ jobs:
           curl -fSL "$APK_URL" -o application-eas.apk
           node scripts/rename-apk.mjs --in application-eas.apk --out quota-pay.apk
 
+      - name: Verify APK Signing & assetlinks.json Parity
+        env:
+          ANDROID_EXPECTED_SHA256: ${{ secrets.ANDROID_EXPECTED_SHA256 }}
+        run: |
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          RAW_SHA256=""
+
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            echo "Verifying APK signature with $APKSIGNER..."
+            CERT_OUTPUT=$("$APKSIGNER" verify --print-certs quota-pay.apk)
+            echo "$CERT_OUTPUT"
+            RAW_SHA256=$(echo "$CERT_OUTPUT" | grep -i "SHA-256 digest:" | head -n 1 | awk -F: '{print $NF}' | tr -d '[:space:]')
+          else
+            echo "::warning::apksigner not found; falling back to keytool -printcert."
+            CERT_OUTPUT=$(keytool -printcert -jarfile quota-pay.apk)
+            echo "$CERT_OUTPUT"
+            RAW_SHA256=$(echo "$CERT_OUTPUT" | grep -i "SHA256:" | head -n 1 | sed 's/.*SHA256:[[:space:]]*//' | tr -d ':[:space:]')
+          fi
+
+          if [ -z "$RAW_SHA256" ] || [ "${#RAW_SHA256}" -ne 64 ]; then
+            echo "::error::Failed to extract valid 64-hex-char SHA256 signing fingerprint from quota-pay.apk (got: '$RAW_SHA256')."
+            exit 1
+          fi
+
+          ACTUAL_SHA256=$(echo "$RAW_SHA256" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//')
+          echo "Actual APK SHA256: $ACTUAL_SHA256"
+
+          node -e '
+            const fs = require("fs");
+            const actual = process.argv[1];
+            const expectedSecret = (process.env.ANDROID_EXPECTED_SHA256 || "").trim().toUpperCase();
+            const appJson = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            const pkg = appJson?.expo?.android?.package;
+            const assetlinks = JSON.parse(fs.readFileSync("public/.well-known/assetlinks.json", "utf8"));
+            const entry = Array.isArray(assetlinks)
+              ? assetlinks.find((item) => item?.target?.namespace === "android_app" && item?.target?.package_name === pkg)
+              : null;
+            const fingerprints = (entry?.target?.sha256_cert_fingerprints || []).map((f) => String(f).trim().toUpperCase());
+
+            if (!entry || fingerprints.length === 0) {
+              console.error(`::error::No valid assetlinks.json entry found for package_name "${pkg}".`);
+              process.exit(1);
+            }
+            if (!fingerprints.includes(actual)) {
+              console.error(`::error::APK SHA256 mismatch vs assetlinks.json! Expected one of [${fingerprints.join(", ")}], Actual: ${actual}`);
+              process.exit(1);
+            }
+            if (expectedSecret) {
+              const normalizedSecret = expectedSecret.includes(":")
+                ? expectedSecret
+                : expectedSecret.replace(/(.{2})(?=.)/g, "$1:");
+              if (normalizedSecret !== actual) {
+                console.error(`::error::APK SHA256 mismatch vs ANDROID_EXPECTED_SHA256 secret! Expected: ${normalizedSecret}, Actual: ${actual}`);
+                process.exit(1);
+              }
+            }
+            console.log(`APK signing fingerprint verified against assetlinks.json (${actual}).`);
+          ' "$ACTUAL_SHA256"
+
       - name: Upload quota-pay.apk Artifact
         uses: actions/upload-artifact@v4
         with:

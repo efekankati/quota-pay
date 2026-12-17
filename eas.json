@@ -1,7 +1,7 @@
 {
   "cli": {
     "version": ">= 27.9.0",
-    "appVersionSource": "local"
+    "appVersionSource": "remote"
   },
   "build": {
     "development": {
@@ -12,6 +12,8 @@
     "preview-proxmox": {
       "channel": "preview-proxmox",
       "distribution": "internal",
+      "autoIncrement": true,
+      "credentialsSource": "remote",
       "android": {
         "buildType": "apk"
       },
@@ -25,6 +27,8 @@
     "preview-cloud": {
       "channel": "preview-cloud",
       "distribution": "internal",
+      "autoIncrement": true,
+      "credentialsSource": "remote",
       "android": {
         "buildType": "apk"
       },
@@ -40,6 +44,7 @@
     "production": {
       "channel": "production",
       "autoIncrement": true,
+      "credentialsSource": "remote",
       "android": {
         "buildType": "apk"
       },
