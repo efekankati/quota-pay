@@ -7,6 +7,7 @@ import {
   removePersistentItemSync,
   setActiveStorageUserId,
 } from '../services/storage/persistentStorage';
+import { AccountSyncService } from '../services/sync/AccountSyncService';
 
 export const NOTIFICATION_STORAGE_KEY = 'quota_notifications_v2';
 
@@ -16,6 +17,7 @@ interface NotificationStoreState {
   markAsRead: (id: string) => void;
   markAllAsRead: (ids: string[]) => void;
   clearReadIds: () => void;
+  applyRemoteReadIds: (ids: string[]) => void;
   resetStore: () => void;
   hydrateForUser: (userId: string | null) => void;
 }
@@ -30,16 +32,30 @@ export const useNotificationStore = create<NotificationStoreState>()(
         if (!id) return;
         const current = get().readIds;
         if (current.includes(id)) return;
-        set({ readIds: [...current, id] });
+        const next = [...current, id];
+        set({ readIds: next });
+        AccountSyncService.scheduleNotificationPush(get().ownerUserId, next);
       },
 
       markAllAsRead: (ids: string[]) => {
         if (!ids || ids.length === 0) return;
         const merged = Array.from(new Set([...get().readIds, ...ids]));
         set({ readIds: merged });
+        AccountSyncService.scheduleNotificationPush(get().ownerUserId, merged);
       },
 
-      clearReadIds: () => set({ readIds: [] }),
+      clearReadIds: () => {
+        set({ readIds: [] });
+        AccountSyncService.scheduleNotificationPush(get().ownerUserId, []);
+      },
+
+      applyRemoteReadIds: (ids: string[]) => {
+        if (!Array.isArray(ids)) return;
+        const merged = Array.from(new Set([...get().readIds, ...ids]));
+        if (merged.length !== get().readIds.length) {
+          set({ readIds: merged });
+        }
+      },
 
       resetStore: () => {
         const prevOwner = get().ownerUserId;

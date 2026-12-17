@@ -45,6 +45,7 @@ import { SPACING, TYPOGRAPHY, RADIUS, SHADOWS } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { isBillOwnedByUser } from '../services/sync/BillSyncService';
+import { AccountSyncService } from '../services/sync/AccountSyncService';
 import { BillSession } from '../types/bill';
 
 const CURRENCIES = [
@@ -123,7 +124,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     lightImpact();
     setRefreshing(true);
     try {
-      await Promise.all([syncFromCloud(), refreshProfileFromCloud()]);
+      await AccountSyncService.syncAllFromCloud({ force: true });
     } finally {
       setRefreshing(false);
     }
