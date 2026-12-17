@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -50,6 +50,15 @@ interface SessionSummaryScreenProps {
   onItemizeAgain: (billId: string) => void;
 }
 
+function normalizeHeaderCompare(value?: string): string {
+  if (!value) return '';
+  return value
+    .toLowerCase()
+    .replace(/^(bill|conto|hesap|rechnung|facture|cuenta)\s*[:\-–—]\s*/i, '')
+    .replace(/[^a-z0-9\u00c0-\u024f]+/gi, ' ')
+    .trim();
+}
+
 export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   billId,
   isGuest = false,
@@ -89,6 +98,8 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 
   const [nudgeTarget, setNudgeTarget] = useState<Participant | null>(null);
   const [isDeleteHovered, setIsDeleteHovered] = useState(false);
+  const [hoveredUtility, setHoveredUtility] = useState<'group' | 'csv' | 'pdf' | null>(null);
+  const [hoveredAction, setHoveredAction] = useState<'share' | 'qr' | 'copy' | 'edit' | null>(null);
   const [isQrModalVisible, setIsQrModalVisible] = useState(false);
   const [summaryToast, setSummaryToast] = useState<string | null>(null);
   const [isGroupPickerOpen, setIsGroupPickerOpen] = useState(false);
@@ -204,6 +215,49 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     };
   }, [billId, bill?.id, isGuestBrowser, upsertBill, markParticipantPaid]);
 
+  const headerSubtitle = useMemo(() => {
+    if (!bill) return undefined;
+    const normRest = normalizeHeaderCompare(bill.restaurantName);
+    const normTitle = normalizeHeaderCompare(bill.title);
+    const isRedundant =
+      !normTitle ||
+      normTitle === normRest ||
+      (normRest.length >= 4 && normTitle.includes(normRest));
+
+    if (!isRedundant) {
+      return bill.title;
+    }
+
+    let dateLabel = '';
+    if (bill.createdAt) {
+      const parsed = new Date(bill.createdAt);
+      if (!Number.isNaN(parsed.getTime())) {
+        try {
+          dateLabel = parsed.toLocaleDateString(language || 'en', {
+            month: 'short',
+            day: 'numeric',
+          });
+        } catch {
+          dateLabel = parsed.toISOString().slice(5, 10);
+        }
+      }
+    }
+
+    const nonCopertoItems = (bill.items || []).filter((it) => !it.isCoperto);
+    const itemCount =
+      nonCopertoItems.length > 0 ? nonCopertoItems.length : (bill.items || []).length;
+    const countLabel =
+      itemCount > 0
+        ? `${itemCount} ${itemCount === 1 ? t('itemSingular', 'item') : t('itemsPlural', 'items')}`
+        : `${bill.participants.length} ${
+            bill.participants.length === 1
+              ? t('participantSingular', 'person')
+              : t('participantsPlural', 'people')
+          }`;
+
+    return dateLabel ? `${dateLabel} · ${countLabel}` : countLabel;
+  }, [bill, language, t]);
+
   if (!bill) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -217,7 +271,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 
   // Calculate live collection totals
   let rawCollectedAmount = 0;
-  let pendingAmount = 0;
   let paidCount = 0;
   let friendsRemainingTotal = 0;
   let friendsCollectedTotal = 0;
@@ -243,19 +296,14 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
       if (!isOrg) {
         friendsCollectedTotal += settledVal;
       }
-    } else {
-      pendingAmount += breakdown.totalDue;
-      if (!isOrg) {
-        friendsRemainingTotal += breakdown.totalDue;
-      }
+    } else if (!isOrg) {
+      friendsRemainingTotal += breakdown.totalDue;
     }
   });
 
   const grandTotal = bill.taxSummary.grandTotal;
-  // Guard against any collection overflow display anomalies
   const collectedAmount = Math.min(grandTotal, Math.round(rawCollectedAmount * 100) / 100);
 
-  // Don't change status to settled unless ALL the money has been covered
   const allMoneyCovered =
     grandTotal > 0 &&
     Math.round(collectedAmount * 100) >= Math.round(grandTotal * 100);
@@ -281,6 +329,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         ? organizer.paidAmount || organizerBreakdown?.totalDue || 0
         : organizerBreakdown?.totalDue || 0)
     : (organizerBreakdown?.totalDue || 0);
+  const isOrganizerShareSettled = Boolean(!bill.isManual || organizer?.status === 'paid');
 
   if (isFullySettled) {
     friendsRemainingTotal = 0;
@@ -319,11 +368,15 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     }
   };
 
+  const statusPillLabel = isFullySettled
+    ? `100% · ${t('settled', 'Settled')}`
+    : `${progressPercent}% · ${t('openSplitLabel', 'Open split')}`;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
         title={bill.restaurantName}
-        subtitle={bill.title}
+        subtitle={headerSubtitle}
         showBack={!isGuestBrowser}
         onBack={onBack}
         rightAction={
@@ -352,7 +405,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
           isWideWeb && {
             paddingHorizontal: workspaceGutter,
             paddingTop: SPACING.xl,
-            paddingBottom: 24,
+            paddingBottom: 32,
           },
         ]}
         nestedScrollEnabled={true}
@@ -369,486 +422,583 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
           ]}
         >
           <View style={[isDesktopWeb && styles.desktopSummaryGrid]}>
+            {/* LEFT COLUMN: Hero Settlement Card */}
             <View style={[isDesktopWeb && styles.desktopSummaryLeftCol]}>
-              {/* Settlement Overview Card */}
               <View
                 style={[
                   styles.heroCard,
                   SHADOWS.card,
                   isWideWeb && { marginHorizontal: 0 },
+                  isDesktopWeb && { marginBottom: SPACING.md },
                   { backgroundColor: colors.surface, borderColor: colors.border },
                 ]}
               >
-          <View style={styles.heroTop}>
-            <View style={{ flex: 1, minWidth: 0, paddingRight: SPACING.sm }}>
-              <Text style={[styles.heroLabel, { color: colors.textSecondary }]}>
-                {t('collectedOfTotal')}
-              </Text>
-              <Text testID="summary-collected-text" style={[styles.heroAmount, { color: colors.accent }]} numberOfLines={1}>
-                €{collectedAmount.toFixed(2)}{' '}
-                <Text style={[styles.heroTotal, { color: colors.textTertiary }]}>
-                  / €{grandTotal.toFixed(2)}
-                </Text>
-              </Text>
-            </View>
+                {/* 1. Clean Hero Top Row */}
+                <View style={styles.heroTop}>
+                  <View style={styles.heroLeftCol}>
+                    <Text
+                      style={[styles.heroLabel, { color: colors.textMuted }]}
+                      numberOfLines={1}
+                    >
+                      {t('collectedOfTotal')}
+                    </Text>
+                    <Text
+                      testID="summary-collected-text"
+                      style={[styles.heroAmount, { color: colors.textPrimary }]}
+                      numberOfLines={1}
+                    >
+                      €{collectedAmount.toFixed(2)}{' '}
+                      <Text style={[styles.heroTotal, { color: colors.textSecondary }]}>
+                        / €{grandTotal.toFixed(2)}
+                      </Text>
+                    </Text>
+                  </View>
 
-            <View style={styles.heroTopRightCol}>
-              <View
-                testID="summary-status-badge"
-                style={[
-                  styles.statusBadgeLarge,
-                  {
-                    backgroundColor: isFullySettled
-                      ? colors.accentLight
-                      : colors.amberLight,
-                    flexShrink: 0,
-                  },
-                ]}
-              >
-                <Text
+                  <View style={styles.heroTopRightCluster}>
+                    <View
+                      testID="summary-status-badge"
+                      style={[
+                        styles.statusBadgePill,
+                        {
+                          backgroundColor: isFullySettled
+                            ? colors.successLight
+                            : colors.warningLight,
+                        },
+                      ]}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.statusBadgeText,
+                          { color: isFullySettled ? colors.success : colors.warning },
+                        ]}
+                      >
+                        {statusPillLabel}
+                      </Text>
+                    </View>
+
+                    {!isGuestBrowser && (
+                      <ActionTooltip label={t('deleteReceipt', 'Delete receipt')}>
+                        <Pressable
+                          testID="summary-delete-receipt-btn"
+                          onPress={() => {
+                            heavyImpact();
+                            showAppAlert(
+                              t('confirmDeleteTitle'),
+                              t('confirmDeleteDesc'),
+                              [
+                                { text: t('cancel'), style: 'cancel' },
+                                {
+                                  text: t('confirmDelete'),
+                                  onPress: () => {
+                                    deleteBill(bill.id);
+                                    onBack();
+                                  },
+                                },
+                              ],
+                              'warning'
+                            );
+                          }}
+                          onHoverIn={() => setIsDeleteHovered(true)}
+                          onHoverOut={() => setIsDeleteHovered(false)}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('deleteReceipt', 'Delete receipt')}
+                          style={({ pressed }) => {
+                            const active = isDeleteHovered || pressed;
+                            return [
+                              styles.trashIconBtn,
+                              {
+                                backgroundColor: active
+                                  ? colors.dangerLight
+                                  : colors.surfaceElevated,
+                                borderColor: active ? colors.danger : colors.border,
+                              },
+                            ];
+                          }}
+                        >
+                          {({ pressed }) => (
+                            <Trash2
+                              size={16}
+                              color={
+                                isDeleteHovered || pressed ? colors.danger : colors.textMuted
+                              }
+                            />
+                          )}
+                        </Pressable>
+                      </ActionTooltip>
+                    )}
+                  </View>
+                </View>
+
+                {/* 2. Clean 2-Column Inset Share Strip */}
+                {grandTotal > 0 && (bill.participants.length > 1 || !bill.isManual) && (
+                  <View
+                    style={[
+                      styles.splitBreakdownStrip,
+                      {
+                        backgroundColor: colors.surfaceElevated,
+                        borderColor: colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <View style={styles.splitSubcol}>
+                      <View style={styles.inlineBadge}>
+                        <ShieldCheck
+                          size={13}
+                          color={isOrganizerShareSettled ? colors.success : colors.textSecondary}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                          style={[styles.splitSubcolLabel, { color: colors.textSecondary }]}
+                        >
+                          {t('myConsumedShare')}
+                        </Text>
+                      </View>
+                      <Text
+                        testID="summary-organizer-share"
+                        style={[
+                          styles.splitSubcolValue,
+                          {
+                            color: isOrganizerShareSettled
+                              ? colors.success
+                              : colors.textPrimary,
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        €{organizerSettledAmount.toFixed(2)}
+                      </Text>
+                    </View>
+
+                    <View
+                      style={[styles.splitDivider, { backgroundColor: colors.border }]}
+                    />
+
+                    <View style={styles.splitSubcol}>
+                      <View style={styles.inlineBadge}>
+                        {isFullySettled || friendsRemainingTotal <= 0 ? (
+                          <CheckCircle2 size={13} color={colors.success} />
+                        ) : (
+                          <Clock size={13} color={colors.warning} />
+                        )}
+                        <Text
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                          style={[styles.splitSubcolLabel, { color: colors.textSecondary }]}
+                        >
+                          {isFullySettled || friendsRemainingTotal <= 0
+                            ? t('settled')
+                            : t('remainingToCollect')}
+                        </Text>
+                      </View>
+                      <Text
+                        testID="summary-remaining-text"
+                        style={[
+                          styles.splitSubcolValue,
+                          {
+                            color:
+                              isFullySettled || friendsRemainingTotal <= 0
+                                ? colors.success
+                                : colors.warning,
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        €{friendsRemainingTotal.toFixed(2)}
+                      </Text>
+                    </View>
+                  </View>
+                )}
+
+                {/* 3. Theme-Synced Progress Bar */}
+                <View
                   style={[
-                    styles.statusBadgeText,
-                    { color: isFullySettled ? colors.accent : colors.amber },
+                    styles.progressTrack,
+                    { backgroundColor: colors.surfaceElevated },
                   ]}
                 >
-                  {isFullySettled
-                    ? t('statusFullySettled')
-                    : bill.participants.length > 1
-                    ? t('statusPaidRatio', {
-                        paid: paidCount,
-                        total: bill.participants.length,
-                      })
-                    : `${progressPercent}% • ${t('statusInCourse')}`}
-                </Text>
-              </View>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        backgroundColor: isFullySettled ? colors.success : colors.accent,
+                        width: `${isFullySettled ? 100 : progressPercent}%`,
+                      },
+                    ]}
+                  />
+                </View>
 
-              <ActionTooltip
-              label={t('tooltipCopySummary', 'Copy WhatsApp / Telegram breakdown')}
-              style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
-            >
-              <Pressable
-                testID="summary-copy-chat-btn"
-                onPress={handleCopyChatSummary}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.smallActionBtn,
-                  isWideWeb && styles.smallActionBtnDesktop,
-                  {
-                    backgroundColor: colors.surfaceElevated,
-                    borderColor: colors.border,
-                  },
-                  pressed
-                    ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
-                    : undefined,
-                ]}
-              >
-                <Copy size={14} color={colors.textPrimary} style={{ flexShrink: 0 }} />
-                <Text
-                  style={[styles.smallActionText, { color: colors.textPrimary }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.9}
-                >
-                  {t('copySummaryShort', 'Copy Summary')}
-                </Text>
-              </Pressable>
-            </ActionTooltip>
+                {/* 4. Minimalist 2-Tier Action Hierarchy */}
+                {/* Tier 1: Primary Row (Share Link + QR Code) */}
+                <View style={styles.primaryActionRow}>
+                  <ActionTooltip
+                    label={t('tooltipShareLink', 'Copy & share payment link with participants')}
+                    style={styles.flexActionWrapper}
+                  >
+                    <Pressable
+                      testID="summary-share-link-btn"
+                      onPress={handleCopyLink}
+                      onHoverIn={() => setHoveredAction('share')}
+                      onHoverOut={() =>
+                        setHoveredAction((prev) => (prev === 'share' ? null : prev))
+                      }
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.primaryActionBtn,
+                        {
+                          backgroundColor:
+                            hoveredAction === 'share' ? colors.accentHover : colors.accent,
+                          borderColor:
+                            hoveredAction === 'share' ? colors.accentHover : colors.accent,
+                        },
+                        pressed
+                          ? { transform: [{ scale: 0.985 }], opacity: 0.9 }
+                          : Platform.OS === 'web'
+                          ? ({ cursor: 'pointer' } as any)
+                          : undefined,
+                      ]}
+                    >
+                      <Share2 size={16} color={colors.onAccent} style={styles.noShrink} />
+                      <Text
+                        style={[styles.primaryActionText, { color: colors.onAccent }]}
+                        numberOfLines={1}
+                      >
+                        {t('shareLinkShort', 'Share Link')}
+                      </Text>
+                    </Pressable>
+                  </ActionTooltip>
 
-            {!isGuestBrowser && (
-                <ActionTooltip label={t('deleteReceipt', 'Delete receipt')}>
-                  <Pressable
-                    testID="summary-delete-receipt-btn"
-                    onPress={() => {
-                      heavyImpact();
-                      showAppAlert(
-                        t('confirmDeleteTitle'),
-                        t('confirmDeleteDesc'),
-                        [
-                          { text: t('cancel'), style: 'cancel' },
+                  <ActionTooltip
+                    label={t('tooltipQrCode', 'Show scannable QR code for table')}
+                    style={styles.flexActionWrapper}
+                  >
+                    <Pressable
+                      testID="summary-qr-btn"
+                      onPress={() => {
+                        lightImpact();
+                        setIsQrModalVisible(true);
+                      }}
+                      onHoverIn={() => setHoveredAction('qr')}
+                      onHoverOut={() =>
+                        setHoveredAction((prev) => (prev === 'qr' ? null : prev))
+                      }
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.primaryActionBtn,
+                        {
+                          backgroundColor:
+                            hoveredAction === 'qr'
+                              ? colors.surfaceMuted
+                              : colors.surfaceElevated,
+                          borderColor: colors.border,
+                        },
+                        pressed
+                          ? { transform: [{ scale: 0.985 }], opacity: 0.88 }
+                          : Platform.OS === 'web'
+                          ? ({ cursor: 'pointer' } as any)
+                          : undefined,
+                      ]}
+                    >
+                      <QrCode size={16} color={colors.textPrimary} style={styles.noShrink} />
+                      <Text
+                        style={[styles.primaryActionText, { color: colors.textPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {t('qrCodeShort', 'QR Code')}
+                      </Text>
+                    </Pressable>
+                  </ActionTooltip>
+                </View>
+
+                {/* Tier 2: Secondary Row (Copy Summary + Edit Items) */}
+                <View style={styles.secondaryActionRow}>
+                  <ActionTooltip
+                    label={t('tooltipCopySummary', 'Copy WhatsApp / Telegram breakdown')}
+                    style={styles.flexActionWrapper}
+                  >
+                    <Pressable
+                      testID="summary-copy-chat-btn"
+                      onPress={handleCopyChatSummary}
+                      onHoverIn={() => setHoveredAction('copy')}
+                      onHoverOut={() =>
+                        setHoveredAction((prev) => (prev === 'copy' ? null : prev))
+                      }
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.secondaryActionBtn,
+                        {
+                          backgroundColor:
+                            hoveredAction === 'copy'
+                              ? colors.surfaceElevated
+                              : 'transparent',
+                          borderColor: colors.border,
+                        },
+                        pressed
+                          ? { transform: [{ scale: 0.985 }], opacity: 0.85 }
+                          : Platform.OS === 'web'
+                          ? ({ cursor: 'pointer' } as any)
+                          : undefined,
+                      ]}
+                    >
+                      <Copy size={14} color={colors.textSecondary} style={styles.noShrink} />
+                      <Text
+                        style={[styles.secondaryActionText, { color: colors.textPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {t('copySummaryShort', 'Copy Summary')}
+                      </Text>
+                    </Pressable>
+                  </ActionTooltip>
+
+                  {!isGuestBrowser && (
+                    <ActionTooltip
+                      label={t('tooltipEditItems', 'Adjust who ordered each item')}
+                      style={styles.flexActionWrapper}
+                    >
+                      <Pressable
+                        testID="summary-modify-btn"
+                        onPress={() => onItemizeAgain(bill.id)}
+                        onHoverIn={() => setHoveredAction('edit')}
+                        onHoverOut={() =>
+                          setHoveredAction((prev) => (prev === 'edit' ? null : prev))
+                        }
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          styles.secondaryActionBtn,
                           {
-                            text: t('confirmDelete'),
-                            onPress: () => {
-                              deleteBill(bill.id);
-                              onBack();
-                            },
+                            backgroundColor:
+                              hoveredAction === 'edit'
+                                ? colors.surfaceElevated
+                                : 'transparent',
+                            borderColor: colors.border,
+                          },
+                          pressed
+                            ? { transform: [{ scale: 0.985 }], opacity: 0.85 }
+                            : Platform.OS === 'web'
+                            ? ({ cursor: 'pointer' } as any)
+                            : undefined,
+                        ]}
+                      >
+                        <Pencil size={14} color={colors.textSecondary} style={styles.noShrink} />
+                        <Text
+                          style={[styles.secondaryActionText, { color: colors.textPrimary }]}
+                          numberOfLines={1}
+                        >
+                          {t('editItemsShort', 'Edit Items')}
+                        </Text>
+                      </Pressable>
+                    </ActionTooltip>
+                  )}
+                </View>
+
+                {summaryToast && (
+                  <View
+                    style={[
+                      styles.summaryToastBanner,
+                      {
+                        backgroundColor: colors.successLight,
+                        borderColor: colors.success,
+                      },
+                    ]}
+                  >
+                    <CheckCircle2 size={14} color={colors.success} />
+                    <Text style={[styles.summaryToastText, { color: colors.success }]}>
+                      {summaryToast}
+                    </Text>
+                  </View>
+                )}
+
+                {/* Tier 3: Minimalist Card Footer Utility Strip */}
+                <View
+                  style={[
+                    styles.cardFooterUtilityStrip,
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  {!isGuestBrowser ? (
+                    <Pressable
+                      testID="summary-add-to-group-btn"
+                      onPress={() => {
+                        lightImpact();
+                        setIsGroupPickerOpen(true);
+                      }}
+                      onHoverIn={() => setHoveredUtility('group')}
+                      onHoverOut={() =>
+                        setHoveredUtility((prev) => (prev === 'group' ? null : prev))
+                      }
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.ghostUtilityLink,
+                        bill.groupId && [
+                          styles.assignedGroupChip,
+                          {
+                            backgroundColor: colors.surfaceElevated,
+                            borderColor: colors.border,
                           },
                         ],
-                        'warning'
-                      );
-                    }}
-                    onHoverIn={() => setIsDeleteHovered(true)}
-                    onHoverOut={() => setIsDeleteHovered(false)}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('deleteReceipt', 'Delete receipt')}
-                    style={({ pressed }) => {
-                      const active = isDeleteHovered || pressed;
-                      return [
-                        styles.compactDeleteIconBtn,
-                        {
-                          backgroundColor: active ? colors.crimsonLight : colors.surfaceElevated,
-                          borderColor: active ? colors.crimson : colors.borderSubtle,
-                        },
-                      ];
-                    }}
-                  >
-                    {({ pressed }) => (
-                      <Trash2
-                        size={15}
-                        color={isDeleteHovered || pressed ? colors.crimson : colors.textSecondary}
+                        pressed && { opacity: 0.75 },
+                      ]}
+                    >
+                      <FolderPlus
+                        size={13}
+                        color={
+                          bill.groupId || hoveredUtility === 'group'
+                            ? colors.textPrimary
+                            : colors.textSecondary
+                        }
                       />
-                    )}
-                  </Pressable>
-                </ActionTooltip>
-              )}
-            </View>
-          </View>
-
-          {/* Organizer Settled vs Remaining for Friends Breakdown */}
-          {grandTotal > 0 && (bill.participants.length > 1 || !bill.isManual) && (
-            <View
-              style={[
-                styles.splitBreakdownPill,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
-              ]}
-            >
-              <View style={styles.splitSubcol}>
-                <View style={styles.inlineBadge}>
-                  <ShieldCheck size={12} color={colors.accent} />
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.8}
-                    style={[styles.splitSubcolLabel, { color: colors.textSecondary }]}
-                  >
-                    {t('myConsumedShare')}
-                  </Text>
-                </View>
-                <Text testID="summary-organizer-share" style={[styles.splitSubcolValue, { color: colors.accent }]} numberOfLines={1}>
-                  €{organizerSettledAmount.toFixed(2)}
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.splitDivider,
-                  { backgroundColor: colors.borderSubtle },
-                ]}
-              />
-              <View style={styles.splitSubcol}>
-                <View style={styles.inlineBadge}>
-                  {isFullySettled || friendsRemainingTotal <= 0 ? (
-                    <CheckCircle2 size={12} color={colors.accent} />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.ghostUtilityText,
+                          {
+                            color:
+                              bill.groupId || hoveredUtility === 'group'
+                                ? colors.textPrimary
+                                : colors.textSecondary,
+                          },
+                        ]}
+                      >
+                        {bill.groupName
+                          ? bill.groupName
+                          : `+ ${t('addToGroupChip', 'Add to Group').replace(/^\+\s*/, '')}`}
+                      </Text>
+                    </Pressable>
                   ) : (
-                    <Clock size={12} color={colors.amber} />
+                    <View />
                   )}
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.8}
-                    style={[styles.splitSubcolLabel, { color: colors.textSecondary }]}
-                  >
-                    {isFullySettled || friendsRemainingTotal <= 0 ? t('settled') : t('remainingToCollect')}
-                  </Text>
+
+                  <View style={styles.footerExportCluster}>
+                    <Pressable
+                      testID="summary-export-csv-btn"
+                      onPress={() => {
+                        lightImpact();
+                        void exportBillToCsv(bill);
+                      }}
+                      onHoverIn={() => setHoveredUtility('csv')}
+                      onHoverOut={() =>
+                        setHoveredUtility((prev) => (prev === 'csv' ? null : prev))
+                      }
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.ghostUtilityLink,
+                        pressed && { opacity: 0.75 },
+                      ]}
+                    >
+                      <Download
+                        size={13}
+                        color={
+                          hoveredUtility === 'csv'
+                            ? colors.textPrimary
+                            : colors.textSecondary
+                        }
+                      />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.ghostUtilityText,
+                          {
+                            color:
+                              hoveredUtility === 'csv'
+                                ? colors.textPrimary
+                                : colors.textSecondary,
+                          },
+                        ]}
+                      >
+                        {t('exportCsvBtn', 'Export CSV')}
+                      </Text>
+                    </Pressable>
+
+                    {Platform.OS === 'web' && (
+                      <Pressable
+                        testID="summary-export-pdf-btn"
+                        onPress={() => {
+                          lightImpact();
+                          exportBillToPrintablePdf(bill);
+                        }}
+                        onHoverIn={() => setHoveredUtility('pdf')}
+                        onHoverOut={() =>
+                          setHoveredUtility((prev) => (prev === 'pdf' ? null : prev))
+                        }
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          styles.ghostUtilityLink,
+                          pressed && { opacity: 0.75 },
+                        ]}
+                      >
+                        <Printer
+                          size={13}
+                          color={
+                            hoveredUtility === 'pdf'
+                              ? colors.textPrimary
+                              : colors.textSecondary
+                          }
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.ghostUtilityText,
+                            {
+                              color:
+                                hoveredUtility === 'pdf'
+                                  ? colors.textPrimary
+                                  : colors.textSecondary,
+                            },
+                          ]}
+                        >
+                          {t('printPdfBtn', 'Print PDF')}
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
                 </View>
-                <Text
-                  testID="summary-remaining-text"
-                  style={[
-                    styles.splitSubcolValue,
-                    { color: isFullySettled || friendsRemainingTotal <= 0 ? colors.accent : colors.amber },
-                  ]}
-                  numberOfLines={1}
-                >
-                  €{friendsRemainingTotal.toFixed(2)}
-                </Text>
               </View>
-            </View>
-          )}
 
-          {/* Progress Bar */}
-          <View
-            style={[
-              styles.progressTrack,
-              { backgroundColor: colors.surfaceMuted },
-            ]}
-          >
-            <View
-              style={[
-                styles.progressFill,
-                {
-                  backgroundColor: isFullySettled ? colors.accent : colors.blue,
-                  width: `${isFullySettled ? 100 : progressPercent}%`,
-                },
-              ]}
-            />
-          </View>
-
-          {/* Action Row: Share Link, QR Code & Edit Items */}
-          <View style={[styles.actionRow, isWideWeb && styles.actionRowDesktop]}>
-            <ActionTooltip
-              label={t('tooltipShareLink', 'Copy & share payment link with participants')}
-              style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
-            >
-              <Pressable
-                testID="summary-share-link-btn"
-                onPress={handleCopyLink}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.smallActionBtn,
-                  isWideWeb && styles.smallActionBtnDesktop,
-                  {
-                    backgroundColor: colors.accent,
-                    borderColor: colors.accent,
-                  },
-                  pressed
-                    ? { transform: [{ scale: 0.97 }], opacity: 0.88 }
-                    : Platform.OS === 'web'
-                    ? ({ cursor: 'pointer' } as any)
-                    : undefined,
-                ]}
-              >
-                <Share2 size={15} color={colors.onAccent} style={{ flexShrink: 0 }} />
-                <Text
-                  style={[styles.smallActionText, { color: colors.onAccent }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.9}
-                >
-                  {t('shareLinkShort', 'Share Link')}
-                </Text>
-              </Pressable>
-            </ActionTooltip>
-
-            <ActionTooltip
-              label={t('tooltipQrCode', 'Show scannable QR code for table')}
-              style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
-            >
-              <Pressable
-                testID="summary-qr-btn"
-                onPress={() => {
-                  lightImpact();
-                  setIsQrModalVisible(true);
-                }}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.smallActionBtn,
-                  isWideWeb && styles.smallActionBtnDesktop,
-                  {
-                    backgroundColor: colors.surfaceElevated,
-                    borderColor: colors.border,
-                  },
-                  pressed
-                    ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
-                    : undefined,
-                ]}
-              >
-                <QrCode size={15} color={colors.textPrimary} style={{ flexShrink: 0 }} />
-                <Text
-                  style={[styles.smallActionText, { color: colors.textPrimary }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.9}
-                >
-                  {t('qrCodeShort', 'QR Code')}
-                </Text>
-              </Pressable>
-            </ActionTooltip>
-
-            <ActionTooltip
-              label={t('tooltipCopySummary', 'Copy WhatsApp / Telegram breakdown')}
-              style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
-            >
-              <Pressable
-                testID="summary-copy-chat-btn"
-                onPress={handleCopyChatSummary}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.smallActionBtn,
-                  isWideWeb && styles.smallActionBtnDesktop,
-                  {
-                    backgroundColor: colors.surfaceElevated,
-                    borderColor: colors.border,
-                  },
-                  pressed
-                    ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
-                    : undefined,
-                ]}
-              >
-                <Copy size={14} color={colors.textPrimary} style={{ flexShrink: 0 }} />
-                <Text
-                  style={[styles.smallActionText, { color: colors.textPrimary }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.9}
-                >
-                  {t('copySummaryShort', 'Copy Summary')}
-                </Text>
-              </Pressable>
-            </ActionTooltip>
-
-            {!isGuestBrowser && (
-              <ActionTooltip
-                label={t('tooltipEditItems', 'Adjust who ordered each item')}
-                style={!isWideWeb ? { flex: 1, minWidth: 0 } : undefined}
-              >
-                <TouchableOpacity
-                  testID="summary-modify-btn"
-                  onPress={() => onItemizeAgain(bill.id)}
-                  style={[
-                    styles.smallActionBtn,
-                    isWideWeb && styles.smallActionBtnDesktop,
-                    {
-                      backgroundColor: colors.surfaceElevated,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <Pencil size={14} color={colors.textPrimary} style={{ flexShrink: 0 }} />
-                  <Text
-                    style={[styles.smallActionText, { color: colors.textPrimary }]}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.9}
+              {!isGuestBrowser &&
+                organizer &&
+                (organizer.status !== 'paid' ||
+                  Math.abs((organizer.paidAmount || 0) - organizerSettledAmount) > 0.005) && (
+                  <TouchableOpacity
+                    testID="summary-confirm-organizer-settlement-btn"
+                    activeOpacity={0.85}
+                    onPress={() => {
+                      lightImpact();
+                      const latestBreakdown = getBillShareBreakdown(bill.id, organizer.id);
+                      const settleAmount =
+                        latestBreakdown.totalDue > 0
+                          ? latestBreakdown.totalDue
+                          : organizerSettledAmount;
+                      markParticipantPaid(
+                        bill.id,
+                        organizer.id,
+                        organizer.paymentMethod || 'card',
+                        settleAmount
+                      );
+                      successNotification();
+                    }}
+                    style={[
+                      styles.confirmOrganizerShareBtn,
+                      isWideWeb && { marginHorizontal: 0 },
+                      {
+                        backgroundColor: colors.successLight,
+                        borderColor: colors.success,
+                      },
+                    ]}
                   >
-                    {t('editItemsShort', 'Edit Items')}
-                  </Text>
-                </TouchableOpacity>
-              </ActionTooltip>
-            )}
-          </View>
-
-          {summaryToast && (
-            <View
-              style={[
-                styles.summaryToastBanner,
-                { backgroundColor: colors.accentLight, borderColor: colors.accent },
-              ]}
-            >
-              <CheckCircle2 size={14} color={colors.accent} />
-              <Text style={[styles.summaryToastText, { color: colors.accent }]}>
-                {summaryToast}
-              </Text>
-            </View>
-          )}
-
-          {/* Compact Export Row: CSV & Printable PDF */}
-          <View style={styles.exportRow}>
-            <TouchableOpacity
-              testID="summary-export-csv-btn"
-              activeOpacity={0.8}
-              onPress={() => {
-                lightImpact();
-                void exportBillToCsv(bill);
-              }}
-              style={[
-                styles.exportChipBtn,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
-              ]}
-            >
-              <Download size={13} color={colors.textSecondary} />
-              <Text style={[styles.exportChipText, { color: colors.textSecondary }]}>
-                {t('exportCsvBtn', 'Export CSV')}
-              </Text>
-            </TouchableOpacity>
-
-            {Platform.OS === 'web' && (
-              <TouchableOpacity
-                testID="summary-export-pdf-btn"
-                activeOpacity={0.8}
-                onPress={() => {
-                  lightImpact();
-                  exportBillToPrintablePdf(bill);
-                }}
-                style={[
-                  styles.exportChipBtn,
-                  { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
-                ]}
-              >
-                <Printer size={13} color={colors.textSecondary} />
-                <Text style={[styles.exportChipText, { color: colors.textSecondary }]}>
-                  {t('printPdfBtn', 'Print PDF')}
-                </Text>
-              </TouchableOpacity>
-            )}
-
-            {!isGuestBrowser && (
-              <TouchableOpacity
-                testID="summary-add-to-group-btn"
-                activeOpacity={0.8}
-                onPress={() => {
-                  lightImpact();
-                  setIsGroupPickerOpen(true);
-                }}
-                style={[
-                  styles.exportChipBtn,
-                  {
-                    backgroundColor: bill.groupId ? colors.accentLight : colors.surfaceElevated,
-                    borderColor: bill.groupId ? colors.accent : colors.borderSubtle,
-                  },
-                ]}
-              >
-                <FolderPlus size={13} color={bill.groupId ? colors.accent : colors.textSecondary} />
-                <Text
-                  style={[
-                    styles.exportChipText,
-                    { color: bill.groupId ? colors.accent : colors.textSecondary },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {bill.groupName || t('addToGroupChip', 'Add to Group')}
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        </View>
-
-        {!isGuestBrowser &&
-          organizer &&
-          (organizer.status !== 'paid' ||
-            Math.abs((organizer.paidAmount || 0) - organizerSettledAmount) > 0.005) && (
-            <TouchableOpacity
-              testID="summary-confirm-organizer-settlement-btn"
-              activeOpacity={0.85}
-              onPress={() => {
-                lightImpact();
-                const latestBreakdown = getBillShareBreakdown(bill.id, organizer.id);
-                const settleAmount =
-                  latestBreakdown.totalDue > 0 ? latestBreakdown.totalDue : organizerSettledAmount;
-                markParticipantPaid(
-                  bill.id,
-                  organizer.id,
-                  organizer.paymentMethod || 'card',
-                  settleAmount
-                );
-                successNotification();
-              }}
-              style={[
-                styles.payoutSection,
-                isWideWeb && {
-                  marginHorizontal: 0,
-                  alignSelf: 'flex-start',
-                  paddingHorizontal: SPACING.xl,
-                },
-                {
-                  backgroundColor: colors.accentLight,
-                  borderColor: colors.accent,
-                  paddingVertical: SPACING.md,
-                  marginBottom: SPACING.md,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                },
-              ]}
-            >
-              <ShieldCheck size={18} color={colors.accent} />
-              <Text numberOfLines={1} style={[styles.confirmShareBtnText, { color: colors.accent }]}>
-                {t('confirmMySharePaidCta')} (€{organizerSettledAmount.toFixed(2)})
-              </Text>
-            </TouchableOpacity>
-          )}
+                    <ShieldCheck size={17} color={colors.success} />
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.confirmShareBtnText, { color: colors.success }]}
+                    >
+                      {t('confirmMySharePaidCta')} (€{organizerSettledAmount.toFixed(2)})
+                    </Text>
+                  </TouchableOpacity>
+                )}
             </View>
 
+            {/* RIGHT COLUMN: Pending Verification Queue + Real-Time Settlement Status */}
             <View style={[isDesktopWeb && styles.desktopSummaryRightCol]}>
-              {/* Organizer Verification Queue for P2P Pending Confirmations */}
               {!isGuestBrowser &&
                 bill.participants
                   .filter(
@@ -873,16 +1023,17 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         style={[
                           styles.verifyCard,
                           isWideWeb && { marginHorizontal: 0 },
+                          isDesktopWeb && { marginTop: 0 },
                           {
-                            backgroundColor: colors.amberLight,
-                            borderColor: colors.amber,
+                            backgroundColor: colors.warningLight,
+                            borderColor: colors.warning,
                           },
                         ]}
                       >
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <View style={styles.verifyBadgeRow}>
-                            <Clock size={13} color={colors.amber} />
-                            <Text style={[styles.verifyBadgeText, { color: colors.amber }]}>
+                            <Clock size={13} color={colors.warning} />
+                            <Text style={[styles.verifyBadgeText, { color: colors.warning }]}>
                               {t('pendingVerificationStatus', 'Marked Paid — Verify')}
                             </Text>
                           </View>
@@ -890,7 +1041,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                             style={[styles.verifyParticipantName, { color: colors.textPrimary }]}
                             numberOfLines={1}
                           >
-                            {p.name} • €{pAmount.toFixed(2)} ({methodLabel})
+                            {p.name} · €{pAmount.toFixed(2)} ({methodLabel})
                           </Text>
                         </View>
                         <TouchableOpacity
@@ -901,7 +1052,10 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                             confirmParticipantPaid(bill.id, p.id, pAmount);
                             successNotification();
                           }}
-                          style={[styles.verifyConfirmBtn, { backgroundColor: colors.accent }]}
+                          style={[
+                            styles.verifyConfirmBtn,
+                            { backgroundColor: colors.success },
+                          ]}
                         >
                           <CheckCircle2 size={14} color="#FFFFFF" />
                           <Text style={styles.verifyConfirmBtnText}>
@@ -912,7 +1066,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                     );
                   })}
 
-              {/* Live Status Deck with Diner Statuses and Nudge Buttons */}
               <LiveStatusDeck
                 bill={bill}
                 noHorizontalMargin={isWideWeb}
@@ -920,90 +1073,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 onNudgeParticipant={(participant) => setNudgeTarget(participant)}
               />
             </View>
-          </View>
-
-          {summaryToast && (
-            <View
-              style={[
-                styles.summaryToastBanner,
-                { backgroundColor: colors.accentLight, borderColor: colors.accent },
-              ]}
-            >
-              <CheckCircle2 size={14} color={colors.accent} />
-              <Text style={[styles.summaryToastText, { color: colors.accent }]}>
-                {summaryToast}
-              </Text>
-            </View>
-          )}
-
-          {/* Compact Export Row: CSV & Printable PDF */}
-          <View style={styles.exportRow}>
-            <TouchableOpacity
-              testID="summary-export-csv-btn"
-              activeOpacity={0.8}
-              onPress={() => {
-                lightImpact();
-                void exportBillToCsv(bill);
-              }}
-              style={[
-                styles.exportChipBtn,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
-              ]}
-            >
-              <Download size={13} color={colors.textSecondary} />
-              <Text style={[styles.exportChipText, { color: colors.textSecondary }]}>
-                {t('exportCsvBtn', 'Export CSV')}
-              </Text>
-            </TouchableOpacity>
-
-            {Platform.OS === 'web' && (
-              <TouchableOpacity
-                testID="summary-export-pdf-btn"
-                activeOpacity={0.8}
-                onPress={() => {
-                  lightImpact();
-                  exportBillToPrintablePdf(bill);
-                }}
-                style={[
-                  styles.exportChipBtn,
-                  { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
-                ]}
-              >
-                <Printer size={13} color={colors.textSecondary} />
-                <Text style={[styles.exportChipText, { color: colors.textSecondary }]}>
-                  {t('printPdfBtn', 'Print PDF')}
-                </Text>
-              </TouchableOpacity>
-            )}
-
-            {!isGuestBrowser && (
-              <TouchableOpacity
-                testID="summary-add-to-group-btn"
-                activeOpacity={0.8}
-                onPress={() => {
-                  lightImpact();
-                  setIsGroupPickerOpen(true);
-                }}
-                style={[
-                  styles.exportChipBtn,
-                  {
-                    backgroundColor: bill.groupId ? colors.accentLight : colors.surfaceElevated,
-                    borderColor: bill.groupId ? colors.accent : colors.borderSubtle,
-                  },
-                ]}
-              >
-                <FolderPlus size={13} color={bill.groupId ? colors.accent : colors.textSecondary} />
-                <Text
-                  style={[
-                    styles.exportChipText,
-                    { color: bill.groupId ? colors.accent : colors.textSecondary },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {bill.groupName || t('addToGroupChip', 'Add to Group')}
-                </Text>
-              </TouchableOpacity>
-            )}
           </View>
         </View>
       </ScrollView>
@@ -1013,9 +1082,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         visible={!!nudgeTarget}
         participant={nudgeTarget}
         amountDue={
-          nudgeTarget
-            ? getBillShareBreakdown(bill.id, nudgeTarget.id).totalDue
-            : 0
+          nudgeTarget ? getBillShareBreakdown(bill.id, nudgeTarget.id).totalDue : 0
         }
         restaurantName={bill.restaurantName}
         billId={bill.id}
@@ -1053,7 +1120,10 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               </Text>
               <TouchableOpacity
                 onPress={() => setIsGroupPickerOpen(false)}
-                style={[styles.groupModalCloseBtn, { backgroundColor: colors.surfaceElevated }]}
+                style={[
+                  styles.groupModalCloseBtn,
+                  { backgroundColor: colors.surfaceElevated },
+                ]}
               >
                 <X size={16} color={colors.textPrimary} />
               </TouchableOpacity>
@@ -1073,20 +1143,22 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   style={[
                     styles.groupOptionRow,
                     {
-                      backgroundColor: isSelected ? colors.accentLight : colors.surfaceElevated,
-                      borderColor: isSelected ? colors.accent : colors.borderSubtle,
+                      backgroundColor: isSelected
+                        ? colors.successLight
+                        : colors.surfaceElevated,
+                      borderColor: isSelected ? colors.success : colors.borderSubtle,
                     },
                   ]}
                 >
                   <Text
                     style={[
                       styles.groupOptionText,
-                      { color: isSelected ? colors.accent : colors.textPrimary },
+                      { color: isSelected ? colors.success : colors.textPrimary },
                     ]}
                   >
                     {grp.emoji ? `${grp.emoji} ${grp.name}` : grp.name}
                   </Text>
-                  {isSelected && <CheckCircle2 size={16} color={colors.accent} />}
+                  {isSelected && <CheckCircle2 size={16} color={colors.success} />}
                 </TouchableOpacity>
               );
             })}
@@ -1101,10 +1173,10 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 }}
                 style={[
                   styles.groupOptionRow,
-                  { backgroundColor: colors.crimsonLight, borderColor: colors.crimson },
+                  { backgroundColor: colors.dangerLight, borderColor: colors.danger },
                 ]}
               >
-                <Text style={[styles.groupOptionText, { color: colors.crimson }]}>
+                <Text style={[styles.groupOptionText, { color: colors.danger }]}>
                   {t('removeFromGroupBtn', 'Remove from Group')}
                 </Text>
               </TouchableOpacity>
@@ -1193,61 +1265,74 @@ const styles = StyleSheet.create({
     padding: SPACING.xl,
     borderRadius: RADIUS.xl,
     borderWidth: 1,
-    marginBottom: SPACING.md,
+    marginBottom: 0,
   },
   heroTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: 12,
     marginBottom: SPACING.md,
   },
-  heroTopRightCol: {
+  heroLeftCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  heroLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    marginBottom: 4,
+  },
+  heroAmount: {
+    fontSize: 28,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+    fontVariant: ['tabular-nums'],
+  },
+  heroTotal: {
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+    fontVariant: ['tabular-nums'],
+  },
+  heroTopRightCluster: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     flexShrink: 0,
   },
-  compactDeleteIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    marginBottom: 4,
-  },
-  heroAmount: {
-    fontSize: 30,
-    fontWeight: '800',
-    letterSpacing: -0.8,
-  },
-  heroTotal: {
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  statusBadgeLarge: {
-    paddingHorizontal: SPACING.sm + 2,
-    paddingVertical: SPACING.xxs + 2,
+  statusBadgePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: RADIUS.full,
+    flexShrink: 0,
+    alignSelf: 'center',
   },
   statusBadgeText: {
     fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+    fontVariant: ['tabular-nums'],
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
-  splitBreakdownPill: {
+  trashIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  splitBreakdownStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    borderRadius: RADIUS.md,
+    padding: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    marginBottom: SPACING.md,
+    marginBottom: 14,
   },
   splitSubcol: {
     flex: 1,
@@ -1256,132 +1341,154 @@ const styles = StyleSheet.create({
   inlineBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
+    marginBottom: 4,
   },
   splitSubcolLabel: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '600',
-    marginBottom: 2,
     flexShrink: 1,
   },
   splitSubcolValue: {
     fontSize: 16,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   splitDivider: {
     width: 1,
     alignSelf: 'stretch',
-    marginVertical: 4,
-    marginHorizontal: SPACING.md,
+    marginHorizontal: 14,
   },
   progressTrack: {
     height: 6,
-    borderRadius: 3,
+    borderRadius: 999,
     overflow: 'hidden',
-    marginBottom: SPACING.lg,
   },
   progressFill: {
     height: '100%',
-    borderRadius: 3,
+    borderRadius: 999,
   },
-  actionRow: {
+  flexActionWrapper: {
+    flex: 1,
+    minWidth: 0,
+  },
+  noShrink: {
+    flexShrink: 0,
+  },
+  primaryActionRow: {
     flexDirection: 'row',
     gap: 10,
+    marginTop: 16,
   },
-  actionRowDesktop: {
-    flexWrap: 'wrap',
-  },
-  smallActionBtn: {
-    flex: 1,
-    minHeight: 42,
-    paddingVertical: 9,
-    borderRadius: RADIUS.md,
+  primaryActionBtn: {
+    height: 44,
+    borderRadius: 12,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 10,
-    gap: 6,
+    paddingHorizontal: 12,
+    gap: 7,
   },
-  smallActionBtnDesktop: {
-    flexGrow: 0,
-    flexShrink: 0,
-    flexBasis: 'auto',
-    paddingHorizontal: SPACING.md + 4,
-    gap: 6,
-  },
-  smallActionText: {
-    fontSize: 13,
+  primaryActionText: {
+    fontSize: 14,
     fontWeight: '600',
-    letterSpacing: -0.2,
-    flexShrink: 1,
-    textAlign: 'center',
+    letterSpacing: -0.1,
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  secondaryActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 10,
+  },
+  secondaryActionBtn: {
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    gap: 7,
+  },
+  secondaryActionText: {
+    fontSize: 13,
+    fontWeight: '500',
+    letterSpacing: -0.1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  summaryToastBanner: {
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  summaryToastText: {
+    fontSize: 12,
+    fontWeight: '700',
+    flex: 1,
+  },
+  cardFooterUtilityStrip: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  footerExportCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  ghostUtilityLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 4,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
+  },
+  assignedGroupChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  ghostUtilityText: {
+    fontSize: 12.5,
+    fontWeight: '500',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  confirmOrganizerShareBtn: {
+    marginHorizontal: SPACING.lg,
+    marginTop: SPACING.md,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
   confirmShareBtnText: {
-    fontWeight: '800',
-    fontSize: 14,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
-  },
-  payoutSection: {
-    marginHorizontal: SPACING.lg,
-    padding: SPACING.xl,
-    borderRadius: RADIUS.xl,
-    borderWidth: 1,
-    marginBottom: SPACING.xl,
-  },
-  payoutHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.md,
-    marginBottom: SPACING.lg,
-  },
-  payoutTitle: {
-    fontSize: 16,
     fontWeight: '700',
-    marginBottom: 2,
-  },
-  payoutSubtitle: {
-    fontSize: 12,
-  },
-  sepaBtn: {
-    minHeight: 50,
-    paddingVertical: 12,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.full,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  sepaBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
-    flexShrink: 1,
-    textAlign: 'center',
-  },
-  deleteBillBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-  },
-  deleteBillText: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13.5,
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   verifyCard: {
     marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.md,
+    marginTop: SPACING.md,
+    marginBottom: SPACING.sm,
     padding: SPACING.md,
     borderRadius: RADIUS.lg,
-    borderWidth: 1.2,
+    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -1400,6 +1507,7 @@ const styles = StyleSheet.create({
   verifyParticipantName: {
     fontSize: 14,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   verifyConfirmBtn: {
     flexDirection: 'row',
@@ -1413,40 +1521,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '800',
-  },
-  summaryToastBanner: {
-    marginTop: SPACING.sm,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 8,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  summaryToastText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  exportRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: SPACING.sm + 2,
-    flexWrap: 'wrap',
-  },
-  exportChipBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
-  },
-  exportChipText: {
-    fontSize: 11,
-    fontWeight: '700',
   },
   groupModalBackdrop: {
     flex: 1,

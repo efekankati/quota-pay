@@ -57,7 +57,7 @@ export const Header: React.FC<HeaderProps> = ({
           borderBottomColor: colors.borderSubtle,
           paddingHorizontal: workspaceGutter,
         },
-        isWideWeb && { paddingTop: SPACING.md, paddingBottom: SPACING.md },
+        isWideWeb && { paddingTop: SPACING.md + 4, paddingBottom: SPACING.md },
       ]}
     >
       <View
@@ -82,13 +82,19 @@ export const Header: React.FC<HeaderProps> = ({
           </View>
         ) : null}
 
-        <View style={[styles.titleCenter, !showBack && { alignItems: 'flex-start', paddingHorizontal: 0 }]}>
+        <View
+          style={[
+            styles.titleCenter,
+            showBack
+              ? { alignItems: 'flex-start', paddingLeft: SPACING.xs, paddingRight: SPACING.sm }
+              : { alignItems: 'flex-start', paddingHorizontal: 0, paddingRight: SPACING.sm },
+          ]}
+        >
           <Text
             accessibilityRole="header"
             style={[styles.titleText, { color: colors.textPrimary }]}
             numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.82}
+            ellipsizeMode="tail"
           >
             {title}
           </Text>
@@ -96,8 +102,7 @@ export const Header: React.FC<HeaderProps> = ({
             <Text
               style={[styles.subtitleText, { color: colors.textSecondary }]}
               numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.82}
+              ellipsizeMode="tail"
             >
               {subtitle}
             </Text>
@@ -162,52 +167,61 @@ export const Header: React.FC<HeaderProps> = ({
   );
 };
 
-const statusBarHeight = Platform.OS === 'ios' ? 44 : Platform.OS === 'web' ? 8 : (StatusBar.currentHeight || 24);
+const statusBarHeight = Platform.OS === 'ios' ? 44 : Platform.OS === 'web' ? 12 : (StatusBar.currentHeight || 24);
 
 const styles = StyleSheet.create({
   headerContainer: {
-    paddingTop: statusBarHeight + SPACING.xs,
+    paddingTop: statusBarHeight + SPACING.xs + 2,
     paddingBottom: SPACING.md,
     paddingHorizontal: SPACING.lg,
     borderBottomWidth: 1,
+    overflow: 'visible',
   },
   contentRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 44,
+    minHeight: 46,
+    gap: SPACING.xs,
+    overflow: 'visible',
   },
   leftSlot: {
     width: 44,
     alignItems: 'flex-start',
+    flexShrink: 0,
   },
   titleCenter: {
     flex: 1,
     minWidth: 0,
-    alignItems: 'center',
+    alignItems: 'flex-start',
     paddingHorizontal: SPACING.sm,
   },
   titleText: {
     fontFamily: FONT_FAMILIES.sans,
-    fontSize: 20,
-    lineHeight: 25,
+    fontSize: 19,
+    lineHeight: 24,
     fontWeight: '700',
     letterSpacing: -0.4,
-    flexShrink: 1,
+    maxWidth: '100%',
   },
   subtitleText: {
     ...TYPOGRAPHY.kicker,
     marginTop: 2,
-    flexShrink: 1,
+    maxWidth: '100%',
   },
   rightSlot: {
     alignItems: 'flex-end',
     justifyContent: 'center',
+    flexShrink: 0,
+    overflow: 'visible',
   },
   rightActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.xs + 2,
+    paddingTop: 2,
+    paddingRight: 2,
+    overflow: 'visible',
   },
   langPillButton: {
     flexDirection: 'row',

@@ -28,10 +28,21 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
   const { getBillShareBreakdown } = useBillStore();
   const { lightImpact } = useHaptics();
 
+  const totalParticipants = bill.participants.length;
+  const settledCount = bill.participants.filter((participant) => {
+    const isOrg =
+      Boolean(participant.isOrganizer) ||
+      participant.id === 'user_me' ||
+      participant.id === bill.organizerId;
+    return bill.isManual ? participant.status === 'paid' : isOrg || participant.status === 'paid';
+  }).length;
+  const allParticipantsSettled = totalParticipants > 0 && settledCount === totalParticipants;
+
   return (
     <View
       style={[
         styles.container,
+        !isDesktopCard && styles.mobileTopSpacing,
         noHorizontalMargin && { marginHorizontal: 0 },
         isDesktopCard && [
           styles.desktopCardShell,
@@ -40,9 +51,23 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
         ],
       ]}
     >
-      <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-        {t('settlementRealTimeHeader')}
-      </Text>
+      <View style={styles.sectionHeaderRow}>
+        <Text style={[styles.sectionTitle, { color: colors.textMuted }]} numberOfLines={1}>
+          {t('settlementRealTimeHeader')}
+        </Text>
+        <Text
+          style={[
+            styles.settledSummaryCount,
+            { color: allParticipantsSettled ? colors.success : colors.textMuted },
+          ]}
+          numberOfLines={1}
+        >
+          {t('settledRatioSummary', `${settledCount} of ${totalParticipants} settled`, {
+            paid: settledCount,
+            total: totalParticipants,
+          })}
+        </Text>
+      </View>
 
       <View style={styles.list}>
         {bill.participants.map((participant, idx) => {
@@ -54,6 +79,17 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
           const isPaid = bill.isManual
             ? participant.status === 'paid'
             : isOrg || participant.status === 'paid';
+          const isPendingVerification =
+            !isPaid && participant.status === 'pending_confirmation';
+          const methodTag = (
+            participant.paymentMethodUsed ||
+            participant.paymentMethod ||
+            ''
+          )
+            .toString()
+            .replace('_', ' ')
+            .trim()
+            .toUpperCase();
           const displayAmount = isOrg
             ? bill.isManual
               ? participant.status === 'paid' && participant.paidAmount !== undefined
@@ -72,10 +108,14 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
               testID={`summary-participant-row-${idx}`}
               style={[
                 styles.participantRow,
-                SHADOWS.card,
+                !isDesktopCard && SHADOWS.card,
                 {
-                  backgroundColor: colors.surface,
-                  borderColor: isPaid ? colors.borderSubtle : colors.border,
+                  backgroundColor: isDesktopCard ? colors.surfaceElevated : colors.surface,
+                  borderColor: isPaid
+                    ? colors.borderSubtle
+                    : isPendingVerification
+                    ? colors.warning
+                    : colors.border,
                 },
               ]}
             >
@@ -83,13 +123,14 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
               <View style={styles.leftInfo}>
                 <Avatar
                   name={participant.name}
-                  size={42}
+                  size={40}
                   status={isPaid ? 'paid' : participant.status}
                 />
                 <View style={styles.nameBlock}>
                   <Text
                     testID={`summary-participant-name-${idx}`}
                     numberOfLines={1}
+                    ellipsizeMode="tail"
                     style={[styles.nameText, { color: colors.textPrimary }]}
                   >
                     {participant.name}
@@ -98,14 +139,19 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
                     {isPaid ? (
                       <Badge
                         label={
-                          isOrg
+                          isOrg || !methodTag
                             ? t('paidStatus')
-                            : `${t('paidStatus')} • ${participant.paymentMethod?.replace('_', ' ').toUpperCase() || 'PAY'}`
+                            : `${t('paidStatus')} · ${methodTag}`
                         }
-                        variant="accent"
+                        variant="success"
+                      />
+                    ) : isPendingVerification ? (
+                      <Badge
+                        label={t('pendingVerificationStatus', 'Pending Verification')}
+                        variant="warning"
                       />
                     ) : (
-                      <Badge label={t('pendingStatus')} variant="amber" />
+                      <Badge label={t('pendingStatus')} variant="muted" />
                     )}
                   </View>
                 </View>
@@ -113,11 +159,14 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
 
               {/* Amount & Nudge CTA */}
               <View style={styles.rightActions}>
-                <Text testID={`summary-participant-amount-${idx}`} style={[styles.amountText, { color: isPaid ? colors.accent : colors.amber }]}>
+                <Text
+                  testID={`summary-participant-amount-${idx}`}
+                  style={[styles.amountText, { color: colors.textPrimary }]}
+                >
                   €{displayAmount.toFixed(2)}
                 </Text>
 
-                {!isPaid && !isOrg && (
+                {!isPaid && !isPendingVerification && !isOrg && (
                   <TouchableOpacity
                     activeOpacity={0.8}
                     onPress={() => {
@@ -126,16 +175,14 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
                     }}
                     style={[
                       styles.nudgeBtn,
-                      { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                      { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                     ]}
                     accessibilityLabel={t('nudgeDrawerTitle', { name: participant.name })}
                   >
-                    <Send size={13} color={colors.accent} style={{ flexShrink: 0 }} />
+                    <Send size={12} color={colors.textSecondary} style={{ flexShrink: 0 }} />
                     <Text
                       numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.8}
-                      style={[styles.nudgeText, { color: colors.accent }]}
+                      style={[styles.nudgeText, { color: colors.textPrimary }]}
                     >
                       {t('nudgeButton')}
                     </Text>
@@ -156,16 +203,33 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xl,
     ...(Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as any) : {}),
   },
+  mobileTopSpacing: {
+    marginTop: 24,
+  },
   desktopCardShell: {
     padding: SPACING.xl,
     borderRadius: RADIUS.xl,
     borderWidth: 1,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
   sectionTitle: {
     fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.6,
-    marginBottom: SPACING.md,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    flex: 1,
+  },
+  settledSummaryCount: {
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    flexShrink: 0,
   },
   list: {
     gap: SPACING.sm + 2,
@@ -208,8 +272,9 @@ const styles = StyleSheet.create({
   },
   amountText: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '700',
     letterSpacing: -0.2,
+    fontVariant: ['tabular-nums'],
   },
   nudgeBtn: {
     flexDirection: 'row',
