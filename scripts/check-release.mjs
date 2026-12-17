@@ -124,7 +124,76 @@ function decideBump(files, commits, baseRef) {
   };
 }
 
+function validatePublicHeaders() {
+  const headersPath = path.join(ROOT, 'public', '_headers');
+  if (!fs.existsSync(headersPath)) {
+    throw new Error('Missing public/_headers file.');
+  }
+  const raw = fs.readFileSync(headersPath, 'utf8');
+  const lines = raw.split(/\r?\n/);
+
+  const blocks = [];
+  let currentBlock = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    if (!/^\s/.test(line)) {
+      if (trimmed.includes(':')) {
+        throw new Error(`Invalid path matcher on line ${i + 1} in public/_headers: "${trimmed}"`);
+      }
+      currentBlock = { path: trimmed, headers: [] };
+      blocks.push(currentBlock);
+    } else {
+      if (!currentBlock) {
+        throw new Error(`Orphan header line ${i + 1} in public/_headers: "${trimmed}"`);
+      }
+      if (/\/\.well-known\//i.test(trimmed) || /(?:^|\s)\/\*(?:\s|$)/.test(trimmed)) {
+        throw new Error(`Stray path matcher detected inside header line ${i + 1}: "${trimmed}"`);
+      }
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx === -1) {
+        throw new Error(`Malformed header line ${i + 1} in public/_headers: "${trimmed}"`);
+      }
+      const name = trimmed.slice(0, colonIdx).trim();
+      const value = trimmed.slice(colonIdx + 1).trim();
+      currentBlock.headers.push({ name, value, line: i + 1 });
+    }
+  }
+
+  const rootBlock = blocks.find((b) => b.path === '/*');
+  if (!rootBlock) {
+    throw new Error('public/_headers must define a /* block.');
+  }
+
+  const hasRootContentType = rootBlock.headers.some(
+    (h) => h.name.toLowerCase() === 'content-type'
+  );
+  if (hasRootContentType) {
+    throw new Error('public/_headers /* block MUST NOT set a Content-Type header.');
+  }
+
+  const cspHeader = rootBlock.headers.find(
+    (h) => h.name.toLowerCase() === 'content-security-policy'
+  );
+  if (!cspHeader) {
+    throw new Error('public/_headers /* block is missing Content-Security-Policy.');
+  }
+  if (
+    !cspHeader.value.includes('https://*.supabase.co') ||
+    !cspHeader.value.includes('https://api.quotapay.me') ||
+    cspHeader.value.includes('.well-known')
+  ) {
+    throw new Error(
+      'public/_headers /* Content-Security-Policy is corrupted or missing required domains.'
+    );
+  }
+}
+
 function main() {
+  validatePublicHeaders();
   const base = getBaseRef();
   if (!base) {
     console.error('Unable to determine git history range.');
