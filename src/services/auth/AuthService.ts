@@ -312,8 +312,7 @@ function stripLargeAvatarForCloud(profile: UserProfile): UserProfile {
  */
 export class AuthService {
   private static currentSession: AuthSession | null = null;
-  private static quotaAccountsTableAvailable: boolean | null =
-    process.env.EXPO_PUBLIC_ENABLE_QUOTA_ACCOUNTS_TABLE === 'true' ? null : false;
+  private static quotaAccountsTableAvailable: boolean | null = null;
 
   private static async getAuthenticatedSupabaseSession(): Promise<SupabaseSession | null> {
     const supabase = getSupabaseClient();
@@ -562,24 +561,55 @@ export class AuthService {
       }
 
       const decryptedProfile = this.decryptRecordProfile(normalizedEmail, dbRecord);
+      let resolvedUserId = decryptedProfile?.id || dbRecord.userId;
+      let accessToken: string | undefined;
+      let refreshToken: string | undefined;
+
+      // Establish live Supabase Auth JWT session before store hydration so RLS queries succeed
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        try {
+          const { data, error } = await supabase.auth.signInWithPassword({
+            email: normalizedEmail,
+            password: params.password,
+          });
+          if (!error && data?.user?.id) {
+            resolvedUserId = data.user.id;
+            accessToken = data.session?.access_token;
+            refreshToken = data.session?.refresh_token;
+          } else if (error) {
+            console.warn('[Auth] Supabase signInWithPassword sync notice:', error.message);
+          }
+        } catch (err) {
+          console.warn('[Auth] Supabase signInWithPassword failed:', err);
+        }
+      }
+
       const localVaultAvatar = this.readPersistedSessionBackup()?.user?.avatarUrl;
       const profile = adaptUserProfileToCurrentSchema({
         ...(decryptedProfile || {}),
-        id: decryptedProfile?.id || dbRecord.userId,
+        id: resolvedUserId,
         email: normalizedEmail,
         avatarUrl: decryptedProfile?.avatarUrl || localVaultAvatar,
       });
 
-      const session = this.createSession(profile, dbRecord.provider || 'email');
-      this.persistSessionCookieBackup(session);
-
-      // Best-effort non-blocking Supabase Auth token sync if email was confirmed
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        supabase.auth
-          .signInWithPassword({ email: normalizedEmail, password: params.password })
-          .catch(() => {});
+      if (resolvedUserId !== dbRecord.userId) {
+        const updatedRec = this.buildEncryptedRecord(
+          normalizedEmail,
+          profile,
+          dbRecord.passwordHash,
+          dbRecord.provider || 'email'
+        );
+        void this.saveEncryptedAccountToDatabase(updatedRec);
       }
+
+      const session = this.createSession(
+        profile,
+        dbRecord.provider || 'email',
+        accessToken,
+        refreshToken
+      );
+      this.persistSessionCookieBackup(session);
 
       return { success: true, session, user: profile };
     }
@@ -595,11 +625,20 @@ export class AuthService {
 
         if (!error && data.user) {
           const meta = data.user.user_metadata || {};
+          const metaHandles = normalizePaymentHandles({
+            revolutTag: typeof meta.revolut_tag === 'string' ? meta.revolut_tag : undefined,
+            paypalUsername: typeof meta.paypal_username === 'string' ? meta.paypal_username : undefined,
+            wiseTag: typeof meta.wise_tag === 'string' ? meta.wise_tag : undefined,
+          });
           const profile = adaptUserProfileToCurrentSchema({
             id: data.user.id,
             fullName: meta.full_name || normalizedEmail.split('@')[0],
             email: data.user.email || normalizedEmail,
             phoneNumber: data.user.phone || meta.phone || '',
+            avatarUrl:
+              typeof meta.avatar_url === 'string' && meta.avatar_url.trim().length > 0
+                ? meta.avatar_url.trim()
+                : undefined,
             bankAccount: meta.iban
               ? {
                   iban: meta.iban,
@@ -608,6 +647,7 @@ export class AuthService {
                   isSepaInstantSupported: true,
                 }
               : undefined,
+            paymentHandles: metaHandles,
             createdAt: data.user.created_at || new Date().toISOString(),
           });
 
@@ -811,18 +851,57 @@ export class AuthService {
       ? this.decryptRecordProfile(vaultId, existingRec)
       : null;
 
+    const metaUpdatedAt =
+      typeof meta.profile_updated_at === 'string' ? Date.parse(meta.profile_updated_at) : 0;
+    const recUpdatedAt = existingRec?.updatedAt ? Date.parse(existingRec.updatedAt) : 0;
+    const preferMeta = metaUpdatedAt > recUpdatedAt;
+
     const derivedName =
+      (preferMeta ? meta.full_name || meta.name : undefined) ||
+      existingProfile?.fullName ||
       meta.full_name ||
       meta.name ||
-      existingProfile?.fullName ||
       (normalizedEmail ? normalizedEmail.split('@')[0] : 'Google User');
 
-    const avatarUrl =
+    const metaAvatarUrl =
       typeof meta.avatar_url === 'string' && meta.avatar_url.trim().length > 0
         ? meta.avatar_url.trim()
         : typeof meta.picture === 'string' && meta.picture.trim().length > 0
           ? meta.picture.trim()
-          : existingProfile?.avatarUrl;
+          : undefined;
+
+    const avatarUrl =
+      (preferMeta ? metaAvatarUrl : undefined) || existingProfile?.avatarUrl || metaAvatarUrl;
+
+    const metaBank: BankAccount | undefined =
+      typeof meta.iban === 'string' && meta.iban.trim().length > 0
+        ? {
+            iban: meta.iban.replace(/\s+/g, '').toUpperCase(),
+            bankName:
+              typeof meta.bank_name === 'string' && meta.bank_name.trim().length > 0
+                ? meta.bank_name.trim()
+                : existingProfile?.bankAccount?.bankName || 'SEPA Bank',
+            accountHolder:
+              typeof meta.account_holder === 'string' && meta.account_holder.trim().length > 0
+                ? meta.account_holder.trim()
+                : derivedName,
+            isSepaInstantSupported: true,
+          }
+        : undefined;
+
+    const metaHandles = normalizePaymentHandles({
+      revolutTag: typeof meta.revolut_tag === 'string' ? meta.revolut_tag : undefined,
+      paypalUsername: typeof meta.paypal_username === 'string' ? meta.paypal_username : undefined,
+      wiseTag: typeof meta.wise_tag === 'string' ? meta.wise_tag : undefined,
+    });
+
+    const resolvedBank = preferMeta
+      ? metaBank || existingProfile?.bankAccount
+      : existingProfile?.bankAccount || metaBank;
+
+    const resolvedHandles = preferMeta
+      ? metaHandles || existingProfile?.paymentHandles
+      : existingProfile?.paymentHandles || metaHandles;
 
     const googleUser = adaptUserProfileToCurrentSchema(
       {
@@ -830,9 +909,16 @@ export class AuthService {
         id: supabaseUser.id || existingProfile?.id || `user_google_${Date.now()}`,
         fullName: derivedName,
         email: normalizedEmail || existingProfile?.email,
-        phoneNumber: supabaseUser.phone || meta.phone || existingProfile?.phoneNumber || '',
+        phoneNumber:
+          (preferMeta ? meta.phone : undefined) ||
+          supabaseUser.phone ||
+          existingProfile?.phoneNumber ||
+          meta.phone ||
+          '',
         avatarUrl,
-        kycStatus: existingProfile?.kycStatus || 'verified',
+        bankAccount: resolvedBank,
+        paymentHandles: resolvedHandles,
+        kycStatus: existingProfile?.kycStatus || (resolvedBank ? 'verified' : 'unverified'),
         isOrganizerEligible: true,
         createdAt: supabaseUser.created_at || existingProfile?.createdAt || new Date().toISOString(),
       },
@@ -1145,29 +1231,83 @@ export class AuthService {
 
     const supabase = getSupabaseClient();
     if (supabase) {
-      supabase.auth
-        .getSession()
-        .then(({ data }) => {
-          if (data?.session) {
-            return supabase.auth.updateUser({
-              data: {
-                full_name: updatedUser.fullName,
-                phone: updatedUser.phoneNumber,
-                iban: updatedUser.bankAccount?.iban || null,
-                bank_name: updatedUser.bankAccount?.bankName || null,
-                account_holder: updatedUser.bankAccount?.accountHolder || null,
-                revolut_tag: updatedUser.paymentHandles?.revolutTag || null,
-                paypal_username: updatedUser.paymentHandles?.paypalUsername || null,
-                wise_tag: updatedUser.paymentHandles?.wiseTag || null,
-              },
-            });
+      try {
+        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+        if (sessionErr) {
+          console.warn('[Auth] getSession failed during updateUserProfile:', sessionErr.message);
+        } else if (sessionData?.session) {
+          const remoteAvatar =
+            updatedUser.avatarUrl &&
+            !updatedUser.avatarUrl.startsWith('data:') &&
+            !updatedUser.avatarUrl.startsWith('file:')
+              ? updatedUser.avatarUrl
+              : null;
+          const { error: updateErr } = await supabase.auth.updateUser({
+            data: {
+              full_name: updatedUser.fullName,
+              phone: updatedUser.phoneNumber,
+              ...(remoteAvatar ? { avatar_url: remoteAvatar } : {}),
+              iban: updatedUser.bankAccount?.iban || null,
+              bank_name: updatedUser.bankAccount?.bankName || null,
+              account_holder: updatedUser.bankAccount?.accountHolder || null,
+              revolut_tag: updatedUser.paymentHandles?.revolutTag || null,
+              paypal_username: updatedUser.paymentHandles?.paypalUsername || null,
+              wise_tag: updatedUser.paymentHandles?.wiseTag || null,
+              profile_updated_at: new Date().toISOString(),
+            },
+          });
+          if (updateErr) {
+            console.warn('[Auth] Supabase updateUser failed:', updateErr.message);
           }
-          return undefined;
-        })
-        .catch(() => {});
+        } else {
+          console.warn('[Auth] updateUserProfile skipped cloud auth metadata sync: no active Supabase session.');
+        }
+      } catch (err) {
+        console.warn('[Auth] Supabase updateUser exception:', err);
+      }
     }
 
     return { success: true, user: updatedUser, session: updatedSession };
+  }
+
+  /**
+   * Pulls the latest user profile, IBAN, and P2P handles from Supabase Auth metadata
+   * and `quota_accounts` so changes made on web appear immediately on mobile.
+   */
+  public static async fetchProfileFromCloud(
+    currentUser: UserProfile
+  ): Promise<{ user: UserProfile; session?: AuthSession } | null> {
+    const supabase = getSupabaseClient();
+    if (!supabase || !currentUser?.email) {
+      return null;
+    }
+
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      if (sessionErr) {
+        console.warn('[Auth] fetchProfileFromCloud getSession error:', sessionErr.message);
+        return null;
+      }
+      if (!sessionData?.session) {
+        return null;
+      }
+
+      const { data: userData, error: userErr } = await supabase.auth.getUser();
+      if (userErr || !userData?.user) {
+        if (userErr) {
+          console.warn('[Auth] fetchProfileFromCloud getUser error:', userErr.message);
+        }
+        return null;
+      }
+
+      const synced = await this.syncSupabaseUserToQuotaAccount(userData.user, sessionData.session);
+      if (synced.success && synced.user) {
+        return { user: synced.user, session: synced.session };
+      }
+    } catch (err) {
+      console.warn('[Auth] fetchProfileFromCloud failed:', err);
+    }
+    return null;
   }
 
   public static async refreshAndAdaptActiveSession(

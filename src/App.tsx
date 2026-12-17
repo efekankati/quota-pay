@@ -8,6 +8,7 @@ import { useNotificationStore } from './store/useNotificationStore';
 import { usePaymentStore } from './store/usePaymentStore';
 import { useSettingsStore } from './store/useSettingsStore';
 import { setActiveStorageUserId } from './services/storage/persistentStorage';
+import { BillSyncService, isBillOwnedByUser } from './services/sync/BillSyncService';
 import { OtaUpdateService } from './services/updates/OtaUpdateService';
 import {
   configureNotificationHandler,
@@ -77,11 +78,26 @@ export default function App() {
 
     if (useBillStore.getState().ownerUserId !== activeUserId) {
       void useBillStore.getState().hydrateForUser(activeUserId);
+    } else {
+      void useBillStore.getState().syncFromCloud();
     }
     if (useNotificationStore.getState().ownerUserId !== activeUserId) {
       useNotificationStore.getState().hydrateForUser(activeUserId);
     }
-  }, [isAuthenticated, user?.id]);
+    void useAuthStore.getState().refreshProfileFromCloud();
+
+    const activeEmail = user?.email;
+    const unsubscribeRealtime = BillSyncService.subscribeToBillUpdates((cloudBill) => {
+      if (useBillStore.getState().ownerUserId !== activeUserId) return;
+      if (isBillOwnedByUser(cloudBill, activeUserId, activeEmail)) {
+        useBillStore.getState().upsertBill(cloudBill);
+      }
+    });
+
+    return () => {
+      unsubscribeRealtime();
+    };
+  }, [isAuthenticated, user?.id, user?.email]);
 
   useEffect(() => {
     useThemeStore.getState().setAuthPaletteUnlocked(isAuthenticated);
@@ -247,18 +263,38 @@ export default function App() {
     const cleanupAuth = useAuthStore.getState().initializeAuthListener();
     useAuthStore.getState().refreshSessionSilently().catch(() => {});
 
+    const triggerForegroundSync = () => {
+      useThemeStore.getState().syncSystemColorScheme(Appearance?.getColorScheme?.());
+      useAuthStore.getState().refreshSessionSilently().catch(() => {});
+      const authState = useAuthStore.getState();
+      if (authState.isAuthenticated && authState.user?.id) {
+        void useBillStore.getState().syncFromCloud();
+      }
+      void checkAndPromptExpoUpdate();
+    };
+
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        useThemeStore.getState().syncSystemColorScheme(Appearance?.getColorScheme?.());
-        useAuthStore.getState().refreshSessionSilently().catch(() => {});
-        void checkAndPromptExpoUpdate();
+        triggerForegroundSync();
       }
     });
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        triggerForegroundSync();
+      }
+    };
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
 
     return () => {
       cleanupOta();
       cleanupAuth();
       appStateSub.remove();
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       revealAnimRef.current?.stop();
       contentScale.stopAnimation();
       contentScale.removeAllListeners();

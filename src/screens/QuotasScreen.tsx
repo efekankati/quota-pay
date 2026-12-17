@@ -5,6 +5,7 @@ import {
   StyleSheet,
   FlatList,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   TextInput,
   Modal,
@@ -50,11 +51,13 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   onOpenIbanSetup,
 }) => {
   const { colors } = useThemeStore();
-  const { bills, groups, setActiveBill, deleteBill, getBillShareBreakdown, createGroup } = useBillStore();
-  const { user } = useAuthStore();
+  const { bills, groups, setActiveBill, deleteBill, getBillShareBreakdown, createGroup, syncFromCloud } = useBillStore();
+  const { user, refreshProfileFromCloud } = useAuthStore();
   const { t, language } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
+
+  const [refreshing, setRefreshing] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'active' | 'settled'>('all');
@@ -72,14 +75,24 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   const validBills = useMemo(() => {
     return bills.filter(
       (b) =>
-        (!user?.id || isBillOwnedByUser(b, user.id)) &&
+        (!user?.id || isBillOwnedByUser(b, user.id, user.email)) &&
         (b.isManual ||
           (b.items && b.items.length > 0) ||
           (b.taxSummary && b.taxSummary.grandTotal > 0) ||
           (b.manualTotalAmount && b.manualTotalAmount > 0) ||
           b.status !== 'draft')
     );
-  }, [bills, user?.id]);
+  }, [bills, user?.id, user?.email]);
+
+  const onRefresh = useCallback(async () => {
+    lightImpact();
+    setRefreshing(true);
+    try {
+      await Promise.all([syncFromCloud(), refreshProfileFromCloud()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [lightImpact, syncFromCloud, refreshProfileFromCloud]);
 
   // Filter and search
   const filteredBills = useMemo(() => {
@@ -257,6 +270,13 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
           },
         ]}
         showsVerticalScrollIndicator={Platform.OS === 'web'}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.accent}
+          />
+        }
         initialNumToRender={8}
         maxToRenderPerBatch={8}
         windowSize={5}
