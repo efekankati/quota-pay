@@ -205,6 +205,8 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
     ibanCopyTimerRef.current = setTimeout(() => setIbanCopied(false), 2400);
   };
 
+  const activeCurrency = bill?.currency || 'EUR';
+
   const handleOpenRevolut = async () => {
     if (!organizerRevolutTag) return;
     lightImpact();
@@ -213,7 +215,8 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
       organizerRevolutTag,
       share.totalDue,
       billNote,
-      (msg) => showToast(msg)
+      (msg) => showToast(msg),
+      activeCurrency
     );
   };
 
@@ -221,7 +224,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
     if (!organizerPaypalUsername) return;
     lightImpact();
     setSelectedMethodUsed('paypal');
-    await P2PPaymentService.openPayPal(organizerPaypalUsername, share.totalDue);
+    await P2PPaymentService.openPayPal(organizerPaypalUsername, share.totalDue, activeCurrency);
   };
 
   const handleOpenWise = async () => {
@@ -232,7 +235,8 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
       organizerWiseTag,
       share.totalDue,
       billNote,
-      (msg) => showToast(msg)
+      (msg) => showToast(msg),
+      activeCurrency
     );
   };
 

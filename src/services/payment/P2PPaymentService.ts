@@ -63,48 +63,114 @@ function truncateToUtf8Bytes(str: string, maxBytes: number): string {
   return result;
 }
 
+const ZERO_DECIMAL_CURRENCIES = new Set(['JPY', 'HUF', 'TWD', 'KRW']);
+
+function normalizeCurrency(currency = 'EUR'): string {
+  const clean = (currency || 'EUR').trim().toUpperCase();
+  return clean.length === 3 ? clean : 'EUR';
+}
+
+function getCurrencySymbol(currency: string): string {
+  switch (currency) {
+    case 'EUR':
+      return '€';
+    case 'USD':
+      return '$';
+    case 'GBP':
+      return '£';
+    case 'TRY':
+      return '₺';
+    default:
+      return `${currency} `;
+  }
+}
+
+/**
+ * Formats an amount in minor units (cents) for APIs like Revolut.me:
+ * - Zero-decimal currencies (JPY, HUF, TWD, KRW): integer string (e.g. "2790")
+ * - Standard 2-decimal currencies (EUR, USD, GBP, CHF): Math.round(amount * 100) (e.g. 27.9 -> "2790")
+ */
+export function toMinorUnits(amount: number, currency = 'EUR'): string {
+  const safeAmount = Number.isFinite(amount) && amount > 0 ? amount : 0.01;
+  const cleanCurrency = normalizeCurrency(currency);
+  if (ZERO_DECIMAL_CURRENCIES.has(cleanCurrency)) {
+    return String(Math.max(1, Math.round(safeAmount)));
+  }
+  return String(Math.max(1, Math.round(safeAmount * 100)));
+}
+
+/**
+ * Formats an amount in decimal units using '.' separator (never locale commas):
+ * - Zero-decimal currencies: integer string
+ * - Standard 2-decimal currencies: amount.toFixed(2) (e.g. 27.9 -> "27.90")
+ */
+export function toDecimalUnits(amount: number, currency = 'EUR'): string {
+  const safeAmount = Number.isFinite(amount) && amount > 0 ? amount : 0.01;
+  const cleanCurrency = normalizeCurrency(currency);
+  if (ZERO_DECIMAL_CURRENCIES.has(cleanCurrency)) {
+    return String(Math.max(1, Math.round(safeAmount)));
+  }
+  return Math.max(0.01, safeAmount).toFixed(2);
+}
+
 /**
  * Zero-fee Peer-to-Peer payment link & SEPA EPC069-12 QR builder for QuotaPay.
  */
 export class P2PPaymentService {
   /**
-   * Builds a PayPal.Me URL that pre-fills exact amount and EUR currency.
+   * Builds a PayPal.Me URL that pre-fills exact decimal amount and currency.
    */
-  public static buildPayPalMeUrl(username: string, amount: number): string | null {
-    const cleanUsername = normalizePaypalUsername(username);
+  public static buildPayPalMeUrl(
+    username: string,
+    amount: number,
+    currency = 'EUR'
+  ): string | null {
+    const cleanUsername = normalizePaypalUsername(username)?.replace(/\s+/g, '');
     if (!cleanUsername) return null;
-    const safeAmount = Math.max(0.01, amount).toFixed(2);
-    return `https://paypal.me/${encodeURIComponent(cleanUsername)}/${safeAmount}EUR`;
+    const cleanCurrency = normalizeCurrency(currency);
+    const decimalAmount = toDecimalUnits(amount, cleanCurrency);
+    return `https://paypal.me/${encodeURIComponent(cleanUsername)}/${decimalAmount}${cleanCurrency}`;
   }
 
   /**
-   * Builds a Revolut.me URL with pre-filled amount, EUR currency, and note.
+   * Builds a Revolut.me URL with minor-unit amount (e.g. 27.90 -> 2790), currency, and note.
    */
-  public static buildRevolutMeUrl(tag: string, amount: number, note = 'Quota Bill'): string | null {
+  public static buildRevolutMeUrl(
+    tag: string,
+    amount: number,
+    note = 'Quota Bill',
+    currency = 'EUR'
+  ): string | null {
     const cleanTag = normalizeRevolutTag(tag);
     if (!cleanTag) return null;
-    const safeAmount = Math.max(0.01, amount).toFixed(2);
-    return `https://revolut.me/${encodeURIComponent(cleanTag)}?amount=${safeAmount}&currency=EUR&note=${encodeURIComponent(note)}`;
+    const cleanCurrency = normalizeCurrency(currency);
+    const cleanNote = (note || 'Quota Bill').trim();
+    const minorAmount = toMinorUnits(amount, cleanCurrency);
+    return `https://revolut.me/${encodeURIComponent(cleanTag)}?amount=${minorAmount}&currency=${cleanCurrency}&note=${encodeURIComponent(cleanNote)}`;
   }
 
   /**
    * Builds a Wise Pay URL:
-   * - Full `https://wise.com/pay/...` open links (e.g. `/pay/business/...`) get query params appended.
-   * - Plain Wise tags open `https://wise.com/pay/me/${cleanWiseTag}`.
+   * - Full `https://wise.com/pay/business/...` open links get decimal-unit query params appended.
+   * - Personal Wisetags open `https://wise.com/pay/me/${cleanWiseTag}` with no unsupported query params.
    */
   public static buildWiseUrl(
     wiseTagOrLink: string,
     amount: number,
-    note = 'Quota Bill'
+    note = 'Quota Bill',
+    currency = 'EUR'
   ): { url: string; isFullOpenLink: boolean } | null {
     const normalized = normalizeWiseTag(wiseTagOrLink);
     if (!normalized) return null;
 
-    const safeAmount = Math.max(0.01, amount).toFixed(2);
+    const cleanCurrency = normalizeCurrency(currency);
+    const cleanNote = (note || 'Quota Bill').trim();
+    const decimalAmount = toDecimalUnits(amount, cleanCurrency);
+
     if (/^https?:\/\/(www\.)?wise\.com\/pay\//i.test(normalized)) {
       const separator = normalized.includes('?') ? '&' : '?';
       return {
-        url: `${normalized}${separator}amount=${safeAmount}&currency=EUR&description=${encodeURIComponent(note)}`,
+        url: `${normalized}${separator}amount=${decimalAmount}&currency=${cleanCurrency}&description=${encodeURIComponent(cleanNote)}`,
         isFullOpenLink: true,
       };
     }
@@ -118,10 +184,11 @@ export class P2PPaymentService {
   /**
    * Generates an official SEPA EPC069-12 v3.1 (Version 002) QR payload string.
    * LF-separated (`\n`), no trailing newline, max 331 bytes, Error Correction Level M.
+   * Line 8 strictly uses `EUR{toDecimalUnits(amount, 'EUR')}`.
    */
   public static buildSepaEpcQrPayload(params: SepaEpcQrParams): string {
     const cleanIban = (params.iban || '').replace(/\s+/g, '').toUpperCase();
-    const safeAmount = Math.max(0.01, params.amount || 0.01).toFixed(2);
+    const safeAmount = toDecimalUnits(params.amount || 0.01, 'EUR');
     const cleanName = (params.beneficiaryName || 'Organizer')
       .replace(/[\r\n]+/g, ' ')
       .trim()
@@ -162,27 +229,33 @@ export class P2PPaymentService {
   /**
    * Opens PayPal.Me in the browser / native app.
    */
-  public static async openPayPal(username: string, amount: number): Promise<boolean> {
-    const url = this.buildPayPalMeUrl(username, amount);
+  public static async openPayPal(
+    username: string,
+    amount: number,
+    currency = 'EUR'
+  ): Promise<boolean> {
+    const url = this.buildPayPalMeUrl(username, amount, currency);
     if (!url) return false;
     await Linking.openURL(url);
     return true;
   }
 
   /**
-   * Copies the exact amount to clipboard as a mobile universal-link fallback,
-   * then opens Revolut.me.
+   * Copies the decimal amount to clipboard as a mobile universal-link fallback,
+   * then opens Revolut.me with minor-unit query param.
    */
   public static async openRevolut(
     tag: string,
     amount: number,
     note: string,
-    onAmountCopied?: (message: string) => void
+    onAmountCopied?: (message: string) => void,
+    currency = 'EUR'
   ): Promise<boolean> {
-    const url = this.buildRevolutMeUrl(tag, amount, note);
+    const cleanCurrency = normalizeCurrency(currency);
+    const url = this.buildRevolutMeUrl(tag, amount, note, cleanCurrency);
     if (!url) return false;
     try {
-      await Clipboard.setStringAsync(Math.max(0.01, amount).toFixed(2));
+      await Clipboard.setStringAsync(toDecimalUnits(amount, cleanCurrency));
       onAmountCopied?.('Amount copied in case Revolut asks for it');
     } catch {
       // Ignore clipboard failures on restricted contexts
@@ -192,20 +265,24 @@ export class P2PPaymentService {
   }
 
   /**
-   * Opens Wise Pay; copies amount to clipboard when using a `/pay/me/` tag.
+   * Opens Wise Pay; copies decimal amount to clipboard when using a personal `/pay/me/` tag.
    */
   public static async openWise(
     wiseTagOrLink: string,
     amount: number,
     note: string,
-    onAmountCopied?: (message: string) => void
+    onAmountCopied?: (message: string) => void,
+    currency = 'EUR'
   ): Promise<boolean> {
-    const built = this.buildWiseUrl(wiseTagOrLink, amount, note);
+    const cleanCurrency = normalizeCurrency(currency);
+    const built = this.buildWiseUrl(wiseTagOrLink, amount, note, cleanCurrency);
     if (!built) return false;
     if (!built.isFullOpenLink) {
+      const decimalAmount = toDecimalUnits(amount, cleanCurrency);
+      const symbol = getCurrencySymbol(cleanCurrency);
       try {
-        await Clipboard.setStringAsync(Math.max(0.01, amount).toFixed(2));
-        onAmountCopied?.('Amount copied in case Wise asks for it');
+        await Clipboard.setStringAsync(decimalAmount);
+        onAmountCopied?.(`${symbol}${decimalAmount} copied — paste it in Wise`);
       } catch {
         // Ignore clipboard failures
       }
