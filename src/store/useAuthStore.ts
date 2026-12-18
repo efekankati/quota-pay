@@ -74,10 +74,19 @@ import { ENV } from '../config/env';
 export const AUTH_STORAGE_KEY = 'quota_auth_v3_storage';
 export const POST_LOGIN_REDIRECT_KEY = 'quota_post_login_path';
 
+export function isWebAuthConfirmPath(pathname?: string): boolean {
+  if (!pathname) return false;
+  const clean = pathname.replace(/\/+$/, '').toLowerCase();
+  return clean === '/auth/confirm' || clean.endsWith('/auth/confirm');
+}
+
 export function hasWebOAuthCallbackParams(href?: string, pathname?: string): boolean {
   if (!href && !pathname) return false;
   const targetHref = href || '';
   const targetPath = pathname || '';
+  if (isWebAuthConfirmPath(targetPath)) {
+    return false;
+  }
   return (
     targetPath.includes('/auth/callback') ||
     /[?#&]code=/.test(targetHref) ||
@@ -173,6 +182,15 @@ export interface AuthStoreState extends PersistedAuthSlice {
     error?: string;
   }>;
   completeOAuthFromUrl: (url: string) => Promise<{ success: boolean; error?: string }>;
+  verifyEmailConfirmation: (
+    tokenHash: string,
+    type?: string | null
+  ) => Promise<{
+    success: boolean;
+    alreadyVerified?: boolean;
+    user?: UserProfile;
+    error?: string;
+  }>;
   initializeAuthListener: () => () => void;
   linkOrganizerIban: (account: BankAccount, paymentHandles?: PaymentHandles) => Promise<boolean>;
   updatePayoutMethods: (
@@ -575,15 +593,64 @@ export const useAuthStore = create<AuthStoreState>()(
         return { success: false, error: response.error };
       },
 
+      verifyEmailConfirmation: async (tokenHash: string, type?: string | null) => {
+        set({ isLoading: true, isResolvingSession: true, error: null });
+        const myEpoch = await prepareAtomicAccountSwitch();
+        try {
+          const response = await AuthService.verifyEmailTokenHash(tokenHash, type);
+          if (myEpoch !== authSwitchEpoch) {
+            return { success: false, error: 'Verification interrupted.' };
+          }
+          if (response.success && response.user) {
+            const session = response.session || AuthService.createSession(response.user, 'email');
+            set({
+              isAuthenticated: true,
+              user: response.user,
+              session,
+              schemaVersion: AUTH_SCHEMA_VERSION,
+              isLoading: false,
+              isResolvingSession: false,
+              error: null,
+            });
+            syncUserScopedStores(response.user.id);
+            return { success: true, user: response.user };
+          }
+          set({
+            isAuthenticated: false,
+            user: null,
+            session: null,
+            isLoading: false,
+            isResolvingSession: false,
+            error: response.error || null,
+          });
+          return {
+            success: false,
+            alreadyVerified: response.alreadyVerified,
+            error: response.error,
+          };
+        } finally {
+          finishAtomicAccountSwitch(myEpoch);
+        }
+      },
+
       initializeAuthListener: () => {
         const supabase = getSupabaseClient();
         let active = true;
         let handlingOAuthCallback = false;
 
         // On Web, handle OAuth callback return (?code=... or #access_token=... on /auth/callback)
+        // Skip entirely on /auth/confirm so a lingering Google session never interferes with email verification.
         if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.href) {
           const href = window.location.href;
           const pathname = window.location.pathname || '';
+          if (isWebAuthConfirmPath(pathname)) {
+            if (get().isResolvingSession) {
+              set({ isResolvingSession: false, isLoading: false });
+            }
+            return () => {
+              active = false;
+            };
+          }
           const hasOAuthParams = hasWebOAuthCallbackParams(href, pathname);
 
           if (hasOAuthParams) {
@@ -800,6 +867,17 @@ export const useAuthStore = create<AuthStoreState>()(
 
       refreshSessionSilently: async () => {
         if (isAuthSwitchInFlight) {
+          return;
+        }
+        if (
+          Platform.OS === 'web' &&
+          typeof window !== 'undefined' &&
+          isWebAuthConfirmPath(window.location?.pathname)
+        ) {
+          // Never auto-rehydrate a lingering browser session on /auth/confirm
+          if (get().isResolvingSession) {
+            set({ isResolvingSession: false, isLoading: false });
+          }
           return;
         }
         const myEpoch = authSwitchEpoch;

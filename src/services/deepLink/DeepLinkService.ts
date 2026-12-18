@@ -622,6 +622,101 @@ export class DeepLinkService {
   }
 
   /**
+   * Returns true if the incoming URL is an email confirmation deep link (e.g.
+   * `quota://auth/confirm`, `https://quotapay.me/auth/confirm`, or `http://localhost:8081/auth/confirm`)
+   * so it is never misrouted as a bill-claim deep link.
+   */
+  public static isAuthConfirmUrl(url: string | null | undefined): boolean {
+    if (!url || typeof url !== 'string') return false;
+    try {
+      const normalized = url
+        .replace(/^quota:\/\/auth(\/|$)/i, 'https://quotapay.me/auth$1')
+        .replace(/^quota:\/\//i, 'https://quotapay.me/');
+      const parsed = new URL(normalized);
+      const cleanPath = parsed.pathname.replace(/\/+$/, '').toLowerCase();
+      return cleanPath === '/auth/confirm' || cleanPath.endsWith('/auth/confirm');
+    } catch {
+      return /(?:^|\/)auth\/confirm(?:[?#]|$)/i.test(url);
+    }
+  }
+
+  /**
+   * Extracts `token_hash`, `type`, and `confirmed` parameters from an `/auth/confirm` URL.
+   */
+  public static parseAuthConfirmUrl(url: string | null | undefined): {
+    tokenHash: string | null;
+    type: string | null;
+    confirmed: boolean;
+  } {
+    if (!url || typeof url !== 'string') {
+      return { tokenHash: null, type: null, confirmed: false };
+    }
+    try {
+      const normalized = url
+        .replace(/^quota:\/\/auth(\/|$)/i, 'https://quotapay.me/auth$1')
+        .replace(/^quota:\/\//i, 'https://quotapay.me/');
+      const parsed = new URL(normalized);
+      const tokenHash =
+        parsed.searchParams.get('token_hash') ||
+        parsed.searchParams.get('tokenHash') ||
+        null;
+      const rawType = parsed.searchParams.get('type');
+      const confirmed =
+        parsed.searchParams.get('confirmed') === '1' ||
+        parsed.searchParams.get('confirmed') === 'true';
+      return {
+        tokenHash: tokenHash ? tokenHash.trim() : null,
+        type: rawType ? rawType.trim().toLowerCase() : 'email',
+        confirmed,
+      };
+    } catch {
+      return { tokenHash: null, type: null, confirmed: false };
+    }
+  }
+
+  /**
+   * Generates the custom app URI scheme to jump straight into the QuotaPay mobile app
+   * from a Gmail/Outlook in-app webview after email confirmation.
+   */
+  public static getAuthConfirmSchemeUri(options?: {
+    tokenHash?: string | null;
+    type?: string | null;
+    confirmed?: boolean;
+  }): string {
+    const scheme = ENV.STRIPE_URL_SCHEME || 'quota';
+    const params = new URLSearchParams();
+    if (options?.tokenHash) {
+      params.set('token_hash', options.tokenHash);
+      params.set('type', options.type || 'email');
+    } else if (options?.confirmed) {
+      params.set('confirmed', '1');
+    }
+    const qs = params.toString();
+    return `${scheme}://auth/confirm${qs ? `?${qs}` : ''}`;
+  }
+
+  /**
+   * Generates an Android `intent://` link so Chrome / Gmail webviews hand off cleanly
+   * into the installed QuotaPay Android app (falling back to quotapay.me if not installed).
+   */
+  public static getAuthConfirmAndroidIntentUri(options?: {
+    tokenHash?: string | null;
+    type?: string | null;
+    confirmed?: boolean;
+  }): string {
+    const params = new URLSearchParams();
+    if (options?.tokenHash) {
+      params.set('token_hash', options.tokenHash);
+      params.set('type', options.type || 'email');
+    } else if (options?.confirmed) {
+      params.set('confirmed', '1');
+    }
+    const qs = params.toString();
+    const fallbackUrl = encodeURIComponent(`https://quotapay.me/auth/confirm${qs ? `?${qs}` : ''}`);
+    return `intent://auth/confirm${qs ? `?${qs}` : ''}#Intent;scheme=quota;package=eu.quotapay.app;S.browser_fallback_url=${fallbackUrl};end`;
+  }
+
+  /**
    * Returns true if the incoming URL is an OAuth redirect callback (e.g.
    * `quota://auth/callback`, `https://quotapay.me/auth/callback`, or `http://localhost:8081/auth/callback`)
    * so it is never misrouted as a bill-claim deep link.
@@ -652,7 +747,7 @@ export class DeepLinkService {
     lang?: SupportedLanguage | null;
   } {
     try {
-      if (!url || DeepLinkService.isAuthCallbackUrl(url)) {
+      if (!url || DeepLinkService.isAuthCallbackUrl(url) || DeepLinkService.isAuthConfirmUrl(url)) {
         return { billId: null, claimId: null, isGuest: false, billData: null, lang: null };
       }
 

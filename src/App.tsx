@@ -2,7 +2,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { StyleSheet, View, Animated, Platform, Easing, AppState, Appearance, useColorScheme } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useThemeStore, syncWebScrollbarVars } from './store/useThemeStore';
-import { useAuthStore } from './store/useAuthStore';
+import { useAuthStore, isWebAuthConfirmPath } from './store/useAuthStore';
 import { useBillStore } from './store/useBillStore';
 import { useNotificationStore } from './store/useNotificationStore';
 import { usePaymentStore } from './store/usePaymentStore';
@@ -67,6 +67,15 @@ export default function App() {
 
   // Enforce strict cross-account store & storage isolation whenever active user changes
   useEffect(() => {
+    const isOnUnconfirmedWebRoute =
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      isWebAuthConfirmPath(window.location?.pathname) &&
+      !/[?&]confirmed=(?:1|true)(?:&|$)/i.test(window.location?.search || '');
+    if (isOnUnconfirmedWebRoute) {
+      return;
+    }
+
     const activeUserId = isAuthenticated && user?.id ? user.id : null;
     if (!activeUserId) {
       useBillStore.getState().resetStore();
@@ -261,10 +270,23 @@ export default function App() {
       void checkForApkUpdate();
     }
     const cleanupAuth = useAuthStore.getState().initializeAuthListener();
-    useAuthStore.getState().refreshSessionSilently().catch(() => {});
+    const isConfirmPage =
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      isWebAuthConfirmPath(window.location?.pathname);
+    if (!isConfirmPage) {
+      useAuthStore.getState().refreshSessionSilently().catch(() => {});
+    }
 
     const triggerForegroundSync = () => {
       useThemeStore.getState().syncSystemColorScheme(Appearance?.getColorScheme?.());
+      const onConfirmRoute =
+        Platform.OS === 'web' &&
+        typeof window !== 'undefined' &&
+        isWebAuthConfirmPath(window.location?.pathname);
+      if (onConfirmRoute) {
+        return;
+      }
       useAuthStore.getState().refreshSessionSilently().catch(() => {});
       const authState = useAuthStore.getState();
       if (authState.isAuthenticated && authState.user?.id) {

@@ -177,7 +177,11 @@ class BillSyncServiceImpl {
   private async canAccessBillsRest(allowGuestRoute = true): Promise<boolean> {
     if (typeof window !== 'undefined' && window.location) {
       const path = window.location.pathname || '';
-      if (path === '/login' || path.startsWith('/auth/callback')) {
+      if (
+        path === '/login' ||
+        path.startsWith('/auth/callback') ||
+        path.startsWith('/auth/confirm')
+      ) {
         return false;
       }
       if (allowGuestRoute) {
