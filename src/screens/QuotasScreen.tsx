@@ -216,7 +216,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                   showAppAlert(
                     t('deleteGroupBtn'),
                     t('deleteGroupSyncError'),
-                    [{ text: t('ok', 'OK') }],
+                    [{ text: 'OK' }],
                     'warning'
                   );
                 } else {
