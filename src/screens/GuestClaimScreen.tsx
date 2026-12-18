@@ -175,6 +175,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     ) || bill?.participants[0];
   const organizerBreakdown =
     bill && organizer ? getBillShareBreakdown(bill.id, organizer.id) : null;
+  const isOrganizerSettled = organizer?.status === 'paid';
   const organizerPaidAmount = bill
     ? bill.isManual
       ? Math.max(organizer?.paidAmount || 0, organizerBreakdown?.totalDue || 0)
@@ -332,18 +333,31 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         return myQty > 0;
       }
       if (activeFilter === 'available') {
-        if (isOrganizerCoveredFull) return false;
-        let totalClaimed = 0;
-        if (item.claimedQuantities) {
-          Object.values(item.claimedQuantities).forEach((q) => (totalClaimed += q));
-        } else {
-          totalClaimed = item.assignedParticipantIds.length;
-        }
-        return totalClaimed < item.quantity || myQty > 0;
+        // Only hide an item from Remaining to Split once it is truly finalized/locked
+        // by a settled ('paid') participant. Open/claimed items stay visible & joinable.
+        const paidClaimers = bill.participants.filter((p) => {
+          if (p.status !== 'paid') return false;
+          const q =
+            item.claimedQuantities?.[p.id] ??
+            (item.assignedParticipantIds?.includes(p.id) ? 1 : 0);
+          return q > 0;
+        });
+        const totalPaidClaimed = paidClaimers.reduce((sum, p) => {
+          const q =
+            item.claimedQuantities?.[p.id] ??
+            (item.assignedParticipantIds?.includes(p.id) ? 1 : 0);
+          return sum + q;
+        }, 0);
+        const isLockedByOrganizer = isOrganizerSettled && isOrganizerCoveredFull;
+        const isLockedByPaidOthers =
+          item.quantity === 1
+            ? myQty === 0 && paidClaimers.some((p) => p.id !== selectedGuestId)
+            : totalPaidClaimed >= item.quantity && myQty === 0;
+        return !isLockedByOrganizer && !isLockedByPaidOthers;
       }
       return true;
     });
-  }, [bill, organizer, selectedGuestId, activeFilter]);
+  }, [bill, organizer, isOrganizerSettled, selectedGuestId, activeFilter]);
 
   const canShowBackToApp = Boolean(user) || isAuthenticated || Platform.OS !== 'web';
 
@@ -572,7 +586,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
           </View>
         )}
 
-        {/* Organizer Settled Protection Banner */}
+        {/* Organizer Settled Protection Banner — only shown once organizer actually settled */}
+        {isOrganizerSettled && (
         <View
           style={[
             styles.organizerSettledCard,
@@ -648,6 +663,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
             </View>
           </View>
         </View>
+        )}
 
         {/* STEP 1: If user hasn't selected or entered a name yet */}
         {!selectedGuestId || !currentDiner ? (
@@ -1064,9 +1080,11 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 const otherDinersClaimed = Math.max(totalClaimed - myQty, 0);
                 const availableForMe = Math.max(item.quantity - otherDinersClaimed, 0);
 
-                // If fully claimed & paid by organizer OR another guest who already settled, it is LOCKED
-                if (isOrganizerFullyClaimed || isFullyPaidByOthers) {
-                  const primaryClaimer = isOrganizerFullyClaimed ? organizer : paidClaimers[0];
+                // Lock an item ONLY when claimed by a truly settled ('paid') participant
+                // (never prematurely while the organizer or friends are still selecting items).
+                if ((isOrganizerSettled && isOrganizerFullyClaimed) || isFullyPaidByOthers) {
+                  const primaryClaimer =
+                    isOrganizerSettled && isOrganizerFullyClaimed ? organizer : paidClaimers[0];
                   const lockLabel = primaryClaimer?.isOrganizer
                     ? t('guestItemOrganizerLocked')
                     : t('coveredByAlreadyPaid', { name: primaryClaimer?.name || 'Guest' });
@@ -1155,6 +1173,76 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                             })}
                           </Text>
                         )}
+
+                        {/* Claimant Badges & Per-Person Split Price */}
+                        {(() => {
+                          const allClaimants = bill.participants.filter((p) => {
+                            const q =
+                              item.claimedQuantities?.[p.id] ??
+                              (item.assignedParticipantIds?.includes(p.id) ? 1 : 0);
+                            return q > 0;
+                          });
+                          if (allClaimants.length === 0) return null;
+                          const perPerson = item.totalPrice / allClaimants.length;
+                          return (
+                            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                {allClaimants.slice(0, 4).map((c) => {
+                                  const initials = (c.name || '?')
+                                    .split(/\s+/)
+                                    .map((part) => part[0] || '')
+                                    .join('')
+                                    .slice(0, 2)
+                                    .toUpperCase();
+                                  return (
+                                    <View
+                                      key={c.id}
+                                      style={{
+                                        paddingHorizontal: 5,
+                                        paddingVertical: 1,
+                                        borderRadius: 999,
+                                        backgroundColor:
+                                          c.id === currentDiner.id
+                                            ? colors.accentLight
+                                            : colors.surfaceElevated,
+                                        borderWidth: 1,
+                                        borderColor:
+                                          c.id === currentDiner.id
+                                            ? colors.accent
+                                            : colors.borderSubtle,
+                                      }}
+                                    >
+                                      <Text
+                                        style={{
+                                          fontSize: 9.5,
+                                          fontWeight: '700',
+                                          color:
+                                            c.id === currentDiner.id
+                                              ? colors.accent
+                                              : colors.textSecondary,
+                                        }}
+                                      >
+                                        {initials}
+                                      </Text>
+                                    </View>
+                                  );
+                                })}
+                                {allClaimants.length > 4 && (
+                                  <Text style={{ fontSize: 10, fontWeight: '600', color: colors.textTertiary }}>
+                                    +{allClaimants.length - 4}
+                                  </Text>
+                                )}
+                              </View>
+                              <Text style={{ fontSize: 10.5, fontWeight: '600', color: colors.textSecondary }}>
+                                {allClaimants.length > 1
+                                  ? `€${item.totalPrice.toFixed(2)} ÷ ${allClaimants.length} = €${perPerson.toFixed(2)}`
+                                  : !isClaimedByMe
+                                  ? t('claimedByTapToJoin', { count: allClaimants.length })
+                                  : ''}
+                              </Text>
+                            </View>
+                          );
+                        })()}
 
                         <Text style={[styles.unitPriceText, { color: colors.textTertiary }]}>
                           {t('unitEachTotalMeta', {
@@ -1297,7 +1385,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                                   { color: colors.accent, fontSize: 11 },
                                 ]}
                               >
-                                {t('claimedByNames', { names: otherClaimerNames })}
+                                {t('joinSplitBadge', 'Join Split')}
                               </Text>
                             ) : (
                               <Text

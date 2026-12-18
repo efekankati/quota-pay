@@ -157,16 +157,10 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     setIsAddDinerModalOpen(false);
   };
 
-  // Organizer confirmation: mark organizer share as paid and immediately go to share & summary
+  // Organizer confirmation: proceed to summary & share WITHOUT prematurely locking organizer items as paid.
+  // The organizer can explicitly confirm their settled share from SessionSummaryScreen once friends have joined.
   const handleOrganizerConfirmAndShare = () => {
     lightImpact();
-    // Mark organizer as settled/paid with their card
-    markParticipantPaid(
-      bill.id,
-      selectedDiner.id,
-      'card',
-      shareBreakdown.totalDue
-    );
     successNotification();
 
     if (onProceedToSummary) {
@@ -176,7 +170,9 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     }
   };
 
-  // Filter items based on active tab
+  // Filter items based on active tab:
+  // - 'mine' is strictly a filtered view of items the current user has selected.
+  // - 'remaining' keeps all unsettled/unlocked items visible so late joiners can share them.
   const filteredItems = useMemo(() => {
     if (activeFilter === 'mine') {
       return bill.items.filter((item) => {
@@ -188,23 +184,31 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     }
     if (activeFilter === 'remaining') {
       return bill.items.filter((item) => {
-        if (item.quantity > 1 && !item.isCoperto) {
-          let totalClaimed = 0;
-          if (item.claimedQuantities) {
-            Object.values(item.claimedQuantities).forEach((q) => (totalClaimed += q));
-          } else {
-            totalClaimed = item.assignedParticipantIds.length;
-          }
-          return totalClaimed < item.quantity;
-        }
-        return (
-          item.assignedParticipantIds.length === 0 ||
-          !item.assignedParticipantIds.includes(selectedParticipantId)
-        );
+        const paidClaimers = bill.participants.filter((p) => {
+          if (p.status !== 'paid') return false;
+          const q =
+            item.claimedQuantities?.[p.id] ??
+            (item.assignedParticipantIds?.includes(p.id) ? 1 : 0);
+          return q > 0;
+        });
+        const totalPaidClaimed = paidClaimers.reduce((sum, p) => {
+          const q =
+            item.claimedQuantities?.[p.id] ??
+            (item.assignedParticipantIds?.includes(p.id) ? 1 : 0);
+          return sum + q;
+        }, 0);
+        const myQty =
+          item.claimedQuantities?.[selectedParticipantId] ??
+          (item.assignedParticipantIds.includes(selectedParticipantId) ? 1 : 0);
+        const isLockedBySettled =
+          item.quantity === 1
+            ? myQty === 0 && paidClaimers.some((p) => p.id !== selectedParticipantId)
+            : totalPaidClaimed >= item.quantity && myQty === 0;
+        return !isLockedBySettled;
       });
     }
     return bill.items;
-  }, [bill.items, activeFilter, selectedParticipantId]);
+  }, [bill.items, bill.participants, activeFilter, selectedParticipantId]);
 
   const nonCopertoIndexById = useMemo(() => {
     const map = new Map<string, number>();
