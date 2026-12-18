@@ -36,6 +36,46 @@ class AccountSyncServiceImpl {
   private lastAppliedPrefTs = 0;
   private lastAppliedNotifTs = 0;
   private userAccountStateAvailable: boolean | null = null;
+  private syncEpoch = 0;
+
+  /**
+   * Atomically tears down timers, Realtime channels, and in-flight sync state
+   * before signing out or switching accounts so delayed events cannot leak across users.
+   */
+  public teardown(): void {
+    this.syncEpoch += 1;
+    if (this.prefWriteTimer) {
+      clearTimeout(this.prefWriteTimer);
+      this.prefWriteTimer = null;
+    }
+    if (this.notifWriteTimer) {
+      clearTimeout(this.notifWriteTimer);
+      this.notifWriteTimer = null;
+    }
+    this.isSyncing = false;
+    this.inFlightSyncPromise = null;
+    this.lastFullSyncAtMs = 0;
+    this.lastAppliedPrefTs = 0;
+    this.lastAppliedNotifTs = 0;
+
+    const supabase = getSupabaseClient();
+    if (this.accountStateChannel) {
+      const ch = this.accountStateChannel;
+      this.accountStateChannel = null;
+      this.activeRealtimeUserId = null;
+      if (supabase) {
+        try {
+          supabase.removeChannel(ch);
+        } catch {}
+      }
+    } else {
+      this.activeRealtimeUserId = null;
+    }
+
+    BillSyncService.resetSyncState();
+    BillSyncService.teardownChannels();
+    this.notifyDiagnostics();
+  }
 
   public getDiagnostics(): AccountSyncDiagnostics {
     let pendingOutboxCount = 0;
@@ -110,6 +150,7 @@ class AccountSyncServiceImpl {
     }
 
     const userId = authState.user.id;
+    const myEpoch = this.syncEpoch;
     this.isSyncing = true;
     this.notifyDiagnostics();
 
@@ -124,9 +165,11 @@ class AccountSyncServiceImpl {
       } catch (err) {
         console.warn('[AccountSync] syncAllFromCloud failed:', err);
       } finally {
-        this.isSyncing = false;
-        this.inFlightSyncPromise = null;
-        this.notifyDiagnostics();
+        if (this.syncEpoch === myEpoch) {
+          this.isSyncing = false;
+          this.inFlightSyncPromise = null;
+          this.notifyDiagnostics();
+        }
       }
     })();
 
@@ -143,8 +186,10 @@ class AccountSyncServiceImpl {
     const supabase = getSupabaseClient();
     if (!supabase) return;
 
+    const myEpoch = this.syncEpoch;
     try {
       const { data: sessionData } = await supabase.auth.getSession();
+      if (this.syncEpoch !== myEpoch) return;
       if (!sessionData?.session?.user?.id || sessionData.session.user.id !== userId) {
         return;
       }
@@ -154,6 +199,8 @@ class AccountSyncServiceImpl {
         .select('notification_state, preferences, updated_at')
         .eq('user_id', userId)
         .limit(1);
+
+      if (this.syncEpoch !== myEpoch) return;
 
       if (error) {
         if (this.isMissingTableError(error)) {
