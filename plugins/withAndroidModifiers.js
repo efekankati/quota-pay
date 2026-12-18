@@ -4,11 +4,13 @@ const {
   withProjectBuildGradle,
 } = require('expo/config-plugins');
 
+const COMPILE_ANDROID_SDK = '37';
 const TARGET_ANDROID_SDK = '36';
 
 /**
  * Configures Android build properties during Expo Continuous Native Generation (CNG / prebuild):
- * 1. Explicitly pins `compileSdkVersion` and `targetSdkVersion` to 36 (Android 16).
+ * 1. Pins `compileSdkVersion` to 37 (required by Expo SDK 58 AAR metadata) and
+ *    `targetSdkVersion` to 36 (Android 16, Google Play target requirement).
  * 2. Ensures uncompressed `.so` native library packaging (`useLegacyPackaging = false`)
  *    for Google Play's 16 KB memory page size compliance.
  * 3. Sets `base.archivesName.set("quota-pay")` inside `defaultConfig`.
@@ -24,7 +26,7 @@ function withAndroidModifiers(config) {
         props.push({ type: 'property', key, value });
       }
     };
-    upsert('android.compileSdkVersion', TARGET_ANDROID_SDK);
+    upsert('android.compileSdkVersion', COMPILE_ANDROID_SDK);
     upsert('android.targetSdkVersion', TARGET_ANDROID_SDK);
     return modConfig;
   });
@@ -33,7 +35,7 @@ function withAndroidModifiers(config) {
     let contents = modConfig.modResults.contents;
     contents = contents.replace(
       /compileSdkVersion\s*=\s*Integer\.parseInt\([^)]+\)|\bcompileSdkVersion\s*=\s*\d+/g,
-      `compileSdkVersion = ${TARGET_ANDROID_SDK}`
+      `compileSdkVersion = ${COMPILE_ANDROID_SDK}`
     );
     contents = contents.replace(
       /targetSdkVersion\s*=\s*Integer\.parseInt\([^)]+\)|\btargetSdkVersion\s*=\s*\d+/g,
