@@ -1,6 +1,5 @@
 import { BillGroup, BillSession, LineItem, Participant } from '../../types/bill';
 import { getSupabaseClient } from '../supabase/supabaseClient';
-import { getPersistentItemSync } from '../storage/persistentStorage';
 import { sanitizeReceiptUrlForPersistence } from '../../utils/imageMemoryManager';
 
 export type SyncableBillSession = BillSession & {
@@ -112,6 +111,33 @@ class BillSyncServiceImpl {
     return this.activeSaveLoops.has(billId) || this.pendingSavePayloads.has(billId);
   }
 
+  public teardownChannels(): void {
+    const supabase = getSupabaseClient();
+    if (this.channel) {
+      const ch = this.channel;
+      this.channel = null;
+      this.isChannelReady = false;
+      if (supabase) {
+        try {
+          supabase.removeChannel(ch);
+        } catch {}
+      }
+    }
+    if (this.splitChannels.size > 0) {
+      const channels = Array.from(this.splitChannels.values());
+      this.splitChannels.clear();
+      if (supabase) {
+        for (const ch of channels) {
+          try {
+            supabase.removeChannel(ch);
+          } catch {}
+        }
+      }
+    }
+    this.listeners.clear();
+    this.splitListeners.clear();
+  }
+
   public resetSyncState(): void {
     this.pendingSavePayloads.clear();
     this.inFlightActors.clear();
@@ -173,13 +199,6 @@ class BillSyncServiceImpl {
     try {
       const { data } = await supabase.auth.getSession();
       if (data?.session?.user?.id) {
-        return true;
-      }
-    } catch {}
-
-    try {
-      const cookieRaw = getPersistentItemSync('quota_session_v3_cookie');
-      if (cookieRaw && cookieRaw.includes('"user"')) {
         return true;
       }
     } catch {}
@@ -1118,6 +1137,11 @@ class BillSyncServiceImpl {
         console.warn('[BillSync] fetchUserCloudSnapshot: no active Supabase JWT session; skipping cloud read.');
         this.updateSyncStatus(null, 'Missing Supabase session');
         return { ...empty, error: 'Missing Supabase session' };
+      }
+      if (sessionData.session.user.id !== userId) {
+        console.warn('[BillSync] fetchUserCloudSnapshot: active Supabase JWT user mismatch; skipping cloud read.');
+        this.updateSyncStatus(null, 'Session user mismatch');
+        return { ...empty, error: 'Session user mismatch' };
       }
 
       const normEmail = userEmail?.trim().toLowerCase();

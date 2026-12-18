@@ -539,7 +539,58 @@ export class AuthService {
   }
 
   /**
-   * Sign In with Email & Password — verifies against encrypted database hash & Supabase Auth.
+   * Atomically tears down the active local & Supabase Auth session before signing out
+   * or switching accounts, and clears stale web OAuth callback parameters so reloading
+   * can never silently re-hydrate a previous Google OAuth session.
+   */
+  public static async teardownActiveSessionBeforeSwitch(): Promise<void> {
+    this.currentSession = null;
+    removePersistentItemSync(SESSION_COOKIE_BACKUP_KEY);
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch {}
+    }
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        const ls = window.localStorage;
+        if (ls) {
+          const keysToRemove: string[] = [];
+          for (let i = 0; i < ls.length; i++) {
+            const k = ls.key(i);
+            if (k && k.startsWith('sb-') && (k.endsWith('-auth-token') || k.endsWith('-auth-token-code-verifier'))) {
+              keysToRemove.push(k);
+            }
+          }
+          keysToRemove.forEach((k) => ls.removeItem(k));
+        }
+      } catch {}
+
+      try {
+        const href = window.location?.href || '';
+        const hasOAuthArtifacts =
+          /[?#&]code=/.test(href) ||
+          /[?#&]access_token=/.test(href) ||
+          /[?#&]refresh_token=/.test(href) ||
+          /[?#&]error_description=/.test(href) ||
+          window.location?.pathname?.includes('/auth/callback');
+        if (hasOAuthArtifacts && window.history?.replaceState) {
+          const cleanPath = window.location.pathname?.includes('/auth/callback')
+            ? '/login'
+            : window.location.pathname || '/';
+          window.history.replaceState({}, '', cleanPath);
+        }
+      } catch {}
+    }
+  }
+
+  /**
+   * Sign In with Email & Password — verifies against Supabase Auth first so every
+   * manual user gets a real `auth.users.id` UUID + live JWT for cloud persistence.
+   * Never leaves a previous Google session active or leaks its avatar.
    */
   public static async signInWithEmail(params: SignInParams): Promise<AuthResponse> {
     const normalizedEmail = params.email.trim().toLowerCase();
@@ -552,128 +603,189 @@ export class AuthService {
       return { success: false, error: 'Password is required' };
     }
 
-    // 1. Check encrypted database credential vault first (works even when Supabase email confirmation is pending!)
-    const dbRecord = await this.fetchEncryptedAccountFromDatabase(normalizedEmail);
+    // Always tear down any active session (e.g., Google OAuth) BEFORE signInWithPassword
+    await this.teardownActiveSessionBeforeSwitch();
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      let signInData: { user: SupabaseUser | null; session: SupabaseSession | null } | null = null;
+      let signInError: { message?: string } | null = null;
+
+      try {
+        const result = await supabase.auth.signInWithPassword({
+          email: normalizedEmail,
+          password: params.password,
+        });
+        signInData = result.data;
+        signInError = result.error;
+      } catch (err: any) {
+        signInError = { message: err?.message || 'Unable to sign in. Please try again.' };
+      }
+
+      if (!signInError && signInData?.user?.id) {
+        const sbUser = signInData.user;
+        const sbSession = signInData.session;
+        const meta = (sbUser.user_metadata || {}) as Record<string, any>;
+        const existingRec = await this.fetchEncryptedAccountFromDatabase(normalizedEmail);
+        const existingProfile = existingRec
+          ? this.decryptRecordProfile(normalizedEmail, existingRec)
+          : null;
+
+        const metaHandles = normalizePaymentHandles({
+          revolutTag: typeof meta.revolut_tag === 'string' ? meta.revolut_tag : undefined,
+          paypalUsername: typeof meta.paypal_username === 'string' ? meta.paypal_username : undefined,
+          wiseTag: typeof meta.wise_tag === 'string' ? meta.wise_tag : undefined,
+        });
+
+        const metaBank: BankAccount | undefined =
+          typeof meta.iban === 'string' && meta.iban.trim().length > 0
+            ? {
+                iban: meta.iban.replace(/\s+/g, '').toUpperCase(),
+                bankName: meta.bank_name || existingProfile?.bankAccount?.bankName || 'SEPA Bank',
+                accountHolder:
+                  meta.account_holder ||
+                  meta.full_name ||
+                  existingProfile?.fullName ||
+                  normalizedEmail.split('@')[0],
+                isSepaInstantSupported: true,
+              }
+            : undefined;
+
+        const profile = adaptUserProfileToCurrentSchema(
+          {
+            ...(existingProfile || {}),
+            id: sbUser.id,
+            fullName:
+              existingProfile?.fullName ||
+              meta.full_name ||
+              meta.name ||
+              normalizedEmail.split('@')[0],
+            email: sbUser.email || normalizedEmail,
+            phoneNumber: sbUser.phone || meta.phone || existingProfile?.phoneNumber || '',
+            avatarUrl:
+              existingProfile?.avatarUrl ||
+              (typeof meta.avatar_url === 'string' && meta.avatar_url.trim().length > 0
+                ? meta.avatar_url.trim()
+                : undefined),
+            bankAccount: existingProfile?.bankAccount || metaBank,
+            paymentHandles: existingProfile?.paymentHandles || metaHandles,
+            createdAt: sbUser.created_at || existingProfile?.createdAt || new Date().toISOString(),
+          },
+          existingProfile || undefined
+        );
+
+        const pwHash = hashPassword(params.password);
+        const encryptedRec = this.buildEncryptedRecord(
+          normalizedEmail,
+          profile,
+          pwHash,
+          'email'
+        );
+        await this.saveEncryptedAccountToDatabase(encryptedRec);
+
+        const session = this.createSession(
+          profile,
+          'email',
+          sbSession?.access_token,
+          sbSession?.refresh_token
+        );
+        this.persistSessionCookieBackup(session);
+        return { success: true, session, user: profile };
+      }
+
+      // One-time upgrade path for legacy pre-fix local-only manual accounts (`user_<timestamp>`)
+      const errMsg = String(signInError?.message || '');
+      const isEmailUnconfirmed = /email not confirmed/i.test(errMsg);
+      if (!isEmailUnconfirmed) {
+        const localRec = this.loadLocalEncryptedVault()[sha256Hex(normalizedEmail)] || null;
+        if (
+          localRec &&
+          typeof localRec.userId === 'string' &&
+          localRec.userId.startsWith('user_') &&
+          verifyPassword(params.password, localRec.passwordHash)
+        ) {
+          const legacyProfile = this.decryptRecordProfile(normalizedEmail, localRec);
+          try {
+            const { data: migratedData, error: migratedErr } = await supabase.auth.signUp({
+              email: normalizedEmail,
+              password: params.password,
+              options: {
+                data: {
+                  full_name: legacyProfile?.fullName || normalizedEmail.split('@')[0],
+                  phone: legacyProfile?.phoneNumber || '',
+                  ...(legacyProfile?.bankAccount?.iban
+                    ? {
+                        iban: legacyProfile.bankAccount.iban,
+                        bank_name: legacyProfile.bankAccount.bankName,
+                        account_holder: legacyProfile.bankAccount.accountHolder,
+                      }
+                    : {}),
+                  ...(legacyProfile?.paymentHandles?.revolutTag
+                    ? { revolut_tag: legacyProfile.paymentHandles.revolutTag }
+                    : {}),
+                  ...(legacyProfile?.paymentHandles?.paypalUsername
+                    ? { paypal_username: legacyProfile.paymentHandles.paypalUsername }
+                    : {}),
+                  ...(legacyProfile?.paymentHandles?.wiseTag
+                    ? { wise_tag: legacyProfile.paymentHandles.wiseTag }
+                    : {}),
+                },
+              },
+            });
+            if (!migratedErr && migratedData?.user?.id && migratedData?.session?.access_token) {
+              const upgradedProfile = adaptUserProfileToCurrentSchema({
+                ...(legacyProfile || {}),
+                id: migratedData.user.id,
+                email: normalizedEmail,
+              });
+              const updatedRec = this.buildEncryptedRecord(
+                normalizedEmail,
+                upgradedProfile,
+                localRec.passwordHash,
+                'email'
+              );
+              await this.saveEncryptedAccountToDatabase(updatedRec);
+              const session = this.createSession(
+                upgradedProfile,
+                'email',
+                migratedData.session.access_token,
+                migratedData.session.refresh_token
+              );
+              this.persistSessionCookieBackup(session);
+              return { success: true, session, user: upgradedProfile };
+            }
+            if (!migratedErr && migratedData?.user?.id && !migratedData?.session) {
+              return {
+                success: false,
+                error: 'Please check your email to confirm your account before signing in.',
+              };
+            }
+          } catch {}
+        }
+      }
+
+      return {
+        success: false,
+        error: errMsg || 'Incorrect email or password',
+      };
+    }
+
+    // Offline-only fallback when Supabase is not configured at all
+    const dbRecord = this.loadLocalEncryptedVault()[sha256Hex(normalizedEmail)] || null;
     if (dbRecord) {
       const validPass = verifyPassword(params.password, dbRecord.passwordHash);
       if (!validPass) {
         return { success: false, error: 'Incorrect email or password' };
       }
-
       const decryptedProfile = this.decryptRecordProfile(normalizedEmail, dbRecord);
-      let resolvedUserId = decryptedProfile?.id || dbRecord.userId;
-      let accessToken: string | undefined;
-      let refreshToken: string | undefined;
-
-      // Establish live Supabase Auth JWT session before store hydration so RLS queries succeed
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        try {
-          const { data, error } = await supabase.auth.signInWithPassword({
-            email: normalizedEmail,
-            password: params.password,
-          });
-          if (!error && data?.user?.id) {
-            resolvedUserId = data.user.id;
-            accessToken = data.session?.access_token;
-            refreshToken = data.session?.refresh_token;
-          } else if (error) {
-            console.warn('[Auth] Supabase signInWithPassword sync notice:', error.message);
-          }
-        } catch (err) {
-          console.warn('[Auth] Supabase signInWithPassword failed:', err);
-        }
-      }
-
-      const localVaultAvatar = this.readPersistedSessionBackup()?.user?.avatarUrl;
       const profile = adaptUserProfileToCurrentSchema({
         ...(decryptedProfile || {}),
-        id: resolvedUserId,
+        id: decryptedProfile?.id || dbRecord.userId,
         email: normalizedEmail,
-        avatarUrl: decryptedProfile?.avatarUrl || localVaultAvatar,
       });
-
-      if (resolvedUserId !== dbRecord.userId) {
-        const updatedRec = this.buildEncryptedRecord(
-          normalizedEmail,
-          profile,
-          dbRecord.passwordHash,
-          dbRecord.provider || 'email'
-        );
-        void this.saveEncryptedAccountToDatabase(updatedRec);
-      }
-
-      const session = this.createSession(
-        profile,
-        dbRecord.provider || 'email',
-        accessToken,
-        refreshToken
-      );
+      const session = this.createSession(profile, dbRecord.provider || 'email');
       this.persistSessionCookieBackup(session);
-
       return { success: true, session, user: profile };
-    }
-
-    // 2. Fallback: check Supabase Auth directly (e.g. account created solely in Supabase Auth)
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      try {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: normalizedEmail,
-          password: params.password,
-        });
-
-        if (!error && data.user) {
-          const meta = data.user.user_metadata || {};
-          const metaHandles = normalizePaymentHandles({
-            revolutTag: typeof meta.revolut_tag === 'string' ? meta.revolut_tag : undefined,
-            paypalUsername: typeof meta.paypal_username === 'string' ? meta.paypal_username : undefined,
-            wiseTag: typeof meta.wise_tag === 'string' ? meta.wise_tag : undefined,
-          });
-          const profile = adaptUserProfileToCurrentSchema({
-            id: data.user.id,
-            fullName: meta.full_name || normalizedEmail.split('@')[0],
-            email: data.user.email || normalizedEmail,
-            phoneNumber: data.user.phone || meta.phone || '',
-            avatarUrl:
-              typeof meta.avatar_url === 'string' && meta.avatar_url.trim().length > 0
-                ? meta.avatar_url.trim()
-                : undefined,
-            bankAccount: meta.iban
-              ? {
-                  iban: meta.iban,
-                  bankName: meta.bank_name || 'SEPA Bank',
-                  accountHolder: meta.account_holder || meta.full_name || 'Organizer',
-                  isSepaInstantSupported: true,
-                }
-              : undefined,
-            paymentHandles: metaHandles,
-            createdAt: data.user.created_at || new Date().toISOString(),
-          });
-
-          const pwHash = hashPassword(params.password);
-          const encryptedRec = this.buildEncryptedRecord(
-            normalizedEmail,
-            profile,
-            pwHash,
-            'supabase'
-          );
-          await this.saveEncryptedAccountToDatabase(encryptedRec);
-
-          const session = this.createSession(
-            profile,
-            'supabase',
-            data.session?.access_token,
-            data.session?.refresh_token
-          );
-          this.persistSessionCookieBackup(session);
-          return { success: true, session, user: profile };
-        }
-
-        if (error) {
-          return { success: false, error: error.message };
-        }
-      } catch {}
     }
 
     return {
@@ -719,6 +831,9 @@ export class AuthService {
       };
     }
 
+    // Always tear down any active session (e.g., Google OAuth) before registering a new account
+    await this.teardownActiveSessionBeforeSwitch();
+
     let resolvedUserId = `user_${Date.now()}`;
     let accessToken: string | undefined;
     let refreshToken: string | undefined;
@@ -736,13 +851,32 @@ export class AuthService {
             },
           },
         });
-        if (!error && data.user?.id) {
-          resolvedUserId = data.user.id;
-          accessToken = data.session?.access_token;
-          refreshToken = data.session?.refresh_token;
+        if (error) {
+          return {
+            success: false,
+            error: error.message || 'Unable to create account. Please try again.',
+          };
         }
-      } catch {
-        // Proceed with encrypted PostgreSQL persistence even if GoTrue mailer rate-limits
+        if (!data?.user?.id) {
+          return {
+            success: false,
+            error: 'Unable to create account. Please try again.',
+          };
+        }
+        if (!data.session?.access_token) {
+          return {
+            success: false,
+            error: 'Account created! Please check your email to confirm your address before signing in.',
+          };
+        }
+        resolvedUserId = data.user.id;
+        accessToken = data.session.access_token;
+        refreshToken = data.session.refresh_token;
+      } catch (err: any) {
+        return {
+          success: false,
+          error: err?.message || 'Unable to create account. Please try again.',
+        };
       }
     }
 
@@ -759,14 +893,14 @@ export class AuthService {
       normalizedEmail,
       newProfile,
       passwordHash,
-      supabase ? 'supabase' : 'email'
+      'email'
     );
 
     await this.saveEncryptedAccountToDatabase(encryptedRecord);
 
     const session = this.createSession(
       newProfile,
-      supabase ? 'supabase' : 'email',
+      'email',
       accessToken,
       refreshToken
     );
@@ -843,8 +977,19 @@ export class AuthService {
     supabaseSession?: Pick<SupabaseSession, 'access_token' | 'refresh_token'> | null
   ): Promise<AuthResponse> {
     const meta = (supabaseUser.user_metadata || {}) as Record<string, any>;
+    const rawProvider = String(supabaseUser.app_metadata?.provider || '').toLowerCase();
+    const resolvedProvider: AuthSession['provider'] =
+      rawProvider === 'google'
+        ? 'google'
+        : rawProvider === 'apple'
+          ? 'apple'
+          : rawProvider === 'phone'
+            ? 'phone'
+            : rawProvider === 'email'
+              ? 'email'
+              : 'supabase';
     const normalizedEmail = (supabaseUser.email || meta.email || '').trim().toLowerCase();
-    const vaultId = normalizedEmail || `oauth:google:${supabaseUser.id}`;
+    const vaultId = normalizedEmail || `oauth:${resolvedProvider}:${supabaseUser.id}`;
 
     const existingRec = await this.fetchEncryptedAccountFromDatabase(vaultId);
     const existingProfile = existingRec
@@ -926,13 +1071,14 @@ export class AuthService {
     );
 
     const oauthTokenHash =
-      existingRec?.passwordHash || hashPassword(`oauth:google:${supabaseUser.id}:${vaultId}`);
-    const rec = this.buildEncryptedRecord(vaultId, googleUser, oauthTokenHash, 'google');
+      existingRec?.passwordHash ||
+      hashPassword(`oauth:${resolvedProvider}:${supabaseUser.id}:${vaultId}`);
+    const rec = this.buildEncryptedRecord(vaultId, googleUser, oauthTokenHash, resolvedProvider);
     await this.saveEncryptedAccountToDatabase(rec);
 
     const session = this.createSession(
       googleUser,
-      'google',
+      resolvedProvider,
       supabaseSession?.access_token,
       supabaseSession?.refresh_token
     );
@@ -1033,7 +1179,7 @@ export class AuthService {
 
     try {
       // Clear any stale local Supabase session before starting a fresh Google OAuth flow
-      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      await this.teardownActiveSessionBeforeSwitch();
 
       if (Platform.OS === 'web') {
         const { data, error } = await supabase.auth.signInWithOAuth({
@@ -1300,6 +1446,11 @@ export class AuthService {
         return null;
       }
 
+      if (userData.user.id !== currentUser.id) {
+        console.warn('[Auth] fetchProfileFromCloud aborted: Supabase user mismatch.');
+        return null;
+      }
+
       const synced = await this.syncSupabaseUserToQuotaAccount(userData.user, sessionData.session);
       if (synced.success && synced.user) {
         return { user: synced.user, session: synced.session };
@@ -1399,31 +1550,7 @@ export class AuthService {
   }
 
   public static async signOut(): Promise<void> {
-    this.currentSession = null;
-    removePersistentItemSync(SESSION_COOKIE_BACKUP_KEY);
-
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      try {
-        await supabase.auth.signOut({ scope: 'local' });
-      } catch {}
-    }
-
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      try {
-        const ls = window.localStorage;
-        if (ls) {
-          const keysToRemove: string[] = [];
-          for (let i = 0; i < ls.length; i++) {
-            const k = ls.key(i);
-            if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
-              keysToRemove.push(k);
-            }
-          }
-          keysToRemove.forEach((k) => ls.removeItem(k));
-        }
-      } catch {}
-    }
+    await this.teardownActiveSessionBeforeSwitch();
   }
 
   public static getSession(): AuthSession | null {
