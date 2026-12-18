@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,13 +10,15 @@ import {
   TextInput,
   Modal,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Search, X, Receipt, FolderPlus, Copy, Check, ArrowRight } from 'lucide-react-native';
+import { Search, X, Receipt, FolderPlus, Copy, Check, ArrowRight, Trash2 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { showAppAlert } from '../store/useAlertStore';
 import { isBillOwnedByUser } from '../services/sync/BillSyncService';
 import { AccountSyncService } from '../services/sync/AccountSyncService';
 import { Header } from '../components/common/Header';
@@ -30,7 +32,7 @@ import {
 import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
-import { BillSession } from '../types/bill';
+import { BillGroup, BillSession } from '../types/bill';
 
 interface QuotasScreenProps {
   onOpenBillDetails: (billId: string) => void;
@@ -52,13 +54,14 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   onOpenIbanSetup,
 }) => {
   const { colors } = useThemeStore();
-  const { bills, groups, setActiveBill, deleteBill, getBillShareBreakdown, createGroup, syncFromCloud } = useBillStore();
+  const { bills, groups, setActiveBill, deleteBill, getBillShareBreakdown, createGroup, deleteGroup, syncFromCloud } = useBillStore();
   const { user, refreshProfileFromCloud } = useAuthStore();
   const { t, language } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
   const [refreshing, setRefreshing] = useState(false);
+  const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'active' | 'settled'>('all');
@@ -178,6 +181,58 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
     setIsNewGroupModalOpen(false);
     setSelectedGroupId(id);
   };
+
+  // Clear selectedGroupId if the group was deleted locally or on another device
+  useEffect(() => {
+    if (selectedGroupId && !(groups || []).some((g) => g.id === selectedGroupId)) {
+      setSelectedGroupId(null);
+    }
+  }, [groups, selectedGroupId]);
+
+  const confirmDeleteGroup = useCallback(
+    (grp: BillGroup) => {
+      if (!grp || deletingGroupId) return;
+      lightImpact();
+      const linkedCount = validBills.filter((b) => b.groupId === grp.id).length;
+      const displayName = grp.emoji ? `${grp.emoji} ${grp.name}` : grp.name;
+      showAppAlert(
+        t('deleteGroupConfirmTitle', { name: displayName }),
+        t('deleteGroupConfirmMessage', { name: displayName, count: String(linkedCount) }),
+        [
+          {
+            text: t('cancel'),
+            style: 'cancel',
+          },
+          {
+            text: t('deleteGroupConfirmAction'),
+            style: 'destructive',
+            onPress: async () => {
+              if (deletingGroupId) return;
+              setDeletingGroupId(grp.id);
+              try {
+                const res = await deleteGroup(grp.id);
+                setSelectedGroupId((prev) => (prev === grp.id ? null : prev));
+                if (!res.success && !res.queued) {
+                  showAppAlert(
+                    t('deleteGroupBtn'),
+                    t('deleteGroupSyncError'),
+                    [{ text: t('ok', 'OK') }],
+                    'warning'
+                  );
+                } else {
+                  successNotification();
+                }
+              } finally {
+                setDeletingGroupId(null);
+              }
+            },
+          },
+        ],
+        'warning'
+      );
+    },
+    [deletingGroupId, lightImpact, validBills, t, deleteGroup, successNotification]
+  );
 
   const activeCount = useMemo(() => {
     return validBills.filter((bill) => {
@@ -443,6 +498,8 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                       lightImpact();
                       setSelectedGroupId(isSelected ? null : grp.id);
                     }}
+                    onLongPress={() => confirmDeleteGroup(grp)}
+                    delayLongPress={380}
                     style={[
                       styles.groupPill,
                       {
@@ -507,34 +564,59 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                     </Text>
                   </View>
 
-                  <TouchableOpacity
-                    testID="quotas-copy-group-summary-btn"
-                    activeOpacity={0.85}
-                    onPress={handleCopyGroupSummary}
-                    style={[
-                      styles.copyGroupBtn,
-                      {
-                        backgroundColor: groupSummaryCopied ? colors.accentLight : colors.surfaceElevated,
-                        borderColor: groupSummaryCopied ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    {groupSummaryCopied ? (
-                      <Check size={13} color={colors.accent} />
-                    ) : (
-                      <Copy size={13} color={colors.textPrimary} />
-                    )}
-                    <Text
+                  <View style={styles.groupHeaderActions}>
+                    <TouchableOpacity
+                      testID="quotas-copy-group-summary-btn"
+                      activeOpacity={0.85}
+                      onPress={handleCopyGroupSummary}
                       style={[
-                        styles.copyGroupBtnText,
-                        { color: groupSummaryCopied ? colors.accent : colors.textPrimary },
+                        styles.copyGroupBtn,
+                        {
+                          backgroundColor: groupSummaryCopied ? colors.accentLight : colors.surfaceElevated,
+                          borderColor: groupSummaryCopied ? colors.accent : colors.border,
+                        },
                       ]}
                     >
-                      {groupSummaryCopied
-                        ? t('groupSummaryCopied', 'Group summary copied!')
-                        : t('copyGroupSummaryBtn', 'Copy Group Summary')}
-                    </Text>
-                  </TouchableOpacity>
+                      {groupSummaryCopied ? (
+                        <Check size={13} color={colors.accent} />
+                      ) : (
+                        <Copy size={13} color={colors.textPrimary} />
+                      )}
+                      <Text
+                        style={[
+                          styles.copyGroupBtnText,
+                          { color: groupSummaryCopied ? colors.accent : colors.textPrimary },
+                        ]}
+                      >
+                        {groupSummaryCopied
+                          ? t('groupSummaryCopied')
+                          : t('copyGroupSummaryBtn')}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      testID="quotas-delete-group-btn"
+                      activeOpacity={0.85}
+                      disabled={deletingGroupId === selectedGroup.id}
+                      onPress={() => confirmDeleteGroup(selectedGroup)}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('deleteGroupBtn')}
+                      style={[
+                        styles.deleteGroupBtn,
+                        {
+                          backgroundColor: colors.dangerLight,
+                          borderColor: colors.danger,
+                          opacity: deletingGroupId === selectedGroup.id ? 0.6 : 1,
+                        },
+                      ]}
+                    >
+                      {deletingGroupId === selectedGroup.id ? (
+                        <ActivityIndicator size="small" color={colors.danger} />
+                      ) : (
+                        <Trash2 size={14} color={colors.danger} />
+                      )}
+                    </TouchableOpacity>
+                  </View>
                 </View>
 
                 {groupDebtSummary.transfers.length === 0 ? (
@@ -866,6 +948,19 @@ const styles = StyleSheet.create({
   copyGroupBtnText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  groupHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  deleteGroupBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   groupAllSettledText: {
     fontSize: 13,

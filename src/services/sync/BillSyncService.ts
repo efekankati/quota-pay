@@ -1049,21 +1049,24 @@ class BillSyncServiceImpl {
   }
 
   /**
-   * Persists the user's bill groups manifest to Supabase so groups sync across web & mobile.
+   * Persists the user's bill groups manifest (including deletion tombstones) to Supabase
+   * so group creates, renames, and deletions sync across web & mobile without resurrection.
    */
   public async saveUserGroupsToCloud(
     userId: string,
     groups: BillGroup[],
-    userEmail?: string | null
-  ): Promise<void> {
+    userEmail?: string | null,
+    deletedGroupIds?: Record<string, number>
+  ): Promise<boolean> {
     const supabase = getSupabaseClient();
-    if (!supabase || !userId) return;
+    if (!supabase || !userId) return false;
 
     try {
       const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
       if (sessionErr || !sessionData?.session?.user?.id) {
         console.warn('[BillSync] saveUserGroupsToCloud skipped: no active Supabase session.');
-        return;
+        this.updateSyncStatus(null, 'No active Supabase session');
+        return false;
       }
 
       const manifestId = `groups_${userId}`;
@@ -1073,6 +1076,7 @@ class BillSyncServiceImpl {
         userId,
         ...(userEmail ? { organizerEmail: userEmail.trim().toLowerCase() } : {}),
         groups,
+        deletedGroupIds: deletedGroupIds || {},
         updatedAt: new Date().toISOString(),
       });
 
@@ -1084,30 +1088,55 @@ class BillSyncServiceImpl {
 
       if (selectErr) {
         console.warn('[BillSync] saveUserGroupsToCloud select error:', selectErr.message);
-        return;
+        this.updateSyncStatus(null, selectErr.message);
+        return false;
       }
 
       if (existingRows && existingRows.length > 0) {
-        const { error: updErr } = await supabase
+        const { data: updatedRows, error: updErr } = await supabase
           .from('bills')
           .update({ title: payloadStr })
-          .eq('id', existingRows[0].id);
+          .eq('id', existingRows[0].id)
+          .select('id');
         if (updErr) {
           console.warn('[BillSync] saveUserGroupsToCloud update error:', updErr.message);
+          this.updateSyncStatus(null, updErr.message);
+          return false;
+        }
+        if (!updatedRows || updatedRows.length === 0) {
+          console.warn('[BillSync] RLS blocked mutation on bills UPDATE for groups manifest:', userId);
+          this.updateSyncStatus(null, 'RLS blocked mutation');
+          return false;
         }
       } else {
-        const { error: insErr } = await supabase.from('bills').insert({
-          title: payloadStr,
-          total_amount: 0,
-          status: 'completed',
-          currency: 'EUR',
-        });
+        const { data: insertedRows, error: insErr } = await supabase
+          .from('bills')
+          .insert({
+            title: payloadStr,
+            total_amount: 0,
+            status: 'completed',
+            currency: 'EUR',
+          })
+          .select('id');
         if (insErr) {
           console.warn('[BillSync] saveUserGroupsToCloud insert error:', insErr.message);
+          this.updateSyncStatus(null, insErr.message);
+          return false;
+        }
+        if (!insertedRows || insertedRows.length === 0) {
+          console.warn('[BillSync] RLS blocked mutation on bills INSERT for groups manifest:', userId);
+          this.updateSyncStatus(null, 'RLS blocked mutation');
+          return false;
         }
       }
+
+      this.updateSyncStatus(new Date().toISOString(), null);
+      return true;
     } catch (err) {
-      console.warn('[BillSync] saveUserGroupsToCloud failed:', err);
+      const msg = err instanceof Error ? err.message : 'Group sync failed';
+      console.warn('[BillSync] saveUserGroupsToCloud failed:', msg);
+      this.updateSyncStatus(null, msg);
+      return false;
     }
   }
 
@@ -1122,10 +1151,18 @@ class BillSyncServiceImpl {
     bills: SyncableBillSession[];
     deletedIds: Set<string>;
     groups: BillGroup[];
+    hasGroupsManifest: boolean;
+    deletedGroupIds: Record<string, number>;
     error?: string;
   }> {
     const supabase = getSupabaseClient();
-    const empty = { bills: [], deletedIds: new Set<string>(), groups: [] as BillGroup[] };
+    const empty = {
+      bills: [],
+      deletedIds: new Set<string>(),
+      groups: [] as BillGroup[],
+      hasGroupsManifest: false,
+      deletedGroupIds: {} as Record<string, number>,
+    };
     if (!supabase || !userId) {
       return empty;
     }
@@ -1170,7 +1207,9 @@ class BillSyncServiceImpl {
       const billMap = new Map<string, SyncableBillSession>();
       const deletedIds = new Set<string>();
       let latestGroups: BillGroup[] = [];
+      let hasGroupsManifest = false;
       let latestGroupsTs = 0;
+      const mergedDeletedGroupIds: Record<string, number> = {};
 
       for (const row of data || []) {
         try {
@@ -1178,7 +1217,16 @@ class BillSyncServiceImpl {
           const parsed = JSON.parse(row.title);
 
           if (parsed?.type === 'quota_groups' && parsed.userId === userId && Array.isArray(parsed.groups)) {
+            hasGroupsManifest = true;
             const ts = parsed.updatedAt ? Date.parse(parsed.updatedAt) : 0;
+            if (parsed.deletedGroupIds && typeof parsed.deletedGroupIds === 'object') {
+              for (const [gid, delTs] of Object.entries(parsed.deletedGroupIds)) {
+                const numTs = Number(delTs) || 0;
+                if (!mergedDeletedGroupIds[gid] || numTs > mergedDeletedGroupIds[gid]) {
+                  mergedDeletedGroupIds[gid] = numTs;
+                }
+              }
+            }
             if (ts >= latestGroupsTs) {
               latestGroupsTs = ts;
               latestGroups = parsed.groups as BillGroup[];
@@ -1215,11 +1263,14 @@ class BillSyncServiceImpl {
       }
 
       const activeBills = Array.from(billMap.values()).filter((b) => !deletedIds.has(b.id));
+      const activeGroups = latestGroups.filter((g) => !mergedDeletedGroupIds[g.id]);
       this.updateSyncStatus(new Date().toISOString(), null);
       return {
         bills: activeBills,
         deletedIds,
-        groups: latestGroups,
+        groups: activeGroups,
+        hasGroupsManifest,
+        deletedGroupIds: mergedDeletedGroupIds,
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Cloud sync error';
