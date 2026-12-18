@@ -795,6 +795,100 @@ export class AuthService {
   }
 
   /**
+   * Deterministic email confirmation landing URL (`https://quotapay.me/auth/confirm`).
+   * Uses `quotapay.me` so App Links / Universal Links intercept it cleanly on mobile
+   * and web never exposes the raw `*.supabase.co` URL.
+   */
+  public static getEmailConfirmRedirectUri(): string {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+      const origin = window.location.origin.replace(/\/+$/, '');
+      if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+        return `${origin}/auth/confirm`;
+      }
+    }
+    return 'https://quotapay.me/auth/confirm';
+  }
+
+  /**
+   * Verifies a Supabase `token_hash` email confirmation link using `verifyOtp`.
+   * Always tears down any existing local session (e.g. a lingering Google browser session)
+   * FIRST so the newly confirmed email account never collides with a prior account.
+   */
+  public static async verifyEmailTokenHash(
+    tokenHash: string,
+    rawType?: string | null
+  ): Promise<AuthResponse & { alreadyVerified?: boolean }> {
+    const cleanHash = tokenHash.trim();
+    if (!cleanHash) {
+      return { success: false, error: 'Missing confirmation token.' };
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return {
+        success: false,
+        error: 'Unable to verify email while offline. Please check your connection.',
+      };
+    }
+
+    // Critical: clear any pre-existing session (e.g., Google OAuth) before verifying the new account
+    await this.teardownActiveSessionBeforeSwitch();
+
+    const primaryType: 'email' | 'signup' =
+      rawType && rawType.trim().toLowerCase() === 'signup' ? 'signup' : 'email';
+    const fallbackType: 'email' | 'signup' = primaryType === 'email' ? 'signup' : 'email';
+
+    const attemptVerify = async (verifyType: 'email' | 'signup') =>
+      supabase.auth.verifyOtp({
+        token_hash: cleanHash,
+        type: verifyType,
+      });
+
+    try {
+      let { data, error } = await attemptVerify(primaryType);
+      // Only retry fallback type if Supabase rejected the primary OTP type
+      if (error && !data?.session?.user) {
+        const msg = String(error.message || '');
+        if (/type|otp/i.test(msg)) {
+          const fallbackRes = await attemptVerify(fallbackType);
+          if (!fallbackRes.error && fallbackRes.data?.user) {
+            data = fallbackRes.data;
+            error = null;
+          }
+        }
+      }
+
+      if (error) {
+        const msg = String(error.message || '');
+        const isExpiredOrUsed = /expired|invalid|already|consumed/i.test(msg);
+        return {
+          success: false,
+          alreadyVerified: isExpiredOrUsed,
+          error: isExpiredOrUsed
+            ? 'This confirmation link has already been used or has expired. If you already tapped it, you can sign in right away.'
+            : msg || 'Email confirmation failed. Please try signing in.',
+        };
+      }
+
+      const confirmedUser = data?.session?.user || data?.user;
+      if (!confirmedUser) {
+        return {
+          success: false,
+          alreadyVerified: true,
+          error: 'Your email may already be confirmed. Please sign in to continue.',
+        };
+      }
+
+      return await this.syncSupabaseUserToQuotaAccount(confirmedUser, data?.session || null);
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Unable to verify email confirmation link.',
+      };
+    }
+  }
+
+  /**
    * Sign Up with Email, Password & Name:
    * - Hashes password with salted PBKDF2-HMAC-SHA256 (zero plaintext!)
    * - Encrypts profile with Encrypt-then-MAC and persists to Supabase PostgreSQL + Supabase Auth
@@ -845,6 +939,7 @@ export class AuthService {
           email: normalizedEmail,
           password: params.password,
           options: {
+            emailRedirectTo: this.getEmailConfirmRedirectUri(),
             data: {
               full_name: params.fullName.trim(),
               phone: params.phoneNumber?.trim() || '',
@@ -866,7 +961,7 @@ export class AuthService {
         if (!data.session?.access_token) {
           return {
             success: false,
-            error: 'Account created! Please check your email to confirm your address before signing in.',
+            error: 'Account created! Please check your email and tap the confirmation link to activate your account.',
           };
         }
         resolvedUserId = data.user.id;

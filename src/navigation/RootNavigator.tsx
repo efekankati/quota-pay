@@ -5,6 +5,7 @@ import { useBillStore } from '../store/useBillStore';
 import {
   useAuthStore,
   hasWebOAuthCallbackParams,
+  isWebAuthConfirmPath,
   setWebPostLoginPath,
 } from '../store/useAuthStore';
 import { useThemeStore } from '../store/useThemeStore';
@@ -24,6 +25,7 @@ import { ProfileScreen } from '../screens/ProfileScreen';
 import { GuestClaimScreen } from '../screens/GuestClaimScreen';
 import { BillVerificationScreen } from '../screens/BillVerificationScreen';
 import { AuthScreen } from '../screens/AuthScreen';
+import { EmailConfirmScreen } from '../screens/EmailConfirmScreen';
 import { WebLandingScreen } from '../screens/WebLandingScreen';
 import { ManualBillBuilderScreen } from '../screens/ManualBillBuilderScreen';
 import { LegalPageScreen } from '../screens/LegalPageScreen';
@@ -52,6 +54,7 @@ export type ScreenType =
   | 'guest_claim'
   | 'web_landing'
   | 'auth'
+  | 'auth_confirm'
   | 'manual_builder'
   | LegalScreenType;
 
@@ -143,6 +146,7 @@ const SCREEN_TO_WEB_PATH: Partial<Record<ScreenType, string>> = {
 const SCREEN_TO_WEB_TITLE: Partial<Record<ScreenType, string>> = {
   web_landing: 'QuotaPay — Split Restaurant Bills & Grocery Receipts in Seconds',
   auth: 'QuotaPay — Sign In or Register',
+  auth_confirm: 'QuotaPay — Confirm Email Address',
   home: 'QuotaPay — Home',
   quotas: 'QuotaPay — All Bills (Quotas)',
   scanner: 'QuotaPay — Receipt Scanner',
@@ -200,10 +204,28 @@ export const RootNavigator: React.FC = () => {
     Boolean(initialUrlInfo?.isGuest)
   );
 
+  const [authConfirmParams, setAuthConfirmParams] = useState<{
+    tokenHash: string | null;
+    type: string | null;
+    confirmed: boolean;
+  }>(() => {
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      isWebAuthConfirmPath(window.location?.pathname)
+    ) {
+      return DeepLinkService.parseAuthConfirmUrl(window.location.href);
+    }
+    return { tokenHash: null, type: 'email', confirmed: false };
+  });
+
   const [currentScreen, setCurrentScreen] = useState<ScreenType>(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const pathname = window.location?.pathname;
       const href = window.location?.href;
+      if (isWebAuthConfirmPath(pathname)) {
+        return 'auth_confirm';
+      }
       const legalRoute = parseLegalPath(pathname);
       if (legalRoute) return legalRoute;
 
@@ -287,7 +309,12 @@ export const RootNavigator: React.FC = () => {
   // Reactive session guard: transition directly to /profile (or intended post-login route) on web
   // without ever flashing WebLandingScreen (/) while auth or redirect state resolves.
   useEffect(() => {
-    if (isGuestSession || isLegalScreen(currentScreen) || isResolvingSession) {
+    if (
+      isGuestSession ||
+      isLegalScreen(currentScreen) ||
+      currentScreen === 'auth_confirm' ||
+      isResolvingSession
+    ) {
       wasAuthenticatedRef.current = isAuthenticated;
       return;
     }
@@ -639,6 +666,7 @@ export const RootNavigator: React.FC = () => {
     !isLegalScreen(currentScreen) &&
     currentScreen !== 'web_landing' &&
     currentScreen !== 'auth' &&
+    currentScreen !== 'auth_confirm' &&
     currentScreen !== 'onboarding' &&
     currentScreen !== 'scanner';
 
@@ -689,6 +717,15 @@ export const RootNavigator: React.FC = () => {
   const processIncomingDeepLinkUrl = useCallback(
     (url: string, isInitialLaunch = false) => {
       if (!DeepLinkService.shouldHandleIncomingUrl(url, isInitialLaunch)) return;
+      if (DeepLinkService.isAuthConfirmUrl(url)) {
+        DeepLinkService.markUrlHandled(url, isInitialLaunch);
+        const parsedConfirm = DeepLinkService.parseAuthConfirmUrl(url);
+        setAuthConfirmParams(parsedConfirm);
+        setIsGuestSession(false);
+        setHistory([]);
+        setCurrentScreen('auth_confirm');
+        return;
+      }
       if (DeepLinkService.isAuthCallbackUrl(url)) {
         DeepLinkService.markUrlHandled(url, isInitialLaunch);
         useAuthStore.getState().completeOAuthFromUrl(url).catch(() => {});
@@ -809,7 +846,12 @@ export const RootNavigator: React.FC = () => {
   }, [processIncomingDeepLinkUrl]);
 
   // Seamless hue-matched transition shell while web session / OAuth redirect resolves (never flashes WebLandingScreen)
-  if (Platform.OS === 'web' && isResolvingSession && currentScreen !== 'auth') {
+  if (
+    Platform.OS === 'web' &&
+    isResolvingSession &&
+    currentScreen !== 'auth' &&
+    currentScreen !== 'auth_confirm'
+  ) {
     return (
       <View
         style={[
@@ -1085,6 +1127,34 @@ export const RootNavigator: React.FC = () => {
           <WebLandingScreen
             onSignIn={() => navigateTo('auth')}
             onOpenLegal={openLegalPage}
+          />
+        )}
+
+        {currentScreen === 'auth_confirm' && (
+          <EmailConfirmScreen
+            tokenHash={authConfirmParams.tokenHash}
+            type={authConfirmParams.type}
+            confirmedParam={authConfirmParams.confirmed}
+            onContinueToApp={() => {
+              const targetScreen: ScreenType = Platform.OS === 'web' ? 'profile' : 'home';
+              if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                const targetPath = SCREEN_TO_WEB_PATH[targetScreen] || '/profile';
+                try {
+                  window.history.replaceState(null, '', targetPath);
+                } catch {}
+              }
+              setHistory([]);
+              setCurrentScreen(useAuthStore.getState().isAuthenticated ? targetScreen : 'auth');
+            }}
+            onGoToSignIn={() => {
+              if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                try {
+                  window.history.replaceState(null, '', '/login');
+                } catch {}
+              }
+              setHistory([]);
+              setCurrentScreen('auth');
+            }}
           />
         )}
 
