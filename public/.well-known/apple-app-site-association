@@ -6,6 +6,7 @@
         "appID": "<APPLE_TEAM_ID>.eu.quota.app",
         "paths": [
           "/auth/confirm*",
+          "/auth/callback*",
           "/bill/*",
           "/claim/*",
           "/pay/*",

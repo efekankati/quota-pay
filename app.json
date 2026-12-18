@@ -59,6 +59,11 @@
             {
               "scheme": "https",
               "host": "quotapay.me",
+              "pathPrefix": "/auth/callback"
+            },
+            {
+              "scheme": "https",
+              "host": "quotapay.me",
               "pathPrefix": "/bill"
             },
             {
@@ -85,6 +90,11 @@
               "scheme": "https",
               "host": "www.quotapay.me",
               "pathPrefix": "/auth/confirm"
+            },
+            {
+              "scheme": "https",
+              "host": "www.quotapay.me",
+              "pathPrefix": "/auth/callback"
             },
             {
               "scheme": "https",
