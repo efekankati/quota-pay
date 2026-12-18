@@ -30,6 +30,7 @@ import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
+import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { Avatar } from '../components/common/Avatar';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
@@ -45,6 +46,8 @@ interface GuestClaimScreenProps {
   onProceedToPayment: (billId: string, participantId: string) => void;
   onOpenSummary?: (billId: string, participantId?: string) => void;
   onBackToApp?: () => void;
+  onNavigateToProfile?: () => void;
+  onNavigateToHome?: () => void;
   onOpenLegal?: (page: LegalPageTarget) => void;
 }
 
@@ -56,6 +59,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   onProceedToPayment,
   onOpenSummary,
   onBackToApp,
+  onNavigateToProfile,
+  onNavigateToHome,
   onOpenLegal,
 }) => {
   const { colors } = useThemeStore();
@@ -369,6 +374,14 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
           title="Quota Web"
           showBack={canShowBackToApp}
           onBack={canShowBackToApp ? handleGoHome : undefined}
+          rightAction={
+            isAuthenticated ? (
+              <AuthenticatedAccountMenu
+                onNavigateToProfile={onNavigateToProfile}
+                onNavigateToHome={onNavigateToHome || handleGoHome}
+              />
+            ) : undefined
+          }
         />
         <View style={styles.emptyContainer}>
           <UtensilsCrossed size={48} color={colors.accent} style={{ marginBottom: 16 }} />
@@ -470,6 +483,14 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         subtitle={t('guestClaimTitle')}
         showBack={canShowBackToApp}
         onBack={canShowBackToApp ? handleGoHome : undefined}
+        rightAction={
+          isAuthenticated ? (
+            <AuthenticatedAccountMenu
+              onNavigateToProfile={onNavigateToProfile}
+              onNavigateToHome={onNavigateToHome || handleGoHome}
+            />
+          ) : undefined
+        }
       />
 
       <ScrollView

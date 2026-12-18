@@ -583,6 +583,23 @@ export const RootNavigator: React.FC = () => {
     setCurrentScreen(dest);
   }, [isAuthenticated]);
 
+  const exitGuestToProfile = useCallback(() => {
+    DeepLinkService.clearPendingDeepLink();
+    pendingDeepLinkUrlRef.current = null;
+    setIsGuestSession(false);
+    setHistory([]);
+    const dest: ScreenType = isAuthenticated ? 'profile' : getUnauthenticatedEntryScreen();
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const targetPath = SCREEN_TO_WEB_PATH[dest] || '/profile';
+      if (window.location?.pathname !== targetPath || window.location?.search) {
+        try {
+          window.history.replaceState(null, '', targetPath);
+        } catch {}
+      }
+    }
+    setCurrentScreen(dest);
+  }, [isAuthenticated]);
+
   // Tab changer (Desktop Sidebar & Mobile Bottom Nav)
   const handleTabChange = useCallback(
     (tab: MainTabType) => {
@@ -1003,6 +1020,8 @@ export const RootNavigator: React.FC = () => {
             billId={activeBillId}
             isGuest={isGuestSession}
             onBack={goToHome}
+            onNavigateToProfile={isAuthenticated ? exitGuestToProfile : undefined}
+            onNavigateToHome={isAuthenticated ? exitGuestToHome : undefined}
             onItemizeAgain={(targetBillId) => {
               if (isGuestSession) {
                 DeepLinkService.saveGuestTabSession(targetBillId || activeBillId, {
@@ -1057,6 +1076,8 @@ export const RootNavigator: React.FC = () => {
                 ? exitGuestToHome
                 : undefined
             }
+            onNavigateToProfile={isAuthenticated ? exitGuestToProfile : undefined}
+            onNavigateToHome={isAuthenticated ? exitGuestToHome : undefined}
           />
         )}
 

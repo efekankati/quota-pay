@@ -25,9 +25,11 @@ import {
   X,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
+import { useAuthStore } from '../store/useAuthStore';
 import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
+import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { NotificationBell } from '../components/common/NotificationBell';
 import { QrShareModal } from '../components/common/QrShareModal';
 import { ActionTooltip } from '../components/common/ActionTooltip';
@@ -48,6 +50,8 @@ interface SessionSummaryScreenProps {
   isGuest?: boolean;
   onBack: () => void;
   onItemizeAgain: (billId: string) => void;
+  onNavigateToProfile?: () => void;
+  onNavigateToHome?: () => void;
 }
 
 function normalizeHeaderCompare(value?: string): string {
@@ -64,8 +68,11 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   isGuest = false,
   onBack,
   onItemizeAgain,
+  onNavigateToProfile,
+  onNavigateToHome,
 }) => {
   const { colors } = useThemeStore();
+  const { isAuthenticated } = useAuthStore();
   const { t, language } = useLanguageStore();
   const {
     bills,
@@ -377,15 +384,25 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
       <Header
         title={bill.restaurantName}
         subtitle={headerSubtitle}
-        showBack={!isGuestBrowser}
+        showBack={!isGuestBrowser || isAuthenticated}
         onBack={onBack}
         rightAction={
-          !isGuestBrowser ? (
-            <NotificationBell
-              onNavigateToBill={(targetId) => {
-                setActiveBill(targetId);
-              }}
-            />
+          !isGuestBrowser || isAuthenticated ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {!isGuestBrowser && (
+                <NotificationBell
+                  onNavigateToBill={(targetId) => {
+                    setActiveBill(targetId);
+                  }}
+                />
+              )}
+              {isAuthenticated && (
+                <AuthenticatedAccountMenu
+                  onNavigateToProfile={onNavigateToProfile}
+                  onNavigateToHome={onNavigateToHome || onBack}
+                />
+              )}
+            </View>
           ) : undefined
         }
       />
@@ -541,18 +558,24 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       },
                     ]}
                   >
-                    <View style={styles.splitSubcol}>
+                    <View
+                      style={styles.splitSubcol}
+                      accessibilityLabel={`${t('myConsumedShareFull', 'My Consumed Share')}: €${organizerSettledAmount.toFixed(2)}`}
+                      {...(Platform.OS === 'web' ? ({ title: t('myConsumedShareFull', 'My Consumed Share') } as any) : {})}
+                    >
                       <View style={styles.inlineBadge}>
                         <ShieldCheck
                           size={13}
                           color={isOrganizerShareSettled ? colors.success : colors.textSecondary}
+                          aria-hidden={true}
                         />
                         <Text
                           numberOfLines={1}
-                          ellipsizeMode="tail"
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
                           style={[styles.splitSubcolLabel, { color: colors.textSecondary }]}
                         >
-                          {t('myConsumedShare')}
+                          {t('myConsumedShare', 'My Share')}
                         </Text>
                       </View>
                       <Text
@@ -575,21 +598,37 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       style={[styles.splitDivider, { backgroundColor: colors.border }]}
                     />
 
-                    <View style={styles.splitSubcol}>
+                    <View
+                      style={styles.splitSubcol}
+                      accessibilityLabel={`${
+                        isFullySettled || friendsRemainingTotal <= 0
+                          ? t('settled')
+                          : t('remainingToCollectFull', 'Remaining to Collect')
+                      }: €${friendsRemainingTotal.toFixed(2)}`}
+                      {...(Platform.OS === 'web'
+                        ? ({
+                            title:
+                              isFullySettled || friendsRemainingTotal <= 0
+                                ? t('settled')
+                                : t('remainingToCollectFull', 'Remaining to Collect'),
+                          } as any)
+                        : {})}
+                    >
                       <View style={styles.inlineBadge}>
                         {isFullySettled || friendsRemainingTotal <= 0 ? (
-                          <CheckCircle2 size={13} color={colors.success} />
+                          <CheckCircle2 size={13} color={colors.success} aria-hidden={true} />
                         ) : (
-                          <Clock size={13} color={colors.warning} />
+                          <Clock size={13} color={colors.warning} aria-hidden={true} />
                         )}
                         <Text
                           numberOfLines={1}
-                          ellipsizeMode="tail"
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
                           style={[styles.splitSubcolLabel, { color: colors.textSecondary }]}
                         >
                           {isFullySettled || friendsRemainingTotal <= 0
                             ? t('settled')
-                            : t('remainingToCollect')}
+                            : t('remainingToCollect', 'Remaining')}
                         </Text>
                       </View>
                       <Text
@@ -1329,7 +1368,7 @@ const styles = StyleSheet.create({
   splitBreakdownStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 14,
+    padding: 12,
     borderRadius: 12,
     borderWidth: 1,
     marginBottom: 14,
@@ -1343,11 +1382,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     marginBottom: 4,
+    minWidth: 0,
   },
   splitSubcolLabel: {
     fontSize: 11.5,
     fontWeight: '600',
     flexShrink: 1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   splitSubcolValue: {
     fontSize: 16,
@@ -1357,7 +1398,7 @@ const styles = StyleSheet.create({
   splitDivider: {
     width: 1,
     alignSelf: 'stretch',
-    marginHorizontal: 14,
+    marginHorizontal: 10,
   },
   progressTrack: {
     height: 6,
