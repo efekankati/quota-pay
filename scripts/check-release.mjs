@@ -312,9 +312,19 @@ function validateAndroidReleaseConfig() {
   }
 }
 
+function validateTranslationParity() {
+  const scriptPath = path.join(ROOT, 'scripts', 'syncTranslations.ts');
+  if (!fs.existsSync(scriptPath)) {
+    throw new Error('Missing scripts/syncTranslations.ts.');
+  }
+  const cmd = process.platform === 'win32' ? 'npx.cmd tsx scripts/syncTranslations.ts --check' : 'npx tsx scripts/syncTranslations.ts --check';
+  execSync(cmd, { cwd: ROOT, stdio: 'inherit' });
+}
+
 function main() {
   validatePublicHeaders();
   validateAndroidReleaseConfig();
+  validateTranslationParity();
   const base = getBaseRef();
   if (!base) {
     console.error('Unable to determine git history range.');

@@ -8,7 +8,6 @@ import {
   TranslationKey,
   LanguageInfo,
 } from '../i18n/translations';
-import { AutoTranslateService } from '../services/ai/AutoTranslateService';
 import { AccountSyncService } from '../services/sync/AccountSyncService';
 
 const VALID_LANGUAGES: SupportedLanguage[] = ['en', 'it', 'tr', 'es', 'de', 'fr'];
@@ -89,25 +88,18 @@ const isGuestUrlSession = (): boolean => {
 
 interface LanguageStoreState {
   language: SupportedLanguage;
-  runtimeTranslations: Record<SupportedLanguage, Record<string, string>>;
   setLanguage: (lang: SupportedLanguage, opts?: { skipCloudSync?: boolean }) => void;
   syncWithSystemLanguage: () => void;
   /**
-   * Universal translation helper:
-   * - t('save') -> checks dictionary
-   * - t('greeting', { name: 'Mario' }) -> dictionary with params
-   * - t('newKey', 'Default Fallback Text', { params }) -> inline fallback & background auto-translate!
+   * Synchronous translation helper (100% offline, zero runtime AI calls or flicker):
+   * - t('save') -> resolves synchronously from TRANSLATIONS[language]
+   * - t('greeting', { name: 'Mario' }) -> resolves with placeholder substitution
    */
   t: (
     key: TranslationKey,
     defaultValueOrParams?: string | Record<string, string | number>,
     params?: Record<string, string | number>
   ) => string;
-  registerRuntimeTranslation: (
-    lang: SupportedLanguage,
-    key: string,
-    translation: string
-  ) => void;
   currentLanguageInfo: () => LanguageInfo;
 }
 
@@ -142,14 +134,6 @@ export const useLanguageStore = create<LanguageStoreState>()(
   persist(
     (set, get) => ({
       language: getInitialLanguage(),
-      runtimeTranslations: {
-        en: {},
-        it: {},
-        tr: {},
-        es: {},
-        de: {},
-        fr: {},
-      },
 
       setLanguage: (lang, opts) => {
         set({ language: lang });
@@ -166,18 +150,6 @@ export const useLanguageStore = create<LanguageStoreState>()(
         }
       },
 
-      registerRuntimeTranslation: (lang, key, translation) => {
-        set((state) => ({
-          runtimeTranslations: {
-            ...state.runtimeTranslations,
-            [lang]: {
-              ...(state.runtimeTranslations[lang] || {}),
-              [key]: translation,
-            },
-          },
-        }));
-      },
-
       t: (key, defaultValueOrParams, maybeParams): string => {
         const lang = get().language;
         const dictionary = (TRANSLATIONS[lang] || TRANSLATIONS.en) as Record<string, string>;
@@ -192,25 +164,11 @@ export const useLanguageStore = create<LanguageStoreState>()(
           params = defaultValueOrParams;
         }
 
-        const cachedRuntime =
-          get().runtimeTranslations[lang]?.[key] ||
-          AutoTranslateService.getCached(defaultValue || key, lang);
-
         let text: string =
           dictionary[key] ||
-          cachedRuntime ||
           (TRANSLATIONS.en as Record<string, string>)[key] ||
-          (TRANSLATIONS.it as Record<string, string>)[key] ||
           defaultValue ||
           key;
-
-        if (!dictionary[key] && !cachedRuntime && defaultValue && lang !== 'en' && lang !== 'it') {
-          AutoTranslateService.translate(defaultValue, lang).then((translated) => {
-            if (translated && translated !== defaultValue) {
-              get().registerRuntimeTranslation(lang, key, translated);
-            }
-          });
-        }
 
         if (params) {
           Object.entries(params).forEach(([placeholder, value]) => {

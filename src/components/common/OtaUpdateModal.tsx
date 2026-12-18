@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { DownloadCloud } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
+import { useLanguageStore } from '../../store/useLanguageStore';
 import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
 
 interface OtaUpdateModalProps {
@@ -26,6 +27,7 @@ export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
   onDismiss,
 }) => {
   const { colors } = useThemeStore();
+  const { t } = useLanguageStore();
 
   return (
     <Modal
@@ -63,16 +65,16 @@ export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
               minimumFontScale={0.8}
               style={[styles.tagText, { color: colors.accent }]}
             >
-              OTA UPDATE
+              {t('otaUpdateBadge')}
             </Text>
           </View>
 
           <Text style={[styles.title, { color: colors.textPrimary }]}>
-            Update Available
+            {t('otaUpdateTitle')}
           </Text>
 
           <Text style={[styles.description, { color: colors.textSecondary }]}>
-            A new version of QuotaPay is ready. Nothing is downloaded until you approve below.
+            {t('otaUpdateDesc')}
           </Text>
 
           <View style={styles.actionsRow}>
@@ -96,7 +98,7 @@ export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
                 minimumFontScale={0.8}
                 style={[styles.laterBtnText, { color: colors.textPrimary }]}
               >
-                Later
+                {t('otaLaterBtn')}
               </Text>
             </TouchableOpacity>
 
@@ -122,7 +124,7 @@ export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
                     minimumFontScale={0.8}
                     style={styles.approveBtnText}
                   >
-                    Downloading...
+                    {t('otaDownloading')}
                   </Text>
                 </View>
               ) : (
@@ -132,7 +134,7 @@ export const OtaUpdateModal: React.FC<OtaUpdateModalProps> = ({
                   minimumFontScale={0.8}
                   style={styles.approveBtnText}
                 >
-                  Download &amp; Update
+                  {t('otaDownloadBtn')}
                 </Text>
               )}
             </TouchableOpacity>

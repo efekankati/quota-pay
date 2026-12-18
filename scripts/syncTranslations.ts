@@ -2,77 +2,153 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { TRANSLATIONS, SupportedLanguage } from '../src/i18n/translations';
 
-const AUTO_FILE = path.resolve(__dirname, '../src/i18n/autoTranslations.json');
+const ROOT = path.resolve(__dirname, '..');
+const SRC_DIR = path.join(ROOT, 'src');
+const CHECK_MODE = process.argv.includes('--check');
 
-const TARGET_LANGS: SupportedLanguage[] = ['tr', 'en', 'es', 'de', 'fr'];
-const LANG_NAMES: Record<SupportedLanguage, string> = {
-  it: 'Italian',
-  tr: 'Turkish',
-  en: 'English',
-  es: 'Spanish',
-  de: 'German',
-  fr: 'French',
-};
+const CANONICAL_LANG: SupportedLanguage = 'en';
+const SUPPORTED_LANGS: SupportedLanguage[] = ['en', 'it', 'tr', 'es', 'de', 'fr'];
 
-async function syncTranslations() {
-  console.log('🌐 Quota i18n Auto-Sync Engine Starting...');
+/**
+ * Explicit allowlist of intentional brand names, acronyms, template placeholders,
+ * and genuine shared cognates across European languages that match English verbatim.
+ */
+const ALLOWED_IDENTICAL_TO_EN = new Set<string>([
+  'appName',
+  'themeAmber',
+  'themeEmerald',
+  'themeCobalt',
+  'themePlum',
+  'geminiApiKeyTitle',
+  'notifParticipantPaidDesc',
+  'notifBillSettledDesc',
+  'revolutTagLabel',
+  'sepaInstant',
+  'passwordLabel',
+  'homeNav',
+  'quotasNav',
+  'systemMode',
+  'manual',
+  'fabManual',
+  'subtotal',
+  'totalLabel',
+  'qrCodeShort',
+  'participantsLabel',
+  'notificationsTitle',
+]);
 
-  let autoData: Record<SupportedLanguage, Record<string, string>> = {
-    it: {},
-    tr: {},
-    en: {},
-    es: {},
-    de: {},
-    fr: {},
-  };
-
-  if (fs.existsSync(AUTO_FILE)) {
-    try {
-      autoData = JSON.parse(fs.readFileSync(AUTO_FILE, 'utf-8'));
-    } catch {
-      // use default
+function walkSourceFiles(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkSourceFiles(full, out);
+    } else if (/\.(ts|tsx)$/.test(entry.name)) {
+      out.push(full);
     }
   }
-
-  const baseDictionary = TRANSLATIONS.it as Record<string, string>;
-  const baseKeys = Object.keys(baseDictionary);
-  console.log(`📋 Total base keys found in master dictionary: ${baseKeys.length}`);
-
-  let totalAdded = 0;
-
-  for (const lang of TARGET_LANGS) {
-    const existing = {
-      ...(TRANSLATIONS[lang] as Record<string, string>),
-      ...(autoData[lang] || {}),
-    };
-
-    const missingKeys = baseKeys.filter((k) => !existing[k]);
-    if (missingKeys.length === 0) {
-      console.log(`✅ ${LANG_NAMES[lang]} (${lang}): 100% complete! (0 missing keys)`);
-      continue;
-    }
-
-    console.log(`⏳ ${LANG_NAMES[lang]} (${lang}): ${missingKeys.length} missing keys detected. Syncing...`);
-    // Copy fallback directly to ensure complete coverage
-    if (!autoData[lang]) {
-      autoData[lang] = {};
-    }
-
-    missingKeys.forEach((key) => {
-      // Fallback to English or base Italian text
-      const fallback = (TRANSLATIONS.en as Record<string, string>)[key] || baseDictionary[key] || key;
-      autoData[lang][key] = fallback;
-      totalAdded++;
-    });
-
-    console.log(`✨ Synced ${missingKeys.length} keys for ${LANG_NAMES[lang]}.`);
-  }
-
-  fs.writeFileSync(AUTO_FILE, JSON.stringify(autoData, null, 2), 'utf-8');
-  console.log(`\n🎉 Translation sync completed! ${totalAdded} keys automatically populated into autoTranslations.json.`);
+  return out;
 }
 
-syncTranslations().catch((err) => {
-  console.error('Sync failed:', err);
-  process.exit(1);
-});
+function collectUsedStaticKeys(): Map<string, string[]> {
+  const used = new Map<string, string[]>();
+  const files = walkSourceFiles(SRC_DIR);
+  const re = /\bt\(\s*['"]([a-zA-Z0-9_.-]+)['"]/g;
+
+  for (const file of files) {
+    // Skip doc comments inside useLanguageStore.ts
+    if (file.endsWith(path.join('store', 'useLanguageStore.ts'))) {
+      continue;
+    }
+    const content = fs.readFileSync(file, 'utf-8');
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(content)) !== null) {
+      const key = match[1];
+      if (!used.has(key)) {
+        used.set(key, []);
+      }
+      used.get(key)!.push(path.relative(ROOT, file).replace(/\\/g, '/'));
+    }
+  }
+
+  return used;
+}
+
+function runParityCheck(): { errors: string[]; summary: string } {
+  const errors: string[] = [];
+  const enDict = TRANSLATIONS[CANONICAL_LANG] as Record<string, string>;
+  const enKeys = Object.keys(enDict);
+  const enKeySet = new Set(enKeys);
+
+  // 1. Ensure every supported locale matches canonical `en` schema with no missing, empty, or extra keys
+  for (const lang of SUPPORTED_LANGS) {
+    const dict = (TRANSLATIONS[lang] || {}) as Record<string, string>;
+    const missingOrEmpty = enKeys.filter(
+      (k) => typeof dict[k] !== 'string' || dict[k].trim().length === 0
+    );
+    const extraKeys = Object.keys(dict).filter((k) => !enKeySet.has(k));
+
+    if (missingOrEmpty.length > 0) {
+      errors.push(
+        `[${lang}] Missing/empty keys (${missingOrEmpty.length}): ${missingOrEmpty.slice(0, 15).join(', ')}${missingOrEmpty.length > 15 ? ' ...' : ''}`
+      );
+    }
+    if (extraKeys.length > 0) {
+      errors.push(
+        `[${lang}] Orphan extra keys not in en (${extraKeys.length}): ${extraKeys.slice(0, 15).join(', ')}${extraKeys.length > 15 ? ' ...' : ''}`
+      );
+    }
+
+    // 2. Flag verbatim English duplicates in non-English locales outside explicit allowlist
+    if (lang !== CANONICAL_LANG) {
+      const identical = enKeys.filter(
+        (k) =>
+          !ALLOWED_IDENTICAL_TO_EN.has(k) &&
+          typeof dict[k] === 'string' &&
+          dict[k].trim().length > 0 &&
+          dict[k] === enDict[k]
+      );
+      if (identical.length > 0) {
+        errors.push(
+          `[${lang}] Verbatim English duplicates outside allowlist (${identical.length}): ${identical.slice(0, 15).join(', ')}${identical.length > 15 ? ' ...' : ''}`
+        );
+      }
+    }
+  }
+
+  // 3. Ensure every static t('...') key referenced in src/ exists in canonical `en`
+  const usedKeys = collectUsedStaticKeys();
+  const missingReferenced: string[] = [];
+  for (const [key, files] of usedKeys.entries()) {
+    if (!enKeySet.has(key)) {
+      missingReferenced.push(`${key} (${files[0]})`);
+    }
+  }
+  if (missingReferenced.length > 0) {
+    errors.push(
+      `[src] Static t() keys missing from translations.en (${missingReferenced.length}): ${missingReferenced.slice(0, 20).join(', ')}${missingReferenced.length > 20 ? ' ...' : ''}`
+    );
+  }
+
+  const summary = `Checked ${SUPPORTED_LANGS.length} locales (${enKeys.length} canonical en keys) and ${usedKeys.size} static t() keys in src/.`;
+  return { errors, summary };
+}
+
+function main() {
+  const { errors, summary } = runParityCheck();
+  console.log(`i18n parity check: ${summary}`);
+
+  if (errors.length > 0) {
+    console.error('\nTranslation parity errors found:');
+    for (const err of errors) {
+      console.error(`  - ${err}`);
+    }
+    if (CHECK_MODE) {
+      process.exit(1);
+    }
+    process.exit(1);
+  }
+
+  console.log('All supported locales (en, it, tr, es, de, fr) are at 100% parity with zero missing keys.');
+}
+
+main();
