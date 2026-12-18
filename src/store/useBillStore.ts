@@ -40,6 +40,8 @@ interface BillStoreState {
   pendingUpsertIds: string[];
   pendingDeleteIds: string[];
   deletedBillIds: Record<string, number>;
+  deletedGroupIds: Record<string, number>;
+  pendingGroupSync: boolean;
 
   // Actions
   setActiveBill: (billId: string) => void;
@@ -138,7 +140,7 @@ interface BillStoreState {
   ensureBillExists: (billId: string) => BillSession;
   createGroup: (name: string, emoji?: string) => string;
   renameGroup: (groupId: string, newName: string) => void;
-  deleteGroup: (groupId: string) => void;
+  deleteGroup: (groupId: string) => Promise<{ success: boolean; queued?: boolean; error?: string }>;
   assignBillToGroup: (billId: string, groupId?: string) => void;
   syncOrganizerBankDetails: (
     iban: string,
@@ -165,6 +167,8 @@ export const useBillStore = create<BillStoreState>()(
       pendingUpsertIds: [],
       pendingDeleteIds: [],
       deletedBillIds: {},
+      deletedGroupIds: {},
+      pendingGroupSync: false,
 
   enqueueBillSave: (bill, actorParticipantId) => {
     if (!bill?.id) return;
@@ -1896,14 +1900,18 @@ export const useBillStore = create<BillStoreState>()(
     };
     set((state) => ({
       groups: [newGroup, ...(state.groups || [])],
+      pendingGroupSync: true,
     }));
     const ownerId = get().ownerUserId;
     if (ownerId) {
       void BillSyncService.saveUserGroupsToCloud(
         ownerId,
         get().groups,
-        useAuthStore.getState().user?.email
-      );
+        useAuthStore.getState().user?.email,
+        get().deletedGroupIds
+      ).then((ok) => {
+        if (ok) set({ pendingGroupSync: false });
+      });
     }
     return newId;
   },
@@ -1917,6 +1925,7 @@ export const useBillStore = create<BillStoreState>()(
       groups: (state.groups || []).map((g) =>
         g.id === groupId ? { ...g, name: cleanName } : g
       ),
+      pendingGroupSync: true,
       bills: state.bills.map((b) => {
         if (b.groupId === groupId) {
           affectedIds.push(b.id);
@@ -1930,8 +1939,11 @@ export const useBillStore = create<BillStoreState>()(
       void BillSyncService.saveUserGroupsToCloud(
         ownerId,
         get().groups,
-        useAuthStore.getState().user?.email
-      );
+        useAuthStore.getState().user?.email,
+        get().deletedGroupIds
+      ).then((ok) => {
+        if (ok) set({ pendingGroupSync: false });
+      });
     }
     affectedIds.forEach((bId) => {
       const updated = get().bills.find((b) => b.id === bId);
@@ -1939,11 +1951,16 @@ export const useBillStore = create<BillStoreState>()(
     });
   },
 
-  deleteGroup: (groupId) => {
+  deleteGroup: async (groupId) => {
     const nowIso = new Date().toISOString();
     const affectedIds: string[] = [];
     set((state) => ({
       groups: (state.groups || []).filter((g) => g.id !== groupId),
+      deletedGroupIds: {
+        ...state.deletedGroupIds,
+        [groupId]: Date.now(),
+      },
+      pendingGroupSync: true,
       bills: state.bills.map((b) => {
         if (b.groupId === groupId) {
           affectedIds.push(b.id);
@@ -1957,18 +1974,39 @@ export const useBillStore = create<BillStoreState>()(
         return b;
       }),
     }));
-    const ownerId = get().ownerUserId;
-    if (ownerId) {
-      void BillSyncService.saveUserGroupsToCloud(
-        ownerId,
-        get().groups,
-        useAuthStore.getState().user?.email
-      );
-    }
+
+    // Detach and re-sync linked child bills so they remain safely ungrouped across devices
     affectedIds.forEach((bId) => {
       const updated = get().bills.find((b) => b.id === bId);
       if (updated) get().enqueueBillSave(updated);
     });
+
+    const ownerId = get().ownerUserId;
+    if (!ownerId) {
+      return { success: true, queued: true };
+    }
+
+    const ok = await BillSyncService.saveUserGroupsToCloud(
+      ownerId,
+      get().groups,
+      useAuthStore.getState().user?.email,
+      get().deletedGroupIds
+    );
+    if (ok) {
+      set({ pendingGroupSync: false });
+      return { success: true };
+    }
+
+    const lastError = BillSyncService.getLastSyncError() || undefined;
+    const isPermissionError = Boolean(
+      lastError &&
+        /rls|permission|policy|unauthorized|forbidden|42501/i.test(lastError)
+    );
+    return {
+      success: false,
+      queued: !isPermissionError,
+      error: lastError,
+    };
   },
 
   assignBillToGroup: (billId, groupId) => {
@@ -2039,6 +2077,8 @@ export const useBillStore = create<BillStoreState>()(
       pendingUpsertIds: [],
       pendingDeleteIds: [],
       deletedBillIds: {},
+      deletedGroupIds: {},
+      pendingGroupSync: false,
     });
     if (prevOwner) {
       removePersistentItemSync(getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, prevOwner));
@@ -2064,6 +2104,8 @@ export const useBillStore = create<BillStoreState>()(
         pendingUpsertIds: [],
         pendingDeleteIds: [],
         deletedBillIds: {},
+        deletedGroupIds: {},
+        pendingGroupSync: false,
       });
       removePersistentItemSync('quota_bills_storage');
     }
@@ -2082,6 +2124,8 @@ export const useBillStore = create<BillStoreState>()(
     let localPendingUpserts: string[] = [];
     let localPendingDeletes: string[] = [];
     let localDeletedIds: Record<string, number> = {};
+    let localDeletedGroupIds: Record<string, number> = {};
+    let localPendingGroupSync = false;
     let localActiveId: string | null = null;
     try {
       const raw = getPersistentItemSync(
@@ -2093,8 +2137,11 @@ export const useBillStore = create<BillStoreState>()(
         localBills = candidateBills.filter((b: BillSession) =>
           isBillOwnedByUser(b, normalizedId, userEmail)
         );
+        if (parsed?.state?.deletedGroupIds && typeof parsed.state.deletedGroupIds === 'object') {
+          localDeletedGroupIds = parsed.state.deletedGroupIds;
+        }
         if (Array.isArray(parsed?.state?.groups)) {
-          localGroups = parsed.state.groups;
+          localGroups = parsed.state.groups.filter((g: BillGroup) => !localDeletedGroupIds[g.id]);
         }
         if (Array.isArray(parsed?.state?.pendingUpsertIds)) {
           localPendingUpserts = parsed.state.pendingUpsertIds;
@@ -2104,6 +2151,9 @@ export const useBillStore = create<BillStoreState>()(
         }
         if (parsed?.state?.deletedBillIds && typeof parsed.state.deletedBillIds === 'object') {
           localDeletedIds = parsed.state.deletedBillIds;
+        }
+        if (typeof parsed?.state?.pendingGroupSync === 'boolean') {
+          localPendingGroupSync = parsed.state.pendingGroupSync;
         }
         localActiveId = parsed?.state?.activeBillId || localBills[0]?.id || null;
       }
@@ -2117,6 +2167,8 @@ export const useBillStore = create<BillStoreState>()(
       pendingUpsertIds: localPendingUpserts,
       pendingDeleteIds: localPendingDeletes,
       deletedBillIds: localDeletedIds,
+      deletedGroupIds: localDeletedGroupIds,
+      pendingGroupSync: localPendingGroupSync,
     });
 
     // Reconcile with Supabase cloud strictly after local namespace hydration
@@ -2129,9 +2181,21 @@ export const useBillStore = create<BillStoreState>()(
     const userEmail = useAuthStore.getState().user?.email;
 
     try {
-      // 1. Flush-Before-Pull: drain in-flight saves, pending deletions, and pending upserts first
+      // 1. Flush-Before-Pull: drain in-flight saves, pending deletions, pending group changes, and pending upserts first
       await BillSyncService.waitForPendingSaves();
       if (get().ownerUserId !== ownerId) return;
+
+      if (get().pendingGroupSync) {
+        const groupOk = await BillSyncService.saveUserGroupsToCloud(
+          ownerId,
+          get().groups,
+          userEmail,
+          get().deletedGroupIds
+        );
+        if (groupOk) {
+          set({ pendingGroupSync: false });
+        }
+      }
 
       const pendingDeletes = [...get().pendingDeleteIds];
       for (const delId of pendingDeletes) {
@@ -2234,19 +2298,51 @@ export const useBillStore = create<BillStoreState>()(
         return bTs - aTs;
       });
 
-      // 5. Reconcile groups authoritatively from cloud manifest + bill groupId/groupName
+      // 5. Reconcile groups authoritatively from cloud manifest + tombstones
+      //    Never resurrect a deleted group from an empty manifest or from a stale child bill!
+      const mergedDeletedGroupIds: Record<string, number> = {
+        ...get().deletedGroupIds,
+      };
+      for (const [gid, delTs] of Object.entries(snapshot.deletedGroupIds || {})) {
+        if (!mergedDeletedGroupIds[gid] || delTs > mergedDeletedGroupIds[gid]) {
+          mergedDeletedGroupIds[gid] = delTs;
+        }
+      }
+
       const groupMap = new Map<string, BillGroup>();
-      if (snapshot.groups && snapshot.groups.length > 0) {
-        for (const g of snapshot.groups) {
-          groupMap.set(g.id, g);
+      if (snapshot.hasGroupsManifest && !get().pendingGroupSync) {
+        for (const g of snapshot.groups || []) {
+          if (!mergedDeletedGroupIds[g.id]) {
+            groupMap.set(g.id, g);
+          }
         }
       } else {
         for (const g of get().groups || []) {
-          groupMap.set(g.id, g);
+          if (!mergedDeletedGroupIds[g.id]) {
+            groupMap.set(g.id, g);
+          }
         }
       }
-      for (const b of nextBills) {
-        if (b.groupId && b.groupName && !groupMap.has(b.groupId)) {
+
+      // Clean any dangling groupId/groupName on bills that reference a tombstoned group
+      const sanitizedBills = nextBills.map((b) => {
+        if (b.groupId && mergedDeletedGroupIds[b.groupId]) {
+          return {
+            ...b,
+            groupId: undefined,
+            groupName: undefined,
+          };
+        }
+        return b;
+      });
+
+      for (const b of sanitizedBills) {
+        if (
+          b.groupId &&
+          b.groupName &&
+          !mergedDeletedGroupIds[b.groupId] &&
+          !groupMap.has(b.groupId)
+        ) {
           groupMap.set(b.groupId, {
             id: b.groupId,
             name: b.groupName,
@@ -2259,13 +2355,14 @@ export const useBillStore = create<BillStoreState>()(
       const nextActiveId =
         prevActiveId && mergedMap.has(prevActiveId)
           ? prevActiveId
-          : nextBills[0]?.id || null;
+          : sanitizedBills[0]?.id || null;
 
       set({
-        bills: nextBills,
+        bills: sanitizedBills,
         groups: Array.from(groupMap.values()),
         activeBillId: nextActiveId,
         deletedBillIds: localTombstones,
+        deletedGroupIds: mergedDeletedGroupIds,
       });
     } catch (err) {
       console.warn('[BillStore] syncFromCloud failed:', err);
@@ -2287,6 +2384,8 @@ export const useBillStore = create<BillStoreState>()(
         pendingUpsertIds: state.pendingUpsertIds || [],
         pendingDeleteIds: state.pendingDeleteIds || [],
         deletedBillIds: state.deletedBillIds || {},
+        deletedGroupIds: state.deletedGroupIds || {},
+        pendingGroupSync: state.pendingGroupSync || false,
       }),
       migrate: (persistedState: any) =>
         persistedState
@@ -2295,6 +2394,8 @@ export const useBillStore = create<BillStoreState>()(
               pendingUpsertIds: [],
               pendingDeleteIds: [],
               deletedBillIds: {},
+              deletedGroupIds: {},
+              pendingGroupSync: false,
               ...persistedState,
             }
           : {
@@ -2304,6 +2405,8 @@ export const useBillStore = create<BillStoreState>()(
               pendingUpsertIds: [],
               pendingDeleteIds: [],
               deletedBillIds: {},
+              deletedGroupIds: {},
+              pendingGroupSync: false,
             },
       onRehydrateStorage: () => (state) => {
         if (!state?.bills) return;
