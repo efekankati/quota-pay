@@ -20,6 +20,9 @@ ios/build/
 android/app/build/
 android/build/
 *.keystore
+*.jks
+credentials/
+credentials.json
 
 # Environment files
 .env
