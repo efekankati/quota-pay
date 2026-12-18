@@ -13,6 +13,7 @@ on:
         type: choice
         options:
           - production
+          - preview
           - preview-cloud
           - preview-proxmox
           - development
@@ -70,44 +71,55 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Build Android APK & Rename Artifact to quota-pay.apk
+      - name: Build Android Artifact & Normalize Filename
         run: |
           PROFILE="${{ github.event.inputs.profile || 'production' }}"
           BUILD_JSON=$(eas build --platform android --profile "$PROFILE" --non-interactive --wait --json)
-          APK_URL=$(node -e "const data = JSON.parse(process.argv[1]); const first = Array.isArray(data) ? data[0] : data; console.log(first?.artifacts?.buildUrl || '');" "$BUILD_JSON")
-          if [ -z "$APK_URL" ]; then
+          ARTIFACT_URL=$(node -e "const data = JSON.parse(process.argv[1]); const first = Array.isArray(data) ? data[0] : data; console.log(first?.artifacts?.buildUrl || '');" "$BUILD_JSON")
+          if [ -z "$ARTIFACT_URL" ]; then
             echo "::error::EAS build completed without an artifacts.buildUrl."
             exit 1
           fi
-          curl -fSL "$APK_URL" -o application-eas.apk
-          node scripts/rename-apk.mjs --in application-eas.apk --out quota-pay.apk
+          if [ "$PROFILE" = "production" ]; then
+            curl -fSL "$ARTIFACT_URL" -o quota-pay.aab
+            echo "ARTIFACT_PATH=quota-pay.aab" >> "$GITHUB_ENV"
+            echo "ARTIFACT_TYPE=aab" >> "$GITHUB_ENV"
+          else
+            curl -fSL "$ARTIFACT_URL" -o application-eas.apk
+            node scripts/rename-apk.mjs --in application-eas.apk --out quota-pay.apk
+            echo "ARTIFACT_PATH=quota-pay.apk" >> "$GITHUB_ENV"
+            echo "ARTIFACT_TYPE=apk" >> "$GITHUB_ENV"
+          fi
 
-      - name: Verify APK Signing & assetlinks.json Parity
+      - name: Verify Signing Certificate & assetlinks.json Parity
         env:
           ANDROID_EXPECTED_SHA256: ${{ secrets.ANDROID_EXPECTED_SHA256 }}
         run: |
-          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
           RAW_SHA256=""
+          if [ "${ARTIFACT_TYPE}" = "apk" ]; then
+            APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+              echo "Verifying APK signature with $APKSIGNER..."
+              CERT_OUTPUT=$("$APKSIGNER" verify --print-certs "${ARTIFACT_PATH}")
+              echo "$CERT_OUTPUT"
+              RAW_SHA256=$(echo "$CERT_OUTPUT" | grep -i "SHA-256 digest:" | head -n 1 | awk -F: '{print $NF}' | tr -d '[:space:]')
+            fi
+          fi
 
-          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-            echo "Verifying APK signature with $APKSIGNER..."
-            CERT_OUTPUT=$("$APKSIGNER" verify --print-certs quota-pay.apk)
-            echo "$CERT_OUTPUT"
-            RAW_SHA256=$(echo "$CERT_OUTPUT" | grep -i "SHA-256 digest:" | head -n 1 | awk -F: '{print $NF}' | tr -d '[:space:]')
-          else
-            echo "::warning::apksigner not found; falling back to keytool -printcert."
-            CERT_OUTPUT=$(keytool -printcert -jarfile quota-pay.apk)
+          if [ -z "$RAW_SHA256" ]; then
+            echo "Verifying ${ARTIFACT_PATH} certificate with keytool -printcert..."
+            CERT_OUTPUT=$(keytool -printcert -jarfile "${ARTIFACT_PATH}")
             echo "$CERT_OUTPUT"
             RAW_SHA256=$(echo "$CERT_OUTPUT" | grep -i "SHA256:" | head -n 1 | sed 's/.*SHA256:[[:space:]]*//' | tr -d ':[:space:]')
           fi
 
           if [ -z "$RAW_SHA256" ] || [ "${#RAW_SHA256}" -ne 64 ]; then
-            echo "::error::Failed to extract valid 64-hex-char SHA256 signing fingerprint from quota-pay.apk (got: '$RAW_SHA256')."
+            echo "::error::Failed to extract valid 64-hex-char SHA256 signing fingerprint from ${ARTIFACT_PATH} (got: '$RAW_SHA256')."
             exit 1
           fi
 
           ACTUAL_SHA256=$(echo "$RAW_SHA256" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//')
-          echo "Actual APK SHA256: $ACTUAL_SHA256"
+          echo "Actual ${ARTIFACT_TYPE^^} SHA256: $ACTUAL_SHA256"
 
           node -e '
             const fs = require("fs");
@@ -126,7 +138,7 @@ jobs:
               process.exit(1);
             }
             if (!fingerprints.includes(actual)) {
-              console.error(`::error::APK SHA256 mismatch vs assetlinks.json! Expected one of [${fingerprints.join(", ")}], Actual: ${actual}`);
+              console.error(`::error::Signing SHA256 mismatch vs assetlinks.json! Expected one of [${fingerprints.join(", ")}], Actual: ${actual}`);
               process.exit(1);
             }
             if (expectedSecret) {
@@ -134,21 +146,21 @@ jobs:
                 ? expectedSecret
                 : expectedSecret.replace(/(.{2})(?=.)/g, "$1:");
               if (normalizedSecret !== actual) {
-                console.error(`::error::APK SHA256 mismatch vs ANDROID_EXPECTED_SHA256 secret! Expected: ${normalizedSecret}, Actual: ${actual}`);
+                console.error(`::error::Signing SHA256 mismatch vs ANDROID_EXPECTED_SHA256 secret! Expected: ${normalizedSecret}, Actual: ${actual}`);
                 process.exit(1);
               }
             }
-            console.log(`APK signing fingerprint verified against assetlinks.json (${actual}).`);
+            console.log(`Signing fingerprint verified against assetlinks.json (${actual}).`);
           ' "$ACTUAL_SHA256"
 
-      - name: Upload quota-pay.apk Artifact
+      - name: Upload Android Release Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: quota-pay-android-apk
-          path: quota-pay.apk
+          name: quota-pay-android-${{ env.ARTIFACT_TYPE }}
+          path: ${{ env.ARTIFACT_PATH }}
           if-no-files-found: error
 
-      - name: Publish quota-pay.apk to GitHub Release
+      - name: Publish Android Artifact to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -159,10 +171,10 @@ jobs:
             RELEASE_TAG="v${APP_VERSION}-android-${{ github.run_number }}"
           fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" quota-pay.apk --clobber
+            gh release upload "$RELEASE_TAG" "${ARTIFACT_PATH}" --clobber
           else
-            gh release create "$RELEASE_TAG" quota-pay.apk \
+            gh release create "$RELEASE_TAG" "${ARTIFACT_PATH}" \
               --title "Quota Pay Android (${RELEASE_TAG})" \
-              --notes "Automated Android APK build (${{ github.event.inputs.profile || 'production' }})." \
+              --notes "Automated Android ${ARTIFACT_TYPE^^} build (${{ github.event.inputs.profile || 'production' }})." \
               --latest
           fi

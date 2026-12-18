@@ -73,7 +73,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const { colors, mode, preference, themePalette, isChristmasActive, setChristmasTheme, setPreference, setThemePalette } = useThemeStore();
   const { paymentRemindersEnabled, setPaymentRemindersEnabled } = useSettingsStore();
-  const { user, updatePayoutMethods, updateProfile, logout } = useAuthStore();
+  const { user, updatePayoutMethods, updateProfile, logout, deleteAccount } = useAuthStore();
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const { getTotalBalances } = useBillStore();
   const accountBalances = getTotalBalances();
   const { t } = useLanguageStore();
@@ -172,6 +173,39 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           style: 'destructive',
           onPress: () => {
             logout();
+          },
+        },
+      ],
+      'warning'
+    );
+  };
+
+  const handleConfirmDeleteAccount = () => {
+    if (isDeletingAccount) return;
+    lightImpact();
+    showAppAlert(
+      t('deleteAccountTitle', 'Delete Account Permanently?'),
+      t(
+        'deleteAccountDesc',
+        'All account data, synced receipts, groups, push tokens, and payment handles will be permanently deleted. This action cannot be undone.'
+      ),
+      [
+        { text: t('cancel', 'Cancel'), style: 'cancel' },
+        {
+          text: t('deleteAccountConfirmBtn', 'Delete Forever'),
+          style: 'destructive',
+          onPress: async () => {
+            setIsDeletingAccount(true);
+            const res = await deleteAccount();
+            setIsDeletingAccount(false);
+            if (!res.success) {
+              showAppAlert(
+                t('appName'),
+                res.error || t('deleteAccountError', 'Unable to delete account. Please try again.'),
+                [{ text: 'OK' }],
+                'warning'
+              );
+            }
           },
         },
       ],
@@ -1008,6 +1042,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     {!isWideWeb && <ChevronRight size={16} color={colors.crimson} />}
                   </TouchableOpacity>
                 </View>
+
+                <TouchableOpacity
+                  testID="profile-delete-account-btn"
+                  activeOpacity={0.8}
+                  disabled={isDeletingAccount}
+                  onPress={handleConfirmDeleteAccount}
+                  style={[
+                    styles.authActionBtn,
+                    {
+                      marginTop: SPACING.sm,
+                      backgroundColor: 'transparent',
+                      borderColor: colors.danger,
+                      opacity: isDeletingAccount ? 0.6 : 1,
+                    },
+                  ]}
+                >
+                  <Trash2 size={16} color={colors.danger} />
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.authActionBtnText, { color: colors.danger }]}
+                  >
+                    {isDeletingAccount
+                      ? t('deletingAccountBtn', 'Deleting Account...')
+                      : t('deleteAccountBtn', 'Delete Account')}
+                  </Text>
+                  <ChevronRight size={16} color={colors.danger} />
+                </TouchableOpacity>
               </View>
             </View>
 

@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Delete Account &amp; Data — QuotaPay</title>
+  <meta name="description" content="How to permanently delete your QuotaPay account and associated data in-app or via web request." />
+  <link rel="canonical" href="https://quotapay.me/delete-account" />
+  <meta property="og:site_name" content="QuotaPay" />
+  <meta property="og:title" content="Delete Account &amp; Data — QuotaPay" />
+  <meta property="og:description" content="How to permanently delete your QuotaPay account and associated data in-app or via web request." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://quotapay.me/delete-account" />
+  <meta name="theme-color" content="#140C08" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#F7F2EE" media="(prefers-color-scheme: light)" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #140C08;
+      --surface: #211612;
+      --surface-elevated: #2D1E18;
+      --border: #4D352B;
+      --border-subtle: rgba(255, 226, 208, 0.12);
+      --text: #FFFDFB;
+      --muted: #B8ABA5;
+      --accent: #FF6B2C;
+      --danger: #EF4444;
+      --blue: #60A5FA;
+      --header-bg: rgba(20, 12, 8, 0.85);
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #F7F2EE;
+        --surface: #FCF9F6;
+        --surface-elevated: #EFE8E2;
+        --border: #D5C8BE;
+        --border-subtle: rgba(42, 23, 14, 0.09);
+        --text: #1A110C;
+        --muted: #78655A;
+        --accent: #FF5A1F;
+        --danger: #DC2626;
+        --blue: #2563EB;
+        --header-bg: rgba(247, 242, 238, 0.88);
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { overflow-x: clip; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--header-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .nav-wrap {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .back-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .back-link:hover { text-decoration: underline; }
+    .brand {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text);
+      text-decoration: none;
+    }
+    main {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+    }
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      line-height: 1.3;
+    }
+    .subtitle {
+      margin: 0 0 8px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .updated {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px;
+      margin-bottom: 14px;
+    }
+    section.highlight {
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+    h2 {
+      margin: 0 0 10px;
+      font-size: 17px;
+      color: var(--text);
+    }
+    p {
+      margin: 0 0 10px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    p:last-child { margin-bottom: 0; }
+    ol, ul {
+      margin: 8px 0 0;
+      padding-left: 20px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    li { margin-bottom: 8px; }
+    strong { color: var(--text); }
+    code {
+      background: var(--surface-elevated);
+      padding: 0.08em 0.38em;
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 13px;
+    }
+    a { color: var(--blue); }
+    .cta-btn {
+      display: inline-block;
+      margin-top: 10px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: var(--danger);
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    footer {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 20px;
+      border-top: 1px solid var(--border-subtle);
+      color: var(--muted);
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    footer a { color: var(--muted); text-decoration: underline; }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div class="nav-wrap">
+      <a class="back-link" href="/">← Back to QuotaPay</a>
+      <a class="brand" href="/">QuotaPay</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero">
+      <h1>QuotaPay — Account &amp; Data Deletion</h1>
+      <p class="subtitle">Permanent erasure instructions for your QuotaPay account across Android, iOS, and Web (<code>quotapay.me</code>).</p>
+      <p class="updated">Developer Contact: <a href="mailto:support@quotapay.me">support@quotapay.me</a> · Last updated: December 18, 2026</p>
+    </div>
+
+    <section class="highlight">
+      <h2>Option 1: Delete Your Account Directly In-App (Instant)</h2>
+      <p>If you currently have QuotaPay installed or are signed in on <a href="https://quotapay.me">quotapay.me</a>, you can permanently delete your account immediately:</p>
+      <ol>
+        <li>Open <strong>QuotaPay</strong> and sign in to your account.</li>
+        <li>Tap the <strong>Profile</strong> tab in the bottom navigation bar.</li>
+        <li>Scroll to the <strong>Account &amp; Access</strong> card and tap <strong>Delete Account</strong>.</li>
+        <li>Confirm <strong>Delete Forever</strong> in the prompt.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Option 2: Request Deletion Without the App Installed</h2>
+      <p>If you uninstalled QuotaPay or cannot access your device, send a deletion request from your registered email address (or include your account email / Google Sign-In address) to <a href="mailto:support@quotapay.me?subject=QuotaPay%20Account%20Deletion%20Request">support@quotapay.me</a>.</p>
+      <a class="cta-btn" href="mailto:support@quotapay.me?subject=QuotaPay%20Account%20Deletion%20Request&amp;body=Please%20permanently%20delete%20my%20QuotaPay%20account%20and%20associated%20data.%0A%0ARegistered%20Email%3A%20">Email Deletion Request</a>
+    </section>
+
+    <section>
+      <h2>Data Permanently Deleted &amp; Retention Timeframe</h2>
+      <ul>
+        <li><strong>What is deleted:</strong> Your authentication user record (<code>auth.users</code>), profile &amp; encrypted account record (<code>quota_accounts</code>), synced user state (<code>user_account_state</code>), all organizer-owned bills, line items, participant splits, and multi-receipt groups, saved IBAN and P2P payment handles (Revolut, PayPal, Wise), and registered device push tokens (<code>user_push_tokens</code>).</li>
+        <li><strong>What is NOT retained:</strong> Receipt images uploaded for AI OCR are processed in-memory and discarded immediately after text extraction.</li>
+        <li><strong>Deletion timeframe:</strong> In-app deletion purges live database records and signs you out <strong>immediately</strong>. Automated encrypted infrastructure backups expire and are overwritten within <strong>30 days</strong>. Verified email requests are completed within 7 business days (and at most 30 days).</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <span>&copy; 2026 QuotaPay · <a href="mailto:support@quotapay.me">support@quotapay.me</a></span>
+    <span><a href="/">Home</a> · <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a> · <a href="/delete-account">Delete Account</a></span>
+  </footer>
+</body>
+
+</html>

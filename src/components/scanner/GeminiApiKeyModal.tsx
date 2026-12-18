@@ -37,6 +37,10 @@ export const GeminiApiKeyModal: React.FC<GeminiApiKeyModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  if (typeof __DEV__ === 'undefined' || !__DEV__) {
+    return null;
+  }
+
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
   const { geminiApiKey, setGeminiApiKey, clearGeminiApiKey } = useSettingsStore();
