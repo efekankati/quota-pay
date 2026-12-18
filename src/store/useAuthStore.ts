@@ -157,6 +157,7 @@ export interface AuthStoreState extends PersistedAuthSlice {
   adaptToMergedVersion: () => void;
   logout: () => Promise<void>;
   switchAccount: () => Promise<void>;
+  deleteAccount: () => Promise<{ success: boolean; error?: string }>;
 }
 
 export const DEFAULT_USER: UserProfile = {
@@ -774,6 +775,31 @@ export const useAuthStore = create<AuthStoreState>()(
 
       switchAccount: async () => {
         await get().logout();
+      },
+
+      deleteAccount: async () => {
+        const currentUser = get().user;
+        set({ isLoading: true, error: null });
+        const result = await AuthService.deleteAccount(currentUser);
+        if (!result.success) {
+          set({ isLoading: false, error: result.error || 'Failed to delete account' });
+          return result;
+        }
+        syncUserScopedStores(null);
+        try {
+          await Promise.resolve(persistentStateStorage.removeItem(AUTH_STORAGE_KEY));
+        } catch {}
+        set({
+          isAuthenticated: false,
+          user: null,
+          session: null,
+          otpSent: false,
+          phonePending: null,
+          isLoading: false,
+          error: null,
+          schemaVersion: AUTH_SCHEMA_VERSION,
+        });
+        return { success: true };
       },
     };
     },

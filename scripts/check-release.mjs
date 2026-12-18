@@ -235,6 +235,42 @@ function validateAndroidReleaseConfig() {
   if (!easJson?.build?.production) {
     throw new Error('eas.json is missing build.production profile.');
   }
+  if (easJson.build.production?.android?.buildType !== 'app-bundle') {
+    throw new Error(
+      `eas.json build.production.android.buildType must be "app-bundle" for Google Play (found: ${JSON.stringify(easJson.build.production?.android?.buildType)}).`
+    );
+  }
+
+  const blockedPerms = appJson?.expo?.android?.blockedPermissions;
+  if (
+    !Array.isArray(blockedPerms) ||
+    !blockedPerms.includes('android.permission.READ_MEDIA_IMAGES') ||
+    !blockedPerms.includes('android.permission.READ_MEDIA_VIDEO')
+  ) {
+    throw new Error(
+      'app.json expo.android.blockedPermissions must include android.permission.READ_MEDIA_IMAGES and android.permission.READ_MEDIA_VIDEO.'
+    );
+  }
+
+  for (const requiredHtml of ['public/delete-account.html', 'public/privacy.html']) {
+    if (!fs.existsSync(path.join(ROOT, requiredHtml))) {
+      throw new Error(`Missing required Play Store compliance page: ${requiredHtml}`);
+    }
+  }
+
+  const secretScanFiles = ['src/config/env.ts', 'app.json', 'eas.json'];
+  const forbiddenSecretPattern = /(service_role|sk_live_|AIza[0-9A-Za-z_-]{10,})/;
+  for (const relPath of secretScanFiles) {
+    const absPath = path.join(ROOT, relPath);
+    if (!fs.existsSync(absPath)) continue;
+    const content = fs.readFileSync(absPath, 'utf8');
+    const match = content.match(forbiddenSecretPattern);
+    if (match) {
+      throw new Error(
+        `Potential secret key pattern ("${match[0]}") detected in ${relPath}. Never expose secrets in client/EXPO_PUBLIC_ config.`
+      );
+    }
+  }
 
   const assetlinksPath = path.join(ROOT, 'public', '.well-known', 'assetlinks.json');
   if (!fs.existsSync(assetlinksPath)) {

@@ -1342,6 +1342,62 @@ export class AuthService {
     return { user: adaptedUser, session: renewedSession };
   }
 
+  public static async deleteAccount(
+    currentUser?: UserProfile | null
+  ): Promise<{ success: boolean; error?: string }> {
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (accessToken) {
+          const { data, error } = await supabase.functions.invoke('delete-account', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          });
+          if (error) {
+            return {
+              success: false,
+              error: error.message || 'Unable to delete account on server.',
+            };
+          }
+          if (data && typeof data === 'object' && 'error' in data && data.error) {
+            return {
+              success: false,
+              error: String(data.error),
+            };
+          }
+        }
+      } catch (err: any) {
+        return {
+          success: false,
+          error: err?.message || 'Unable to delete account on server.',
+        };
+      }
+    }
+
+    // Purge local encrypted account vault entry for this user
+    try {
+      const raw = getPersistentItemSync(ACCOUNTS_VAULT_KEY);
+      if (raw) {
+        const vault = JSON.parse(raw) as Record<string, unknown>;
+        const emailKey = currentUser?.email?.trim().toLowerCase();
+        if (emailKey && vault[emailKey]) {
+          delete vault[emailKey];
+        }
+        if (currentUser?.id) {
+          delete vault[`oauth:google:${currentUser.id}`];
+        }
+        setPersistentItemSync(ACCOUNTS_VAULT_KEY, JSON.stringify(vault));
+      }
+    } catch {}
+
+    await this.signOut();
+    return { success: true };
+  }
+
   public static async signOut(): Promise<void> {
     this.currentSession = null;
     removePersistentItemSync(SESSION_COOKIE_BACKUP_KEY);

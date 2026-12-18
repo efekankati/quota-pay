@@ -122,7 +122,7 @@ export function syncWebScrollbarVars(accentHex: string, backgroundHex?: string, 
 }
 
 const initialSystemMode = detectSystemTheme();
-const initialColors = getThemeColors(initialSystemMode, 'christmas');
+const initialColors = getThemeColors(initialSystemMode, 'amber');
 syncWebScrollbarVars(initialColors.accent, initialColors.background, initialSystemMode);
 
 function computeEffective(
@@ -157,14 +157,14 @@ export const useThemeStore = create<ThemeStoreState>()(
       preference: 'system',
       themeMode: 'system',
       themePalette: 'amber',
-      christmasThemeEnabled: true,
-      isChristmasActive: true,
-      effectivePalette: 'christmas',
+      christmasThemeEnabled: false,
+      isChristmasActive: false,
+      effectivePalette: 'amber',
       isPaletteUnlocked: false,
       mode: initialSystemMode,
       isDark: initialSystemMode === 'dark',
       colors: initialColors,
-      shadows: getThemeShadows('christmas', initialSystemMode),
+      shadows: getThemeShadows('amber', initialSystemMode),
       isManualOverride: false,
 
       setChristmasTheme: (enabled, opts) => {
@@ -418,8 +418,8 @@ export const useThemeStore = create<ThemeStoreState>()(
 try {
   Promise.resolve(persistentStateStorage.getItem(CHRISTMAS_STORAGE_KEY))
     .then((raw) => {
-      if (raw === 'false') {
-        useThemeStore.getState().setChristmasTheme(false);
+      if (raw === 'true') {
+        useThemeStore.getState().setChristmasTheme(true, { skipCloudSync: true });
       }
     })
     .catch(() => {});

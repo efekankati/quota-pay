@@ -50,8 +50,8 @@ const getLegalContent = (
             bullets: [
               'Data Accessed: Quota Pay requests only basic non-sensitive Google OAuth scopes: your Google account email, profile (display name and profile picture), and openid identifier.',
               'How Data Is Used: Strictly for user authentication, account creation, and displaying your name and avatar inside shared bill-splitting sessions.',
-              'Data Storage & Sharing: Stored securely in Supabase; never sold or shared with third-party advertisers; receipt images are processed solely for OCR line-item extraction and not used for unrelated purposes.',
-              'Data Retention & Deletion: Retained while your account is active and deleted within 30 days of a verified deletion request; you may request account and data deletion at any time via in-app Profile settings or by emailing support@quotapay.me.',
+              'Data Storage & Sharing: Stored securely in Supabase; never sold or shared with third-party advertisers; receipt images uploaded for AI OCR are processed solely for line-item extraction, discarded immediately after extraction, and never used for AI/ML model training.',
+              'Data Retention & Deletion: Retained while your account is active and deleted immediately via Profile -> Delete Account (automated backups expire within 30 days). Full instructions are published at https://quotapay.me/delete-account or via support@quotapay.me.',
               'Google API Services User Data Policy & AI NCII Compliance: Quota Pay’s use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements. Quota Pay is strictly a restaurant receipt bill-splitting tool. It does not generate, alter, or process images of people, and it does not use Google APIs for AI-generated Non-Consensual Intimate Imagery (AI NCII) or AI/ML model training.',
             ],
           },
@@ -69,9 +69,9 @@ const getLegalContent = (
             ],
             bullets: [
               'Account & Profile Data: Full name, email address, authentication credentials (managed via Supabase Auth and optional Google OAuth), optional phone number, and optional user-selected or Google profile avatar.',
-              'Payout & Payment Metadata: Optional organizer IBAN and Satispay tag entered in your profile or bill setup so participants know where to settle shares; payment method selected, split amount, and participant payment status.',
-              'Receipt & Bill Data: Receipt/invoice images uploaded by you for OCR extraction, plus extracted merchant name, currency, dates, tax/line items, and participant names added to a split.',
-              'Technical, Session & Preference Data: Authentication session tokens (quota_auth_v3_storage, quota_session_v3_cookie, sb-*-auth-token), encrypted local account cache (quota_accounts_vault_v3), active bill state (quota_bills_storage, quota_guest_session_<billId>), OTA update metadata (quota_ota_runtime_meta_v1), and browser language/theme settings.',
+              'Payout & Payment Metadata: Optional organizer IBAN and peer-to-peer handles (Revolut.me, PayPal.Me, Wise) entered in your profile so participants can settle directly. QuotaPay never holds, custodies, or processes user funds.',
+              'Receipt & Bill Data: Receipt/invoice images uploaded by you for OCR extraction (discarded immediately after text extraction), plus extracted merchant name, currency, dates, tax/line items, and participant names added to a split.',
+              'Technical, Push & Session Data: Authentication session tokens, encrypted local account cache, active bill state, OTA update metadata, optional device push notification tokens (user_push_tokens), and browser language/theme settings.',
             ],
           },
           {
@@ -95,8 +95,7 @@ const getLegalContent = (
               'Cloudflare Workers & Edge Hosting: Serves the web application and API edge proxy (quotapay.me / api.quotapay.me).',
               'Supabase (Authentication & Database): Stores user authentication credentials and synchronized bill/participant records.',
               'Google Gemini AI API (via Quota Pay Backend Proxy): Processes user-uploaded receipt images on demand to extract structured receipt line items.',
-              'Stripe (Payment Checkout SDK — loaded lazily at checkout): Handles card/digital wallet checkout sessions and Stripe fraud signals when you initiate card payment.',
-              'Satispay / External Messaging Links (WhatsApp, Telegram): External deep links or share URLs opened only when explicitly clicked by the user.',
+              'External P2P Payment Links (Revolut.me, PayPal.Me, Wise, SEPA EPC QR & WhatsApp/Telegram): External deep links or QR payloads opened only when explicitly clicked by the user; QuotaPay never holds or processes funds.',
               'Expo Updates (Native Mobile): Delivers over-the-air runtime bundle updates on Android/iOS.',
               'International Transfers: Where any sub-processor transfers data outside the EEA, transfers rely on EU Standard Contractual Clauses (SCCs) or applicable adequacy decisions (such as the EU-U.S. Data Privacy Framework where certified).',
             ],
@@ -111,7 +110,7 @@ const getLegalContent = (
             heading: '6. Your Rights under GDPR & Right to Lodge a Complaint',
             paragraphs: [
               'Under Articles 15–22 of Regulation (EU) 2016/679 (GDPR), you have the right to request access to your personal data, rectification of inaccurate data, erasure ("right to be forgotten"), restriction of processing, data portability, objection to processing, and withdrawal of consent at any time.',
-              'To exercise these rights, write to support@quotapay.me. You also have the right to lodge a complaint with the Italian Data Protection Authority (Garante per la protezione dei dati personali, Piazza Venezia 11, 00187 Roma, www.garanteprivacy.it) or your local EU supervisory authority.',
+              'To exercise these rights or permanently delete your account, use Profile -> Delete Account in-app, visit https://quotapay.me/delete-account, or write to support@quotapay.me. You also have the right to lodge a complaint with the Italian Data Protection Authority (Garante per la protezione dei dati personali, Piazza Venezia 11, 00187 Roma, www.garanteprivacy.it) or your local EU supervisory authority.',
             ],
           },
         ],

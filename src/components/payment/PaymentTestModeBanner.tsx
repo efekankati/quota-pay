@@ -12,6 +12,10 @@ interface PaymentTestModeBannerProps {
 }
 
 export const PaymentTestModeBanner: React.FC<PaymentTestModeBannerProps> = ({ amount }) => {
+  if (typeof __DEV__ === 'undefined' || !__DEV__) {
+    return null;
+  }
+
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
   const {

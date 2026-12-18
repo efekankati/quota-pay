@@ -108,3 +108,12 @@ Search the repository for `[TODO:` (primarily in `src/screens/LegalPageScreen.ts
    - **Action:** Populate all `[TODO: ...]` company fields immediately upon business entity setup.
 5. **MEDIUM RISK — European Accessibility Act (Directive (EU) 2019/882) Full Screen-Reader & Keyboard Audit:**
    - Core navigation, theme contrast tokens, `:focus-visible`, buttons, modals, auth inputs, and all new legal pages were remediated in this pass. Full manual screen-reader (NVDA / VoiceOver / TalkBack) walkthrough on secondary screens (`ItemizerScreen`, `ManualBillBuilderScreen`, `ScannerScreen`, `BillVerificationScreen`) is recommended prior to June 2025+ EU EAA enforcement audits.
+
+---
+
+## 5. Google Play Store Pre-Flight Hardening (December 2026)
+
+- **Android App Bundle (`.aab`) & API 36 / 16 KB Page Size:** `eas.json` `production` profile builds `"app-bundle"` with `"autoIncrement": true` and `"credentialsSource": "remote"`. `plugins/withAndroidModifiers.js` pins `compileSdkVersion = 36` and `targetSdkVersion = 36` and enforces `packaging.jniLibs.useLegacyPackaging = false` for 16 KB alignment.
+- **Restricted Permissions Blocked:** `app.json` removes `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, and `REQUEST_INSTALL_PACKAGES`, and explicitly blocks `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, and `READ_CONTACTS` via `expo.android.blockedPermissions`. Gallery selection uses Android's system Photo Picker (`expo-image-picker`).
+- **In-App & Web Account Deletion:** Implemented `supabase/functions/delete-account/index.ts`, wired `Profile -> Delete Account` (`AuthService.deleteAccount` / `useAuthStore.deleteAccount`), and published `public/delete-account.html` (`/delete-account`), linked from `public/privacy.html` and `LegalPageScreen.tsx`.
+- **Production Hygiene & Default Theme:** `PaymentTestModeBanner.tsx` and `GeminiApiKeyModal.tsx` return `null` when `!__DEV__`, `useThemeStore.ts` defaults first-time installs to `'amber'`, and `public/privacy.html` discloses immediate OCR receipt image discard, external P2P deep-links (`Revolut.me`, `PayPal.Me`, `Wise`, SEPA EPC QR), and push tokens.
