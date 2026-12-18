@@ -361,8 +361,10 @@ export const TRANSLATIONS = {
 
     // Organizer flow & Browser Development
     iAlreadyPaidShare: 'Ho Già Saldato • Condividi',
-    myConsumedShare: 'La Mia Quota Consumata',
-    remainingToCollect: 'Restante da Incassare',
+    myConsumedShare: 'Mia Quota',
+    myConsumedShareFull: 'La Mia Quota Consumata',
+    remainingToCollect: 'Da Incassare',
+    remainingToCollectFull: 'Restante da Incassare',
     organizerAssignHint: 'Seleziona i piatti che hai consumato tu. Verranno scalati dal conto finale da inviare agli amici.',
     filterAll: 'Tutti i Piatti',
     filterRemaining: 'Da Dividere',
@@ -818,8 +820,10 @@ export const TRANSLATIONS = {
 
     // Organizer flow & Browser Development
     iAlreadyPaidShare: 'Ben Ödedim • Paylaş',
-    myConsumedShare: 'Benim Tükettiğim Tutar',
-    remainingToCollect: 'Arkadaşlardan Toplanacak',
+    myConsumedShare: 'Payım',
+    myConsumedShareFull: 'Benim Tükettiğim Tutar',
+    remainingToCollect: 'Kalan',
+    remainingToCollectFull: 'Arkadaşlardan Toplanacak',
     organizerAssignHint: 'Kendi tükettiğiniz ürünleri seçin. Masadakilere göndereceğiniz nihai tutardan düşülecektir.',
     filterAll: 'Tüm Kalemler',
     filterRemaining: 'Bölüşülecekler',
@@ -1441,8 +1445,10 @@ export const TRANSLATIONS = {
 
     // Organizer flow & Browser Development
     iAlreadyPaidShare: 'I Already Paid • Share',
-    myConsumedShare: 'My Consumed Share',
-    remainingToCollect: 'Remaining to Collect',
+    myConsumedShare: 'My Share',
+    myConsumedShareFull: 'My Consumed Share',
+    remainingToCollect: 'Remaining',
+    remainingToCollectFull: 'Remaining to Collect',
     organizerAssignHint: 'Select the items you consumed. They will be deducted from the final bill sent to your friends.',
     filterAll: 'All Items',
     filterRemaining: 'Remaining to Split',
@@ -1857,8 +1863,10 @@ export const TRANSLATIONS = {
 
     // Organizer flow & Browser Development
     iAlreadyPaidShare: 'Ya Pagué • Compartir',
-    myConsumedShare: 'Mi Parte Consumida',
-    remainingToCollect: 'Restante por Cobrar',
+    myConsumedShare: 'Mi Parte',
+    myConsumedShareFull: 'Mi Parte Consumida',
+    remainingToCollect: 'Pendiente',
+    remainingToCollectFull: 'Restante por Cobrar',
     organizerAssignHint: 'Selecciona los platos que consumiste. Se deducirán de la cuenta final que envíes a tus amigos.',
     filterAll: 'Todos los Platos',
     filterRemaining: 'Por Dividir',
@@ -2353,8 +2361,10 @@ export const TRANSLATIONS = {
 
     // Organizer flow & Browser Development
     iAlreadyPaidShare: 'Bereits bezahlt • Teilen',
-    myConsumedShare: 'Mein verzehrter Anteil',
-    remainingToCollect: 'Noch einzusammeln',
+    myConsumedShare: 'Mein Anteil',
+    myConsumedShareFull: 'Mein verzehrter Anteil',
+    remainingToCollect: 'Offen',
+    remainingToCollectFull: 'Noch einzusammeln',
     organizerAssignHint: 'Wähle deine verzehrten Speisen. Sie werden vom an deine Freunde gesendeten Betrag abgezogen.',
     filterAll: 'Alle Speisen',
     filterRemaining: 'Noch aufzuteilen',
@@ -2849,8 +2859,10 @@ export const TRANSLATIONS = {
 
     // Organizer flow & Browser Development
     iAlreadyPaidShare: 'Déjà réglé • Partager',
-    myConsumedShare: 'Ma Part Consommée',
-    remainingToCollect: 'Reste à Encaisser',
+    myConsumedShare: 'Ma Part',
+    myConsumedShareFull: 'Ma Part Consommée',
+    remainingToCollect: 'Restant',
+    remainingToCollectFull: 'Reste à Encaisser',
     organizerAssignHint: 'Sélectionnez les plats consommés par vous. Ils seront déduits de l\'addition finale envoyée à vos amis.',
     filterAll: 'Tous les Plats',
     filterRemaining: 'À Partager',
