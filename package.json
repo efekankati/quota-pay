@@ -65,6 +65,43 @@
   "overrides": {
     "@expo/ngrok": {
       "uuid": "^11.1.1"
+    },
+    "cross-spawn": "^7.1.1",
+    "terser": ">=5.51.3",
+    "node-forge": ">=1.4.4",
+    "minimatch": ">=11.0.8",
+    "css-what": ">=8.1.0",
+    "semver": "^7.8.6",
+    "@babel/core": {
+      "semver": "^6.3.2"
+    },
+    "@babel/helper-compilation-targets": {
+      "semver": "^6.3.2"
+    },
+    "@babel/plugin-proposal-decorators": {
+      "semver": "^6.3.2"
+    },
+    "@babel/helper-create-regexp-features-plugin": {
+      "semver": "^6.3.2"
+    },
+    "@babel/plugin-transform-named-capturing-groups-regex": {
+      "semver": "^6.3.2"
+    },
+    "@babel/plugin-transform-runtime": {
+      "semver": "^6.3.2"
+    },
+    "babel-plugin-polyfill-corejs2": {
+      "semver": "^6.3.2"
+    },
+    "babel-preset-expo": {
+      "semver": "^6.3.2"
+    },
+    "ws": "^7.5.14",
+    "@expo/cli": {
+      "ws": "^8.23.4"
+    },
+    "@expo/ws-tunnel": {
+      "ws": "^8.23.4"
     }
   },
   "private": true

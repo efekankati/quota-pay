@@ -1,12 +1,30 @@
+const fs = require('fs');
+const path = require('path');
 const {
   withAndroidManifest,
   withAppBuildGradle,
+  withDangerousMod,
   withGradleProperties,
   withProjectBuildGradle,
 } = require('expo/config-plugins');
 
 const COMPILE_ANDROID_SDK = '37';
 const TARGET_ANDROID_SDK = '36';
+
+const NETWORK_SECURITY_CONFIG_XML = `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>
+`;
 
 /**
  * Configures Android build properties during Expo Continuous Native Generation (CNG / prebuild):
@@ -70,6 +88,20 @@ function withAndroidModifiers(config) {
     if (!app) {
       return modConfig;
     }
+
+    // Security hardening: disable cloud/device backups and enforce HTTPS-only system CA trust
+    app.$ = app.$ || {};
+    app.$['android:allowBackup'] = 'false';
+    app.$['android:networkSecurityConfig'] = '@xml/network_security_config';
+    const existingToolsReplace = String(app.$['tools:replace'] || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!existingToolsReplace.includes('android:allowBackup')) {
+      existingToolsReplace.push('android:allowBackup');
+    }
+    app.$['tools:replace'] = existingToolsReplace.join(',');
+
     if (!Array.isArray(app['meta-data'])) {
       app['meta-data'] = [];
     }
@@ -109,6 +141,27 @@ function withAndroidModifiers(config) {
 
     return modConfig;
   });
+
+  config = withDangerousMod(config, [
+    'android',
+    (modConfig) => {
+      const xmlDir = path.join(
+        modConfig.modRequest.platformProjectRoot,
+        'app',
+        'src',
+        'main',
+        'res',
+        'xml'
+      );
+      fs.mkdirSync(xmlDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(xmlDir, 'network_security_config.xml'),
+        NETWORK_SECURITY_CONFIG_XML,
+        'utf8'
+      );
+      return modConfig;
+    },
+  ]);
 
   return config;
 }
