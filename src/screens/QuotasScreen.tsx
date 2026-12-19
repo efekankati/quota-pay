@@ -195,9 +195,15 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       lightImpact();
       const linkedCount = validBills.filter((b) => b.groupId === grp.id).length;
       const displayName = grp.emoji ? `${grp.emoji} ${grp.name}` : grp.name;
+      const message =
+        linkedCount === 0
+          ? t('deleteGroupConfirmEmpty')
+          : linkedCount === 1
+          ? t('deleteGroupConfirmSingle')
+          : t('deleteGroupConfirmMultiple', { count: linkedCount });
       showAppAlert(
         t('deleteGroupConfirmTitle', { name: displayName }),
-        t('deleteGroupConfirmMessage', { name: displayName, count: String(linkedCount) }),
+        message,
         [
           {
             text: t('cancel'),
@@ -228,7 +234,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
             },
           },
         ],
-        'warning'
+        'danger'
       );
     },
     [deletingGroupId, lightImpact, validBills, t, deleteGroup, successNotification]
