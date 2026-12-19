@@ -246,9 +246,20 @@ export class OtaUpdateService {
         if (appMod?.nativeBuildVersion) nativeBuildVersion = appMod.nativeBuildVersion;
       } catch {}
     }
+    const isDevRuntime = Boolean((globalThis as any).__DEV__);
+    if (Platform.OS !== 'web' && !isDevRuntime) {
+      if (!updates?.isEnabled) {
+        console.warn('[OTA] Expo Updates is disabled or missing native module in this build.');
+      } else if (!updates?.channel) {
+        console.warn(
+          '[OTA] Missing expo-channel-name header in build metadata; OTA updates will not match a channel.'
+        );
+      }
+    }
+
     return {
       isEnabled: Boolean(updates?.isEnabled),
-      channel: updates?.channel || (Platform.OS === 'web' ? 'web' : 'embedded'),
+      channel: updates?.channel || (Platform.OS === 'web' ? 'web' : 'missing'),
       runtimeVersion: updates?.runtimeVersion || ENV.APP_VERSION || '1.1.0',
       updateId: updates?.updateId || 'embedded',
       isEmbeddedLaunch: updates?.isEmbeddedLaunch ?? true,
