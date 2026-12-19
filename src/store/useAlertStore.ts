@@ -9,7 +9,7 @@ export interface AlertButton {
 export interface AlertOptions {
   title: string;
   message?: string;
-  icon?: 'success' | 'warning' | 'info' | 'zap' | 'receipt' | 'link';
+  icon?: 'success' | 'warning' | 'danger' | 'info' | 'zap' | 'receipt' | 'link';
   buttons?: AlertButton[];
 }
 

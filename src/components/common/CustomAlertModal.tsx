@@ -14,6 +14,7 @@ import {
   FileText,
   Info,
   Link,
+  Trash2,
   Zap,
 } from 'lucide-react-native';
 import { useAlertStore, AlertButton } from '../../store/useAlertStore';
@@ -72,6 +73,10 @@ export const CustomAlertModal: React.FC = () => {
       IconComp = AlertCircle;
       iconColor = colors.amber;
       bgColor = colors.amberLight;
+    } else if (iconType === 'danger') {
+      IconComp = Trash2;
+      iconColor = colors.crimson;
+      bgColor = colors.crimsonLight;
     } else if (iconType === 'zap') {
       IconComp = Zap;
       iconColor = colors.accent;
@@ -154,7 +159,7 @@ export const CustomAlertModal: React.FC = () => {
             {buttons.map((btn, index) => {
               const isCancel = btn.style === 'cancel';
               const isDestructive = btn.style === 'destructive';
-              const isPrimary = !isCancel && (index === buttons.length - 1 || buttons.length === 1);
+              const isPrimary = !isCancel && !isDestructive && (index === buttons.length - 1 || buttons.length === 1);
               const primaryTextColor = '#FFFFFF';
 
               return (
@@ -168,10 +173,10 @@ export const CustomAlertModal: React.FC = () => {
                   style={[
                     styles.button,
                     buttons.length > 1 && { flex: 1 },
-                    isPrimary
+                    isDestructive
+                      ? [styles.destructiveBtn, { backgroundColor: colors.crimson, borderColor: colors.crimson }]
+                      : isPrimary
                       ? [styles.primaryBtn, shadows.glowAccent, { backgroundColor: colors.accent }]
-                      : isDestructive
-                      ? [styles.destructiveBtn, { backgroundColor: colors.crimsonLight, borderColor: colors.crimson }]
                       : [styles.secondaryBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }],
                   ]}
                 >
@@ -181,10 +186,10 @@ export const CustomAlertModal: React.FC = () => {
                     minimumFontScale={0.8}
                     style={[
                       styles.buttonText,
-                      isPrimary
+                      isDestructive
+                        ? { color: '#FFFFFF', fontWeight: '800' }
+                        : isPrimary
                         ? { color: primaryTextColor, fontWeight: '800' }
-                        : isDestructive
-                        ? { color: colors.crimson, fontWeight: '700' }
                         : { color: colors.textPrimary, fontWeight: '600' },
                     ]}
                   >

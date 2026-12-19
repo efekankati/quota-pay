@@ -98,7 +98,16 @@ function runParityCheck(): { errors: string[]; summary: string } {
       );
     }
 
-    // 2. Flag verbatim English duplicates in non-English locales outside explicit allowlist
+    // 2. Flag verbatim English duplicates & mismatched placeholders in non-English locales
+    const doubleBraceKeys = enKeys.filter(
+      (k) => typeof dict[k] === 'string' && /\{\{[^}]+\}\}/.test(dict[k])
+    );
+    if (doubleBraceKeys.length > 0) {
+      errors.push(
+        `[${lang}] Double-brace placeholders {{...}} found (use single-brace {...}): ${doubleBraceKeys.join(', ')}`
+      );
+    }
+
     if (lang !== CANONICAL_LANG) {
       const identical = enKeys.filter(
         (k) =>
@@ -110,6 +119,19 @@ function runParityCheck(): { errors: string[]; summary: string } {
       if (identical.length > 0) {
         errors.push(
           `[${lang}] Verbatim English duplicates outside allowlist (${identical.length}): ${identical.slice(0, 15).join(', ')}${identical.length > 15 ? ' ...' : ''}`
+        );
+      }
+
+      const extractPlaceholders = (s: string) =>
+        Array.from(s.matchAll(/\{([a-zA-Z0-9_]+)\}/g), (m) => m[1]).sort().join(',');
+
+      const placeholderMismatches = enKeys.filter((k) => {
+        if (typeof dict[k] !== 'string' || typeof enDict[k] !== 'string') return false;
+        return extractPlaceholders(dict[k]) !== extractPlaceholders(enDict[k]);
+      });
+      if (placeholderMismatches.length > 0) {
+        errors.push(
+          `[${lang}] Placeholder mismatch vs en (${placeholderMismatches.length}): ${placeholderMismatches.slice(0, 15).join(', ')}`
         );
       }
     }
