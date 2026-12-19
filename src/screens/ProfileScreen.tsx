@@ -126,7 +126,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     user?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.'
   );
   const [beneficiaryNameInput, setBeneficiaryNameInput] = useState(
-    user?.bankAccount?.accountHolder || user?.fullName || ''
+    user?.bankAccount?.ibanHolderName || user?.bankAccount?.accountHolder || user?.fullName || ''
   );
   const [revolutTagInput, setRevolutTagInput] = useState(
     user?.paymentHandles?.revolutTag || ''
@@ -141,18 +141,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const syncPayoutModalInputs = () => {
     setIbanInput(user?.bankAccount?.iban || '');
     setBankNameInput(user?.bankAccount?.bankName || '');
-    setBeneficiaryNameInput(user?.bankAccount?.accountHolder || user?.fullName || '');
+    setBeneficiaryNameInput(
+      user?.bankAccount?.ibanHolderName || user?.bankAccount?.accountHolder || user?.fullName || ''
+    );
     setRevolutTagInput(user?.paymentHandles?.revolutTag || '');
     setPaypalUsernameInput(user?.paymentHandles?.paypalUsername || '');
     setWiseTagInput(user?.paymentHandles?.wiseTag || '');
   };
+
+  // Always pull the latest payout details from Supabase when Profile mounts on Web or Mobile
+  useEffect(() => {
+    void useAuthStore.getState().refreshProfileFromCloud();
+  }, []);
 
   useEffect(() => {
     if (openIbanTrigger && openIbanTrigger > 0) {
       syncPayoutModalInputs();
       setIsEditingIban(true);
     }
-  }, [openIbanTrigger, user?.bankAccount?.iban, user?.bankAccount?.bankName, user?.bankAccount?.accountHolder, user?.paymentHandles?.revolutTag, user?.paymentHandles?.paypalUsername, user?.paymentHandles?.wiseTag]);
+  }, [openIbanTrigger, user?.bankAccount?.iban, user?.bankAccount?.bankName, user?.bankAccount?.ibanHolderName, user?.bankAccount?.accountHolder, user?.paymentHandles?.revolutTag, user?.paymentHandles?.paypalUsername, user?.paymentHandles?.wiseTag]);
 
   // Profile details editing state
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -350,6 +357,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       ? {
           iban: cleanIban,
           accountHolder: holder,
+          ibanHolderName: holder,
           bankName: cleanBank,
           isSepaInstantSupported: true,
         }
@@ -1384,13 +1392,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
         <View style={styles.inputGroup}>
           <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-            {t('beneficiaryNameLabel', 'BENEFICIARY NAME')}
+            {t('ibanHolderNameLabel')}
           </Text>
           <TextInput
             value={beneficiaryNameInput}
             onChangeText={setBeneficiaryNameInput}
-            placeholder={user?.fullName || 'Mario Rossi'}
+            placeholder={t('ibanHolderNamePlaceholder')}
             placeholderTextColor={colors.textTertiary}
+            autoCapitalize="words"
             style={[
               styles.textInput,
               {

@@ -4,6 +4,7 @@ export interface BankAccount {
   iban: string; // Italian IBAN: IT60X0542811101000000123456
   bic?: string;
   accountHolder: string;
+  ibanHolderName?: string; // Explicit legal beneficiary full name for bank transfers
   bankName: string;
   isSepaInstantSupported: boolean;
 }
