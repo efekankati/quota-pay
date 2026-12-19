@@ -321,9 +321,81 @@ function validateTranslationParity() {
   execSync(cmd, { cwd: ROOT, stdio: 'inherit' });
 }
 
+function validateAndroidOtaConfig() {
+  const appJsonPath = path.join(ROOT, 'app.json');
+  const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
+  const updates = appJson?.expo?.updates;
+  const runtimeVersion = String(appJson?.expo?.runtimeVersion || '').trim();
+  const expectedChannel = String(updates?.requestHeaders?.['expo-channel-name'] || '').trim();
+
+  if (!updates || updates.enabled !== true) {
+    throw new Error('app.json expo.updates.enabled must be true for OTA updates.');
+  }
+  if (!updates.url || !String(updates.url).startsWith('https://u.expo.dev/')) {
+    throw new Error(`app.json expo.updates.url is missing or invalid: "${updates?.url}".`);
+  }
+  if (!runtimeVersion) {
+    throw new Error('app.json expo.runtimeVersion must be a non-empty string.');
+  }
+  if (!expectedChannel) {
+    throw new Error(
+      'app.json expo.updates.requestHeaders["expo-channel-name"] is missing. Local Gradle builds require this header to receive EAS OTA updates.'
+    );
+  }
+
+  const manifestPath = path.join(ROOT, 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
+  if (fs.existsSync(manifestPath)) {
+    const manifest = fs.readFileSync(manifestPath, 'utf8');
+    if (!/android:name="expo\.modules\.updates\.ENABLED"\s+android:value="true"/.test(manifest)) {
+      throw new Error('AndroidManifest.xml must set expo.modules.updates.ENABLED="true".');
+    }
+    if (!manifest.includes(`android:value="${updates.url}"`)) {
+      throw new Error(
+        `AndroidManifest.xml expo.modules.updates.EXPO_UPDATE_URL does not match app.json ("${updates.url}").`
+      );
+    }
+    const headersMatch = manifest.match(
+      /android:name="expo\.modules\.updates\.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY"\s+android:value="([^"]+)"/
+    );
+    if (!headersMatch) {
+      throw new Error(
+        'AndroidManifest.xml is missing expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY (expo-channel-name).'
+      );
+    }
+    const decodedHeaders = headersMatch[1].replace(/&quot;/g, '"');
+    let parsedHeaders;
+    try {
+      parsedHeaders = JSON.parse(decodedHeaders);
+    } catch {
+      throw new Error(
+        `AndroidManifest.xml UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY is not valid JSON: ${decodedHeaders}`
+      );
+    }
+    if (parsedHeaders['expo-channel-name'] !== expectedChannel) {
+      throw new Error(
+        `AndroidManifest.xml expo-channel-name ("${parsedHeaders['expo-channel-name']}") does not match app.json ("${expectedChannel}").`
+      );
+    }
+  }
+
+  const stringsPath = path.join(ROOT, 'android', 'app', 'src', 'main', 'res', 'values', 'strings.xml');
+  if (fs.existsSync(stringsPath)) {
+    const stringsXml = fs.readFileSync(stringsPath, 'utf8');
+    const rtMatch = stringsXml.match(
+      /<string\s+name="expo_runtime_version"[^>]*>([^<]+)<\/string>/
+    );
+    if (!rtMatch || rtMatch[1].trim() !== runtimeVersion) {
+      throw new Error(
+        `strings.xml expo_runtime_version ("${rtMatch ? rtMatch[1].trim() : 'missing'}") does not match app.json runtimeVersion ("${runtimeVersion}").`
+      );
+    }
+  }
+}
+
 function main() {
   validatePublicHeaders();
   validateAndroidReleaseConfig();
+  validateAndroidOtaConfig();
   validateTranslationParity();
   const base = getBaseRef();
   if (!base) {

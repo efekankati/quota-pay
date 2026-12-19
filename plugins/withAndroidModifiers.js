@@ -1,4 +1,5 @@
 const {
+  withAndroidManifest,
   withAppBuildGradle,
   withGradleProperties,
   withProjectBuildGradle,
@@ -60,6 +61,52 @@ function withAndroidModifiers(config) {
       );
     }
     modConfig.modResults.contents = contents;
+    return modConfig;
+  });
+
+  config = withAndroidManifest(config, (modConfig) => {
+    const manifest = modConfig.modResults.manifest;
+    const app = manifest.application && manifest.application[0];
+    if (!app) {
+      return modConfig;
+    }
+    if (!Array.isArray(app['meta-data'])) {
+      app['meta-data'] = [];
+    }
+
+    const upsertMeta = (name, value) => {
+      const existing = app['meta-data'].find((m) => m?.$?.['android:name'] === name);
+      if (existing) {
+        existing.$['android:value'] = value;
+      } else {
+        app['meta-data'].push({
+          $: {
+            'android:name': name,
+            'android:value': value,
+          },
+        });
+      }
+    };
+
+    const configuredChannel =
+      process.env.EXPO_OTA_CHANNEL ||
+      (config.updates &&
+        config.updates.requestHeaders &&
+        config.updates.requestHeaders['expo-channel-name']) ||
+      'production';
+
+    upsertMeta('expo.modules.updates.ENABLED', 'true');
+    if (config.updates && config.updates.url) {
+      upsertMeta('expo.modules.updates.EXPO_UPDATE_URL', config.updates.url);
+    }
+    upsertMeta('expo.modules.updates.EXPO_RUNTIME_VERSION', '@string/expo_runtime_version');
+    upsertMeta('expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH', 'ALWAYS');
+    upsertMeta('expo.modules.updates.EXPO_UPDATES_LAUNCH_WAIT_MS', '0');
+    upsertMeta(
+      'expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY',
+      JSON.stringify({ 'expo-channel-name': configuredChannel })
+    );
+
     return modConfig;
   });
 
