@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -33,6 +33,7 @@ import { useHaptics } from '../hooks/useHaptics';
 import { showAppAlert, useAlertStore } from '../store/useAlertStore';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { P2PPaymentService } from '../services/payment/P2PPaymentService';
+import { PayoutDetailsRecord, PayoutSyncService } from '../services/sync/PayoutSyncService';
 import { P2PPaymentMethod } from '../types/bill';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -150,26 +151,48 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
     participantId === bill?.organizerId ||
     participantId === 'user_me';
 
+  const [rpcPayout, setRpcPayout] = useState<PayoutDetailsRecord | null>(null);
+
+  useEffect(() => {
+    if (!bill?.id || !user?.id) {
+      setRpcPayout(null);
+      return;
+    }
+    let active = true;
+    void PayoutSyncService.fetchOrganizerPayoutDetailsForBill(bill.id).then((res) => {
+      if (active && res) {
+        setRpcPayout(res);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [bill?.id, user?.id]);
+
   const organizerIban =
-    bill?.organizerIban !== undefined
+    rpcPayout?.iban ||
+    (bill?.organizerIban !== undefined
       ? bill.organizerIban
-      : user?.bankAccount?.iban || '';
+      : user?.bankAccount?.iban || '');
   const organizerBankName =
+    rpcPayout?.bankName ||
     bill?.organizerBankName ||
     user?.bankAccount?.bankName ||
     'SEPA Bank';
   const organizerHolderName =
+    rpcPayout?.ibanHolderName ||
     bill?.organizerAccountHolder ||
-    organizerParticipant?.name?.replace(/\s*\(Organizer\)/i, '') ||
+    user?.bankAccount?.ibanHolderName ||
     user?.bankAccount?.accountHolder ||
+    organizerParticipant?.name?.replace(/\s*\(Organizer\)/i, '') ||
     user?.fullName ||
     'Organizer';
   const organizerRevolutTag =
-    bill?.organizerRevolutTag ?? user?.paymentHandles?.revolutTag;
+    rpcPayout?.revtag ?? bill?.organizerRevolutTag ?? user?.paymentHandles?.revolutTag;
   const organizerPaypalUsername =
-    bill?.organizerPaypalUsername ?? user?.paymentHandles?.paypalUsername;
+    rpcPayout?.paypalUsername ?? bill?.organizerPaypalUsername ?? user?.paymentHandles?.paypalUsername;
   const organizerWiseTag =
-    bill?.organizerWiseTag ?? user?.paymentHandles?.wiseTag;
+    rpcPayout?.wiseTag ?? bill?.organizerWiseTag ?? user?.paymentHandles?.wiseTag;
 
   const hasAnyP2PMethod = Boolean(
     organizerRevolutTag ||
@@ -196,7 +219,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
     if (!organizerIban) return;
     successNotification();
     setSelectedMethodUsed('sepa');
-    await Clipboard.setStringAsync(organizerIban);
+    await Clipboard.setStringAsync(`${organizerHolderName}\n${organizerIban}\nEUR ${share.totalDue.toFixed(2)}`);
     setIbanCopied(true);
     showToast(`IBAN copied — Transfer €${share.totalDue.toFixed(2)}`);
     if (ibanCopyTimerRef.current) {
