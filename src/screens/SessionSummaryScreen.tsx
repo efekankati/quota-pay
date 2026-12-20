@@ -22,6 +22,7 @@ import {
   Download,
   Printer,
   FolderPlus,
+  FileText,
   X,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
@@ -32,6 +33,7 @@ import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { QrShareModal } from '../components/common/QrShareModal';
 import { ActionTooltip } from '../components/common/ActionTooltip';
+import { ReceiptPhotoViewerModal } from '../components/scanner/ReceiptPhotoViewerModal';
 import { LiveStatusDeck } from '../components/summary/LiveStatusDeck';
 import { NudgeDrawer } from '../components/summary/NudgeDrawer';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
@@ -107,6 +109,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   const [hoveredUtility, setHoveredUtility] = useState<'group' | 'csv' | 'pdf' | null>(null);
   const [hoveredAction, setHoveredAction] = useState<'share' | 'qr' | 'copy' | 'edit' | null>(null);
   const [isQrModalVisible, setIsQrModalVisible] = useState(false);
+  const [isReceiptViewerOpen, setIsReceiptViewerOpen] = useState(false);
   const [summaryToast, setSummaryToast] = useState<string | null>(null);
   const [isGroupPickerOpen, setIsGroupPickerOpen] = useState(false);
   const [inlineGroupName, setInlineGroupName] = useState('');
@@ -476,6 +479,29 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         {statusPillLabel}
                       </Text>
                     </View>
+
+                    {Boolean(bill.receiptImageUrl) && (
+                      <ActionTooltip label={t('billPhotoTitle', 'Receipt Photo')}>
+                        <Pressable
+                          testID="summary-view-receipt-btn"
+                          onPress={() => {
+                            lightImpact();
+                            setIsReceiptViewerOpen(true);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('billPhotoTitle', 'Receipt Photo')}
+                          style={({ pressed }) => [
+                            styles.trashIconBtn,
+                            {
+                              backgroundColor: pressed ? colors.accentLight : colors.surfaceElevated,
+                              borderColor: pressed ? colors.accent : colors.border,
+                            },
+                          ]}
+                        >
+                          <FileText size={15} color={colors.accent} />
+                        </Pressable>
+                      </ActionTooltip>
+                    )}
 
                     {!isGuestBrowser && (
                       <ActionTooltip label={t('deleteReceipt', 'Delete receipt')}>
@@ -1135,6 +1161,15 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         title={bill.title || bill.restaurantName}
         subtitle={t('qrModalDefaultSubtitle')}
         amount={grandTotal}
+      />
+
+      {/* Uploaded Receipt Photo Viewer Modal */}
+      <ReceiptPhotoViewerModal
+        visible={isReceiptViewerOpen}
+        onClose={() => setIsReceiptViewerOpen(false)}
+        imageUrl={bill.receiptImageUrl}
+        aspectRatio={bill.receiptImageAspectRatio}
+        title={t('billPhotoTitle', 'Receipt Photo')}
       />
 
       {/* Lightweight Assign to Group Modal */}

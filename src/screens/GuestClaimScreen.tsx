@@ -23,6 +23,7 @@ import {
   Users,
   Clock,
   Smartphone,
+  FileText,
   X,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
@@ -34,6 +35,7 @@ import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAcco
 import { Avatar } from '../components/common/Avatar';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
+import { ReceiptPhotoViewerModal } from '../components/scanner/ReceiptPhotoViewerModal';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
@@ -84,6 +86,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   }, [syncWithSystemLanguage]);
 
   const [isInitialCloudChecked, setIsInitialCloudChecked] = useState<boolean>(false);
+  const [isReceiptViewerOpen, setIsReceiptViewerOpen] = useState<boolean>(false);
 
   // Living link synchronizer: fetch cloud snapshot on mount, subscribe to WebSocket updates, and poll heartbeat
   React.useEffect(() => {
@@ -642,6 +645,37 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 €{grandTotal.toFixed(2)}
               </Text>
             </View>
+            {Boolean(bill.receiptImageUrl) && (
+              <>
+                <View style={[styles.metricDivider, { backgroundColor: colors.borderSubtle }]} />
+                <TouchableOpacity
+                  testID="guest-view-receipt-btn"
+                  activeOpacity={0.78}
+                  onPress={() => {
+                    lightImpact();
+                    setIsReceiptViewerOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('billPhotoTitle', 'Receipt Photo')}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: RADIUS.md,
+                    backgroundColor: colors.accentLight,
+                    borderWidth: 1,
+                    borderColor: colors.accent + '40',
+                  }}
+                >
+                  <FileText size={14} color={colors.accent} />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.accent }}>
+                    {t('billPhotoTitle', 'Receipt')}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
             <View style={[styles.metricDivider, { backgroundColor: colors.borderSubtle }]} />
             <View style={styles.metricCol}>
               <Text
@@ -1413,6 +1447,14 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
         </View>
   </ScrollView>
+
+  <ReceiptPhotoViewerModal
+    visible={isReceiptViewerOpen}
+    onClose={() => setIsReceiptViewerOpen(false)}
+    imageUrl={bill.receiptImageUrl}
+    aspectRatio={bill.receiptImageAspectRatio}
+    title={t('billPhotoTitle', 'Receipt Photo')}
+  />
 
   {/* Floating Bottom Settlement Bar (when diner is selected) */}
   {selectedGuestId && currentDiner && (

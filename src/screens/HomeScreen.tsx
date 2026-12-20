@@ -41,6 +41,7 @@ import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
+import { ReceiptImageUploadService } from '../services/sync/ReceiptImageUploadService';
 import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
 import { ParsedOcrBillSummary } from '../components/scanner/ReceiptOcrSplitVisualizer';
 import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
@@ -457,6 +458,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         receiptImageHeight: processed.height,
         receiptImageAspectRatio: processed.aspectRatio,
       });
+
+      // Automatically upload clean upright receipt JPEG to Supabase Storage in the background
+      if (cleanBase64) {
+        void ReceiptImageUploadService.uploadReceiptImage({
+          billId: newBillId,
+          base64: cleanBase64,
+          mimeType: 'image/jpeg',
+          width: processed.width,
+          height: processed.height,
+          aspectRatio: processed.aspectRatio,
+        }).then((uploaded) => {
+          if (!uploaded?.publicUrl) return;
+          updateBillMetadata(newBillId, {
+            receiptImageUrl: uploaded.publicUrl,
+            receiptImageWidth: uploaded.width ?? processed.width,
+            receiptImageHeight: uploaded.height ?? processed.height,
+            receiptImageAspectRatio: uploaded.aspectRatio ?? processed.aspectRatio,
+          });
+        });
+      }
 
       setActiveBill(newBillId);
       setPendingBillId(newBillId);

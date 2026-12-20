@@ -30,6 +30,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { showAppAlert } from '../store/useAlertStore';
 import { useHaptics } from '../hooks/useHaptics';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
+import { ReceiptImageUploadService } from '../services/sync/ReceiptImageUploadService';
 import { SoundService } from '../services/audio/SoundService';
 import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
 import { processReceiptImage } from '../utils/receiptImageProcessor';
@@ -269,6 +270,27 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         receiptImageHeight: processed.height,
         receiptImageAspectRatio: processed.aspectRatio,
       });
+
+      // Automatically upload clean upright receipt JPEG to Supabase Storage in the background
+      // so both organizer (across devices/reloads) and guests can view the receipt itself.
+      if (cleanBase64) {
+        void ReceiptImageUploadService.uploadReceiptImage({
+          billId: effectiveBillId,
+          base64: cleanBase64,
+          mimeType: 'image/jpeg',
+          width: processed.width,
+          height: processed.height,
+          aspectRatio: processed.aspectRatio,
+        }).then((uploaded) => {
+          if (!uploaded?.publicUrl) return;
+          updateBillMetadata(effectiveBillId, {
+            receiptImageUrl: uploaded.publicUrl,
+            receiptImageWidth: uploaded.width ?? processed.width,
+            receiptImageHeight: uploaded.height ?? processed.height,
+            receiptImageAspectRatio: uploaded.aspectRatio ?? processed.aspectRatio,
+          });
+        });
+      }
 
       // Populate real parsed preview for the Live OCR Split reveal
       setAnalyzingParsedBill({
