@@ -233,7 +233,7 @@ export class OtaUpdateService {
     nativeBuildVersion: string;
   } {
     const updates = getSafeExpoUpdatesModule();
-    let appVersion = ENV.APP_VERSION || '1.1.0';
+    let appVersion = ENV.APP_VERSION || '1.2.0';
     let nativeBuildVersion = '3';
     if (Platform.OS !== 'web') {
       try {
@@ -260,7 +260,7 @@ export class OtaUpdateService {
     return {
       isEnabled: Boolean(updates?.isEnabled),
       channel: updates?.channel || (Platform.OS === 'web' ? 'web' : 'missing'),
-      runtimeVersion: updates?.runtimeVersion || ENV.APP_VERSION || '1.1.0',
+      runtimeVersion: updates?.runtimeVersion || ENV.APP_VERSION || '1.2.0',
       updateId: updates?.updateId || 'embedded',
       isEmbeddedLaunch: updates?.isEmbeddedLaunch ?? true,
       appVersion,
