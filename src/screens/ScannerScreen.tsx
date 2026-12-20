@@ -23,6 +23,7 @@ import { Header } from '../components/common/Header';
 import { BoundingBoxView } from '../components/scanner/BoundingBoxView';
 import { CameraOverlay } from '../components/scanner/CameraOverlay';
 import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
+import { ParsedOcrBillSummary } from '../components/scanner/ReceiptOcrSplitVisualizer';
 import { useReceiptScanner } from '../hooks/useReceiptScanner';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -58,9 +59,13 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   const [billId, setBillId] = useState<string>('');
   const [isAiAnalyzing, setIsAiAnalyzing] = useState(false);
   const [isAnalysisComplete, setIsAnalysisComplete] = useState(false);
+  const [analyzingImageUri, setAnalyzingImageUri] = useState<string | null>(null);
+  const [analyzingParsedBill, setAnalyzingParsedBill] = useState<ParsedOcrBillSummary | null>(null);
+  const [analyzingError, setAnalyzingError] = useState<string | null>(null);
   const [pendingBillId, setPendingBillId] = useState<string | null>(null);
   const activeBillIdRef = useRef<string>('');
   const activeBlobUrlRef = useRef<string | null>(null);
+  const lastCaptureRef = useRef<{ base64: string; uri?: string } | null>(null);
 
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && 'caches' in window) {
@@ -155,8 +160,13 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
    * Process a captured or selected base64 receipt photo via Google Gemini AI
    */
   const processImageWithGemini = async (base64Image: string, photoUri?: string) => {
+    lastCaptureRef.current = { base64: base64Image, uri: photoUri };
+    const previewUri = photoUri || `data:image/jpeg;base64,${base64Image}`;
     let createdBillId: string | null = null;
     try {
+      setAnalyzingImageUri(previewUri);
+      setAnalyzingParsedBill(null);
+      setAnalyzingError(null);
       setIsAiAnalyzing(true);
       setIsAnalysisComplete(false);
 
@@ -208,10 +218,24 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         receiptImageUrl: managedBlobUrl || undefined,
       });
 
-      // Signal completion to the progress steps overlay
+      // Populate real parsed preview for the Live OCR Split reveal
+      setAnalyzingParsedBill({
+        restaurantName: parsed.restaurantName,
+        currency: parsed.currency || 'EUR',
+        total: parsed.total,
+        copertoTotal: parsed.copertoTotal,
+        items: lineItems.map((item) => ({
+          id: item.id,
+          name: item.name,
+          quantity: item.quantity,
+          totalPrice: item.totalPrice,
+          isCoperto: item.isCoperto,
+        })),
+      });
+
+      // Signal completion to the Live OCR Split visualizer
       setIsAnalysisComplete(true);
     } catch (err: any) {
-      setIsAiAnalyzing(false);
       setIsAnalysisComplete(false);
       if (createdBillId) {
         deleteBill(createdBillId);
@@ -222,26 +246,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       setBillId('');
       setPendingBillId(null);
       console.error('Gemini OCR parsing error:', err);
-
-      const errorMessage =
-        err?.message ||
-        'Impossibile analizzare lo scontrino con Gemini AI. Verifica la chiave API o la connessione.';
-
-      showAppAlert(
-        t('aiErrorTitle'),
-        errorMessage,
-        [
-          {
-            text: t('cancel'),
-            style: 'cancel',
-          },
-          {
-            text: t('pickFromGallery'),
-            onPress: handlePickFromGallery,
-          },
-        ],
-        'warning'
-      );
+      setAnalyzingError(err?.message || t('aiErrorTitle'));
     }
   };
 
@@ -465,10 +470,21 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       <ScanningOverlayHUD
         isScanning={isAiAnalyzing}
         isComplete={isAnalysisComplete}
+        receiptImageUri={analyzingImageUri}
+        parsedBill={analyzingParsedBill}
+        errorMessage={analyzingError}
+        onRetry={() => {
+          if (lastCaptureRef.current) {
+            void processImageWithGemini(lastCaptureRef.current.base64, lastCaptureRef.current.uri);
+          }
+        }}
         onFinishedAnimation={() => {
           const targetBillId = activeBillIdRef.current || pendingBillId || billId;
           setIsAiAnalyzing(false);
           setIsAnalysisComplete(false);
+          setAnalyzingImageUri(null);
+          setAnalyzingParsedBill(null);
+          setAnalyzingError(null);
           if (targetBillId) {
             onProceedToVerification(targetBillId);
           }
@@ -484,6 +500,9 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           }
           setIsAiAnalyzing(false);
           setIsAnalysisComplete(false);
+          setAnalyzingImageUri(null);
+          setAnalyzingParsedBill(null);
+          setAnalyzingError(null);
         }}
       />
     </View>
