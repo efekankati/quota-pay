@@ -3,10 +3,10 @@ import {
   View,
   Text,
   StyleSheet,
-  Modal,
   TextInput,
   TouchableOpacity,
   Linking,
+  ScrollView,
 } from 'react-native';
 import {
   KeyRound,
@@ -24,6 +24,7 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useHaptics } from '../../hooks/useHaptics';
+import { FloatingBottomModal } from '../common/FloatingBottomModal';
 import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 
 interface GeminiApiKeyModalProps {
@@ -37,10 +38,6 @@ export const GeminiApiKeyModal: React.FC<GeminiApiKeyModalProps> = ({
   onClose,
   onSaved,
 }) => {
-  if (typeof __DEV__ === 'undefined' || !__DEV__) {
-    return null;
-  }
-
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
   const { geminiApiKey, setGeminiApiKey, clearGeminiApiKey } = useSettingsStore();
@@ -54,6 +51,10 @@ export const GeminiApiKeyModal: React.FC<GeminiApiKeyModalProps> = ({
       setInputKey(geminiApiKey || '');
     }
   }, [visible, geminiApiKey]);
+
+  if (typeof __DEV__ === 'undefined' || !__DEV__) {
+    return null;
+  }
 
   const handlePaste = async () => {
     lightImpact();
@@ -88,215 +89,207 @@ export const GeminiApiKeyModal: React.FC<GeminiApiKeyModalProps> = ({
   };
 
   return (
-    <Modal
+    <FloatingBottomModal
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      onClose={onClose}
+      maxWidth={440}
     >
-      <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        style={styles.scrollBody}
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            <View
+              style={[
+                styles.iconCircle,
+                { backgroundColor: colors.accentLight },
+              ]}
+            >
+              <Sparkles size={20} color={colors.accent} />
+            </View>
+            <View style={styles.headerTextCol}>
+              <Text
+                style={[styles.title, { color: colors.textPrimary }]}
+              >
+                {t('geminiApiKeyTitle')}
+              </Text>
+              <Text
+                style={[styles.subtitle, { color: colors.textSecondary }]}
+              >
+                {t('geminiApiKeySubtitle')}
+              </Text>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            onPress={onClose}
+            style={[
+              styles.closeBtn,
+              { backgroundColor: colors.surfaceElevated },
+            ]}
+            accessibilityLabel="Close"
+          >
+            <X size={16} color={colors.textSecondary} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Explanation Banner */}
         <View
           style={[
-            styles.card,
+            styles.infoBanner,
             {
-              backgroundColor: colors.surface,
+              backgroundColor: colors.surfaceElevated,
               borderColor: colors.borderSubtle,
             },
           ]}
         >
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={styles.headerLeft}>
-              <View
-                style={[
-                  styles.iconCircle,
-                  { backgroundColor: colors.accentLight },
-                ]}
-              >
-                <Sparkles size={20} color={colors.accent} />
-              </View>
-              <View>
-                <Text
-                  style={[styles.title, { color: colors.textPrimary }]}
-                >
-                  {t('geminiApiKeyTitle')}
-                </Text>
-                <Text
-                  style={[styles.subtitle, { color: colors.textSecondary }]}
-                >
-                  {t('geminiApiKeySubtitle')}
-                </Text>
-              </View>
-            </View>
+          <KeyRound size={16} color={colors.accent} />
+          <Text
+            style={[styles.infoBannerText, { color: colors.textSecondary }]}
+          >
+            {t('geminiApiKeyDesc')}
+          </Text>
+        </View>
 
-            <TouchableOpacity
-              onPress={onClose}
-              style={[
-                styles.closeBtn,
-                { backgroundColor: colors.surfaceElevated },
-              ]}
-              accessibilityLabel="Close"
-            >
-              <X size={16} color={colors.textSecondary} />
-            </TouchableOpacity>
-          </View>
-
-          {/* Explanation Banner */}
+        {/* Input Box */}
+        <View style={styles.inputSection}>
+          <Text
+            style={[styles.inputLabel, { color: colors.textSecondary }]}
+          >
+            GEMINI API KEY (AI STUDIO)
+          </Text>
           <View
             style={[
-              styles.infoBanner,
+              styles.inputWrapper,
               {
-                backgroundColor: colors.surfaceElevated,
-                borderColor: colors.borderSubtle,
+                backgroundColor: colors.background,
+                borderColor: inputKey ? colors.accent : colors.border,
               },
             ]}
           >
-            <KeyRound size={16} color={colors.accent} />
-            <Text
-              style={[styles.infoBannerText, { color: colors.textSecondary }]}
-            >
-              {t('geminiApiKeyDesc')}
-            </Text>
-          </View>
+            <TextInput
+              value={inputKey}
+              onChangeText={setInputKey}
+              placeholder="AIzaSy..."
+              placeholderTextColor={colors.textTertiary}
+              secureTextEntry={isSecure}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={[styles.inputField, { color: colors.textPrimary }]}
+            />
 
-          {/* Input Box */}
-          <View style={styles.inputSection}>
-            <Text
-              style={[styles.inputLabel, { color: colors.textSecondary }]}
-            >
-              GEMINI API KEY (AI STUDIO)
-            </Text>
-            <View
-              style={[
-                styles.inputWrapper,
-                {
-                  backgroundColor: colors.background,
-                  borderColor: inputKey ? colors.accent : colors.border,
-                },
-              ]}
-            >
-              <TextInput
-                value={inputKey}
-                onChangeText={setInputKey}
-                placeholder="AIzaSy..."
-                placeholderTextColor={colors.textTertiary}
-                secureTextEntry={isSecure}
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={[styles.inputField, { color: colors.textPrimary }]}
-              />
-
-              <TouchableOpacity
-                onPress={() => setIsSecure(!isSecure)}
-                style={styles.inputActionIcon}
-                accessibilityLabel="Toggle Visibility"
-              >
-                {isSecure ? (
-                  <Eye size={18} color={colors.textSecondary} />
-                ) : (
-                  <EyeOff size={18} color={colors.textSecondary} />
-                )}
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={handlePaste}
-                style={[
-                  styles.pastePill,
-                  { backgroundColor: colors.accentLight },
-                ]}
-                accessibilityLabel="Paste"
-              >
-                <ClipboardIcon size={14} color={colors.accent} />
-                <Text style={[styles.pasteText, { color: colors.accent }]}>
-                  {t('paste')}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* AI Studio Link & Reset */}
-          <View style={styles.linksRow}>
             <TouchableOpacity
-              onPress={openAiStudio}
-              style={styles.aiStudioLink}
+              onPress={() => setIsSecure(!isSecure)}
+              style={styles.inputActionIcon}
+              accessibilityLabel="Toggle Visibility"
             >
-              <ExternalLink size={13} color={colors.accent} />
-              <Text style={[styles.aiStudioLinkText, { color: colors.accent }]}>
-                {t('getApiKeyAiStudio')}
-              </Text>
+              {isSecure ? (
+                <Eye size={18} color={colors.textSecondary} />
+              ) : (
+                <EyeOff size={18} color={colors.textSecondary} />
+              )}
             </TouchableOpacity>
 
-            {inputKey.length > 0 && (
-              <TouchableOpacity
-                onPress={handleClear}
-                style={styles.clearBtn}
-              >
-                <Trash2 size={13} color={colors.textTertiary} />
-                <Text
-                  style={[styles.clearBtnText, { color: colors.textTertiary }]}
-                >
-                  {t('clear')}
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {/* Save Button */}
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={handleSave}
-            disabled={!inputKey.trim()}
-            style={[
-              styles.saveBtn,
-              {
-                backgroundColor: inputKey.trim()
-                  ? colors.accent
-                  : colors.surfaceElevated,
-                opacity: inputKey.trim() ? 1 : 0.6,
-              },
-            ]}
-          >
-            <Check
-              size={18}
-              color={inputKey.trim() ? '#FFFFFF' : colors.textTertiary}
-            />
-            <Text
+            <TouchableOpacity
+              onPress={handlePaste}
               style={[
-                styles.saveBtnText,
-                { color: inputKey.trim() ? '#FFFFFF' : colors.textTertiary },
+                styles.pastePill,
+                { backgroundColor: colors.accentLight },
               ]}
+              accessibilityLabel="Paste"
             >
-              {t('saveAndContinue')}
+              <ClipboardIcon size={14} color={colors.accent} />
+              <Text style={[styles.pasteText, { color: colors.accent }]}>
+                {t('paste')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* AI Studio Link & Reset */}
+        <View style={styles.linksRow}>
+          <TouchableOpacity
+            onPress={openAiStudio}
+            style={styles.aiStudioLink}
+          >
+            <ExternalLink size={13} color={colors.accent} />
+            <Text style={[styles.aiStudioLinkText, { color: colors.accent }]}>
+              {t('getApiKeyAiStudio')}
             </Text>
           </TouchableOpacity>
+
+          {inputKey.length > 0 && (
+            <TouchableOpacity
+              onPress={handleClear}
+              style={styles.clearBtn}
+            >
+              <Trash2 size={13} color={colors.textTertiary} />
+              <Text
+                style={[styles.clearBtnText, { color: colors.textTertiary }]}
+              >
+                {t('clear')}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
-      </View>
-    </Modal>
+
+        {/* Save Button */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={handleSave}
+          disabled={!inputKey.trim()}
+          style={[
+            styles.saveBtn,
+            {
+              backgroundColor: inputKey.trim()
+                ? colors.accent
+                : colors.surfaceElevated,
+              opacity: inputKey.trim() ? 1 : 0.6,
+            },
+          ]}
+        >
+          <Check
+            size={18}
+            color={inputKey.trim() ? '#FFFFFF' : colors.textTertiary}
+          />
+          <Text
+            style={[
+              styles.saveBtnText,
+              { color: inputKey.trim() ? '#FFFFFF' : colors.textTertiary },
+            ]}
+          >
+            {t('saveAndContinue')}
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </FloatingBottomModal>
   );
 };
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    padding: SPACING.md,
-  },
-  card: {
-    borderRadius: RADIUS.xl,
-    borderWidth: 1,
-    padding: SPACING.xl,
-    paddingBottom: SPACING.xxl,
+  scrollBody: {
+    flexShrink: 1,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: SPACING.lg,
+    gap: SPACING.sm,
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
+    flex: 1,
+    minWidth: 0,
+  },
+  headerTextCol: {
+    flex: 1,
+    minWidth: 0,
   },
   iconCircle: {
     width: 44,
