@@ -13,11 +13,7 @@
 -- Idempotent & safe to re-run.
 -- =============================================================================
 
--- 1. Add `iban_holder_name` column to `quota_accounts` (backward-compatible)
-ALTER TABLE public.quota_accounts
-  ADD COLUMN IF NOT EXISTS iban_holder_name TEXT;
-
--- 2. Dedicated RLS-protected payout details table
+-- 1. Dedicated RLS-protected payout details table (works standalone even if `quota_accounts` does not exist)
 CREATE TABLE IF NOT EXISTS public.user_payout_details (
   user_id TEXT PRIMARY KEY,
   iban TEXT,
@@ -56,67 +52,84 @@ CREATE POLICY "Users can delete own payout details"
   FOR DELETE
   USING (auth.uid()::text = user_id);
 
--- 3. Idempotent backfill from existing `quota_accounts` JSON columns (when present)
-INSERT INTO public.user_payout_details (
-  user_id,
-  iban,
-  iban_holder_name,
-  bank_name,
-  revtag,
-  paypal_username,
-  wisetag,
-  updated_at
-)
-SELECT
-  qa.user_id,
-  NULLIF(TRIM(qa.bank_account ->> 'iban'), ''),
-  NULLIF(
-    TRIM(
-      COALESCE(
-        qa.iban_holder_name,
-        qa.bank_account ->> 'ibanHolderName',
-        qa.bank_account ->> 'accountHolder'
+-- 2. Conditionally extend, backfill from, and tighten `public.quota_accounts` only if it exists
+DO $$
+BEGIN
+  IF to_regclass('public.quota_accounts') IS NOT NULL THEN
+    ALTER TABLE public.quota_accounts
+      ADD COLUMN IF NOT EXISTS iban_holder_name TEXT;
+
+    -- Backfill from JSON columns if present
+    IF EXISTS (
+      SELECT 1
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'quota_accounts'
+        AND column_name = 'bank_account'
+    ) THEN
+      INSERT INTO public.user_payout_details (
+        user_id,
+        iban,
+        iban_holder_name,
+        bank_name,
+        revtag,
+        paypal_username,
+        wisetag,
+        updated_at
       )
-    ),
-    ''
-  ),
-  NULLIF(TRIM(qa.bank_account ->> 'bankName'), ''),
-  NULLIF(TRIM(qa.payment_handles ->> 'revolutTag'), ''),
-  NULLIF(TRIM(qa.payment_handles ->> 'paypalUsername'), ''),
-  NULLIF(TRIM(qa.payment_handles ->> 'wiseTag'), ''),
-  COALESCE(qa.updated_at, NOW())
-FROM public.quota_accounts qa
-WHERE qa.user_id IS NOT NULL
-  AND (
-    NULLIF(TRIM(qa.bank_account ->> 'iban'), '') IS NOT NULL
-    OR NULLIF(TRIM(qa.payment_handles ->> 'revolutTag'), '') IS NOT NULL
-    OR NULLIF(TRIM(qa.payment_handles ->> 'paypalUsername'), '') IS NOT NULL
-    OR NULLIF(TRIM(qa.payment_handles ->> 'wiseTag'), '') IS NOT NULL
-  )
-ON CONFLICT (user_id) DO UPDATE SET
-  iban = COALESCE(EXCLUDED.iban, public.user_payout_details.iban),
-  iban_holder_name = COALESCE(EXCLUDED.iban_holder_name, public.user_payout_details.iban_holder_name),
-  bank_name = COALESCE(EXCLUDED.bank_name, public.user_payout_details.bank_name),
-  revtag = COALESCE(EXCLUDED.revtag, public.user_payout_details.revtag),
-  paypal_username = COALESCE(EXCLUDED.paypal_username, public.user_payout_details.paypal_username),
-  wisetag = COALESCE(EXCLUDED.wisetag, public.user_payout_details.wisetag),
-  updated_at = GREATEST(EXCLUDED.updated_at, public.user_payout_details.updated_at);
+      SELECT
+        qa.user_id,
+        NULLIF(TRIM(qa.bank_account ->> 'iban'), ''),
+        NULLIF(
+          TRIM(
+            COALESCE(
+              qa.iban_holder_name,
+              qa.bank_account ->> 'ibanHolderName',
+              qa.bank_account ->> 'accountHolder'
+            )
+          ),
+          ''
+        ),
+        NULLIF(TRIM(qa.bank_account ->> 'bankName'), ''),
+        NULLIF(TRIM(qa.payment_handles ->> 'revolutTag'), ''),
+        NULLIF(TRIM(qa.payment_handles ->> 'paypalUsername'), ''),
+        NULLIF(TRIM(qa.payment_handles ->> 'wiseTag'), ''),
+        COALESCE(qa.updated_at, NOW())
+      FROM public.quota_accounts qa
+      WHERE qa.user_id IS NOT NULL
+        AND (
+          NULLIF(TRIM(qa.bank_account ->> 'iban'), '') IS NOT NULL
+          OR NULLIF(TRIM(qa.payment_handles ->> 'revolutTag'), '') IS NOT NULL
+          OR NULLIF(TRIM(qa.payment_handles ->> 'paypalUsername'), '') IS NOT NULL
+          OR NULLIF(TRIM(qa.payment_handles ->> 'wiseTag'), '') IS NOT NULL
+        )
+      ON CONFLICT (user_id) DO UPDATE SET
+        iban = COALESCE(EXCLUDED.iban, public.user_payout_details.iban),
+        iban_holder_name = COALESCE(EXCLUDED.iban_holder_name, public.user_payout_details.iban_holder_name),
+        bank_name = COALESCE(EXCLUDED.bank_name, public.user_payout_details.bank_name),
+        revtag = COALESCE(EXCLUDED.revtag, public.user_payout_details.revtag),
+        paypal_username = COALESCE(EXCLUDED.paypal_username, public.user_payout_details.paypal_username),
+        wisetag = COALESCE(EXCLUDED.wisetag, public.user_payout_details.wisetag),
+        updated_at = GREATEST(EXCLUDED.updated_at, public.user_payout_details.updated_at);
+    END IF;
 
--- 4. Tighten `quota_accounts` RLS (remove overly broad USING (true) SELECT/UPDATE)
-DROP POLICY IF EXISTS "Allow read encrypted account by email hash" ON public.quota_accounts;
-DROP POLICY IF EXISTS "Users can select own quota account" ON public.quota_accounts;
-CREATE POLICY "Users can select own quota account"
-  ON public.quota_accounts
-  FOR SELECT
-  USING (auth.uid()::text = user_id);
+    -- Tighten `quota_accounts` RLS (remove overly broad USING (true) SELECT/UPDATE)
+    DROP POLICY IF EXISTS "Allow read encrypted account by email hash" ON public.quota_accounts;
+    DROP POLICY IF EXISTS "Users can select own quota account" ON public.quota_accounts;
+    CREATE POLICY "Users can select own quota account"
+      ON public.quota_accounts
+      FOR SELECT
+      USING (auth.uid()::text = user_id);
 
-DROP POLICY IF EXISTS "Allow update encrypted account" ON public.quota_accounts;
-DROP POLICY IF EXISTS "Users can update own quota account" ON public.quota_accounts;
-CREATE POLICY "Users can update own quota account"
-  ON public.quota_accounts
-  FOR UPDATE
-  USING (auth.uid()::text = user_id)
-  WITH CHECK (auth.uid()::text = user_id AND password_hash LIKE 'pbkdf2_sha256$%');
+    DROP POLICY IF EXISTS "Allow update encrypted account" ON public.quota_accounts;
+    DROP POLICY IF EXISTS "Users can update own quota account" ON public.quota_accounts;
+    CREATE POLICY "Users can update own quota account"
+      ON public.quota_accounts
+      FOR UPDATE
+      USING (auth.uid()::text = user_id)
+      WITH CHECK (auth.uid()::text = user_id AND password_hash LIKE 'pbkdf2_sha256$%');
+  END IF;
+END $$;
 
 -- 5. Table-scoped SECURITY DEFINER RPC: returns organizer payout details ONLY if
 --    caller is the organizer OR a joined participant on the specified bill.
