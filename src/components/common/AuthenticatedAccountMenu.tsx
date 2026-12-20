@@ -90,14 +90,22 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
       duration: 120,
       easing: Easing.bezier(0.25, 0.1, 0.25, 1),
       useNativeDriver: Platform.OS !== 'web',
-    }).start(({ finished }) => {
-      if (finished) {
-        setIsMenuMounted(false);
-        if (onComplete) {
-          requestAnimationFrame(onComplete);
-        }
+    }).start(() => {
+      setIsMenuMounted(false);
+      if (onComplete) {
+        requestAnimationFrame(onComplete);
       }
     });
+  };
+
+  const closeMenuImmediately = (onComplete?: () => void) => {
+    menuAnim.stopAnimation();
+    menuAnim.setValue(0);
+    setIsOpen(false);
+    setIsMenuMounted(false);
+    if (onComplete) {
+      requestAnimationFrame(onComplete);
+    }
   };
 
   const handleToggleMenu = () => {
@@ -277,7 +285,7 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
                   activeOpacity={0.8}
                   onPress={() => {
                     lightImpact();
-                    closeMenu(() => {
+                    closeMenuImmediately(() => {
                       setIsNotificationsOpen(true);
                     });
                   }}
@@ -424,6 +432,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
+    elevation: 2,
   },
   avatarNotifBadgeText: {
     color: '#FFFFFF',

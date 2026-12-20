@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -7,13 +7,11 @@ import {
   Platform,
   StatusBar,
 } from 'react-native';
-import { ChevronLeft, Moon, Sun } from 'lucide-react-native';
+import { ChevronLeft } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
-import { LanguageSelectorModal } from './LanguageSelectorModal';
-import { FlagIcon } from './FlagIcon';
-import { ActionTooltip } from './ActionTooltip';
-import { FONT_FAMILIES, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { AuthenticatedAccountMenu } from './AuthenticatedAccountMenu';
+import { FONT_FAMILIES, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 
@@ -23,11 +21,21 @@ interface HeaderProps {
   titleLeading?: React.ReactNode;
   hideTitle?: boolean;
   subtitleNode?: React.ReactNode;
+  /** Zero-shift overlay anchored strictly underneath the title text (excludes titleLeading logo). */
+  titleOverlayNode?: React.ReactNode;
   showBack?: boolean;
   onBack?: () => void;
   rightAction?: React.ReactNode;
+  /** @deprecated Standalone language selector removed from header; kept for backwards compatibility. */
   hideLanguageSelector?: boolean;
+  /** @deprecated Standalone theme toggle removed from header; kept for backwards compatibility. */
   hideThemeToggle?: boolean;
+  /** Set true on screens (e.g. Profile) that render their own minimal rightAction without the account menu. */
+  hideAccountMenu?: boolean;
+  onNavigateToProfile?: () => void;
+  onNavigateToHome?: () => void;
+  onNavigateToIban?: () => void;
+  onNavigateToBill?: (billId: string) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -36,22 +44,35 @@ export const Header: React.FC<HeaderProps> = ({
   titleLeading,
   hideTitle = false,
   subtitleNode,
+  titleOverlayNode,
   showBack = false,
   onBack,
   rightAction,
-  hideLanguageSelector = false,
-  hideThemeToggle = false,
+  hideAccountMenu = false,
+  onNavigateToProfile,
+  onNavigateToHome,
+  onNavigateToIban,
+  onNavigateToBill,
 }) => {
-  const { colors, mode, toggleTheme } = useThemeStore();
-  const { currentLanguageInfo, t } = useLanguageStore();
+  const { colors } = useThemeStore();
+  const { t } = useLanguageStore();
   const { lightImpact } = useHaptics();
   const { isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
-  const [isLangModalVisible, setIsLangModalVisible] = useState(false);
 
-  const handleToggleTheme = () => {
-    lightImpact();
-    toggleTheme();
-  };
+  const resolvedRightAction =
+    rightAction !== undefined
+      ? rightAction
+      : !hideAccountMenu
+      ? (
+        <AuthenticatedAccountMenu
+          embedNotifications
+          onNavigateToProfile={onNavigateToProfile}
+          onNavigateToHome={onNavigateToHome}
+          onNavigateToIban={onNavigateToIban}
+          onNavigateToBill={onNavigateToBill}
+        />
+      )
+      : null;
 
   return (
     <View
@@ -102,21 +123,32 @@ export const Header: React.FC<HeaderProps> = ({
               : { alignItems: 'flex-start', paddingHorizontal: 0, paddingRight: SPACING.sm },
           ]}
         >
-          {!hideTitle && (
+          {!hideTitle ? (
             <View style={styles.titleRow}>
               {titleLeading ? (
                 <View style={styles.titleLeading}>{titleLeading}</View>
               ) : null}
-              <Text
-                accessibilityRole="header"
-                style={[styles.titleText, { color: colors.textPrimary }]}
-                numberOfLines={1}
-                ellipsizeMode="tail"
-              >
-                {title}
-              </Text>
+              <View style={styles.titleTextCol}>
+                <Text
+                  accessibilityRole="header"
+                  style={[styles.titleText, { color: colors.textPrimary }]}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {title}
+                </Text>
+                {titleOverlayNode ? (
+                  <View pointerEvents="none" style={styles.titleOverlayAnchor}>
+                    {titleOverlayNode}
+                  </View>
+                ) : null}
+              </View>
             </View>
-          )}
+          ) : titleOverlayNode ? (
+            <View pointerEvents="none" style={styles.hiddenTitleOverlayAnchor}>
+              {titleOverlayNode}
+            </View>
+          ) : null}
           {subtitleNode ? (
             subtitleNode
           ) : subtitle ? (
@@ -132,58 +164,10 @@ export const Header: React.FC<HeaderProps> = ({
 
         <View style={styles.rightSlot}>
           <View style={styles.rightActionsRow}>
-            {!hideLanguageSelector && (
-              <ActionTooltip label={t('selectLanguageLabel', 'Change language')} placement="bottom">
-                <TouchableOpacity
-                  onPress={() => {
-                    lightImpact();
-                    setIsLangModalVisible(true);
-                  }}
-                  style={[styles.langPillButton, { backgroundColor: colors.glass, borderColor: colors.border }]}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('selectLanguageLabel', 'Select Language')}
-                >
-                  <FlagIcon code={currentLanguageInfo().code} size={18} />
-                  <Text style={[styles.langPillCode, { color: colors.textPrimary }]}>
-                    {currentLanguageInfo().code.toUpperCase()}
-                  </Text>
-                </TouchableOpacity>
-              </ActionTooltip>
-            )}
-
-            {!hideThemeToggle && (
-              <ActionTooltip
-                label={
-                  mode === 'dark'
-                    ? t('switchToLightMode', 'Switch to light mode')
-                    : t('switchToDarkMode', 'Switch to dark mode')
-                }
-                placement="bottom"
-              >
-                <TouchableOpacity
-                  onPress={handleToggleTheme}
-                  style={[styles.iconButton, { backgroundColor: colors.glass, borderColor: colors.border }]}
-                  accessibilityRole="button"
-                  accessibilityLabel={mode === 'dark' ? t('switchToLightMode', 'Switch to light mode') : t('switchToDarkMode', 'Switch to dark mode')}
-                >
-                  {mode === 'dark' ? (
-                    <Sun size={18} color={colors.amber} aria-hidden={true} />
-                  ) : (
-                    <Moon size={18} color={colors.blue} aria-hidden={true} />
-                  )}
-                </TouchableOpacity>
-              </ActionTooltip>
-            )}
-
-            {rightAction}
+            {resolvedRightAction}
           </View>
         </View>
       </View>
-
-      <LanguageSelectorModal
-        visible={isLangModalVisible}
-        onClose={() => setIsLangModalVisible(false)}
-      />
     </View>
   );
 };
@@ -217,20 +201,48 @@ const styles = StyleSheet.create({
   titleCenter: {
     flex: 1,
     minWidth: 0,
+    position: 'relative',
     alignItems: 'flex-start',
     justifyContent: 'center',
     paddingHorizontal: SPACING.sm,
+    overflow: 'visible',
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     maxWidth: '100%',
+    overflow: 'visible',
   },
   titleLeading: {
     flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  titleTextCol: {
+    position: 'relative',
+    flexShrink: 1,
+    minWidth: 0,
+    overflow: 'visible',
+  },
+  titleOverlayAnchor: {
+    position: 'absolute',
+    top: '100%',
+    left: 0,
+    paddingTop: 1,
+    width: 240,
+    zIndex: 60,
+    overflow: 'visible',
+  },
+  hiddenTitleOverlayAnchor: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    justifyContent: 'center',
+    zIndex: 60,
+    overflow: 'visible',
   },
   titleText: {
     fontFamily: FONT_FAMILIES.sans,
@@ -259,27 +271,6 @@ const styles = StyleSheet.create({
     paddingTop: 2,
     paddingRight: 2,
     overflow: 'visible',
-  },
-  langPillButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: 38,
-    paddingVertical: 6,
-    paddingHorizontal: SPACING.sm + 2,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
-    flexShrink: 0,
-  },
-  langPillFlag: {
-    fontSize: 16,
-  },
-  langPillCode: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: 11.5,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   iconButton: {
     width: 40,

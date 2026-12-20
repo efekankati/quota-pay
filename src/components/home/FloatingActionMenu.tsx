@@ -142,35 +142,38 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
             styles.backdrop,
             { opacity: overlayOpacity },
             Platform.OS === 'web' && ({
-              backdropFilter: 'blur(8px)',
-              WebkitBackdropFilter: 'blur(8px)',
+              backdropFilter: 'blur(12px)',
+              WebkitBackdropFilter: 'blur(12px)',
+              willChange: 'opacity',
+              transform: 'translateZ(0)',
             } as any),
           ]}
         >
+          {Platform.OS !== 'web' && (
+            <BlurView
+              intensity={mode === 'dark' ? 75 : 68}
+              tint={mode === 'dark' ? 'dark' : 'light'}
+              experimentalBlurMethod="dimezisBlurView"
+              style={StyleSheet.absoluteFill}
+            />
+          )}
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: mode === 'dark' ? colors.overlay : colors.background,
+                opacity: Platform.OS === 'web'
+                  ? (mode === 'dark' ? 0.82 : 0.72)
+                  : (mode === 'dark' ? 0.68 : 0.62),
+              },
+            ]}
+          />
           <TouchableOpacity
             activeOpacity={1}
             onPress={() => closeMenu()}
             style={StyleSheet.absoluteFill}
-          >
-            {Platform.OS !== 'web' ? (
-              <BlurView
-                intensity={60}
-                tint={mode === 'dark' ? 'dark' : 'light'}
-                style={StyleSheet.absoluteFill}
-              />
-            ) : null}
-            <View
-              style={[
-                StyleSheet.absoluteFill,
-                {
-                  backgroundColor:
-                    mode === 'dark'
-                      ? 'rgba(20, 12, 8, 0.72)'
-                      : 'rgba(247, 242, 238, 0.76)',
-                },
-              ]}
-            />
-          </TouchableOpacity>
+          />
         </Animated.View>
       )}
 
