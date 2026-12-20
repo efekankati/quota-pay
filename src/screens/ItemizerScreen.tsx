@@ -21,6 +21,7 @@ import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { showAppAlert } from '../store/useAlertStore';
 import { Header } from '../components/common/Header';
+import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { ParticipantSelector } from '../components/itemizer/ParticipantSelector';
 import { CopertoBanner } from '../components/itemizer/CopertoBanner';
 import { LineItemRow } from '../components/itemizer/LineItemRow';
@@ -36,6 +37,9 @@ interface ItemizerScreenProps {
   onProceedToPayment: (billId: string, participantId: string) => void;
   onProceedToSummary?: (billId: string) => void;
   onOpenVerification?: (billId: string) => void;
+  onNavigateToProfile?: () => void;
+  onNavigateToHome?: () => void;
+  onNavigateToBill?: (billId: string) => void;
 }
 
 type ItemFilter = 'all' | 'remaining' | 'mine';
@@ -46,6 +50,9 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   onProceedToPayment,
   onProceedToSummary,
   onOpenVerification,
+  onNavigateToProfile,
+  onNavigateToHome,
+  onNavigateToBill,
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
@@ -74,7 +81,22 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   if (!bill) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <Header title={t('appName')} showBack onBack={onBack} />
+        <Header
+          title={t('appName')}
+          showBack
+          onBack={onBack}
+          hideLanguageSelector={true}
+          hideThemeToggle={true}
+          rightAction={
+            <AuthenticatedAccountMenu
+              embedNotifications={true}
+              onNavigateToProfile={onNavigateToProfile}
+              onNavigateToIban={onNavigateToProfile}
+              onNavigateToHome={onNavigateToHome || onBack}
+              onNavigateToBill={onNavigateToBill}
+            />
+          }
+        />
         <View style={styles.emptyContainer}>
           <Text style={{ color: colors.textPrimary }}>{t('noQuotasFound')}</Text>
         </View>
@@ -229,6 +251,17 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
         subtitle={t('receiptTotalSubtitle', { total: grandTotal.toFixed(2) })}
         showBack
         onBack={onBack}
+        hideLanguageSelector={true}
+        hideThemeToggle={true}
+        rightAction={
+          <AuthenticatedAccountMenu
+            embedNotifications={true}
+            onNavigateToProfile={onNavigateToProfile}
+            onNavigateToIban={onNavigateToProfile}
+            onNavigateToHome={onNavigateToHome || onBack}
+            onNavigateToBill={onNavigateToBill}
+          />
+        }
       />
 
       <View

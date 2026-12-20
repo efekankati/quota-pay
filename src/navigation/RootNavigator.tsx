@@ -23,7 +23,6 @@ import { SplitPaymentScreen } from '../screens/SplitPaymentScreen';
 import { SessionSummaryScreen } from '../screens/SessionSummaryScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { GuestClaimScreen } from '../screens/GuestClaimScreen';
-import { BillVerificationScreen } from '../screens/BillVerificationScreen';
 import { AuthScreen } from '../screens/AuthScreen';
 import { EmailConfirmScreen } from '../screens/EmailConfirmScreen';
 import { WebLandingScreen } from '../screens/WebLandingScreen';
@@ -118,7 +117,7 @@ const parseInternalWebPath = (
   if (clean === '/quotas' || clean === '/bills') return 'quotas';
   if (clean === '/scan') return 'scanner';
   if (clean === '/new-bill') return 'manual_builder';
-  if (clean === '/verify-bill') return 'verification';
+  if (clean === '/verify-bill') return 'itemizer';
   if (clean === '/itemizer') return 'itemizer';
   if (clean === '/bill' || clean.startsWith('/bill/')) return 'summary';
   if (clean === '/home' || clean === '/dashboard' || clean === '/app') return 'home';
@@ -136,7 +135,7 @@ const SCREEN_TO_WEB_PATH: Partial<Record<ScreenType, string>> = {
   quotas: '/quotas',
   scanner: '/scan',
   manual_builder: '/new-bill',
-  verification: '/verify-bill',
+  verification: '/itemizer',
   itemizer: '/itemizer',
   summary: '/bill',
   profile: '/profile',
@@ -152,7 +151,7 @@ const SCREEN_TO_WEB_TITLE: Partial<Record<ScreenType, string>> = {
   quotas: 'QuotaPay — All Bills (Quotas)',
   scanner: 'QuotaPay — Receipt Scanner',
   manual_builder: 'QuotaPay — New Bill',
-  verification: 'QuotaPay — Verify Receipt',
+  verification: 'QuotaPay — Assign Items',
   itemizer: 'QuotaPay — Assign Items',
   summary: 'QuotaPay — Receipt Summary',
   profile: 'QuotaPay — Profile & Settings',
@@ -428,28 +427,29 @@ export const RootNavigator: React.FC = () => {
     };
   }, [initialUrlInfo?.billId, initialUrlInfo?.claimId, activeBillId]);
 
-  // Push navigation
+  // Push navigation (redirects any legacy 'verification' target directly to 'itemizer')
   const navigateTo = useCallback(
     (screen: ScreenType, billIdOverride?: string) => {
+      const targetScreen: ScreenType = screen === 'verification' ? 'itemizer' : screen;
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        if (isLegalScreen(screen)) {
-          const targetPath = LEGAL_SCREEN_PATHS[screen];
+        if (isLegalScreen(targetScreen)) {
+          const targetPath = LEGAL_SCREEN_PATHS[targetScreen];
           if (window.location?.pathname !== targetPath) {
             window.history.pushState(null, '', targetPath);
           }
-        } else if (screen === 'auth') {
+        } else if (targetScreen === 'auth') {
           setWebPostLoginPath('/profile');
           if (!isWebLoginPath(window.location?.pathname)) {
             window.history.pushState(null, '', '/login');
           }
-        } else if (screen === 'summary') {
+        } else if (targetScreen === 'summary') {
           const idForPath = billIdOverride || activeBillId;
           const targetPath = idForPath ? `/bill/${encodeURIComponent(idForPath)}` : '/bill';
           if (window.location?.pathname !== targetPath) {
             window.history.pushState(null, '', targetPath);
           }
-        } else if (SCREEN_TO_WEB_PATH[screen]) {
-          const targetPath = SCREEN_TO_WEB_PATH[screen]!;
+        } else if (SCREEN_TO_WEB_PATH[targetScreen]) {
+          const targetPath = SCREEN_TO_WEB_PATH[targetScreen]!;
           if (window.location?.pathname !== targetPath) {
             window.history.pushState(null, '', targetPath);
           }
@@ -462,10 +462,37 @@ export const RootNavigator: React.FC = () => {
       }
       setCurrentScreen((prev) => {
         setHistory((hist) => [...hist, prev]);
-        return screen;
+        return targetScreen;
       });
     },
     [activeBillId]
+  );
+
+  // Direct route to ItemizerScreen ("I already paid · share / claim my items"),
+  // bypassing BillVerificationScreen for every receipt SPLIT action on web & mobile.
+  const openItemizerDirectly = useCallback(
+    (id: string, replaceHistoryWithHome = false) => {
+      if (id) {
+        setActiveBillId(id);
+        setActiveBill(id);
+      }
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        if (window.location?.pathname !== '/itemizer') {
+          try {
+            window.history.pushState(null, '', '/itemizer');
+          } catch {}
+        }
+      }
+      setCurrentScreen((prev) => {
+        if (replaceHistoryWithHome) {
+          setHistory(['home']);
+        } else if (prev !== 'itemizer') {
+          setHistory((hist) => [...hist, prev]);
+        }
+        return 'itemizer';
+      });
+    },
+    [setActiveBill]
   );
 
   const openIbanSetup = useCallback(() => {
@@ -936,16 +963,15 @@ export const RootNavigator: React.FC = () => {
               navigateTo('summary', id);
             }}
             onOpenItemizer={(id) => {
-              setActiveBillId(id);
-              navigateTo('itemizer');
+              openItemizerDirectly(id);
             }}
             onOpenManualBuilder={(id) => {
               setActiveBillId(id);
               navigateTo('manual_builder');
             }}
             onOpenVerification={(id) => {
-              setActiveBillId(id);
-              navigateTo('verification');
+              // Bypass BillVerificationScreen: gallery-upload SPLIT lands on ItemizerScreen.
+              openItemizerDirectly(id);
             }}
             onOpenSettings={() => navigateTo('profile')}
             onOpenQuotas={() => navigateTo('quotas')}
@@ -964,16 +990,15 @@ export const RootNavigator: React.FC = () => {
             }}
             onOpenScanner={() => navigateTo('scanner')}
             onOpenItemizer={(id) => {
-              setActiveBillId(id);
-              navigateTo('itemizer');
+              openItemizerDirectly(id);
             }}
             onOpenManualBuilder={(id) => {
               setActiveBillId(id);
               navigateTo('manual_builder');
             }}
             onOpenVerification={(id) => {
-              setActiveBillId(id);
-              navigateTo('verification');
+              // Bypass BillVerificationScreen: route directly to ItemizerScreen.
+              openItemizerDirectly(id);
             }}
             onOpenSettings={() => navigateTo('profile')}
             onOpenIbanSetup={openIbanSetup}
@@ -997,29 +1022,16 @@ export const RootNavigator: React.FC = () => {
           <ScannerScreen
             onBack={goToHome}
             onProceedToItemizer={(newBillId) => {
-              setActiveBillId(newBillId);
-              navigateTo('itemizer');
+              openItemizerDirectly(newBillId, true);
             }}
             onProceedToVerification={(newBillId) => {
-              setActiveBillId(newBillId);
-              navigateTo('verification');
+              // Bypass BillVerificationScreen: route directly to ItemizerScreen.
+              openItemizerDirectly(newBillId, true);
             }}
           />
         )}
 
-        {currentScreen === 'verification' && (
-          <BillVerificationScreen
-            billId={activeBillId}
-            onBack={goToHome}
-            onAcceptAndProceedToItemizer={(newBillId) => {
-              setActiveBillId(newBillId);
-              setHistory(['home']);
-              setCurrentScreen('itemizer');
-            }}
-          />
-        )}
-
-        {currentScreen === 'itemizer' && (
+        {(currentScreen === 'itemizer' || currentScreen === 'verification') && (
           <ItemizerScreen
             billId={activeBillId}
             onBack={goToHome}
@@ -1036,7 +1048,14 @@ export const RootNavigator: React.FC = () => {
             }}
             onOpenVerification={(bId) => {
               setActiveBillId(bId);
-              navigateTo('verification');
+              setActiveBill(bId);
+            }}
+            onNavigateToProfile={isAuthenticated ? () => navigateTo('profile') : undefined}
+            onNavigateToHome={goToHome}
+            onNavigateToBill={(bId) => {
+              setActiveBillId(bId);
+              setActiveBill(bId);
+              navigateTo('summary', bId);
             }}
           />
         )}
