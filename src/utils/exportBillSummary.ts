@@ -1,16 +1,6 @@
-import { Platform, Share } from 'react-native';
+import { Platform } from 'react-native';
+import * as Print from 'expo-print';
 import { BillSession } from '../types/bill';
-
-/**
- * Escapes a single CSV cell per RFC-4180.
- */
-function escapeCsvCell(value: string | number | undefined | null): string {
-  const str = value === undefined || value === null ? '' : String(value);
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
 
 function escapeHtml(value: string | number | undefined | null): string {
   const str = value === undefined || value === null ? '' : String(value);
@@ -22,13 +12,13 @@ function escapeHtml(value: string | number | undefined | null): string {
     .replace(/'/g, '&#39;');
 }
 
-function getSafeFilenameSlug(restaurantName: string): string {
-  const slug = (restaurantName || 'receipt')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 32);
-  return slug || 'receipt';
+function getCurrencySymbol(currency?: string): string {
+  const code = (currency || 'EUR').toUpperCase();
+  if (code === 'EUR') return '€';
+  if (code === 'USD') return '$';
+  if (code === 'GBP') return '£';
+  if (code === 'TRY') return '₺';
+  return `${code} `;
 }
 
 function resolveItemPaidStatus(bill: BillSession, assignedIds: string[]): string {
@@ -43,104 +33,11 @@ function resolveItemPaidStatus(bill: BillSession, assignedIds: string[]): string
 }
 
 /**
- * Generates an RFC-4180 escaped CSV of the bill items and summary totals.
- * On web, triggers a browser file download; on native mobile, opens the system Share sheet.
+ * Builds the print-styled HTML receipt report used for both Web printing and
+ * native iOS/Android PDF generation via `expo-print`.
  */
-export async function exportBillToCsv(bill: BillSession): Promise<boolean> {
-  const participantMap = new Map(bill.participants.map((p) => [p.id, p.name]));
-
-  const rows: string[][] = [
-    ['Item', 'Qty', 'Unit Price', 'Line Total', 'Claimed By', 'Paid Status'],
-  ];
-
-  if (bill.items && bill.items.length > 0) {
-    bill.items.forEach((item) => {
-      const claimIds = new Set<string>(item.assignedParticipantIds || []);
-      Object.entries(item.claimedQuantities || {}).forEach(([pId, qty]) => {
-        if (qty > 0) claimIds.add(pId);
-      });
-      const claimedIdsArr = Array.from(claimIds);
-      const claimedNames =
-        claimedIdsArr.length > 0
-          ? claimedIdsArr.map((id) => participantMap.get(id) || id).join('; ')
-          : 'Unclaimed';
-
-      rows.push([
-        item.name,
-        String(item.quantity),
-        item.unitPrice.toFixed(2),
-        item.totalPrice.toFixed(2),
-        claimedNames,
-        resolveItemPaidStatus(bill, claimedIdsArr),
-      ]);
-    });
-  } else {
-    const total = bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0;
-    const allNames = bill.participants.map((p) => p.name).join('; ');
-    const allIds = bill.participants.map((p) => p.id);
-    rows.push([
-      bill.title || bill.restaurantName,
-      '1',
-      total.toFixed(2),
-      total.toFixed(2),
-      allNames,
-      resolveItemPaidStatus(bill, allIds),
-    ]);
-  }
-
-  const subtotal = bill.taxSummary?.subtotal ?? 0;
-  const copertoAndService =
-    (bill.taxSummary?.copertoTotal ?? 0) + (bill.taxSummary?.serviceCharge ?? 0);
-  const totalVat = bill.taxSummary?.totalVat ?? 0;
-  const grandTotal = bill.taxSummary?.grandTotal ?? bill.manualTotalAmount ?? 0;
-
-  rows.push([]);
-  rows.push(['Subtotal', '', '', subtotal.toFixed(2), '', '']);
-  rows.push(['Coperto / Service', '', '', copertoAndService.toFixed(2), '', '']);
-  rows.push(['VAT', '', '', totalVat.toFixed(2), '', '']);
-  rows.push(['Grand Total', '', '', grandTotal.toFixed(2), '', bill.currency || 'EUR']);
-
-  const csvContent = rows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
-  const datePart = (bill.createdAt || new Date().toISOString()).slice(0, 10);
-  const filename = `quotapay-${getSafeFilenameSlug(bill.restaurantName)}-${datePart}.csv`;
-
-  if (Platform.OS === 'web' && typeof document !== 'undefined' && typeof Blob !== 'undefined') {
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', filename);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return true;
-  }
-
-  try {
-    await Share.share({
-      message: csvContent,
-      title: filename,
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Opens a clean, self-contained print-styled receipt report window on web and invokes `window.print()`.
- */
-export function exportBillToPrintablePdf(bill: BillSession): boolean {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') {
-    return false;
-  }
-
-  const printWin = window.open('', '_blank', 'width=840,height=960');
-  if (!printWin) {
-    return false;
-  }
-
+export function buildBillPrintableHtml(bill: BillSession): string {
+  const sym = getCurrencySymbol(bill.currency);
   const participantMap = new Map(bill.participants.map((p) => [p.id, p.name]));
   const dateStr = (() => {
     try {
@@ -150,7 +47,7 @@ export function exportBillToPrintablePdf(bill: BillSession): boolean {
         year: 'numeric',
       });
     } catch {
-      return bill.createdAt.slice(0, 10);
+      return (bill.createdAt || new Date().toISOString()).slice(0, 10);
     }
   })();
 
@@ -171,8 +68,8 @@ export function exportBillToPrintablePdf(bill: BillSession): boolean {
               <tr>
                 <td>${escapeHtml(item.name)}</td>
                 <td class="num">${escapeHtml(item.quantity)}</td>
-                <td class="num">€${item.unitPrice.toFixed(2)}</td>
-                <td class="num"><strong>€${item.totalPrice.toFixed(2)}</strong></td>
+                <td class="num">${escapeHtml(sym)}${item.unitPrice.toFixed(2)}</td>
+                <td class="num"><strong>${escapeHtml(sym)}${item.totalPrice.toFixed(2)}</strong></td>
                 <td>${escapeHtml(names)}</td>
                 <td>${escapeHtml(resolveItemPaidStatus(bill, claimedArr))}</td>
               </tr>
@@ -183,8 +80,8 @@ export function exportBillToPrintablePdf(bill: BillSession): boolean {
         <tr>
           <td>${escapeHtml(bill.title || bill.restaurantName)}</td>
           <td class="num">1</td>
-          <td class="num">€${(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0).toFixed(2)}</td>
-          <td class="num"><strong>€${(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0).toFixed(2)}</strong></td>
+          <td class="num">${escapeHtml(sym)}${(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0).toFixed(2)}</td>
+          <td class="num"><strong>${escapeHtml(sym)}${(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0).toFixed(2)}</strong></td>
           <td>${escapeHtml(bill.participants.map((p) => p.name).join(', '))}</td>
           <td>${escapeHtml(bill.status)}</td>
         </tr>
@@ -203,7 +100,7 @@ export function exportBillToPrintablePdf(bill: BillSession): boolean {
         <tr>
           <td>${escapeHtml(p.name)}</td>
           <td>${escapeHtml(statusLabel)}</td>
-          <td class="num">€${amount.toFixed(2)}</td>
+          <td class="num">${escapeHtml(sym)}${amount.toFixed(2)}</td>
         </tr>
       `;
     })
@@ -214,18 +111,20 @@ export function exportBillToPrintablePdf(bill: BillSession): boolean {
   const vat = bill.taxSummary?.totalVat ?? 0;
   const grandTotal = bill.taxSummary?.grandTotal ?? bill.manualTotalAmount ?? 0;
 
-  const html = `<!doctype html>
+  return `<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>QuotaPay Receipt — ${escapeHtml(bill.restaurantName)}</title>
   <style>
     * { box-sizing: border-box; }
+    @page { margin: 18mm 14mm; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
       color: #1A1412;
       margin: 0;
-      padding: 32px;
+      padding: 24px;
       background: #FFFFFF;
     }
     .header {
@@ -235,21 +134,22 @@ export function exportBillToPrintablePdf(bill: BillSession): boolean {
       border-bottom: 2px solid #FF5A1F;
       padding-bottom: 16px;
       margin-bottom: 24px;
+      gap: 16px;
     }
-    h1 { margin: 0 0 4px 0; font-size: 22px; }
+    h1 { margin: 0 0 4px 0; font-size: 22px; line-height: 1.2; }
     .meta { color: #6B5E58; font-size: 13px; }
-    .brand { font-weight: 800; color: #FF5A1F; font-size: 14px; letter-spacing: 0.5px; }
-    h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.6px; color: #6B5E58; margin: 24px 0 8px; }
+    .brand { font-weight: 800; color: #FF5A1F; font-size: 13px; letter-spacing: 0.6px; white-space: nowrap; }
+    h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.6px; color: #6B5E58; margin: 24px 0 8px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { border-bottom: 1px solid #EAE2DD; padding: 8px 6px; text-align: left; }
     th { font-size: 11px; text-transform: uppercase; color: #6B5E58; }
-    .num { text-align: right; font-variant-numeric: tabular-nums; }
-    .totals { margin-top: 20px; width: 280px; margin-left: auto; font-size: 13px; }
-    .totals-row { display: flex; justify-content: space-between; padding: 4px 0; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .totals { margin-top: 20px; width: 280px; max-width: 100%; margin-left: auto; font-size: 13px; }
+    .totals-row { display: flex; justify-content: space-between; padding: 4px 0; font-variant-numeric: tabular-nums; }
     .totals-grand { border-top: 2px solid #1A1412; margin-top: 6px; padding-top: 8px; font-weight: 800; font-size: 16px; }
     .footer { margin-top: 36px; font-size: 11px; color: #8A7E78; text-align: center; }
     @media print {
-      body { padding: 16px; }
+      body { padding: 0; }
     }
   </style>
 </head>
@@ -278,10 +178,10 @@ export function exportBillToPrintablePdf(bill: BillSession): boolean {
   </table>
 
   <div class="totals">
-    <div class="totals-row"><span>Subtotal</span><span>€${subtotal.toFixed(2)}</span></div>
-    <div class="totals-row"><span>Coperto / Service</span><span>€${coperto.toFixed(2)}</span></div>
-    <div class="totals-row"><span>VAT</span><span>€${vat.toFixed(2)}</span></div>
-    <div class="totals-row totals-grand"><span>Grand Total</span><span>€${grandTotal.toFixed(2)}</span></div>
+    <div class="totals-row"><span>Subtotal</span><span>${escapeHtml(sym)}${subtotal.toFixed(2)}</span></div>
+    <div class="totals-row"><span>Coperto / Service</span><span>${escapeHtml(sym)}${coperto.toFixed(2)}</span></div>
+    <div class="totals-row"><span>VAT</span><span>${escapeHtml(sym)}${vat.toFixed(2)}</span></div>
+    <div class="totals-row totals-grand"><span>Grand Total</span><span>${escapeHtml(sym)}${grandTotal.toFixed(2)}</span></div>
   </div>
 
   <h2>Participants</h2>
@@ -297,16 +197,93 @@ export function exportBillToPrintablePdf(bill: BillSession): boolean {
   </table>
 
   <div class="footer">Generated by QuotaPay · Zero-fee peer-to-peer bill splitting</div>
-  <script>
-    window.addEventListener('load', function () {
-      setTimeout(function () { window.print(); }, 150);
-    });
-  </script>
 </body>
 </html>`;
+}
 
-  printWin.document.open();
-  printWin.document.write(html);
-  printWin.document.close();
-  return true;
+/**
+ * Generates and actually opens the print / Save-as-PDF dialog on both Web and Mobile.
+ * - On Web: prints via a hidden off-screen iframe (popup-blocker safe), falling back to a new window.
+ * - On iOS & Android: opens the native AirPrint / Android Print Spooler dialog via `expo-print`.
+ */
+export async function exportBillToPrintablePdf(bill: BillSession): Promise<boolean> {
+  const html = buildBillPrintableHtml(bill);
+
+  if (Platform.OS === 'web' && typeof document !== 'undefined' && typeof window !== 'undefined') {
+    try {
+      const iframe = document.createElement('iframe');
+      iframe.setAttribute('aria-hidden', 'true');
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      iframe.style.opacity = '0';
+      iframe.style.pointerEvents = 'none';
+      document.body.appendChild(iframe);
+
+      const frameWin = iframe.contentWindow;
+      const frameDoc = frameWin?.document || iframe.contentDocument;
+
+      if (frameWin && frameDoc) {
+        const cleanup = () => {
+          setTimeout(() => {
+            if (iframe.parentNode) {
+              iframe.parentNode.removeChild(iframe);
+            }
+          }, 1000);
+        };
+
+        frameWin.addEventListener('afterprint', cleanup, { once: true });
+
+        frameDoc.open();
+        frameDoc.write(html);
+        frameDoc.close();
+
+        // Allow layout/fonts to settle before invoking the browser's Print / Save as PDF dialog
+        setTimeout(() => {
+          try {
+            frameWin.focus();
+            frameWin.print();
+          } catch {
+            cleanup();
+          }
+          // Safety cleanup in case afterprint does not fire on some mobile browsers
+          setTimeout(cleanup, 60_000);
+        }, 200);
+
+        return true;
+      }
+
+      if (iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
+      }
+    } catch {
+      // Fallback to popup window below
+    }
+
+    const printWin = window.open('', '_blank', 'width=840,height=960');
+    if (!printWin) {
+      return false;
+    }
+    printWin.document.open();
+    printWin.document.write(html);
+    printWin.document.close();
+    setTimeout(() => {
+      try {
+        printWin.focus();
+        printWin.print();
+      } catch {}
+    }, 200);
+    return true;
+  }
+
+  try {
+    await Print.printAsync({ html });
+    return true;
+  } catch (err) {
+    console.warn('Print PDF error:', err);
+    return false;
+  }
 }
