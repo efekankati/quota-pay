@@ -444,26 +444,15 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   { backgroundColor: colors.surface, borderColor: colors.border },
                 ]}
               >
-                {/* 1. Clean Hero Top Row */}
-                <View style={styles.heroTop}>
-                  <View style={styles.heroLeftCol}>
-                    <Text
-                      style={[styles.heroLabel, { color: colors.textMuted }]}
-                      numberOfLines={1}
-                    >
-                      {t('collectedOfTotal')}
-                    </Text>
-                    <Text
-                      testID="summary-collected-text"
-                      style={[styles.heroAmount, { color: colors.textPrimary }]}
-                      numberOfLines={1}
-                    >
-                      €{collectedAmount.toFixed(2)}{' '}
-                      <Text style={[styles.heroTotal, { color: colors.textSecondary }]}>
-                        / €{grandTotal.toFixed(2)}
-                      </Text>
-                    </Text>
-                  </View>
+                {/* 1. Stacked Two-Row Hero Header (prevents 4+ digit total truncation) */}
+                <View style={styles.heroHeaderRow}>
+                  <Text
+                    style={[styles.heroLabel, { color: colors.textMuted }]}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    {t('collectedOfTotal')}
+                  </Text>
 
                   <View style={styles.heroTopRightCluster}>
                     <View
@@ -539,6 +528,21 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       </ActionTooltip>
                     )}
                   </View>
+                </View>
+
+                <View style={styles.heroAmountRow}>
+                  <Text
+                    testID="summary-collected-text"
+                    style={[styles.heroAmount, { color: colors.textPrimary }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.7}
+                  >
+                    €{collectedAmount.toFixed(2)}{' '}
+                    <Text style={[styles.heroTotal, { color: colors.textSecondary }]}>
+                      / €{grandTotal.toFixed(2)}
+                    </Text>
+                  </Text>
                 </View>
 
                 {/* 2. Clean 2-Column Inset Share Strip */}
@@ -1300,29 +1304,37 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 0,
   },
-  heroTop: {
+  heroHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: 12,
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  heroAmountRow: {
+    width: '100%',
     marginBottom: SPACING.md,
   },
-  heroLeftCol: {
-    flex: 1,
-    minWidth: 0,
-  },
   heroLabel: {
+    flexShrink: 1,
+    minWidth: 0,
     fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.8,
+    letterSpacing: 0.7,
     textTransform: 'uppercase',
-    marginBottom: 4,
   },
   heroAmount: {
-    fontSize: 28,
+    fontSize: 26,
+    lineHeight: 32,
     fontWeight: '800',
-    letterSpacing: -0.6,
+    letterSpacing: -0.5,
     fontVariant: ['tabular-nums'],
+    ...(Platform.OS === 'web'
+      ? ({
+          whiteSpace: 'nowrap',
+          fontSize: 'clamp(20px, 5.8vw, 28px)',
+        } as any)
+      : {}),
   },
   heroTotal: {
     fontSize: 15,
