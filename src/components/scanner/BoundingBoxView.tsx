@@ -1,24 +1,41 @@
 import React from 'react';
-import { View, StyleSheet, Text, Dimensions } from 'react-native';
+import { View, StyleSheet, Text, Dimensions, LayoutChangeEvent } from 'react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { RADIUS, SPACING } from '../../config/theme';
+import type { CropRect } from '../../utils/receiptBoundaryDetector';
 
 interface BoundingBoxViewProps {
   isScanning: boolean;
+  /** Reports exact guide rectangle inside the viewfinder container for cover-crop mapping. */
+  onGuideLayout?: (rect: CropRect) => void;
 }
 
 const { width } = Dimensions.get('window');
 const BOX_WIDTH = width * 0.85;
 const BOX_HEIGHT = BOX_WIDTH * 1.45; // Receipt aspect ratio
 
-export const BoundingBoxView: React.FC<BoundingBoxViewProps> = ({ isScanning }) => {
+export const BoundingBoxView: React.FC<BoundingBoxViewProps> = ({
+  isScanning,
+  onGuideLayout,
+}) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
 
+  const handleBoxLayout = (event: LayoutChangeEvent) => {
+    if (!onGuideLayout) return;
+    const { x, y, width: w, height: h } = event.nativeEvent.layout;
+    if (w > 0 && h > 0) {
+      onGuideLayout({ originX: x, originY: y, width: w, height: h });
+    }
+  };
+
   return (
     <View style={styles.container}>
-      <View style={[styles.box, { borderColor: isScanning ? colors.accent : 'rgba(255,255,255,0.4)' }]}>
+      <View
+        onLayout={handleBoxLayout}
+        style={[styles.box, { borderColor: isScanning ? colors.accent : 'rgba(255,255,255,0.4)' }]}
+      >
         {/* Four Corner Reticles */}
         <View style={[styles.corner, styles.topLeft, { borderColor: colors.accent }]} />
         <View style={[styles.corner, styles.topRight, { borderColor: colors.accent }]} />

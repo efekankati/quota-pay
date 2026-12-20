@@ -32,6 +32,8 @@ import { useHaptics } from '../hooks/useHaptics';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
 import { SoundService } from '../services/audio/SoundService';
 import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
+import { processReceiptImage } from '../utils/receiptImageProcessor';
+import type { CropRect } from '../utils/receiptBoundaryDetector';
 import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
 
 interface ScannerScreenProps {
@@ -65,7 +67,9 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   const [pendingBillId, setPendingBillId] = useState<string | null>(null);
   const activeBillIdRef = useRef<string>('');
   const activeBlobUrlRef = useRef<string | null>(null);
-  const lastCaptureRef = useRef<{ base64: string; uri?: string } | null>(null);
+  const lastCaptureRef = useRef<{ base64: string; uri?: string; width?: number; height?: number; fromCamera?: boolean } | null>(null);
+  const cameraContainerSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
+  const guideRectRef = useRef<CropRect | null>(null);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -167,18 +171,55 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   /**
    * Process a captured or selected base64 receipt photo via Google Gemini AI
    */
-  const processImageWithGemini = async (base64Image: string, photoUri?: string) => {
-    lastCaptureRef.current = { base64: base64Image, uri: photoUri };
-    const previewUri = photoUri || `data:image/jpeg;base64,${base64Image}`;
+  const processImageWithGemini = async (
+    base64Image: string,
+    photoUri?: string,
+    meta?: { width?: number; height?: number; fromCamera?: boolean }
+  ) => {
+    lastCaptureRef.current = { base64: base64Image, uri: photoUri, ...meta };
+    const initialPreviewUri = photoUri || `data:image/jpeg;base64,${base64Image}`;
     let createdBillId: string | null = null;
     try {
-      setAnalyzingImageUri(previewUri);
+      setAnalyzingImageUri(initialPreviewUri);
       setAnalyzingParsedBill(null);
       setAnalyzingError(null);
       setIsAiAnalyzing(true);
       setIsAnalysisComplete(false);
 
-      const parsed = await GeminiReceiptService.parseReceipt(base64Image, 'image/jpeg');
+      // Unified preprocessing: bake EXIF upright, apply exact camera cover-crop if from viewfinder,
+      // proportionally cap longest edge (1800px), auto-isolate receipt boundaries & polish contrast.
+      const processed = await processReceiptImage(
+        {
+          uri: photoUri,
+          base64: base64Image,
+          width: meta?.width,
+          height: meta?.height,
+        },
+        {
+          autoIsolate: true,
+          autoPolish: true,
+          maxLongestEdge: 1800,
+          quality: 0.88,
+          cameraGuideCrop:
+            meta?.fromCamera &&
+            guideRectRef.current &&
+            cameraContainerSizeRef.current.width > 0 &&
+            cameraContainerSizeRef.current.height > 0
+              ? {
+                  viewWidth: cameraContainerSizeRef.current.width,
+                  viewHeight: cameraContainerSizeRef.current.height,
+                  guideRect: guideRectRef.current,
+                  paddingRatio: 0.04,
+                }
+              : undefined,
+        }
+      );
+
+      const cleanBase64 = processed.base64 || base64Image;
+      const cleanUri = processed.uri || initialPreviewUri;
+      setAnalyzingImageUri(cleanUri);
+
+      const parsed = await GeminiReceiptService.parseReceipt(cleanBase64, 'image/jpeg');
 
       // Convert items to strongly typed Quota LineItems
       const lineItems = GeminiReceiptService.toLineItems(parsed);
@@ -215,15 +256,18 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       if (activeBlobUrlRef.current) {
         revokeBlobUrl(activeBlobUrlRef.current);
       }
-      const managedBlobUrl = base64ToBlobUrl(photoUri || base64Image, 'image/jpeg');
+      const managedBlobUrl = base64ToBlobUrl(cleanUri || cleanBase64, 'image/jpeg');
       activeBlobUrlRef.current = managedBlobUrl || null;
 
-      // Populate items and active bill metadata
+      // Populate items and active bill metadata (including normalized dimensions & aspect ratio)
       setItems(effectiveBillId, lineItems, parsed.copertoTotal, parsed.total);
       updateBillMetadata(effectiveBillId, {
         restaurantName: parsed.restaurantName,
         title: `Bill: ${parsed.restaurantName}`,
         receiptImageUrl: managedBlobUrl || undefined,
+        receiptImageWidth: processed.width,
+        receiptImageHeight: processed.height,
+        receiptImageAspectRatio: processed.aspectRatio,
       });
 
       // Populate real parsed preview for the Live OCR Split reveal
@@ -271,17 +315,22 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       setIsAiAnalyzing(true);
       let capturedBase64 = '';
       let capturedUri = '';
+      let capturedWidth: number | undefined;
+      let capturedHeight: number | undefined;
 
       if (cameraRef.current) {
         const photo = await cameraRef.current.takePictureAsync({
           base64: true,
-          quality: 0.85,
+          quality: 0.9,
+          exif: true,
           shutterSound: false,
         });
 
         if (photo?.base64) {
           capturedBase64 = photo.base64;
           capturedUri = photo.uri;
+          capturedWidth = photo.width;
+          capturedHeight = photo.height;
         }
       }
 
@@ -302,7 +351,11 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         return;
       }
 
-      await processImageWithGemini(capturedBase64, capturedUri);
+      await processImageWithGemini(capturedBase64, capturedUri, {
+        width: capturedWidth,
+        height: capturedHeight,
+        fromCamera: true,
+      });
     } catch (err: any) {
       setIsAiAnalyzing(false);
       console.warn('Take picture error:', err);
@@ -335,7 +388,11 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
         if (asset.base64) {
-          await processImageWithGemini(asset.base64, asset.uri);
+          await processImageWithGemini(asset.base64, asset.uri, {
+            width: asset.width,
+            height: asset.height,
+            fromCamera: false,
+          });
         } else {
           showAppAlert(
             t('aiErrorTitle'),
@@ -454,8 +511,22 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           />
 
           {/* Viewfinder Bounding Box */}
-          <View style={styles.viewfinderArea} pointerEvents="box-none">
-            <BoundingBoxView isScanning={isAiAnalyzing || isScanning} />
+          <View
+            style={styles.viewfinderArea}
+            pointerEvents="box-none"
+            onLayout={(e) => {
+              const { width: cw, height: ch } = e.nativeEvent.layout;
+              if (cw > 0 && ch > 0) {
+                cameraContainerSizeRef.current = { width: cw, height: ch };
+              }
+            }}
+          >
+            <BoundingBoxView
+              isScanning={isAiAnalyzing || isScanning}
+              onGuideLayout={(rect) => {
+                guideRectRef.current = rect;
+              }}
+            />
           </View>
 
           {/* Bottom Camera Interactive Controls (Gallery, Shutter, Flash) */}
@@ -518,7 +589,15 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         errorMessage={analyzingError}
         onRetry={() => {
           if (lastCaptureRef.current) {
-            void processImageWithGemini(lastCaptureRef.current.base64, lastCaptureRef.current.uri);
+            void processImageWithGemini(
+              lastCaptureRef.current.base64,
+              lastCaptureRef.current.uri,
+              {
+                width: lastCaptureRef.current.width,
+                height: lastCaptureRef.current.height,
+                fromCamera: lastCaptureRef.current.fromCamera,
+              }
+            );
           }
         }}
         onAddItem={(item) => {

@@ -44,6 +44,7 @@ import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
 import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
 import { ParsedOcrBillSummary } from '../components/scanner/ReceiptOcrSplitVisualizer';
 import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
+import { processReceiptImage } from '../utils/receiptImageProcessor';
 import { SPACING, TYPOGRAPHY, RADIUS, SHADOWS } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -379,17 +380,42 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   /**
    * Run OCR receipt analysis for a picked gallery image (supports inline Retry).
    */
-  const runGalleryReceiptAnalysis = async (asset: { base64: string; uri?: string }) => {
+  const runGalleryReceiptAnalysis = async (asset: {
+    base64: string;
+    uri?: string;
+    width?: number;
+    height?: number;
+  }) => {
     lastGalleryAssetRef.current = asset;
-    const previewUri = asset.uri || `data:image/jpeg;base64,${asset.base64}`;
-    setAnalyzingImageUri(previewUri);
+    const initialPreviewUri = asset.uri || `data:image/jpeg;base64,${asset.base64}`;
+    setAnalyzingImageUri(initialPreviewUri);
     setAnalyzingParsedBill(null);
     setAnalyzingError(null);
     setIsAiAnalyzing(true);
     setIsAnalysisComplete(false);
     let createdBillId: string | null = null;
     try {
-      const parsed = await GeminiReceiptService.parseReceipt(asset.base64, 'image/jpeg');
+      // Unified preprocessing: bake EXIF upright, proportionally scale, auto-isolate & polish
+      const processed = await processReceiptImage(
+        {
+          uri: asset.uri,
+          base64: asset.base64,
+          width: asset.width,
+          height: asset.height,
+        },
+        {
+          autoIsolate: true,
+          autoPolish: true,
+          maxLongestEdge: 1800,
+          quality: 0.88,
+        }
+      );
+
+      const cleanBase64 = processed.base64 || asset.base64;
+      const cleanUri = processed.uri || initialPreviewUri;
+      setAnalyzingImageUri(cleanUri);
+
+      const parsed = await GeminiReceiptService.parseReceipt(cleanBase64, 'image/jpeg');
       const lineItems = GeminiReceiptService.toLineItems(parsed);
 
       if (!lineItems || lineItems.length === 0) {
@@ -419,7 +445,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       if (activeBlobUrlRef.current) {
         revokeBlobUrl(activeBlobUrlRef.current);
       }
-      const managedBlobUrl = base64ToBlobUrl(asset.uri || asset.base64, 'image/jpeg');
+      const managedBlobUrl = base64ToBlobUrl(cleanUri || cleanBase64, 'image/jpeg');
       activeBlobUrlRef.current = managedBlobUrl || null;
 
       setItems(newBillId, lineItems, parsed.copertoTotal, parsed.total);
@@ -427,6 +453,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         restaurantName: parsed.restaurantName,
         title: `Bill: ${parsed.restaurantName}`,
         receiptImageUrl: managedBlobUrl || undefined,
+        receiptImageWidth: processed.width,
+        receiptImageHeight: processed.height,
+        receiptImageAspectRatio: processed.aspectRatio,
       });
 
       setActiveBill(newBillId);
@@ -482,7 +511,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           );
           return;
         }
-        await runGalleryReceiptAnalysis({ base64: asset.base64, uri: asset.uri });
+        await runGalleryReceiptAnalysis({
+          base64: asset.base64,
+          uri: asset.uri,
+          width: asset.width,
+          height: asset.height,
+        });
       }
     } catch (err: any) {
       setIsAiAnalyzing(false);
