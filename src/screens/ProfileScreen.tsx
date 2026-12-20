@@ -358,7 +358,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const { language, currentLanguageInfo, t } = useLanguageStore();
   const { openPreferences } = useConsentStore();
   const { lightImpact, successNotification } = useHaptics();
-  const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
+  const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter, width: windowWidth } = useResponsiveLayout();
   const currentLang = currentLanguageInfo();
 
   // Collapsible submenu state (mobile/tablet accordions + Legal & Policies section)
@@ -733,14 +733,27 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const renderSepaContent = (isDesktopCard: boolean) => (
-    <View style={[styles.sepaCardStack, isDesktopCard && styles.desktopCardBodyFill]}>
-      <View style={styles.sepaTopGroup}>
-        <View style={styles.bankTopRow}>
+    <View
+      style={[
+        styles.sepaCardStack,
+        isDesktopCard && styles.sepaCardStackDesktop,
+        isDesktopCard && styles.desktopCardBodyFill,
+      ]}
+    >
+      <View style={[styles.sepaTopGroup, isDesktopCard && styles.sepaTopGroupDesktop]}>
+        <View style={[styles.bankTopRow, isDesktopCard && styles.bankTopRowDesktop]}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[styles.bankLabel, { color: colors.textSecondary }]}>
               {t('bankLabel')}
             </Text>
-            <Text style={[styles.bankName, { color: colors.textPrimary }]} numberOfLines={1}>
+            <Text
+              style={[
+                styles.bankName,
+                isDesktopCard && styles.bankNameDesktop,
+                { color: colors.textPrimary },
+              ]}
+              numberOfLines={1}
+            >
               {user?.bankAccount?.bankName || t('bankNotConfigured', 'Not configured')}
             </Text>
           </View>
@@ -756,6 +769,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               }}
               style={[
                 styles.editIbanBtn,
+                isDesktopCard && styles.editIbanBtnDesktop,
                 WEB_CONTROL_TRANSITION,
                 { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
               ]}
@@ -767,8 +781,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </ActionTooltip>
         </View>
 
-        <View style={[styles.ibanDisplayBox, { backgroundColor: colors.background, borderColor: colors.borderSubtle }]}>
-          <CreditCard size={18} color={colors.accent} aria-hidden={true} />
+        <View
+          style={[
+            styles.ibanDisplayBox,
+            isDesktopCard && styles.ibanDisplayBoxDesktop,
+            { backgroundColor: colors.background, borderColor: colors.borderSubtle },
+          ]}
+        >
+          <CreditCard size={isDesktopCard ? 16 : 18} color={colors.accent} aria-hidden={true} />
           <Text
             style={[
               user?.bankAccount?.iban ? styles.ibanMono : styles.ibanPlaceholder,
@@ -792,6 +812,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               key={pill.key}
               style={[
                 styles.payoutPill,
+                isDesktopCard && styles.payoutPillDesktop,
                 {
                   backgroundColor: pill.active ? colors.accentLight : colors.surfaceElevated,
                   borderColor: pill.active ? colors.accent : colors.borderSubtle,
@@ -814,6 +835,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       <View
         style={[
           styles.sepaShieldBox,
+          isDesktopCard && styles.sepaShieldBoxDesktop,
           isDesktopCard && styles.anchorBottom,
           {
             backgroundColor: user?.bankAccount?.iban
@@ -823,13 +845,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         ]}
       >
         <Zap
-          size={16}
+          size={isDesktopCard ? 14 : 16}
           color={user?.bankAccount?.iban ? colors.accent : colors.textSecondary}
           strokeWidth={2.5}
         />
         <Text
           style={[
             styles.sepaShieldText,
+            isDesktopCard && styles.sepaShieldTextDesktop,
             {
               color: user?.bankAccount?.iban
                 ? colors.accent
@@ -848,121 +871,158 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     </View>
   );
 
-  const renderPreferencesContent = (isDesktopCard: boolean) => (
-    <View style={[styles.prefCardStack, isDesktopCard && styles.desktopCardBodyFill]}>
-      <View>
-        <View style={styles.prefRow}>
-          <View style={styles.prefLeft}>
-            {mode === 'dark' ? (
-              <Moon size={20} color={colors.blue} />
-            ) : (
-              <Sun size={20} color={colors.amber} />
-            )}
-            <View style={styles.prefTextCol}>
-              <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-                {t('appearance')}
-              </Text>
-              <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
-                {preference === 'system'
-                  ? `${t('systemMode', 'System')} (${mode === 'dark' ? t('darkMode') : t('lightMode')})`
-                  : mode === 'dark'
-                  ? t('darkMode')
-                  : t('lightMode')}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={[styles.appearanceControlsRow, isWideWeb && styles.appearanceControlsRowWide]}>
-          <View
+  const renderPreferencesContent = (isDesktopCard: boolean) => {
+    const renderPaletteTrigger = (compactTopRight: boolean) => (
+      <TouchableOpacity
+        ref={paletteTriggerRef}
+        testID="profile-palette-dropdown-trigger"
+        activeOpacity={0.82}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: isPaletteDropdownOpen }}
+        accessibilityLabel={`${t('themePaletteLabel', 'Color Palette')}: ${activePaletteMeta.label}`}
+        onPress={openPaletteDropdown}
+        style={[
+          styles.paletteDropdownTrigger,
+          compactTopRight && styles.paletteDropdownTriggerTopRight,
+          WEB_CONTROL_TRANSITION,
+          {
+            backgroundColor: colors.surfaceElevated,
+            borderColor: isPaletteDropdownOpen ? colors.accent : colors.border,
+          },
+        ]}
+      >
+        <View style={compactTopRight ? styles.paletteTriggerLeftCompact : styles.paletteTriggerLeft}>
+          <QuotaBrandIcon palette={activePaletteMeta.id} size={compactTopRight ? 16 : 18} />
+          <Text
+            numberOfLines={1}
             style={[
-              styles.themeSegmentedRow,
-              isWideWeb && { flex: 1.35, minWidth: 205, marginBottom: 0 },
-              { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+              styles.paletteSwatchText,
+              compactTopRight && styles.paletteSwatchTextCompact,
+              { color: colors.textPrimary },
             ]}
           >
-            {(['system', 'light', 'dark'] as const).map((option) => {
-              const isSelected = preference === option;
-              const label =
-                option === 'system'
-                  ? t('systemMode', 'System')
-                  : option === 'light'
-                  ? t('lightMode')
-                  : t('darkMode');
-              return (
-                <TouchableOpacity
-                  key={option}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                  accessibilityLabel={label}
-                  onPress={() => {
-                    lightImpact();
-                    setPreference(option);
-                  }}
-                  style={[
-                    styles.themeSegmentBtn,
-                    WEB_CONTROL_TRANSITION,
-                    isSelected && {
-                      backgroundColor: colors.accent,
-                      borderColor: colors.accent,
-                    },
-                  ]}
-                >
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.78}
-                    style={[
-                      styles.themeSegmentText,
-                      { color: isSelected ? '#FFFFFF' : colors.textSecondary },
-                    ]}
-                  >
-                    {label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+            {activePaletteMeta.label}
+          </Text>
+        </View>
+        <View
+          style={[
+            WEB_CHEVRON_TRANSITION,
+            { transform: [{ rotate: isPaletteDropdownOpen ? '180deg' : '0deg' }] },
+          ]}
+        >
+          <ChevronDown size={compactTopRight ? 14 : 16} color={colors.textSecondary} />
+        </View>
+      </TouchableOpacity>
+    );
 
-          <View style={[styles.paletteSectionInline, isWideWeb && { flex: 1, minWidth: 155 }]}>
-            <Text style={[styles.paletteLabel, { color: colors.textTertiary }]}>
-              {t('themePaletteLabel', 'COLOR PALETTE')}
-            </Text>
-            <TouchableOpacity
-              ref={paletteTriggerRef}
-              testID="profile-palette-dropdown-trigger"
-              activeOpacity={0.82}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: isPaletteDropdownOpen }}
-              accessibilityLabel={`${t('themePaletteLabel', 'Color Palette')}: ${activePaletteMeta.label}`}
-              onPress={openPaletteDropdown}
-              style={[
-                styles.paletteDropdownTrigger,
-                WEB_CONTROL_TRANSITION,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: isPaletteDropdownOpen ? colors.accent : colors.border,
-                },
-              ]}
-            >
-              <View style={styles.paletteTriggerLeft}>
-                <QuotaBrandIcon palette={activePaletteMeta.id} size={18} />
+    return (
+      <View style={[styles.prefCardStack, isDesktopCard && styles.desktopCardBodyFill]}>
+        <View style={isDesktopCard && styles.prefTopBandDesktop}>
+          <View style={[styles.prefRow, isDesktopCard && styles.prefRowDesktop]}>
+            <View style={styles.prefLeft}>
+              {mode === 'dark' ? (
+                <Moon size={isDesktopCard ? 18 : 20} color={colors.blue} />
+              ) : (
+                <Sun size={isDesktopCard ? 18 : 20} color={colors.amber} />
+              )}
+              <View style={styles.prefTextCol}>
                 <Text
+                  style={[
+                    styles.prefTitle,
+                    isDesktopCard && styles.prefTitleDesktop,
+                    { color: colors.textPrimary },
+                  ]}
                   numberOfLines={1}
-                  style={[styles.paletteSwatchText, { color: colors.textPrimary }]}
                 >
-                  {activePaletteMeta.label}
+                  {t('appearance')}
+                </Text>
+                <Text
+                  style={[
+                    styles.prefSubtitle,
+                    isDesktopCard && styles.prefSubtitleDesktop,
+                    { color: colors.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {preference === 'system'
+                    ? `${t('systemMode', 'System')} (${mode === 'dark' ? t('darkMode') : t('lightMode')})`
+                    : mode === 'dark'
+                    ? t('darkMode')
+                    : t('lightMode')}
                 </Text>
               </View>
-              <View
-                style={[
-                  WEB_CHEVRON_TRANSITION,
-                  { transform: [{ rotate: isPaletteDropdownOpen ? '180deg' : '0deg' }] },
-                ]}
-              >
-                <ChevronDown size={16} color={colors.textSecondary} />
+            </View>
+
+            {isWideWeb ? renderPaletteTrigger(true) : null}
+          </View>
+
+          <View
+            style={[
+              styles.appearanceControlsRow,
+              isWideWeb && styles.appearanceControlsRowFullWidth,
+              isDesktopCard && styles.appearanceControlsRowDesktop,
+            ]}
+          >
+            <View
+              style={[
+                styles.themeSegmentedRow,
+                isWideWeb && styles.themeSegmentedRowFullWidth,
+                isDesktopCard && styles.themeSegmentedRowDesktop,
+                { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+              ]}
+            >
+              {(['system', 'light', 'dark'] as const).map((option) => {
+                const isSelected = preference === option;
+                const label =
+                  option === 'system'
+                    ? t('systemMode', 'System')
+                    : option === 'light'
+                    ? t('lightMode')
+                    : t('darkMode');
+                return (
+                  <TouchableOpacity
+                    key={option}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                    accessibilityLabel={label}
+                    onPress={() => {
+                      lightImpact();
+                      setPreference(option);
+                    }}
+                    style={[
+                      styles.themeSegmentBtn,
+                      isDesktopCard && styles.themeSegmentBtnDesktop,
+                      WEB_CONTROL_TRANSITION,
+                      isSelected && {
+                        backgroundColor: colors.accent,
+                        borderColor: colors.accent,
+                      },
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      {...(!isWideWeb ? { adjustsFontSizeToFit: true, minimumFontScale: 0.78 } : {})}
+                      style={[
+                        styles.themeSegmentText,
+                        isWideWeb && styles.themeSegmentTextWide,
+                        { color: isSelected ? '#FFFFFF' : colors.textSecondary },
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {!isWideWeb ? (
+              <View style={styles.paletteSectionInline}>
+                <Text style={[styles.paletteLabel, { color: colors.textTertiary }]}>
+                  {t('themePaletteLabel', 'COLOR PALETTE')}
+                </Text>
+                {renderPaletteTrigger(false)}
               </View>
-            </TouchableOpacity>
+            ) : null}
           </View>
         </View>
 
@@ -970,16 +1030,31 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <View
           style={[
             styles.prefDividerRow,
+            isDesktopCard && styles.prefLanguageRowDesktop,
             { borderTopColor: colors.borderSubtle },
           ]}
         >
           <View style={styles.prefLeft}>
-            <Globe size={19} color={colors.accent} />
+            <Globe size={isDesktopCard ? 17 : 19} color={colors.accent} />
             <View style={styles.prefTextCol}>
-              <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+              <Text
+                style={[
+                  styles.prefTitle,
+                  isDesktopCard && styles.prefTitleDesktop,
+                  { color: colors.textPrimary },
+                ]}
+                numberOfLines={1}
+              >
                 {t('activeLanguage', 'Active Language')}
               </Text>
-              <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
+              <Text
+                style={[
+                  styles.prefSubtitle,
+                  isDesktopCard && styles.prefSubtitleDesktop,
+                  { color: colors.textSecondary },
+                ]}
+                numberOfLines={1}
+              >
                 {currentLang.nativeName} · {currentLang.name}
               </Text>
             </View>
@@ -995,6 +1070,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             accessibilityLabel={`${t('selectLanguageLabel', 'Change language')}: ${currentLang.nativeName}`}
             style={[
               styles.langTriggerPill,
+              isDesktopCard && styles.langTriggerPillDesktop,
               WEB_CONTROL_TRANSITION,
               {
                 backgroundColor: colors.surfaceElevated,
@@ -1009,40 +1085,54 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <ChevronDown size={14} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
-      </View>
 
-      {/* Payment Reminders Row */}
-      <View
-        style={[
-          styles.prefDividerRow,
-          isDesktopCard && styles.anchorBottom,
-          { borderTopColor: colors.borderSubtle },
-        ]}
-      >
-        <View style={styles.prefLeft}>
-          <View style={styles.prefTextCol}>
-            <Text style={[styles.prefTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-              {t('paymentRemindersTitle', 'Payment Reminders')}
-            </Text>
-            <Text style={[styles.prefSubtitle, { color: colors.textSecondary }]}>
-              {t('paymentRemindersDesc', 'Daily reminder for unsettled bill shares')}
-            </Text>
+        {/* Payment Reminders Row */}
+        <View
+          style={[
+            styles.prefDividerRow,
+            isDesktopCard && styles.prefRemindersRowDesktop,
+            { borderTopColor: colors.borderSubtle },
+          ]}
+        >
+          <View style={styles.prefLeft}>
+            <View style={styles.prefTextCol}>
+              <Text
+                style={[
+                  styles.prefTitle,
+                  isDesktopCard && styles.prefRemindersTitleDesktop,
+                  { color: colors.textPrimary },
+                ]}
+                numberOfLines={1}
+              >
+                {t('paymentRemindersTitle', 'Payment Reminders')}
+              </Text>
+              <Text
+                style={[
+                  styles.prefSubtitle,
+                  isDesktopCard && styles.prefRemindersSubtitleDesktop,
+                  { color: colors.textSecondary },
+                ]}
+                numberOfLines={1}
+              >
+                {t('paymentRemindersDesc', 'Daily reminder for unsettled bill shares')}
+              </Text>
+            </View>
           </View>
+          <Switch
+            testID="profile-payment-reminders-switch"
+            value={paymentRemindersEnabled}
+            onValueChange={(next) => {
+              lightImpact();
+              setPaymentRemindersEnabled(next);
+              void syncPaymentReminderPreference(user?.id, next);
+            }}
+            trackColor={{ false: colors.surfaceMuted, true: colors.accent }}
+            thumbColor="#FFFFFF"
+          />
         </View>
-        <Switch
-          testID="profile-payment-reminders-switch"
-          value={paymentRemindersEnabled}
-          onValueChange={(next) => {
-            lightImpact();
-            setPaymentRemindersEnabled(next);
-            void syncPaymentReminderPreference(user?.id, next);
-          }}
-          trackColor={{ false: colors.surfaceMuted, true: colors.accent }}
-          thumbColor="#FFFFFF"
-        />
       </View>
-    </View>
-  );
+    );
+  };
 
   const renderAccountContent = (isDesktopCard: boolean) => {
     const switchLabel = t('switchAccountBtn', 'Switch Account');
@@ -1052,15 +1142,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       : t('deleteAccountBtn', 'Delete Account');
 
     return (
-      <View style={[styles.accountCardStack, isDesktopCard && styles.desktopCardBodyFill]}>
-        <View style={styles.authPreviewRow}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <ShieldCheck size={18} color={colors.accent} />
-            <Text style={[styles.authPreviewTitle, { color: colors.textPrimary }]}>
+      <View
+        style={[
+          styles.accountCardStack,
+          isDesktopCard && styles.accountCardStackDesktop,
+          isDesktopCard && styles.desktopCardBodyFill,
+        ]}
+      >
+        <View style={[styles.authPreviewRow, isDesktopCard && styles.authPreviewRowDesktop]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+            <ShieldCheck size={isDesktopCard ? 16 : 18} color={colors.accent} />
+            <Text
+              style={[
+                styles.authPreviewTitle,
+                isDesktopCard && styles.authPreviewTitleDesktop,
+                { color: colors.textPrimary },
+              ]}
+            >
               {t('activeSessionTitle', 'Active Persistent Session')}
             </Text>
           </View>
-          <Text style={[styles.authPreviewDesc, { color: colors.textSecondary, marginTop: 6 }]}>
+          <Text
+            style={[
+              styles.authPreviewDesc,
+              isDesktopCard && styles.authPreviewDescDesktop,
+              { color: colors.textSecondary, marginTop: isDesktopCard ? 4 : 6 },
+            ]}
+          >
             {t(
               'activeSessionDesc',
               'Your credentials remain securely signed in across app launches and OTA updates.'
@@ -1071,6 +1179,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <View
           style={[
             isWideWeb ? styles.desktopAuthActionsRow : styles.mobileAuthActionsStack,
+            isDesktopCard && styles.desktopAuthActionsRowCompact,
             isDesktopCard && styles.anchorBottom,
           ]}
         >
@@ -1091,14 +1200,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
               ]}
             >
-              <LogIn size={isWideWeb ? 15 : 16} color={colors.accent} />
+              <LogIn
+                size={isWideWeb ? 14 : 16}
+                color={colors.accent}
+                style={{ flexShrink: 0 }}
+              />
               <Text
                 numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.78}
                 style={[
-                  styles.authActionBtnText,
-                  isWideWeb && styles.authActionBtnTextEqualRow,
+                  isWideWeb ? styles.authActionBtnTextEqualRow : styles.authActionBtnTextMobile,
                   { color: colors.textPrimary },
                 ]}
               >
@@ -1125,14 +1235,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               },
             ]}
           >
-            <LogOut size={isWideWeb ? 15 : 16} color={colors.crimson} />
+            <LogOut
+              size={isWideWeb ? 14 : 16}
+              color={colors.crimson}
+              style={{ flexShrink: 0 }}
+            />
             <Text
               numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.78}
               style={[
-                styles.authActionBtnText,
-                isWideWeb && styles.authActionBtnTextEqualRow,
+                isWideWeb ? styles.authActionBtnTextEqualRow : styles.authActionBtnTextMobile,
                 { color: colors.crimson },
               ]}
             >
@@ -1160,14 +1271,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               },
             ]}
           >
-            <Trash2 size={isWideWeb ? 15 : 16} color={colors.danger} />
+            <Trash2
+              size={isWideWeb ? 14 : 16}
+              color={colors.danger}
+              style={{ flexShrink: 0 }}
+            />
             <Text
               numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.78}
               style={[
-                styles.authActionBtnText,
-                isWideWeb && styles.authActionBtnTextEqualRow,
+                isWideWeb ? styles.authActionBtnTextEqualRow : styles.authActionBtnTextMobile,
                 { color: colors.danger },
               ]}
             >
@@ -1182,25 +1294,50 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const renderDiagnosticsContent = (isDesktopCard: boolean) => (
     <View style={[styles.diagCardStack, isDesktopCard && styles.desktopCardBodyFill]}>
-      <View style={[styles.diagRow, styles.diagRowFirst, { borderTopColor: colors.borderSubtle }]}>
+      <View
+        style={[
+          styles.diagRow,
+          isDesktopCard && styles.diagRowDesktop,
+          styles.diagRowFirst,
+          { borderTopColor: colors.borderSubtle },
+        ]}
+      >
         <Text style={[styles.diagKey, { color: colors.textTertiary }]}>VERSION</Text>
         <Text style={[styles.diagVal, { color: colors.textPrimary }]} numberOfLines={1}>
           v{otaDiag.appVersion} (build {otaDiag.nativeBuildVersion})
         </Text>
       </View>
-      <View style={[styles.diagRow, { borderTopColor: colors.borderSubtle }]}>
+      <View
+        style={[
+          styles.diagRow,
+          isDesktopCard && styles.diagRowDesktop,
+          { borderTopColor: colors.borderSubtle },
+        ]}
+      >
         <Text style={[styles.diagKey, { color: colors.textTertiary }]}>CHANNEL &amp; RUNTIME</Text>
         <Text style={[styles.diagVal, { color: colors.textPrimary }]} numberOfLines={1}>
           {otaDiag.channel} · {otaDiag.runtimeVersion}
         </Text>
       </View>
-      <View style={[styles.diagRow, { borderTopColor: colors.borderSubtle }]}>
+      <View
+        style={[
+          styles.diagRow,
+          isDesktopCard && styles.diagRowDesktop,
+          { borderTopColor: colors.borderSubtle },
+        ]}
+      >
         <Text style={[styles.diagKey, { color: colors.textTertiary }]}>BUNDLE</Text>
         <Text style={[styles.diagVal, { color: colors.textSecondary }]} numberOfLines={1}>
           {otaDiag.updateId} ({otaDiag.isEmbeddedLaunch ? 'embedded' : 'ota'})
         </Text>
       </View>
-      <View style={[styles.diagRowSyncWrap, { borderTopColor: colors.borderSubtle }]}>
+      <View
+        style={[
+          styles.diagRowSyncWrap,
+          isDesktopCard && styles.diagRowSyncWrapDesktop,
+          { borderTopColor: colors.borderSubtle },
+        ]}
+      >
         <View style={styles.diagSyncMainRow}>
           <Text style={[styles.diagKey, { color: colors.textTertiary }]}>
             {t('lastSyncedLabel', 'LAST SYNCED')}
@@ -1224,6 +1361,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               activeOpacity={0.8}
               style={[
                 styles.syncNowBtn,
+                isDesktopCard && styles.syncNowBtnDesktop,
                 WEB_CONTROL_TRANSITION,
                 {
                   backgroundColor: colors.accentLight,
@@ -1534,7 +1672,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   style={[
                     styles.card,
                     SHADOWS.card,
-                    styles.cardDesktopReset,
+                    styles.cardDesktopCompact,
                     styles.cardEqualHeight,
                     { backgroundColor: colors.surface, borderColor: colors.border },
                   ]}
@@ -1554,7 +1692,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   style={[
                     styles.card,
                     SHADOWS.card,
-                    styles.cardDesktopReset,
+                    styles.cardDesktopCompact,
                     styles.cardEqualHeight,
                     { backgroundColor: colors.surface, borderColor: colors.border },
                   ]}
@@ -1577,7 +1715,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   style={[
                     styles.card,
                     SHADOWS.card,
-                    styles.cardDesktopReset,
+                    styles.cardDesktopCompact,
                     styles.cardEqualHeight,
                     { backgroundColor: colors.surface, borderColor: colors.border },
                   ]}
@@ -1597,7 +1735,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   style={[
                     styles.card,
                     SHADOWS.card,
-                    styles.cardDesktopReset,
+                    styles.cardDesktopCompact,
                     styles.cardEqualHeight,
                     { backgroundColor: colors.surface, borderColor: colors.border },
                   ]}
@@ -2096,8 +2234,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
                 top: dropdownRect ? dropdownRect.y + dropdownRect.height + 6 : 220,
-                left: dropdownRect ? dropdownRect.x : 24,
-                width: dropdownRect ? Math.max(dropdownRect.width, 200) : 220,
+                left: dropdownRect
+                  ? isWideWeb
+                    ? Math.max(
+                        12,
+                        Math.min(
+                          dropdownRect.x + dropdownRect.width - Math.max(dropdownRect.width, 196),
+                          windowWidth - Math.max(dropdownRect.width, 196) - 12
+                        )
+                      )
+                    : dropdownRect.x
+                  : 24,
+                width: dropdownRect ? Math.max(dropdownRect.width, 196) : 210,
               },
             ]}
           >
@@ -2213,6 +2361,12 @@ const styles = StyleSheet.create({
     padding: SPACING.xl,
     marginBottom: SPACING.xl,
   },
+  cardDesktopCompact: {
+    marginHorizontal: 0,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md + 2,
+    marginBottom: 0,
+  },
   cardEqualHeight: {
     flex: 1,
     marginBottom: 0,
@@ -2288,13 +2442,13 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   desktopGridRowsContainer: {
-    gap: SPACING.xl,
-    marginBottom: SPACING.xl,
+    gap: SPACING.lg,
+    marginBottom: SPACING.lg,
   },
   desktopGridRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    gap: SPACING.xl,
+    gap: SPACING.lg,
   },
   desktopGridCell: {
     flex: 1,
@@ -2309,12 +2463,17 @@ const styles = StyleSheet.create({
   },
   sectionHeaderDesktop: {
     marginHorizontal: 0,
-    marginBottom: SPACING.sm,
+    marginBottom: SPACING.xs + 2,
   },
   desktopAuthActionsRow: {
     flexDirection: 'row',
+    flexWrap: 'nowrap',
     alignItems: 'stretch',
     gap: SPACING.sm,
+    paddingTop: SPACING.md,
+  },
+  desktopAuthActionsRowCompact: {
+    gap: 6,
     paddingTop: SPACING.md,
   },
   mobileAuthActionsStack: {
@@ -2323,20 +2482,30 @@ const styles = StyleSheet.create({
   authActionBtnEqualRow: {
     flex: 1,
     minWidth: 0,
-    height: 42,
+    height: 38,
     justifyContent: 'center',
     alignItems: 'center',
     paddingVertical: 0,
-    paddingHorizontal: 8,
-    gap: 6,
+    paddingHorizontal: 6,
+    gap: 5,
+  },
+  authActionBtnTextMobile: {
+    fontSize: 14,
+    fontWeight: '700',
+    flex: 1,
+    marginLeft: 8,
   },
   authActionBtnTextEqualRow: {
-    flex: 0,
+    fontSize: 12,
+    fontWeight: '700',
+    flexGrow: 0,
     flexShrink: 1,
+    flexBasis: 'auto',
     marginLeft: 0,
-    fontSize: 12.5,
     textAlign: 'center',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+    ...(Platform.OS === 'web'
+      ? ({ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } as any)
+      : {}),
   },
   diagCardStack: {
     gap: 0,
@@ -2349,15 +2518,23 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     gap: SPACING.md,
   },
+  diagRowDesktop: {
+    paddingVertical: 7,
+  },
   diagRowFirst: {
     borderTopWidth: 0,
-    paddingTop: 2,
+    paddingTop: 0,
   },
   diagRowSyncWrap: {
     paddingTop: 11,
     paddingBottom: 2,
     borderTopWidth: 1,
     gap: 6,
+  },
+  diagRowSyncWrapDesktop: {
+    paddingTop: 7,
+    paddingBottom: 0,
+    gap: 4,
   },
   diagSyncMainRow: {
     flexDirection: 'row',
@@ -2406,6 +2583,11 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
     borderWidth: 1,
     flexShrink: 0,
+  },
+  syncNowBtnDesktop: {
+    minHeight: 26,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   syncNowBtnText: {
     fontSize: 11.5,
@@ -2591,6 +2773,22 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.md,
     borderTopWidth: 1,
   },
+  prefTopBandDesktop: {
+    paddingBottom: 10,
+  },
+  prefLanguageRowDesktop: {
+    flex: 1,
+    marginTop: 0,
+    paddingTop: 10,
+    paddingBottom: 10,
+    alignItems: 'center',
+  },
+  prefRemindersRowDesktop: {
+    marginTop: 0,
+    paddingTop: 10,
+    paddingBottom: 0,
+    alignItems: 'center',
+  },
   langTriggerPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2603,6 +2801,11 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     maxWidth: 168,
   },
+  langTriggerPillDesktop: {
+    minHeight: 32,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
   langTriggerText: {
     fontSize: 12.5,
     fontWeight: '700',
@@ -2612,8 +2815,14 @@ const styles = StyleSheet.create({
   accountCardStack: {
     gap: SPACING.sm,
   },
+  accountCardStackDesktop: {
+    gap: 0,
+  },
   sepaTopGroup: {
     gap: 14,
+  },
+  sepaTopGroupDesktop: {
+    gap: 10,
   },
   avatarTouchWrapper: {
     position: 'relative',
@@ -2681,6 +2890,9 @@ const styles = StyleSheet.create({
   authPreviewRow: {
     marginBottom: SPACING.md,
   },
+  authPreviewRowDesktop: {
+    marginBottom: 0,
+  },
   authPreviewTextCol: {
     gap: 4,
   },
@@ -2688,9 +2900,16 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
+  authPreviewTitleDesktop: {
+    fontSize: 14,
+  },
   authPreviewDesc: {
     fontSize: 13,
     lineHeight: 19,
+  },
+  authPreviewDescDesktop: {
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   authActionBtn: {
     flexDirection: 'row',
@@ -2700,12 +2919,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.lg,
     borderWidth: 1.5,
-  },
-  authActionBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    flex: 1,
-    marginLeft: 8,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -2722,6 +2935,9 @@ const styles = StyleSheet.create({
   sepaCardStack: {
     gap: 14,
   },
+  sepaCardStackDesktop: {
+    gap: 10,
+  },
   payoutPillsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -2733,6 +2949,10 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
     borderWidth: 1,
   },
+  payoutPillDesktop: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
   payoutPillText: {
     fontSize: 11,
     fontWeight: '700',
@@ -2742,6 +2962,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     gap: SPACING.sm,
+  },
+  bankTopRowDesktop: {
+    alignItems: 'center',
   },
   bankLabel: {
     fontSize: 11,
@@ -2753,11 +2976,18 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
   },
+  bankNameDesktop: {
+    fontSize: 15,
+  },
   editIbanBtn: {
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: RADIUS.full,
     borderWidth: 1,
+  },
+  editIbanBtnDesktop: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
   },
   editIbanText: {
     fontSize: 12,
@@ -2770,6 +3000,10 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     borderRadius: RADIUS.md,
     borderWidth: 1,
+  },
+  ibanDisplayBoxDesktop: {
+    paddingVertical: 8,
+    paddingHorizontal: 10,
   },
   ibanMono: {
     fontFamily: 'monospace',
@@ -2792,17 +3026,30 @@ const styles = StyleSheet.create({
     padding: SPACING.sm + 2,
     borderRadius: RADIUS.sm,
   },
+  sepaShieldBoxDesktop: {
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    gap: 7,
+  },
   sepaShieldText: {
     fontSize: 12,
     fontWeight: '600',
     flex: 1,
     lineHeight: 16,
   },
+  sepaShieldTextDesktop: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
   prefRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: SPACING.md,
+    gap: SPACING.sm,
+  },
+  prefRowDesktop: {
+    marginBottom: SPACING.sm,
   },
   prefLeft: {
     flexDirection: 'row',
@@ -2820,11 +3067,27 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     flexShrink: 1,
   },
+  prefTitleDesktop: {
+    fontSize: 14,
+  },
   prefSubtitle: {
     fontSize: 13,
     lineHeight: 18,
     marginTop: 2,
     flexShrink: 1,
+  },
+  prefSubtitleDesktop: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    marginTop: 1,
+  },
+  prefRemindersTitleDesktop: {
+    fontSize: 13,
+  },
+  prefRemindersSubtitleDesktop: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    marginTop: 1,
   },
   themeSegmentedRow: {
     flexDirection: 'row',
@@ -2833,8 +3096,16 @@ const styles = StyleSheet.create({
     padding: 3,
     gap: 4,
   },
+  themeSegmentedRowFullWidth: {
+    width: '100%',
+  },
+  themeSegmentedRowDesktop: {
+    padding: 2,
+    gap: 3,
+  },
   themeSegmentBtn: {
     flex: 1,
+    minWidth: 0,
     minHeight: 36,
     paddingVertical: 7,
     paddingHorizontal: 8,
@@ -2844,22 +3115,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  themeSegmentBtnDesktop: {
+    minHeight: 32,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+  },
   themeSegmentText: {
     fontSize: 12,
     fontWeight: '700',
     flexShrink: 1,
     textAlign: 'center',
   },
+  themeSegmentTextWide: {
+    fontSize: 12.5,
+    flexShrink: 0,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
   appearanceControlsRow: {
     flexDirection: 'column',
     gap: 12,
     marginBottom: SPACING.md,
   },
-  appearanceControlsRowWide: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    flexWrap: 'wrap',
-    gap: 12,
+  appearanceControlsRowFullWidth: {
+    width: '100%',
+    marginBottom: SPACING.md,
+  },
+  appearanceControlsRowDesktop: {
+    marginBottom: 0,
+    gap: 0,
   },
   paletteSectionInline: {
     gap: 6,
@@ -2880,12 +3163,27 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     gap: 8,
   },
+  paletteDropdownTriggerTopRight: {
+    minHeight: 32,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    gap: 6,
+    flexGrow: 0,
+    flexShrink: 0,
+    alignSelf: 'center',
+  },
   paletteTriggerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     flex: 1,
     minWidth: 0,
+  },
+  paletteTriggerLeftCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
   },
   paletteModalBackdrop: {
     flex: 1,
@@ -2914,6 +3212,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     flexShrink: 1,
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  paletteSwatchTextCompact: {
+    fontSize: 12.5,
+    flexShrink: 0,
   },
   modalOverlay: {
     flex: 1,
