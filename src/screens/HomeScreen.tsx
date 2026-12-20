@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   View,
   Text,
   StyleSheet,
@@ -28,10 +30,10 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
 import { NotificationBell } from '../components/common/NotificationBell';
+import { QuotaLogo } from '../components/common/QuotaLogo';
 import { Avatar } from '../components/common/Avatar';
 import { BalanceCard } from '../components/home/BalanceCard';
 import { TableCard } from '../components/home/TableCard';
-import { FloatingActionMenu } from '../components/home/FloatingActionMenu';
 import { FloatingBottomModal } from '../components/common/FloatingBottomModal';
 import { ReceiptContextMenuModal } from '../components/home/ReceiptContextMenuModal';
 import { Button } from '../components/common/Button';
@@ -59,6 +61,213 @@ const CURRENCIES = [
 
 const SUGGESTED_NAMES = ['Marco', 'Sara', 'Elena', 'Davide', 'Giulia', 'Luca'];
 
+const AnimatedHeaderGreeting: React.FC<{
+  text: string;
+  color: string;
+}> = ({ text, color }) => {
+  const [isRendered, setIsRendered] = useState(true);
+  const clipAnim = useRef(new Animated.Value(0)).current;
+  const contentAnim = useRef(new Animated.Value(0)).current;
+  const waveAnim = useRef(new Animated.Value(0)).current;
+
+  const { beforeEmoji, hasWave, afterEmoji } = useMemo(() => {
+    const waveIdx = text.indexOf('👋');
+    if (waveIdx === -1) {
+      return { beforeEmoji: text, hasWave: false, afterEmoji: '' };
+    }
+    return {
+      beforeEmoji: text.slice(0, waveIdx).trimEnd(),
+      hasWave: true,
+      afterEmoji: text.slice(waveIdx + '👋'.length),
+    };
+  }, [text]);
+
+  useEffect(() => {
+    let isCancelled = false;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    setIsRendered(true);
+    clipAnim.setValue(0);
+    contentAnim.setValue(0);
+    waveAnim.setValue(0);
+
+    const useNative = Platform.OS !== 'web';
+
+    // 1. Smoothly drop down and pop in from the header
+    const enterAnim = Animated.parallel([
+      Animated.timing(clipAnim, {
+        toValue: 1,
+        duration: 360,
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        useNativeDriver: false,
+      }),
+      Animated.spring(contentAnim, {
+        toValue: 1,
+        friction: 7.5,
+        tension: 54,
+        useNativeDriver: useNative,
+      }),
+    ]);
+
+    // 2. Playful waving rotation oscillations on the wave emoji
+    const waveSequence = Animated.sequence([
+      Animated.delay(140),
+      Animated.timing(waveAnim, {
+        toValue: 1,
+        duration: 140,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: useNative,
+      }),
+      Animated.timing(waveAnim, {
+        toValue: -1,
+        duration: 150,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: useNative,
+      }),
+      Animated.timing(waveAnim, {
+        toValue: 0.85,
+        duration: 140,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: useNative,
+      }),
+      Animated.timing(waveAnim, {
+        toValue: -0.65,
+        duration: 140,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: useNative,
+      }),
+      Animated.timing(waveAnim, {
+        toValue: 0,
+        duration: 160,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: useNative,
+      }),
+    ]);
+
+    const startTimer = setTimeout(() => {
+      if (isCancelled) return;
+      enterAnim.start();
+      waveSequence.start();
+
+      // 3. Hold briefly (~2.2s), then smoothly retract & collapse height
+      holdTimer = setTimeout(() => {
+        if (isCancelled) return;
+        Animated.parallel([
+          Animated.timing(contentAnim, {
+            toValue: 0,
+            duration: 300,
+            easing: Easing.bezier(0.4, 0, 0.2, 1),
+            useNativeDriver: useNative,
+          }),
+          Animated.timing(clipAnim, {
+            toValue: 0,
+            duration: 340,
+            easing: Easing.bezier(0.4, 0, 0.2, 1),
+            useNativeDriver: false,
+          }),
+        ]).start(({ finished }) => {
+          if (finished && !isCancelled) {
+            setIsRendered(false);
+          }
+        });
+      }, 2200);
+    }, 120);
+
+    return () => {
+      isCancelled = true;
+      clearTimeout(startTimer);
+      if (holdTimer) clearTimeout(holdTimer);
+      clipAnim.stopAnimation();
+      contentAnim.stopAnimation();
+      waveAnim.stopAnimation();
+    };
+  }, [text, clipAnim, contentAnim, waveAnim]);
+
+  if (!isRendered) {
+    return null;
+  }
+
+  const maxHeight = clipAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 26],
+    extrapolate: 'clamp',
+  });
+
+  const marginTop = clipAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 3],
+    extrapolate: 'clamp',
+  });
+
+  const translateY = contentAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-10, 0],
+    extrapolate: 'clamp',
+  });
+
+  const scale = contentAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.94, 1],
+    extrapolate: 'clamp',
+  });
+
+  const opacity = contentAnim.interpolate({
+    inputRange: [0, 0.25, 1],
+    outputRange: [0, 0.5, 1],
+    extrapolate: 'clamp',
+  });
+
+  const waveRotate = waveAnim.interpolate({
+    inputRange: [-1, 0, 1],
+    outputRange: ['-14deg', '0deg', '22deg'],
+    extrapolate: 'clamp',
+  });
+
+  return (
+    <Animated.View
+      style={[
+        styles.greetingClipWrap,
+        { maxHeight, marginTop },
+      ]}
+    >
+      <Animated.View
+        style={[
+          styles.greetingRow,
+          {
+            opacity,
+            transform: [{ translateY }, { scale }],
+          },
+        ]}
+      >
+        <Text
+          style={[styles.greetingText, { color }]}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+        >
+          {beforeEmoji}
+        </Text>
+        {hasWave && (
+          <Animated.View
+            style={[
+              styles.waveEmojiWrap,
+              { transform: [{ rotate: waveRotate }] },
+              Platform.OS === 'web'
+                ? ({ transformOrigin: '70% 70%' } as any)
+                : undefined,
+            ]}
+          >
+            <Text style={styles.waveEmoji}>👋</Text>
+          </Animated.View>
+        )}
+        {afterEmoji ? (
+          <Text style={[styles.greetingText, { color }]} numberOfLines={1}>
+            {afterEmoji}
+          </Text>
+        ) : null}
+      </Animated.View>
+    </Animated.View>
+  );
+};
+
 interface HomeScreenProps {
   onOpenScanner: () => void;
   onOpenBillDetails: (billId: string) => void;
@@ -69,6 +278,8 @@ interface HomeScreenProps {
   onOpenVerification?: (billId: string) => void;
   onOpenLegal?: (page: LegalPageTarget) => void;
   onOpenIbanSetup?: () => void;
+  pendingAction?: 'manual' | 'gallery' | null;
+  onPendingActionHandled?: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -81,6 +292,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenVerification,
   onOpenLegal,
   onOpenIbanSetup,
+  pendingAction,
+  onPendingActionHandled,
 }) => {
   const { colors } = useThemeStore();
   const { bills, createBill, setActiveBill, updateBillMetadata, setItems, deleteBill, syncFromCloud } = useBillStore();
@@ -313,6 +526,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   };
 
+  // Handle actions triggered from the global + New Bill pill menu in RootNavigator
+  React.useEffect(() => {
+    if (!pendingAction) return;
+    onPendingActionHandled?.();
+    if (pendingAction === 'manual') {
+      setIsManualModalVisible(true);
+    } else if (pendingAction === 'gallery') {
+      void handlePickFromGallery();
+    }
+  }, [pendingAction]);
+
   // Filter out any empty bills (no items and 0 total) and any bills not belonging to the active user
   const validBills = bills.filter(
     (b) =>
@@ -347,7 +571,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
         title="Quota Pay"
-        subtitle={t('greeting', { name: user?.fullName?.split(' ')[0] || 'Quota' })}
+        hideTitle={isWideWeb}
+        titleLeading={!isWideWeb ? <QuotaLogo variant="badge" size={28} /> : undefined}
+        subtitleNode={
+          <AnimatedHeaderGreeting
+            text={t('greeting', { name: user?.fullName?.split(' ')[0] || 'Quota' })}
+            color={colors.textSecondary}
+          />
+        }
         rightAction={
           <NotificationBell
             onNavigateToIban={onOpenIbanSetup || onOpenSettings}
@@ -367,7 +598,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           isWideWeb && {
             paddingHorizontal: workspaceGutter,
             paddingTop: SPACING.xl,
-            paddingBottom: 24,
+            paddingBottom: 96,
           },
         ]}
         refreshControl={
@@ -494,7 +725,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             )}
           </View>
 
-          {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
+          {isWideWeb && onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
         </View>
       </ScrollView>
 
@@ -530,13 +761,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onDeleteBill={(id) => {
           deleteBill(id);
         }}
-      />
-
-      {/* Floating Action Button & Menu */}
-      <FloatingActionMenu
-          onCameraPress={onOpenScanner}
-          onGalleryPress={handlePickFromGallery}
-          onManualPress={() => setIsManualModalVisible(true)}
       />
 
       {/* Neo-Fintech Receipt Processing Progress Steps & Bars HUD */}
@@ -914,7 +1138,34 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingTop: SPACING.md,
-    paddingBottom: SPACING.xxxl + 40,
+    paddingBottom: SPACING.xxxl + 56,
+  },
+  greetingClipWrap: {
+    overflow: 'hidden',
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+  },
+  greetingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 20,
+  },
+  greetingText: {
+    ...TYPOGRAPHY.kicker,
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+    flexShrink: 1,
+  },
+  waveEmojiWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  waveEmoji: {
+    fontSize: 14,
+    lineHeight: 18,
   },
   desktopDashboardGrid: {
     flexDirection: 'row',

@@ -386,10 +386,12 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         subtitle={headerSubtitle}
         showBack={!isGuestBrowser || isAuthenticated}
         onBack={onBack}
+        hideLanguageSelector={true}
+        hideThemeToggle={true}
         rightAction={
           !isGuestBrowser || isAuthenticated ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              {!isGuestBrowser && (
+              {!isGuestBrowser && !isAuthenticated && (
                 <NotificationBell
                   onNavigateToBill={(targetId) => {
                     setActiveBill(targetId);
@@ -398,8 +400,13 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               )}
               {isAuthenticated && (
                 <AuthenticatedAccountMenu
+                  embedNotifications={!isGuestBrowser}
                   onNavigateToProfile={onNavigateToProfile}
+                  onNavigateToIban={onNavigateToProfile}
                   onNavigateToHome={onNavigateToHome || onBack}
+                  onNavigateToBill={(targetId) => {
+                    setActiveBill(targetId);
+                  }}
                 />
               )}
             </View>

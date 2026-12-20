@@ -20,6 +20,9 @@ import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 interface HeaderProps {
   title: string;
   subtitle?: string;
+  titleLeading?: React.ReactNode;
+  hideTitle?: boolean;
+  subtitleNode?: React.ReactNode;
   showBack?: boolean;
   onBack?: () => void;
   rightAction?: React.ReactNode;
@@ -30,6 +33,9 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   title,
   subtitle,
+  titleLeading,
+  hideTitle = false,
+  subtitleNode,
   showBack = false,
   onBack,
   rightAction,
@@ -96,15 +102,24 @@ export const Header: React.FC<HeaderProps> = ({
               : { alignItems: 'flex-start', paddingHorizontal: 0, paddingRight: SPACING.sm },
           ]}
         >
-          <Text
-            accessibilityRole="header"
-            style={[styles.titleText, { color: colors.textPrimary }]}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
-            {title}
-          </Text>
-          {subtitle ? (
+          {!hideTitle && (
+            <View style={styles.titleRow}>
+              {titleLeading ? (
+                <View style={styles.titleLeading}>{titleLeading}</View>
+              ) : null}
+              <Text
+                accessibilityRole="header"
+                style={[styles.titleText, { color: colors.textPrimary }]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {title}
+              </Text>
+            </View>
+          )}
+          {subtitleNode ? (
+            subtitleNode
+          ) : subtitle ? (
             <Text
               style={[styles.subtitleText, { color: colors.textSecondary }]}
               numberOfLines={1}
@@ -195,7 +210,7 @@ const styles = StyleSheet.create({
     overflow: 'visible',
   },
   leftSlot: {
-    width: 44,
+    width: 40,
     alignItems: 'flex-start',
     flexShrink: 0,
   },
@@ -203,7 +218,19 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     alignItems: 'flex-start',
+    justifyContent: 'center',
     paddingHorizontal: SPACING.sm,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    maxWidth: '100%',
+  },
+  titleLeading: {
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   titleText: {
     fontFamily: FONT_FAMILIES.sans,
@@ -211,6 +238,7 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     fontWeight: '700',
     letterSpacing: -0.4,
+    flexShrink: 1,
     maxWidth: '100%',
   },
   subtitleText: {

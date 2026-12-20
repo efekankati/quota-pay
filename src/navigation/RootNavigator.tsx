@@ -31,6 +31,7 @@ import { ManualBillBuilderScreen } from '../screens/ManualBillBuilderScreen';
 import { LegalPageScreen } from '../screens/LegalPageScreen';
 import { OneUIBottomNav, MainTabType } from '../components/common/OneUIBottomNav';
 import { DesktopSidebarNav } from '../components/common/DesktopSidebarNav';
+import { FloatingActionMenu } from '../components/home/FloatingActionMenu';
 import { QuotaLogo } from '../components/common/QuotaLogo';
 import { CookieConsentBanner, LegalPageTarget } from '../components/common/CookieConsentBanner';
 
@@ -375,6 +376,7 @@ export const RootNavigator: React.FC = () => {
     initialUrlInfo?.claimId || savedGuestTabSession.participantId || 'user_me'
   );
   const [openIbanTrigger, setOpenIbanTrigger] = useState(0);
+  const [pendingHomeAction, setPendingHomeAction] = useState<'manual' | 'gallery' | null>(null);
 
   // Fetch deep-linked living bill from Supabase cloud on mount & subscribe with strict cleanup
   useEffect(() => {
@@ -677,9 +679,30 @@ export const RootNavigator: React.FC = () => {
         ? 'profile'
         : 'home';
 
-  const handleDesktopNewSplit = useCallback(() => {
+  const isGlobalFabVisible =
+    isAuthenticated && !isGuestSession && isMainTabScreen;
+
+  const handleGlobalCameraPress = useCallback(() => {
     navigateTo('scanner');
   }, [navigateTo]);
+
+  const handleGlobalGalleryPress = useCallback(() => {
+    setPendingHomeAction('gallery');
+    if (currentScreen !== 'home') {
+      goToHome();
+    }
+  }, [currentScreen, goToHome]);
+
+  const handleGlobalManualPress = useCallback(() => {
+    setPendingHomeAction('manual');
+    if (currentScreen !== 'home') {
+      goToHome();
+    }
+  }, [currentScreen, goToHome]);
+
+  const handlePendingHomeActionHandled = useCallback(() => {
+    setPendingHomeAction(null);
+  }, []);
 
   // Phone hardware back button handling
   useEffect(() => {
@@ -887,7 +910,6 @@ export const RootNavigator: React.FC = () => {
           activeTab={activeTab}
           isCompact={!isDesktopWeb}
           onTabChange={handleTabChange}
-          onNewSplit={handleDesktopNewSplit}
         />
       )}
 
@@ -929,6 +951,8 @@ export const RootNavigator: React.FC = () => {
             onOpenQuotas={() => navigateTo('quotas')}
             onOpenLegal={openLegalPage}
             onOpenIbanSetup={openIbanSetup}
+            pendingAction={pendingHomeAction}
+            onPendingActionHandled={handlePendingHomeActionHandled}
           />
         )}
 
@@ -1186,6 +1210,15 @@ export const RootNavigator: React.FC = () => {
             page={LEGAL_SCREEN_TO_PAGE[currentScreen]}
             onBack={goBack}
             onSelectPage={openLegalPage}
+          />
+        )}
+
+        {/* Global Minimized + New Bill Pill FAB across main tabs (Web & Mobile) */}
+        {isGlobalFabVisible && (
+          <FloatingActionMenu
+            onCameraPress={handleGlobalCameraPress}
+            onGalleryPress={handleGlobalGalleryPress}
+            onManualPress={handleGlobalManualPress}
           />
         )}
       </View>

@@ -1,30 +1,27 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Pressable, Image, Platform } from 'react-native';
-import { Home, Receipt, Plus } from 'lucide-react-native';
+import React from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Image, Platform } from 'react-native';
+import { Home, Receipt } from 'lucide-react-native';
 import { QuotaLogo } from './QuotaLogo';
 import { MainTabType } from './OneUIBottomNav';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useBillStore } from '../../store/useBillStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
-import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING } from '../../config/theme';
+import { FONT_FAMILIES, RADIUS, SPACING } from '../../config/theme';
 
 interface DesktopSidebarNavProps {
   activeTab: MainTabType;
   isCompact?: boolean;
   onTabChange: (tab: MainTabType) => void;
-  onNewSplit?: () => void;
 }
 
 export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
   activeTab,
   isCompact = false,
   onTabChange,
-  onNewSplit,
 }) => {
-  const { colors, shadows, isChristmasActive, isDark } = useThemeStore();
+  const { colors, isChristmasActive, isDark } = useThemeStore();
   const { user } = useAuthStore();
-  const [isNewSplitHovered, setIsNewSplitHovered] = useState(false);
   const { bills } = useBillStore();
   const { t } = useLanguageStore();
 
@@ -91,36 +88,6 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
           </Text>
         </View>
       </TouchableOpacity>
-
-      {/* Primary New Split Trigger */}
-      {onNewSplit && (
-        <Pressable
-          testID="desktop-sidebar-new-split-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t('newBill', 'New Bill')}
-          onPress={onNewSplit}
-          onHoverIn={() => setIsNewSplitHovered(true)}
-          onHoverOut={() => setIsNewSplitHovered(false)}
-          style={({ pressed }) => [
-            styles.newSplitBtn,
-            shadows.glowAccent,
-            { backgroundColor: colors.accent },
-            pressed
-              ? { transform: [{ scale: 0.97 }], opacity: 0.9 }
-              : isNewSplitHovered && Platform.OS === 'web'
-              ? { transform: [{ translateY: -1 }] }
-              : undefined,
-          ]}
-        >
-          <Plus size={17} color={colors.onAccent} strokeWidth={2.6} />
-          <Text
-            numberOfLines={1}
-            style={[styles.newSplitBtnText, { color: colors.onAccent }]}
-          >
-            {t('newBill', 'New Bill')}
-          </Text>
-        </Pressable>
-      )}
 
       {/* Navigation Links */}
       <View style={styles.navList}>
@@ -273,22 +240,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
     letterSpacing: -0.5,
-  },
-  newSplitBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    minHeight: 42,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.full,
-    marginBottom: SPACING.lg,
-  },
-  newSplitBtnText: {
-    fontFamily: FONT_FAMILIES.sansMedium,
-    fontSize: 13.5,
-    fontWeight: '600',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   navList: {
     flex: 1,
