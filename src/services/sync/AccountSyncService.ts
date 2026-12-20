@@ -1,5 +1,8 @@
 import { getSupabaseClient } from '../supabase/supabaseClient';
+import { AuthService } from '../auth/AuthService';
 import { BillSyncService, isBillOwnedByUser } from './BillSyncService';
+
+const REAUTH_SYNC_ERROR_MESSAGE = 'Session expired — please sign in again to sync';
 
 export interface SyncedPreferencesPayload {
   themePalette?: string;
@@ -36,6 +39,7 @@ class AccountSyncServiceImpl {
   private lastAppliedPrefTs = 0;
   private lastAppliedNotifTs = 0;
   private userAccountStateAvailable: boolean | null = null;
+  private lastAuthSyncError: string | null = null;
   private syncEpoch = 0;
 
   /**
@@ -57,6 +61,7 @@ class AccountSyncServiceImpl {
     this.lastFullSyncAtMs = 0;
     this.lastAppliedPrefTs = 0;
     this.lastAppliedNotifTs = 0;
+    this.lastAuthSyncError = null;
 
     const supabase = getSupabaseClient();
     if (this.accountStateChannel) {
@@ -87,9 +92,14 @@ class AccountSyncServiceImpl {
         (s.pendingUpsertIds?.length || 0) + (s.pendingDeleteIds?.length || 0);
     } catch {}
 
+    const rawBillError = BillSyncService.getLastSyncError();
+    const resolvedError =
+      this.lastAuthSyncError ||
+      (rawBillError === 'Missing Supabase session' ? REAUTH_SYNC_ERROR_MESSAGE : rawBillError);
+
     return {
       lastSyncedAt: BillSyncService.getLastSyncedAt(),
-      lastSyncError: BillSyncService.getLastSyncError(),
+      lastSyncError: resolvedError,
       pendingOutboxCount,
       isSyncing: this.isSyncing,
     };
@@ -157,6 +167,56 @@ class AccountSyncServiceImpl {
     const run = (async () => {
       try {
         this.lastFullSyncAtMs = Date.now();
+
+        // Ensure a valid/refreshed Supabase session before fanning out to cloud sync calls
+        const ensured = await AuthService.ensureActiveSupabaseSession(userId, authState.session);
+        if (this.syncEpoch !== myEpoch) return;
+
+        if (
+          ensured.status === 'expired' ||
+          ensured.status === 'missing' ||
+          ensured.status === 'mismatch'
+        ) {
+          this.lastAuthSyncError =
+            ensured.status === 'mismatch'
+              ? 'Account session changed — please sign in again'
+              : REAUTH_SYNC_ERROR_MESSAGE;
+          if (useAuthStore.getState().user?.id === userId) {
+            useAuthStore.setState({ needsReauth: true });
+          }
+          return;
+        }
+
+        if (ensured.status === 'offline' && ensured.error) {
+          this.lastAuthSyncError = ensured.error;
+          return;
+        }
+
+        this.lastAuthSyncError = null;
+        if (
+          ensured.session &&
+          (ensured.status === 'restored' || ensured.status === 'refreshed') &&
+          useAuthStore.getState().user?.id === userId
+        ) {
+          const currentAuth = useAuthStore.getState();
+          if (currentAuth.session) {
+            useAuthStore.setState({
+              needsReauth: false,
+              session: {
+                ...currentAuth.session,
+                token: ensured.session.access_token,
+                refreshToken: ensured.session.refresh_token,
+                supabaseExpiresAt:
+                  typeof ensured.session.expires_at === 'number'
+                    ? ensured.session.expires_at * 1000
+                    : currentAuth.session.supabaseExpiresAt,
+              },
+            });
+          }
+        } else if (useAuthStore.getState().needsReauth && ensured.status === 'valid') {
+          useAuthStore.setState({ needsReauth: false });
+        }
+
         await Promise.all([
           useAuthStore.getState().refreshProfileFromCloud(),
           useBillStore.getState().syncFromCloud(),
@@ -188,9 +248,9 @@ class AccountSyncServiceImpl {
 
     const myEpoch = this.syncEpoch;
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
+      const ensured = await AuthService.ensureActiveSupabaseSession(userId);
       if (this.syncEpoch !== myEpoch) return;
-      if (!sessionData?.session?.user?.id || sessionData.session.user.id !== userId) {
+      if (!ensured.session?.user?.id || ensured.session.user.id !== userId) {
         return;
       }
 
@@ -353,8 +413,8 @@ class AccountSyncServiceImpl {
     if (!supabase || !userId || this.userAccountStateAvailable === false) return;
 
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (!sessionData?.session?.user?.id || sessionData.session.user.id !== userId) {
+      const ensured = await AuthService.ensureActiveSupabaseSession(userId);
+      if (!ensured.session?.user?.id || ensured.session.user.id !== userId) {
         return;
       }
 
