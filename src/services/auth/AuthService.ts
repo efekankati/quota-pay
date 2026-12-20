@@ -56,11 +56,74 @@ export interface AuthSession {
   token: string;
   refreshToken: string;
   expiresAt: number;
+  /** Real Supabase JWT expiry timestamp in ms (from `session.expires_at * 1000`). */
+  supabaseExpiresAt?: number;
   lastRenewedAt?: string;
   appVersion?: string;
   schemaVersion?: number;
   provider?: 'email' | 'apple' | 'google' | 'phone' | 'supabase';
   user: UserProfile;
+}
+
+export type SupabaseSessionStatus =
+  | 'valid'
+  | 'restored'
+  | 'refreshed'
+  | 'missing'
+  | 'expired'
+  | 'mismatch'
+  | 'offline';
+
+export interface EnsureSupabaseSessionResult {
+  session: SupabaseSession | null;
+  status: SupabaseSessionStatus;
+  error?: string;
+}
+
+const SUPABASE_EXPIRY_LEEWAY_MS = 30_000;
+
+export function isRealSupabaseAccessToken(token?: string | null): token is string {
+  if (typeof token !== 'string') return false;
+  const trimmed = token.trim();
+  if (!trimmed || trimmed.startsWith('jwt_quota_')) return false;
+  const parts = trimmed.split('.');
+  return parts.length === 3 && parts.every((p) => p.length > 0);
+}
+
+export function isRealSupabaseRefreshToken(token?: string | null): token is string {
+  if (typeof token !== 'string') return false;
+  const trimmed = token.trim();
+  return trimmed.length >= 6 && !trimmed.startsWith('rt_quota_');
+}
+
+function getSupabaseExpiryMs(sbSession?: Pick<SupabaseSession, 'expires_at'> | null): number | undefined {
+  return typeof sbSession?.expires_at === 'number' && Number.isFinite(sbSession.expires_at)
+    ? sbSession.expires_at * 1000
+    : undefined;
+}
+
+function isTerminalSupabaseAuthError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const errObj = error as { message?: string; status?: number; code?: string };
+  const msg = String(errObj.message || '').toLowerCase();
+  const code = String(errObj.code || '').toLowerCase();
+  const status = typeof errObj.status === 'number' ? errObj.status : 0;
+  if (
+    status === 400 ||
+    status === 401 ||
+    status === 403 ||
+    code === 'invalid_grant' ||
+    code === 'refresh_token_not_found' ||
+    code === 'refresh_token_already_used' ||
+    code === 'session_not_found' ||
+    code === 'session_expired' ||
+    code === 'bad_jwt'
+  ) {
+    return true;
+  }
+  return /invalid.?grant|refresh.?token.*(not found|invalid|expired|already used|revoked)|session.*(not found|expired|missing)|jwt expired|invalid jwt|auth session missing/i.test(
+    msg
+  );
 }
 
 export interface AuthResponse {
@@ -322,19 +385,211 @@ function stripLargeAvatarForCloud(profile: UserProfile): UserProfile {
 export class AuthService {
   private static currentSession: AuthSession | null = null;
   private static quotaAccountsTableAvailable: boolean | null = null;
+  private static inFlightSessionEnsure: Promise<EnsureSupabaseSessionResult> | null = null;
+  private static inFlightSessionEnsureKey: string | null = null;
+  private static inFlightOAuthByKey: Map<string, Promise<AuthResponse>> = new Map();
+
+  private static syncRealSupabaseTokensToBackup(
+    sbSession: SupabaseSession,
+    expectedUserId?: string | null
+  ): void {
+    const existing = this.currentSession || this.readPersistedSessionBackup();
+    if (!existing) return;
+    if (expectedUserId && existing.user?.id && existing.user.id !== expectedUserId) return;
+    if (existing.user?.id && sbSession.user?.id && existing.user.id !== sbSession.user.id) return;
+
+    const updated: AuthSession = {
+      ...existing,
+      token: sbSession.access_token,
+      refreshToken: sbSession.refresh_token,
+      supabaseExpiresAt: getSupabaseExpiryMs(sbSession),
+      expiresAt: Date.now() + SLIDING_SESSION_TTL_MS,
+      lastRenewedAt: new Date().toISOString(),
+      appVersion: ENV.APP_VERSION || '1.0.0',
+      schemaVersion: AUTH_SCHEMA_VERSION,
+    };
+    this.persistSessionCookieBackup(updated);
+  }
+
+  /**
+   * Ensures a valid, non-expired Supabase JWT session is loaded and persisted.
+   * Deduplicates concurrent calls (single-flight) so Supabase's single-use rotating
+   * refresh tokens are never consumed twice by overlapping boot/sync/foreground triggers.
+   *
+   * Security: never bypasses auth or accepts fake `jwt_quota_`/`rt_quota_` placeholders.
+   * Only genuine Supabase-issued tokens are passed to `setSession`/`refreshSession`,
+   * and `expectedUserId` is strictly enforced to prevent cross-account leaks.
+   */
+  public static async ensureActiveSupabaseSession(
+    expectedUserId?: string | null,
+    fallbackSession?: Partial<AuthSession> | null
+  ): Promise<EnsureSupabaseSessionResult> {
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return { session: null, status: 'offline' };
+    }
+
+    const flightKey = expectedUserId || '__any__';
+    if (this.inFlightSessionEnsure && this.inFlightSessionEnsureKey === flightKey) {
+      return this.inFlightSessionEnsure;
+    }
+
+    const task = this.resolveActiveSupabaseSession(supabase, expectedUserId, fallbackSession).finally(
+      () => {
+        if (this.inFlightSessionEnsure === task) {
+          this.inFlightSessionEnsure = null;
+          this.inFlightSessionEnsureKey = null;
+        }
+      }
+    );
+
+    this.inFlightSessionEnsure = task;
+    this.inFlightSessionEnsureKey = flightKey;
+    return task;
+  }
+
+  private static async resolveActiveSupabaseSession(
+    supabase: NonNullable<ReturnType<typeof getSupabaseClient>>,
+    expectedUserId?: string | null,
+    fallbackSession?: Partial<AuthSession> | null
+  ): Promise<EnsureSupabaseSessionResult> {
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      const active = sessionData?.session ?? null;
+
+      if (active?.user?.id) {
+        if (expectedUserId && active.user.id !== expectedUserId) {
+          return { session: null, status: 'mismatch', error: 'Session user mismatch' };
+        }
+
+        const expiryMs = getSupabaseExpiryMs(active);
+        const now = Date.now();
+        const isExpiringSoon =
+          typeof expiryMs === 'number' && expiryMs - now < SUPABASE_EXPIRY_LEEWAY_MS;
+
+        if (!isExpiringSoon) {
+          this.syncRealSupabaseTokensToBackup(active, expectedUserId);
+          return { session: active, status: 'valid' };
+        }
+
+        // Proactively refresh expiring/expired JWT
+        const { data: refreshedData, error: refreshErr } = await supabase.auth.refreshSession();
+        if (!refreshErr && refreshedData?.session?.user?.id) {
+          if (expectedUserId && refreshedData.session.user.id !== expectedUserId) {
+            return { session: null, status: 'mismatch', error: 'Session user mismatch' };
+          }
+          this.syncRealSupabaseTokensToBackup(refreshedData.session, expectedUserId);
+          return { session: refreshedData.session, status: 'refreshed' };
+        }
+
+        // If refresh failed transiently (network) and JWT hasn't actually expired yet, keep using it
+        if (
+          typeof expiryMs === 'number' &&
+          expiryMs > now &&
+          !isTerminalSupabaseAuthError(refreshErr)
+        ) {
+          return { session: active, status: 'valid' };
+        }
+
+        if (isTerminalSupabaseAuthError(refreshErr)) {
+          return {
+            session: null,
+            status: 'expired',
+            error: 'Session expired — please sign in again to sync.',
+          };
+        }
+
+        return {
+          session: null,
+          status: 'offline',
+          error: refreshErr?.message || 'Unable to reach server to refresh session.',
+        };
+      }
+
+      if (sessionErr && isTerminalSupabaseAuthError(sessionErr)) {
+        // Fall through to attempt recovery from real persisted backup tokens below
+        console.warn('[Auth] getSession returned terminal error, checking backup tokens:', sessionErr.message);
+      }
+
+      // Supabase storage has no session — try restoring from genuine Supabase tokens in Quota backup
+      const backup = this.currentSession || this.readPersistedSessionBackup();
+      const candidate = fallbackSession?.token ? fallbackSession : backup;
+      const candidateUserId = candidate?.user?.id;
+      const candidateMatchesUser =
+        !expectedUserId || !candidateUserId || candidateUserId === expectedUserId;
+
+      if (
+        candidateMatchesUser &&
+        isRealSupabaseRefreshToken(candidate?.refreshToken)
+      ) {
+        if (isRealSupabaseAccessToken(candidate?.token)) {
+          const { data: restoredData, error: restoreErr } = await supabase.auth.setSession({
+            access_token: candidate.token,
+            refresh_token: candidate.refreshToken,
+          });
+          if (!restoreErr && restoredData?.session?.user?.id) {
+            if (expectedUserId && restoredData.session.user.id !== expectedUserId) {
+              return { session: null, status: 'mismatch', error: 'Session user mismatch' };
+            }
+            this.syncRealSupabaseTokensToBackup(restoredData.session, expectedUserId);
+            return { session: restoredData.session, status: 'restored' };
+          }
+          if (restoreErr && !isTerminalSupabaseAuthError(restoreErr)) {
+            return {
+              session: null,
+              status: 'offline',
+              error: restoreErr.message || 'Unable to reach server to restore session.',
+            };
+          }
+        }
+
+        // Access token was missing or rejected/expired — try refreshing with the real refresh_token
+        const { data: refreshedFromBackup, error: backupRefreshErr } =
+          await supabase.auth.refreshSession({
+            refresh_token: candidate.refreshToken,
+          });
+        if (!backupRefreshErr && refreshedFromBackup?.session?.user?.id) {
+          if (expectedUserId && refreshedFromBackup.session.user.id !== expectedUserId) {
+            return { session: null, status: 'mismatch', error: 'Session user mismatch' };
+          }
+          this.syncRealSupabaseTokensToBackup(refreshedFromBackup.session, expectedUserId);
+          return { session: refreshedFromBackup.session, status: 'refreshed' };
+        }
+
+        if (isTerminalSupabaseAuthError(backupRefreshErr)) {
+          return {
+            session: null,
+            status: 'expired',
+            error: 'Session expired — please sign in again to sync.',
+          };
+        }
+
+        if (backupRefreshErr) {
+          return {
+            session: null,
+            status: 'offline',
+            error: backupRefreshErr.message || 'Unable to reach server to refresh session.',
+          };
+        }
+      }
+
+      return {
+        session: null,
+        status: 'missing',
+        error: 'Session expired — please sign in again to sync.',
+      };
+    } catch (err: any) {
+      return {
+        session: null,
+        status: 'offline',
+        error: err?.message || 'Unable to verify Supabase session.',
+      };
+    }
+  }
 
   private static async getAuthenticatedSupabaseSession(): Promise<SupabaseSession | null> {
-    const supabase = getSupabaseClient();
-    if (!supabase) return null;
-    try {
-      const { data, error } = await supabase.auth.getSession();
-      if (error || !data?.session?.user?.id) {
-        return null;
-      }
-      return data.session;
-    } catch {
-      return null;
-    }
+    const result = await this.ensureActiveSupabaseSession();
+    return result.session;
   }
 
   private static loadLocalEncryptedVault(): Record<string, EncryptedAccountRecord> {
@@ -523,6 +778,9 @@ export class AuthService {
         token: parsed.token || `jwt_quota_${adaptedUser.id}_${now}`,
         refreshToken: parsed.refreshToken || `rt_quota_${adaptedUser.id}_${now}`,
         expiresAt: now + SLIDING_SESSION_TTL_MS,
+        ...(typeof parsed.supabaseExpiresAt === 'number'
+          ? { supabaseExpiresAt: parsed.supabaseExpiresAt }
+          : {}),
         lastRenewedAt: new Date(now).toISOString(),
         appVersion: ENV.APP_VERSION || '1.0.0',
         schemaVersion: AUTH_SCHEMA_VERSION,
@@ -574,7 +832,7 @@ export class AuthService {
               keysToRemove.push(k);
             }
           }
-          keysToRemove.forEach((k) => ls.removeItem(k));
+          keysToRemove.forEach((k) => removePersistentItemSync(k));
         }
       } catch {}
 
@@ -696,7 +954,8 @@ export class AuthService {
           profile,
           'email',
           sbSession?.access_token,
-          sbSession?.refresh_token
+          sbSession?.refresh_token,
+          getSupabaseExpiryMs(sbSession)
         );
         this.persistSessionCookieBackup(session);
         return { success: true, session, user: profile };
@@ -758,7 +1017,8 @@ export class AuthService {
                 upgradedProfile,
                 'email',
                 migratedData.session.access_token,
-                migratedData.session.refresh_token
+                migratedData.session.refresh_token,
+                getSupabaseExpiryMs(migratedData.session)
               );
               this.persistSessionCookieBackup(session);
               return { success: true, session, user: upgradedProfile };
@@ -940,6 +1200,7 @@ export class AuthService {
     let resolvedUserId = `user_${Date.now()}`;
     let accessToken: string | undefined;
     let refreshToken: string | undefined;
+    let supabaseExpiresAt: number | undefined;
 
     const supabase = getSupabaseClient();
     if (supabase) {
@@ -976,6 +1237,7 @@ export class AuthService {
         resolvedUserId = data.user.id;
         accessToken = data.session.access_token;
         refreshToken = data.session.refresh_token;
+        supabaseExpiresAt = getSupabaseExpiryMs(data.session);
       } catch (err: any) {
         return {
           success: false,
@@ -1006,7 +1268,8 @@ export class AuthService {
       newProfile,
       'email',
       accessToken,
-      refreshToken
+      refreshToken,
+      supabaseExpiresAt
     );
     this.persistSessionCookieBackup(session);
 
@@ -1078,7 +1341,7 @@ export class AuthService {
    */
   public static async syncSupabaseUserToQuotaAccount(
     supabaseUser: SupabaseUser,
-    supabaseSession?: Pick<SupabaseSession, 'access_token' | 'refresh_token'> | null
+    supabaseSession?: Pick<SupabaseSession, 'access_token' | 'refresh_token' | 'expires_at'> | null
   ): Promise<AuthResponse> {
     const meta = (supabaseUser.user_metadata || {}) as Record<string, any>;
     const rawProvider = String(supabaseUser.app_metadata?.provider || '').toLowerCase();
@@ -1239,7 +1502,8 @@ export class AuthService {
       googleUser,
       resolvedProvider,
       supabaseSession?.access_token,
-      supabaseSession?.refresh_token
+      supabaseSession?.refresh_token,
+      getSupabaseExpiryMs(supabaseSession)
     );
     this.persistSessionCookieBackup(session);
     return { success: true, session, user: googleUser };
@@ -1266,40 +1530,71 @@ export class AuthService {
       return { success: false, error: 'Supabase is not configured.' };
     }
 
-    if (params.code) {
-      const { data, error } = await supabase.auth.exchangeCodeForSession(params.code);
-      if (error || !data?.user) {
+    const dedupeKey = params.code
+      ? `code:${params.code}`
+      : params.accessToken
+        ? `at:${params.accessToken.slice(0, 24)}`
+        : null;
+
+    if (dedupeKey && this.inFlightOAuthByKey.has(dedupeKey)) {
+      return this.inFlightOAuthByKey.get(dedupeKey)!;
+    }
+
+    const execute = async (): Promise<AuthResponse> => {
+      if (params.code) {
+        const { data, error } = await supabase.auth.exchangeCodeForSession(params.code);
+        if (!error && data?.user && data?.session) {
+          return this.syncSupabaseUserToQuotaAccount(data.user, data.session);
+        }
+        // If another handler already exchanged this single-use PKCE code, recover the established session
+        try {
+          const { data: existing } = await supabase.auth.getSession();
+          if (existing?.session?.user) {
+            return this.syncSupabaseUserToQuotaAccount(existing.session.user, existing.session);
+          }
+        } catch {}
         return {
           success: false,
           error: error?.message || 'Failed to complete Google sign-in.',
         };
       }
-      return this.syncSupabaseUserToQuotaAccount(data.user, data.session);
+
+      if (params.accessToken && params.refreshToken) {
+        const { data, error } = await supabase.auth.setSession({
+          access_token: params.accessToken,
+          refresh_token: params.refreshToken,
+        });
+        if (error || !data?.user) {
+          return {
+            success: false,
+            error: error?.message || 'Failed to establish Google session.',
+          };
+        }
+        return this.syncSupabaseUserToQuotaAccount(data.user, data.session);
+      }
+
+      // Fallback: check if Supabase already hydrated the session
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (data?.session?.user) {
+          return this.syncSupabaseUserToQuotaAccount(data.session.user, data.session);
+        }
+      } catch {}
+
+      return { success: false, error: 'No OAuth credentials were returned by Google.' };
+    };
+
+    const promise = execute().finally(() => {
+      if (dedupeKey) {
+        this.inFlightOAuthByKey.delete(dedupeKey);
+      }
+    });
+
+    if (dedupeKey) {
+      this.inFlightOAuthByKey.set(dedupeKey, promise);
     }
 
-    if (params.accessToken && params.refreshToken) {
-      const { data, error } = await supabase.auth.setSession({
-        access_token: params.accessToken,
-        refresh_token: params.refreshToken,
-      });
-      if (error || !data?.user) {
-        return {
-          success: false,
-          error: error?.message || 'Failed to establish Google session.',
-        };
-      }
-      return this.syncSupabaseUserToQuotaAccount(data.user, data.session);
-    }
-
-    // Fallback: check if Supabase already hydrated the session (e.g. detectSessionInUrl on web)
-    try {
-      const { data } = await supabase.auth.getSession();
-      if (data?.session?.user) {
-        return this.syncSupabaseUserToQuotaAccount(data.session.user, data.session);
-      }
-    } catch {}
-
-    return { success: false, error: 'No OAuth credentials were returned by Google.' };
+    return promise;
   }
 
   /**
@@ -1537,10 +1832,9 @@ export class AuthService {
     const supabase = getSupabaseClient();
     if (supabase) {
       try {
-        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-        if (sessionErr) {
-          console.warn('[Auth] getSession failed during updateUserProfile:', sessionErr.message);
-        } else if (sessionData?.session) {
+        const ensured = await this.ensureActiveSupabaseSession(updatedUser.id, updatedSession);
+        if (ensured.session) {
+          this.syncRealSupabaseTokensToBackup(ensured.session, updatedUser.id);
           const remoteAvatar =
             updatedUser.avatarUrl &&
             !updatedUser.avatarUrl.startsWith('data:') &&
@@ -1586,7 +1880,10 @@ export class AuthService {
             });
           }
         } else {
-          console.warn('[Auth] updateUserProfile skipped cloud auth metadata sync: no active Supabase session.');
+          console.warn(
+            `[Auth] updateUserProfile skipped cloud auth metadata sync (${ensured.status}):`,
+            ensured.error || 'no active Supabase session.'
+          );
         }
       } catch (err) {
         console.warn('[Auth] Supabase updateUser exception:', err);
@@ -1604,17 +1901,13 @@ export class AuthService {
     currentUser: UserProfile
   ): Promise<{ user: UserProfile; session?: AuthSession } | null> {
     const supabase = getSupabaseClient();
-    if (!supabase || !currentUser?.email) {
+    if (!supabase || !currentUser?.id) {
       return null;
     }
 
     try {
-      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-      if (sessionErr) {
-        console.warn('[Auth] fetchProfileFromCloud getSession error:', sessionErr.message);
-        return null;
-      }
-      if (!sessionData?.session) {
+      const ensured = await this.ensureActiveSupabaseSession(currentUser.id);
+      if (!ensured.session) {
         return null;
       }
 
@@ -1631,7 +1924,7 @@ export class AuthService {
         return null;
       }
 
-      const synced = await this.syncSupabaseUserToQuotaAccount(userData.user, sessionData.session);
+      const synced = await this.syncSupabaseUserToQuotaAccount(userData.user, ensured.session);
       if (synced.success && synced.user) {
         return { user: synced.user, session: synced.session };
       }
@@ -1644,7 +1937,12 @@ export class AuthService {
   public static async refreshAndAdaptActiveSession(
     currentUser: UserProfile | null,
     currentSession: AuthSession | null
-  ): Promise<{ user: UserProfile; session: AuthSession } | null> {
+  ): Promise<{
+    user: UserProfile;
+    session: AuthSession;
+    supabaseStatus: SupabaseSessionStatus;
+    supabaseError?: string;
+  } | null> {
     const fallbackBackup = !currentUser ? this.readPersistedSessionBackup() : null;
     const baseUser = currentUser || fallbackBackup?.user;
     if (!baseUser) {
@@ -1654,14 +1952,27 @@ export class AuthService {
     const adaptedUser = adaptUserProfileToCurrentSchema(
       baseUser as unknown as Partial<UserProfile> & Record<string, unknown>
     );
-    const accessToken = currentSession?.token || fallbackBackup?.token;
-    const refreshToken = currentSession?.refreshToken || fallbackBackup?.refreshToken;
+
+    const ensured = await this.ensureActiveSupabaseSession(
+      adaptedUser.id,
+      currentSession || fallbackBackup
+    );
+
+    const accessToken =
+      ensured.session?.access_token || currentSession?.token || fallbackBackup?.token;
+    const refreshToken =
+      ensured.session?.refresh_token || currentSession?.refreshToken || fallbackBackup?.refreshToken;
+    const supabaseExpiresAt =
+      getSupabaseExpiryMs(ensured.session) ??
+      currentSession?.supabaseExpiresAt ??
+      fallbackBackup?.supabaseExpiresAt;
     const provider = currentSession?.provider || fallbackBackup?.provider || 'email';
 
     const renewedSession: AuthSession = {
       token: accessToken || `jwt_quota_${adaptedUser.id}_${Date.now()}`,
       refreshToken: refreshToken || `rt_quota_${adaptedUser.id}_${Date.now()}`,
       expiresAt: Date.now() + SLIDING_SESSION_TTL_MS,
+      ...(typeof supabaseExpiresAt === 'number' ? { supabaseExpiresAt } : {}),
       lastRenewedAt: new Date().toISOString(),
       appVersion: ENV.APP_VERSION || '1.0.0',
       schemaVersion: AUTH_SCHEMA_VERSION,
@@ -1670,7 +1981,12 @@ export class AuthService {
     };
 
     this.persistSessionCookieBackup(renewedSession);
-    return { user: adaptedUser, session: renewedSession };
+    return {
+      user: adaptedUser,
+      session: renewedSession,
+      supabaseStatus: ensured.status,
+      supabaseError: ensured.error,
+    };
   }
 
   public static async deleteAccount(
@@ -1741,13 +2057,15 @@ export class AuthService {
     user: UserProfile,
     provider: AuthSession['provider'] = 'email',
     customAccessToken?: string,
-    customRefreshToken?: string
+    customRefreshToken?: string,
+    supabaseExpiresAt?: number
   ): AuthSession {
     const now = Date.now();
     return {
       token: customAccessToken || `jwt_quota_${user.id}_${now}`,
       refreshToken: customRefreshToken || `rt_quota_${user.id}_${now}`,
       expiresAt: now + SLIDING_SESSION_TTL_MS,
+      ...(typeof supabaseExpiresAt === 'number' ? { supabaseExpiresAt } : {}),
       lastRenewedAt: new Date(now).toISOString(),
       appVersion: ENV.APP_VERSION || '1.0.0',
       schemaVersion: AUTH_SCHEMA_VERSION,

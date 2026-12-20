@@ -104,7 +104,7 @@ function hasPendingSupabaseLocalStorageToken(): boolean {
       const k = ls.key(i);
       if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
         const val = ls.getItem(k);
-        if (val && val.includes('access_token')) {
+        if (val && val.includes('access_token') && val.includes('refresh_token')) {
           return true;
         }
       }
@@ -160,6 +160,8 @@ export interface AuthStoreState extends PersistedAuthSlice {
   phonePending: string | null;
   isLoading: boolean;
   isResolvingSession: boolean;
+  /** True only when Supabase is configured and the active session is genuinely expired/missing. */
+  needsReauth: boolean;
   error: string | null;
 
   // Actions
@@ -295,6 +297,9 @@ export function reconcilePersistedAuthSlice(rawPersisted: unknown): PersistedAut
     token: rawSession?.token || `jwt_quota_${adaptedUser.id}_${now}`,
     refreshToken: rawSession?.refreshToken || `rt_quota_${adaptedUser.id}_${now}`,
     expiresAt: now + SLIDING_SESSION_TTL_MS,
+    ...(typeof rawSession?.supabaseExpiresAt === 'number'
+      ? { supabaseExpiresAt: rawSession.supabaseExpiresAt }
+      : {}),
     lastRenewedAt: new Date(now).toISOString(),
     appVersion: ENV.APP_VERSION || '1.0.0',
     schemaVersion: AUTH_SCHEMA_VERSION,
@@ -355,6 +360,7 @@ export const useAuthStore = create<AuthStoreState>()(
       phonePending: null,
       isLoading: initialResolving,
       isResolvingSession: initialResolving,
+      needsReauth: false,
       error: null,
 
       updateProfile: async (updates: Partial<UserProfile>) => {
@@ -394,6 +400,7 @@ export const useAuthStore = create<AuthStoreState>()(
               schemaVersion: AUTH_SCHEMA_VERSION,
               isLoading: false,
               isResolvingSession: false,
+              needsReauth: false,
               error: null,
             });
             syncUserScopedStores(response.user.id);
@@ -406,6 +413,7 @@ export const useAuthStore = create<AuthStoreState>()(
             session: null,
             isLoading: false,
             isResolvingSession: false,
+            needsReauth: false,
             error: errorMsg,
           });
           return { success: false, error: errorMsg };
@@ -436,6 +444,7 @@ export const useAuthStore = create<AuthStoreState>()(
               schemaVersion: AUTH_SCHEMA_VERSION,
               isLoading: false,
               isResolvingSession: false,
+              needsReauth: false,
               error: null,
             });
             syncUserScopedStores(response.user.id);
@@ -448,6 +457,7 @@ export const useAuthStore = create<AuthStoreState>()(
             session: null,
             isLoading: false,
             isResolvingSession: false,
+            needsReauth: false,
             error: errorMsg,
           });
           return { success: false, error: errorMsg };
@@ -539,6 +549,7 @@ export const useAuthStore = create<AuthStoreState>()(
               schemaVersion: AUTH_SCHEMA_VERSION,
               isLoading: false,
               isResolvingSession: false,
+              needsReauth: false,
               error: null,
             });
             syncUserScopedStores(response.user.id);
@@ -585,6 +596,7 @@ export const useAuthStore = create<AuthStoreState>()(
             schemaVersion: AUTH_SCHEMA_VERSION,
             isLoading: false,
             isResolvingSession: false,
+            needsReauth: false,
             error: null,
           });
           return { success: true };
@@ -610,6 +622,7 @@ export const useAuthStore = create<AuthStoreState>()(
               schemaVersion: AUTH_SCHEMA_VERSION,
               isLoading: false,
               isResolvingSession: false,
+              needsReauth: false,
               error: null,
             });
             syncUserScopedStores(response.user.id);
@@ -675,8 +688,10 @@ export const useAuthStore = create<AuthStoreState>()(
                     schemaVersion: AUTH_SCHEMA_VERSION,
                     isLoading: false,
                     isResolvingSession: false,
+                    needsReauth: false,
                     error: null,
                   });
+                  syncUserScopedStores(res.user.id);
                 } else {
                   try {
                     if (window.history?.replaceState) {
@@ -720,6 +735,18 @@ export const useAuthStore = create<AuthStoreState>()(
               return;
             }
             const eventEpoch = authSwitchEpoch;
+            if (event === 'INITIAL_SESSION' && !sbSession?.user) {
+              if (!handlingOAuthCallback) {
+                const current = get();
+                if (current.isAuthenticated && current.user?.id) {
+                  // Storage had no Supabase session — try restoring/refreshing from backup tokens
+                  void current.refreshSessionSilently();
+                } else if (current.isResolvingSession) {
+                  set({ isResolvingSession: false, isLoading: false });
+                }
+              }
+              return;
+            }
             if (
               (event === 'SIGNED_IN' ||
                 event === 'TOKEN_REFRESHED' ||
@@ -735,6 +762,39 @@ export const useAuthStore = create<AuthStoreState>()(
               if (event === 'TOKEN_REFRESHED' && isDifferentUser) {
                 return;
               }
+              // Persist rotated Supabase tokens immediately on TOKEN_REFRESHED for the active user
+              // so quota_auth_v3_storage and quota_session_v3_cookie never hold a stale single-use refresh_token.
+              if (event === 'TOKEN_REFRESHED' && current.isAuthenticated && !isDifferentUser && current.user) {
+                const baseSession = current.session || AuthService.createSession(current.user, 'supabase');
+                const updatedSession: AuthSession = {
+                  ...baseSession,
+                  token: sbSession.access_token,
+                  refreshToken: sbSession.refresh_token,
+                  supabaseExpiresAt:
+                    typeof sbSession.expires_at === 'number' ? sbSession.expires_at * 1000 : baseSession.supabaseExpiresAt,
+                  expiresAt: Date.now() + SLIDING_SESSION_TTL_MS,
+                  lastRenewedAt: new Date().toISOString(),
+                  appVersion: ENV.APP_VERSION || '1.0.0',
+                  schemaVersion: AUTH_SCHEMA_VERSION,
+                  user: current.user,
+                };
+                const wasNeedingReauth = current.needsReauth;
+                AuthService.persistSessionCookieBackup(updatedSession);
+                set({
+                  session: updatedSession,
+                  needsReauth: false,
+                  isResolvingSession: false,
+                  error: null,
+                });
+                if (wasNeedingReauth) {
+                  try {
+                    // eslint-disable-next-line @typescript-eslint/no-var-requires
+                    const { AccountSyncService } = require('../services/sync/AccountSyncService');
+                    void AccountSyncService.syncAllFromCloud({ force: true });
+                  } catch {}
+                }
+                return;
+              }
               if (
                 !current.isAuthenticated ||
                 isDifferentUser ||
@@ -746,6 +806,7 @@ export const useAuthStore = create<AuthStoreState>()(
                   teardownRealtimeAndAccountSync();
                   syncUserScopedStores(null);
                 }
+                const wasNeedingReauth = current.needsReauth;
                 const synced = await AuthService.syncSupabaseUserToQuotaAccount(
                   sbSession.user,
                   sbSession
@@ -764,10 +825,17 @@ export const useAuthStore = create<AuthStoreState>()(
                     schemaVersion: AUTH_SCHEMA_VERSION,
                     isLoading: false,
                     isResolvingSession: false,
+                    needsReauth: false,
                     error: null,
                   });
                   if (!current.isAuthenticated || isDifferentUser) {
                     syncUserScopedStores(synced.user.id);
+                  } else if (wasNeedingReauth) {
+                    try {
+                      // eslint-disable-next-line @typescript-eslint/no-var-requires
+                      const { AccountSyncService } = require('../services/sync/AccountSyncService');
+                      void AccountSyncService.syncAllFromCloud({ force: true });
+                    } catch {}
                   }
                 }
               }
@@ -779,6 +847,7 @@ export const useAuthStore = create<AuthStoreState>()(
                   isAuthenticated: false,
                   user: null,
                   session: null,
+                  needsReauth: false,
                   isLoading: false,
                 });
               }
@@ -940,14 +1009,20 @@ export const useAuthStore = create<AuthStoreState>()(
           return;
         }
         if (refreshed && (!user?.id || refreshed.user.id === user.id)) {
+          const isSessionDead =
+            (refreshed.supabaseStatus === 'expired' || refreshed.supabaseStatus === 'missing') &&
+            !isTestAuthBypassActive();
           set({
             isAuthenticated: true,
             user: refreshed.user,
             session: refreshed.session,
             schemaVersion: AUTH_SCHEMA_VERSION,
             isResolvingSession: false,
+            needsReauth: isSessionDead,
           });
-          void get().refreshProfileFromCloud();
+          if (!isSessionDead && refreshed.supabaseStatus !== 'offline') {
+            void get().refreshProfileFromCloud();
+          }
         } else if (!isOAuthCallbackNow && get().isResolvingSession) {
           set({ isResolvingSession: false });
         }
@@ -973,6 +1048,7 @@ export const useAuthStore = create<AuthStoreState>()(
             session: null,
             otpSent: false,
             phonePending: null,
+            needsReauth: false,
             error: null,
             schemaVersion: AUTH_SCHEMA_VERSION,
           });
@@ -1003,6 +1079,7 @@ export const useAuthStore = create<AuthStoreState>()(
           session: null,
           otpSent: false,
           phonePending: null,
+          needsReauth: false,
           isLoading: false,
           error: null,
           schemaVersion: AUTH_SCHEMA_VERSION,
