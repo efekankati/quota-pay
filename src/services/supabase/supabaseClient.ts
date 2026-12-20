@@ -69,7 +69,10 @@ export const getSupabaseClient = (): SupabaseClient | null => {
           storage: supabaseAuthStorage,
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: Platform.OS === 'web',
+          // Keep URL parsing owned exclusively by AuthService.completeOAuthFromUrl()
+          // so PKCE ?code=... is never double-exchanged (which consumes the single-use
+          // code_verifier and races with /auth/callback and /auth/confirm handlers).
+          detectSessionInUrl: false,
           flowType: 'pkce',
         },
       });
@@ -103,15 +106,19 @@ export function bindSupabaseAutoRefreshLifecycle(): () => void {
   isAutoRefreshBound = true;
 
   if (AppState.currentState === 'active') {
-    client.auth.startAutoRefresh();
+    try {
+      client.auth.startAutoRefresh();
+    } catch {}
   }
 
   const sub = AppState.addEventListener('change', (nextState) => {
-    if (nextState === 'active') {
-      client.auth.startAutoRefresh();
-    } else {
-      client.auth.stopAutoRefresh();
-    }
+    try {
+      if (nextState === 'active') {
+        client.auth.startAutoRefresh();
+      } else {
+        client.auth.stopAutoRefresh();
+      }
+    } catch {}
   });
 
   return () => {

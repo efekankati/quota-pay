@@ -151,7 +151,22 @@ function compactPayloadForCookie(rawValue: string): string {
     if (clone?.user?.avatarUrl?.startsWith?.('data:')) {
       delete clone.user.avatarUrl;
     }
-    const stripped = encodeURIComponent(JSON.stringify(clone));
+    // Strip duplicated nested user profile inside persisted Zustand session so
+    // real Supabase JWT access/refresh tokens stay under the 4KB cookie limit.
+    if (clone?.state?.user && clone?.state?.session?.user) {
+      delete clone.state.session.user;
+    }
+    let stripped = encodeURIComponent(JSON.stringify(clone));
+    if (stripped.length <= MAX_SAFE_COOKIE_BYTES) {
+      return stripped;
+    }
+    if (clone?.state?.user?.avatarUrl) {
+      delete clone.state.user.avatarUrl;
+    }
+    if (clone?.user?.avatarUrl) {
+      delete clone.user.avatarUrl;
+    }
+    stripped = encodeURIComponent(JSON.stringify(clone));
     return stripped.length <= MAX_SAFE_COOKIE_BYTES ? stripped : '';
   } catch {
     return '';
@@ -200,7 +215,13 @@ function deleteWebCookie(name: string): void {
  * and Node test harness. Guaranteed non-throwing.
  */
 export function getPersistentItemSync(name: string): string | null {
-  if (memoryCache.has(name)) {
+  const isWebLocalStorage =
+    !testDiskDirOverride &&
+    (Platform.OS === 'web' || (typeof window !== 'undefined' && Boolean(window.localStorage)));
+
+  // On Web, localStorage is already synchronous and may be updated by other tabs,
+  // Supabase BroadcastChannel, or direct cleanup — avoid returning stale memoryCache entries.
+  if (!isWebLocalStorage && memoryCache.has(name)) {
     return memoryCache.get(name) ?? null;
   }
 
@@ -247,6 +268,9 @@ export function getPersistentItemSync(name: string): string | null {
           writeWebCookie(name, stored);
         }
         return stored;
+      }
+      if (stored === null) {
+        memoryCache.delete(name);
       }
     } catch {}
 
@@ -351,10 +375,16 @@ export function setPersistentItemSync(name: string, value: string): void {
       const backupFile = new expoFs.File(dir, `${safeKey}.bak.json`);
       try {
         primaryFile.writeSync(value);
-      } catch {}
+      } catch (err) {
+        console.warn(`[Storage] Failed to write primary file for ${safeKey}:`, err);
+      }
       try {
         backupFile.writeSync(value);
-      } catch {}
+      } catch (err) {
+        console.warn(`[Storage] Failed to write backup file for ${safeKey}:`, err);
+      }
+    } else {
+      console.warn(`[Storage] Native store directory unavailable; ${name} cached in memory only.`);
     }
   }
 }

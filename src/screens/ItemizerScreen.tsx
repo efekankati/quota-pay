@@ -4,10 +4,9 @@ import {
   Text,
   StyleSheet,
   FlatList,
-  Modal,
+  ScrollView,
   TextInput,
   TouchableOpacity,
-  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import {
@@ -26,6 +25,7 @@ import { ParticipantSelector } from '../components/itemizer/ParticipantSelector'
 import { CopertoBanner } from '../components/itemizer/CopertoBanner';
 import { LineItemRow } from '../components/itemizer/LineItemRow';
 import { Button } from '../components/common/Button';
+import { FloatingBottomModal } from '../components/common/FloatingBottomModal';
 import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -584,96 +584,84 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       </View>
       </View>
 
-      {/* Add Diner Modal */}
-      <Modal
+      {/* Add Diner Centered Floating Modal (matches Edit Details style) */}
+      <FloatingBottomModal
         visible={isAddDinerModalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setIsAddDinerModalOpen(false)}
+        onClose={() => setIsAddDinerModalOpen(false)}
+        maxWidth={440}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={[
-            styles.modalBackdrop,
-            isWideWeb && styles.modalBackdropDesktop,
-            { backgroundColor: colors.overlay },
-          ]}
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={{ flexShrink: 1 }}
         >
-          <View
-            style={[
-              styles.modalCard,
-              isWideWeb && [styles.modalCardDesktop, SHADOWS.modal],
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.modalHeader}>
-              <View style={styles.modalTitleRow}>
-                <UserPlus size={20} color={colors.accent} />
-                <Text style={[styles.modalHeading, { color: colors.textPrimary }]}>
-                  {t('addDinerModalTitle')}
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => setIsAddDinerModalOpen(false)}
-                style={[styles.closeIcon, { backgroundColor: colors.surfaceElevated }]}
-              >
-                <X size={18} color={colors.textPrimary} />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={[styles.label, { color: colors.textSecondary }]}>
-                {t('dinerNameLabel')}
+          <View style={styles.modalHeader}>
+            <View style={styles.modalTitleRow}>
+              <UserPlus size={20} color={colors.accent} />
+              <Text style={[styles.modalHeading, { color: colors.textPrimary }]}>
+                {t('addDinerModalTitle')}
               </Text>
-              <TextInput
-                value={newDinerName}
-                onChangeText={setNewDinerName}
-                placeholder={t('dinerNamePlaceholder')}
-                placeholderTextColor={colors.textTertiary}
-                style={[
-                  styles.textInput,
-                  {
-                    backgroundColor: colors.surfaceElevated,
-                    borderColor: colors.border,
-                    color: colors.textPrimary,
-                  },
-                ]}
-              />
             </View>
+            <TouchableOpacity
+              onPress={() => setIsAddDinerModalOpen(false)}
+              style={[styles.closeIcon, { backgroundColor: colors.surfaceElevated }]}
+            >
+              <X size={18} color={colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
 
-            <View style={styles.inputGroup}>
-              <Text style={[styles.label, { color: colors.textSecondary }]}>
-                {t('dinerPhoneLabel')}
-              </Text>
-              <TextInput
-                value={newDinerPhone}
-                onChangeText={setNewDinerPhone}
-                placeholder="+39 340 1234567"
-                placeholderTextColor={colors.textTertiary}
-                keyboardType="phone-pad"
-                style={[
-                  styles.textInput,
-                  {
-                    backgroundColor: colors.surfaceElevated,
-                    borderColor: colors.border,
-                    color: colors.textPrimary,
-                  },
-                ]}
-              />
-            </View>
-
-            <Button
-              title={t('addToTableCta')}
-              onPress={handleAddDiner}
-              disabled={!newDinerName.trim()}
-              style={{
-                marginTop: SPACING.md,
-                ...(isWideWeb ? { alignSelf: 'flex-end', paddingHorizontal: SPACING.xxl } : {}),
-              }}
+          <View style={styles.inputGroup}>
+            <Text style={[styles.label, { color: colors.textSecondary }]}>
+              {t('dinerNameLabel')}
+            </Text>
+            <TextInput
+              value={newDinerName}
+              onChangeText={setNewDinerName}
+              placeholder={t('dinerNamePlaceholder')}
+              placeholderTextColor={colors.textTertiary}
+              style={[
+                styles.textInput,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
             />
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
+
+          <View style={styles.inputGroup}>
+            <Text style={[styles.label, { color: colors.textSecondary }]}>
+              {t('dinerPhoneLabel')}
+            </Text>
+            <TextInput
+              value={newDinerPhone}
+              onChangeText={setNewDinerPhone}
+              placeholder="+39 340 1234567"
+              placeholderTextColor={colors.textTertiary}
+              keyboardType="phone-pad"
+              style={[
+                styles.textInput,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+          </View>
+
+          <Button
+            title={t('addToTableCta')}
+            onPress={handleAddDiner}
+            disabled={!newDinerName.trim()}
+            style={{
+              marginTop: SPACING.md,
+              ...(isWideWeb ? { alignSelf: 'flex-end', paddingHorizontal: SPACING.xxl } : {}),
+            }}
+          />
+        </ScrollView>
+      </FloatingBottomModal>
     </View>
   );
 };

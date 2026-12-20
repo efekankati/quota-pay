@@ -1,3 +1,10 @@
+/**
+ * INTENTIONALLY BYPASSED (PR 5):
+ * This screen (the separate Accept Receipt / Bill Verification step) is disconnected from
+ * the active receipt-scanning flow in favor of the inline interactive receipt confirmation
+ * card inside `ScanningOverlayHUD`. It is kept intact and compiling cleanly as a preserved
+ * fallback (and its route in `RootNavigator.tsx` remains untouched).
+ */
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,

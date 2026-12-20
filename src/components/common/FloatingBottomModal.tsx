@@ -7,9 +7,10 @@ import {
   TouchableOpacity,
   Platform,
   Easing,
-  Dimensions,
   Keyboard,
+  KeyboardAvoidingView,
   LayoutAnimation,
+  useWindowDimensions,
 } from 'react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
@@ -21,27 +22,34 @@ interface FloatingBottomModalProps {
   maxWidth?: number;
 }
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
-
 /**
- * Premium Floating Bottom Popup Modal
- * - Positioned ergonomically near the bottom with margins on all sides (floating card)
- * - Shifts upwards smoothly when the software keyboard opens so inputs are never covered
- * - Shoots up smoothly from the bottom with a tuned spring transition
- * - Glides back down smoothly on dismiss
- * - Clean dark frosted backdrop with tap-to-dismiss
+ * Centered Floating Dialog Modal (matches the Edit Details visual style).
+ *
+ * Kept under the `FloatingBottomModal` export name for 100% API compatibility
+ * with existing callers across the app:
+ * - Centered floating dialog card with rounded corners, border, padding, and modal shadow
+ * - Dark frosted backdrop with tap-to-dismiss and Escape key support on web
+ * - Smooth fade + scale spring entrance (and crisp ease-in exit) on the GPU
+ * - Wrapped in KeyboardAvoidingView with live keyboard height padding so the mobile
+ *   keyboard never covers inputs or submit buttons
  */
 export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
   visible,
   onClose,
   children,
-  maxWidth = 440,
+  maxWidth = 420,
 }) => {
   const { colors } = useThemeStore();
+  const { height: windowHeight } = useWindowDimensions();
   const [isRendered, setIsRendered] = useState(visible);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const [overlayHeight, setOverlayHeight] = useState(SCREEN_HEIGHT);
+  const [overlayHeight, setOverlayHeight] = useState(windowHeight);
   const anim = useRef(new Animated.Value(0)).current;
+  const useNative = Platform.OS !== 'web';
+
+  useEffect(() => {
+    setOverlayHeight((prev) => (prev > 0 ? Math.min(prev, windowHeight) : windowHeight));
+  }, [windowHeight]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || !visible) return;
@@ -86,27 +94,30 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
   useEffect(() => {
     if (visible) {
       setIsRendered(true);
+      anim.stopAnimation();
+      anim.setValue(0);
       Animated.spring(anim, {
         toValue: 1,
-        friction: 8,
-        tension: 50,
-        useNativeDriver: Platform.OS !== 'web',
+        damping: 22,
+        stiffness: 260,
+        mass: 0.9,
+        useNativeDriver: useNative,
       }).start();
     } else if (isRendered) {
       setKeyboardHeight(0);
-      // Snappy, silky 170ms ease-in exit downwards without lag
+      anim.stopAnimation();
       Animated.timing(anim, {
         toValue: 0,
-        duration: 170,
-        easing: Easing.bezier(0.32, 0, 0.67, 0),
-        useNativeDriver: Platform.OS !== 'web',
+        duration: 160,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: useNative,
       }).start(({ finished }) => {
         if (finished) {
           setIsRendered(false);
         }
       });
     }
-  }, [visible]);
+  }, [visible, isRendered, anim, useNative]);
 
   if (!isRendered) return null;
 
@@ -116,34 +127,37 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
     extrapolate: 'clamp',
   });
 
-  const translateY = anim.interpolate({
+  const cardScale = anim.interpolate({
     inputRange: [0, 1],
-    outputRange: [SCREEN_HEIGHT * 0.3, 0],
+    outputRange: [0.94, 1],
     extrapolate: 'clamp',
   });
 
-  const cardScale = anim.interpolate({
+  const cardTranslateY = anim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.96, 1],
+    outputRange: [12, 0],
     extrapolate: 'clamp',
   });
 
   const cardOpacity = anim.interpolate({
-    inputRange: [0, 0.3, 1],
-    outputRange: [0, 0.6, 1],
+    inputRange: [0, 0.25, 1],
+    outputRange: [0, 0.72, 1],
     extrapolate: 'clamp',
   });
 
-  // Calculate effective keyboard shift (accounting for any automatic window resize)
-  const windowShrink = Math.max(0, SCREEN_HEIGHT - overlayHeight);
-  const effectiveKeyboardShift = Math.max(0, keyboardHeight - windowShrink);
-  const baseBottomPadding = Platform.OS === 'ios' ? SPACING.xxl : SPACING.xl;
-  const dynamicBottomPadding =
-    keyboardHeight > 0 ? effectiveKeyboardShift + SPACING.sm : baseBottomPadding;
+  // Account for Android window resize when the software keyboard opens so we never double-shift
+  const windowShrink = Math.max(0, windowHeight - overlayHeight);
+  const effectiveKeyboardShift =
+    Platform.OS === 'ios' ? 0 : Math.max(0, keyboardHeight - windowShrink);
+  const verticalPadTop = keyboardHeight > 0 ? (Platform.OS === 'ios' ? 40 : 20) : SPACING.xl;
+  const verticalPadBottom =
+    keyboardHeight > 0
+      ? effectiveKeyboardShift + SPACING.md
+      : SPACING.xl;
   const availableCardMaxHeight =
     keyboardHeight > 0
-      ? Math.max(260, SCREEN_HEIGHT - keyboardHeight - (Platform.OS === 'ios' ? 56 : 36))
-      : SCREEN_HEIGHT * 0.86;
+      ? Math.max(240, windowHeight - keyboardHeight - (Platform.OS === 'ios' ? 68 : 44))
+      : Math.round(windowHeight * 0.88);
 
   return (
     <Modal
@@ -153,12 +167,13 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <View
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={[
           styles.overlay,
           {
-            paddingBottom: dynamicBottomPadding,
-            paddingTop: keyboardHeight > 0 ? (Platform.OS === 'ios' ? 44 : 24) : SPACING.xl,
+            paddingTop: verticalPadTop,
+            paddingBottom: verticalPadBottom,
           },
         ]}
         onLayout={(e) => {
@@ -191,7 +206,7 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
           />
         </Animated.View>
 
-        {/* Floating Card: shoots up smoothly from the bottom and shifts above the keyboard */}
+        {/* Centered Floating Dialog Card (Edit Details visual style) */}
         <Animated.View
           needsOffscreenAlphaCompositing={Platform.OS === 'android'}
           shouldRasterizeIOS={Platform.OS === 'ios'}
@@ -206,7 +221,7 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
               borderColor: colors.border,
               opacity: cardOpacity,
               transform: [
-                { translateY },
+                { translateY: cardTranslateY },
                 { scale: cardScale },
               ],
             },
@@ -215,7 +230,7 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
         >
           {children}
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -223,11 +238,10 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: SPACING.md,
-    paddingBottom: Platform.OS === 'ios' ? SPACING.xxl : SPACING.xl,
-    paddingTop: SPACING.xl,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.xl,
   },
   backdrop: {
     position: 'absolute',
@@ -244,9 +258,12 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     borderWidth: 1.5,
     padding: SPACING.xl,
-    ...(Platform.OS === 'web' ? ({
-      willChange: 'transform, opacity',
-      transform: 'translateZ(0)',
-    } as any) : {}),
+    overflow: 'hidden',
+    ...(Platform.OS === 'web'
+      ? ({
+          willChange: 'transform, opacity',
+          transform: 'translateZ(0)',
+        } as any)
+      : {}),
   },
 });

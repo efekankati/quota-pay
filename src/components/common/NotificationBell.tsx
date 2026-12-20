@@ -1,5 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   Modal,
   Platform,
   Pressable,
@@ -34,7 +36,7 @@ interface NotificationBellProps {
   onNavigateToBill?: (billId: string) => void;
 }
 
-interface SetupAlertItem {
+export interface SetupAlertItem {
   id: string;
   kind: 'setup';
   title: string;
@@ -42,7 +44,7 @@ interface SetupAlertItem {
   actionType: 'iban' | 'profile';
 }
 
-interface ActivityNotificationItem {
+export interface ActivityNotificationItem {
   id: string;
   kind: 'settled' | 'paid' | 'pending';
   billId: string;
@@ -52,19 +54,11 @@ interface ActivityNotificationItem {
   timestampMs: number;
 }
 
-export const NotificationBell: React.FC<NotificationBellProps> = ({
-  onNavigateToIban,
-  onNavigateToProfile,
-  onNavigateToBill,
-}) => {
-  const { colors } = useThemeStore();
+export function useNotificationSummary() {
   const { user } = useAuthStore();
   const { bills, getBillShareBreakdown } = useBillStore();
   const { t } = useLanguageStore();
   const { readIds, markAsRead, markAllAsRead } = useNotificationStore();
-  const { lightImpact } = useHaptics();
-
-  const [isOpen, setIsOpen] = useState(false);
 
   const setupAlerts = useMemo<SetupAlertItem[]>(() => {
     const items: SetupAlertItem[] = [];
@@ -208,18 +202,81 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   const unreadCount = setupAlerts.length + unreadActivityIds.length;
   const hasSetupAlerts = setupAlerts.length > 0;
 
-  const handleOpen = () => {
-    lightImpact();
-    setIsOpen(true);
+  return {
+    setupAlerts,
+    activityItems,
+    unreadActivityIds,
+    unreadCount,
+    hasSetupAlerts,
+    markAsRead,
+    markAllAsRead,
   };
+}
+
+interface NotificationsModalProps {
+  visible: boolean;
+  onClose: () => void;
+  onNavigateToIban?: () => void;
+  onNavigateToProfile?: () => void;
+  onNavigateToBill?: (billId: string) => void;
+}
+
+export const NotificationsModal: React.FC<NotificationsModalProps> = ({
+  visible,
+  onClose,
+  onNavigateToIban,
+  onNavigateToProfile,
+  onNavigateToBill,
+}) => {
+  const { colors } = useThemeStore();
+  const { t } = useLanguageStore();
+  const { lightImpact } = useHaptics();
+  const {
+    setupAlerts,
+    activityItems,
+    unreadActivityIds,
+    unreadCount,
+    markAsRead,
+    markAllAsRead,
+  } = useNotificationSummary();
+
+  const [isMounted, setIsMounted] = useState(visible);
+  const isMountedRef = useRef(visible);
+  const animProgress = useRef(new Animated.Value(visible ? 1 : 0)).current;
+
+  useEffect(() => {
+    animProgress.stopAnimation();
+    if (visible) {
+      isMountedRef.current = true;
+      setIsMounted(true);
+      Animated.spring(animProgress, {
+        toValue: 1,
+        friction: 8,
+        tension: 64,
+        useNativeDriver: Platform.OS !== 'web',
+      }).start();
+    } else if (isMountedRef.current) {
+      Animated.timing(animProgress, {
+        toValue: 0,
+        duration: 150,
+        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
+        useNativeDriver: Platform.OS !== 'web',
+      }).start(({ finished }) => {
+        if (finished) {
+          isMountedRef.current = false;
+          setIsMounted(false);
+        }
+      });
+    }
+  }, [visible, animProgress]);
 
   const handleClose = () => {
-    setIsOpen(false);
+    onClose();
   };
 
   const handleSetupPress = (item: SetupAlertItem) => {
     lightImpact();
-    setIsOpen(false);
+    onClose();
     if (item.actionType === 'iban') {
       onNavigateToIban?.();
     } else {
@@ -230,7 +287,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   const handleActivityPress = (item: ActivityNotificationItem) => {
     lightImpact();
     markAsRead(item.id);
-    setIsOpen(false);
+    onClose();
     onNavigateToBill?.(item.billId);
   };
 
@@ -240,6 +297,264 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     markAllAsRead(unreadActivityIds);
   };
 
+  const backdropOpacity = animProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 1],
+    extrapolate: 'clamp',
+  });
+
+  const drawerTranslateY = animProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-12, 0],
+    extrapolate: 'clamp',
+  });
+
+  const drawerScale = animProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.96, 1],
+    extrapolate: 'clamp',
+  });
+
+  if (!isMounted && !visible) {
+    return null;
+  }
+
+  return (
+    <Modal
+      visible={isMounted || visible}
+      transparent
+      animationType="none"
+      onRequestClose={handleClose}
+    >
+      <Animated.View
+        style={[
+          styles.backdrop,
+          { backgroundColor: colors.overlay, opacity: backdropOpacity },
+        ]}
+      >
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={handleClose}
+        />
+        <Animated.View
+          style={[
+            styles.drawer,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              opacity: backdropOpacity,
+              transform: [
+                { translateY: drawerTranslateY },
+                { scale: drawerScale },
+              ],
+            },
+          ]}
+        >
+          {/* Header */}
+          <View style={[styles.drawerHeader, { borderBottomColor: colors.borderSubtle }]}>
+            <View style={styles.drawerTitleRow}>
+              <Bell size={18} color={colors.accent} aria-hidden={true} />
+              <Text style={[styles.drawerTitle, { color: colors.textPrimary }]}>
+                {t('notificationsTitle', 'Notifications')}
+              </Text>
+              {unreadCount > 0 && (
+                <View style={[styles.countPill, { backgroundColor: colors.surfaceElevated }]}>
+                  <Text style={[styles.countPillText, { color: colors.textSecondary }]}>
+                    {unreadCount}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.drawerHeaderActions}>
+              {unreadActivityIds.length > 0 && (
+                <TouchableOpacity
+                  testID="notification-mark-all-read"
+                  onPress={handleMarkAllRead}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('markAllAsRead', 'Mark all as read')}
+                  style={[
+                    styles.markAllBtn,
+                    { backgroundColor: colors.accentLight },
+                  ]}
+                >
+                  <CheckCheck size={13} color={colors.accent} aria-hidden={true} />
+                  <Text style={[styles.markAllText, { color: colors.accent }]}>
+                    {t('markAllAsRead', 'Mark all as read')}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                onPress={handleClose}
+                accessibilityRole="button"
+                accessibilityLabel={t('close', 'Close')}
+                style={[styles.closeBtn, { backgroundColor: colors.surfaceElevated }]}
+              >
+                <X size={16} color={colors.textPrimary} aria-hidden={true} />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <ScrollView
+            style={styles.listScroll}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Group 1: Setup / Missing Info Alerts */}
+            {setupAlerts.length > 0 && (
+              <View style={styles.section}>
+                <Text style={[styles.sectionLabel, { color: colors.amber }]}>
+                  {t('notifSectionSetup', 'SETUP ALERTS')}
+                </Text>
+                {setupAlerts.map((item) => (
+                  <TouchableOpacity
+                    key={item.id}
+                    testID={`notif-item-${item.id}`}
+                    activeOpacity={0.8}
+                    onPress={() => handleSetupPress(item)}
+                    style={[
+                      styles.itemRow,
+                      {
+                        backgroundColor: colors.amberLight,
+                        borderColor: 'rgba(245, 158, 11, 0.35)',
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.itemIconWrap,
+                        { backgroundColor: 'rgba(245, 158, 11, 0.2)' },
+                      ]}
+                    >
+                      <AlertTriangle size={16} color={colors.amber} aria-hidden={true} />
+                    </View>
+                    <View style={styles.itemBody}>
+                      <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>
+                        {item.title}
+                      </Text>
+                      <Text style={[styles.itemDesc, { color: colors.textSecondary }]}>
+                        {item.description}
+                      </Text>
+                      <Text style={[styles.itemActionText, { color: colors.amber }]}>
+                        {t('notifSetupAction', 'Configure now')} →
+                      </Text>
+                    </View>
+                    <ChevronRight size={16} color={colors.amber} aria-hidden={true} />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+            {/* Group 2: Payments & Settlements */}
+            {activityItems.length > 0 && (
+              <View style={styles.section}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                  {t('notifSectionActivity', 'PAYMENTS & SETTLEMENTS')}
+                </Text>
+                {activityItems.map((item) => {
+                  const isPositive = item.kind === 'settled' || item.kind === 'paid';
+                  const iconColor = isPositive ? colors.success : colors.warning;
+                  const iconBg = isPositive ? colors.successLight : colors.warningLight;
+                  return (
+                    <TouchableOpacity
+                      key={item.id}
+                      testID={`notif-item-${item.id}`}
+                      activeOpacity={0.8}
+                      onPress={() => handleActivityPress(item)}
+                      style={[
+                        styles.itemRow,
+                        {
+                          backgroundColor: item.isRead
+                            ? colors.background
+                            : colors.surfaceElevated,
+                          borderColor: item.isRead
+                            ? colors.borderSubtle
+                            : colors.border,
+                          opacity: item.isRead ? 0.72 : 1,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.itemIconWrap, { backgroundColor: iconBg }]}>
+                        {isPositive ? (
+                          <CheckCircle2 size={16} color={iconColor} aria-hidden={true} />
+                        ) : (
+                          <Clock size={16} color={iconColor} aria-hidden={true} />
+                        )}
+                      </View>
+                      <View style={styles.itemBody}>
+                        <View style={styles.itemTitleRow}>
+                          <Text
+                            style={[styles.itemTitle, { color: colors.textPrimary }]}
+                            numberOfLines={1}
+                          >
+                            {item.title}
+                          </Text>
+                          {!item.isRead && (
+                            <View
+                              style={[
+                                styles.unreadDot,
+                                { backgroundColor: colors.accent },
+                              ]}
+                            />
+                          )}
+                        </View>
+                        <Text
+                          style={[styles.itemDesc, { color: colors.textSecondary }]}
+                          numberOfLines={2}
+                        >
+                          {item.description}
+                        </Text>
+                      </View>
+                      <ChevronRight
+                        size={16}
+                        color={colors.textTertiary}
+                        aria-hidden={true}
+                      />
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+
+            {/* Empty State */}
+            {setupAlerts.length === 0 && activityItems.length === 0 && (
+              <View style={styles.emptyBox}>
+                <View
+                  style={[
+                    styles.emptyIconCircle,
+                    { backgroundColor: colors.accentLight },
+                  ]}
+                >
+                  <Bell size={22} color={colors.accent} aria-hidden={true} />
+                </View>
+                <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
+                  {t('notifEmptyTitle', 'All caught up')}
+                </Text>
+                <Text style={[styles.emptyDesc, { color: colors.textSecondary }]}>
+                  {t('notifEmptyDesc', 'No new payment or settlement updates.')}
+                </Text>
+              </View>
+            )}
+          </ScrollView>
+        </Animated.View>
+      </Animated.View>
+    </Modal>
+  );
+};
+
+export const NotificationBell: React.FC<NotificationBellProps> = ({
+  onNavigateToIban,
+  onNavigateToProfile,
+  onNavigateToBill,
+}) => {
+  const { colors } = useThemeStore();
+  const { t } = useLanguageStore();
+  const { lightImpact } = useHaptics();
+  const { unreadCount, hasSetupAlerts } = useNotificationSummary();
+
+  const [isOpen, setIsOpen] = useState(false);
+
   const badgeLabel = unreadCount > 9 ? '9+' : String(unreadCount);
 
   return (
@@ -247,7 +562,10 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       <ActionTooltip label={t('notificationsTitle', 'Notifications')} placement="bottom">
         <TouchableOpacity
           testID="header-notification-bell"
-          onPress={handleOpen}
+          onPress={() => {
+            lightImpact();
+            setIsOpen(true);
+          }}
           accessibilityRole="button"
           accessibilityLabel={
             unreadCount > 0
@@ -277,216 +595,13 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         </TouchableOpacity>
       </ActionTooltip>
 
-      <Modal
+      <NotificationsModal
         visible={isOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={handleClose}
-      >
-        <Pressable
-          style={[styles.backdrop, { backgroundColor: colors.overlay }]}
-          onPress={handleClose}
-        >
-          <Pressable
-            onPress={(e) => e.stopPropagation()}
-            style={[
-              styles.drawer,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            {/* Header */}
-            <View style={[styles.drawerHeader, { borderBottomColor: colors.borderSubtle }]}>
-              <View style={styles.drawerTitleRow}>
-                <Bell size={18} color={colors.accent} aria-hidden={true} />
-                <Text style={[styles.drawerTitle, { color: colors.textPrimary }]}>
-                  {t('notificationsTitle', 'Notifications')}
-                </Text>
-                {unreadCount > 0 && (
-                  <View style={[styles.countPill, { backgroundColor: colors.surfaceElevated }]}>
-                    <Text style={[styles.countPillText, { color: colors.textSecondary }]}>
-                      {unreadCount}
-                    </Text>
-                  </View>
-                )}
-              </View>
-
-              <View style={styles.drawerHeaderActions}>
-                {unreadActivityIds.length > 0 && (
-                  <TouchableOpacity
-                    testID="notification-mark-all-read"
-                    onPress={handleMarkAllRead}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('markAllAsRead', 'Mark all as read')}
-                    style={[
-                      styles.markAllBtn,
-                      { backgroundColor: colors.accentLight },
-                    ]}
-                  >
-                    <CheckCheck size={13} color={colors.accent} aria-hidden={true} />
-                    <Text style={[styles.markAllText, { color: colors.accent }]}>
-                      {t('markAllAsRead', 'Mark all as read')}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-
-                <TouchableOpacity
-                  onPress={handleClose}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('close', 'Close')}
-                  style={[styles.closeBtn, { backgroundColor: colors.surfaceElevated }]}
-                >
-                  <X size={16} color={colors.textPrimary} aria-hidden={true} />
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            <ScrollView
-              style={styles.listScroll}
-              contentContainerStyle={styles.listContent}
-              showsVerticalScrollIndicator={false}
-            >
-              {/* Group 1: Setup / Missing Info Alerts */}
-              {setupAlerts.length > 0 && (
-                <View style={styles.section}>
-                  <Text style={[styles.sectionLabel, { color: colors.amber }]}>
-                    {t('notifSectionSetup', 'SETUP ALERTS')}
-                  </Text>
-                  {setupAlerts.map((item) => (
-                    <TouchableOpacity
-                      key={item.id}
-                      testID={`notif-item-${item.id}`}
-                      activeOpacity={0.8}
-                      onPress={() => handleSetupPress(item)}
-                      style={[
-                        styles.itemRow,
-                        {
-                          backgroundColor: colors.amberLight,
-                          borderColor: 'rgba(245, 158, 11, 0.35)',
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.itemIconWrap,
-                          { backgroundColor: 'rgba(245, 158, 11, 0.2)' },
-                        ]}
-                      >
-                        <AlertTriangle size={16} color={colors.amber} aria-hidden={true} />
-                      </View>
-                      <View style={styles.itemBody}>
-                        <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>
-                          {item.title}
-                        </Text>
-                        <Text style={[styles.itemDesc, { color: colors.textSecondary }]}>
-                          {item.description}
-                        </Text>
-                        <Text style={[styles.itemActionText, { color: colors.amber }]}>
-                          {t('notifSetupAction', 'Configure now')} →
-                        </Text>
-                      </View>
-                      <ChevronRight size={16} color={colors.amber} aria-hidden={true} />
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
-
-              {/* Group 2: Payments & Settlements */}
-              {activityItems.length > 0 && (
-                <View style={styles.section}>
-                  <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
-                    {t('notifSectionActivity', 'PAYMENTS & SETTLEMENTS')}
-                  </Text>
-                  {activityItems.map((item) => {
-                    const isPositive = item.kind === 'settled' || item.kind === 'paid';
-                    const iconColor = isPositive ? colors.success : colors.warning;
-                    const iconBg = isPositive ? colors.successLight : colors.warningLight;
-                    return (
-                      <TouchableOpacity
-                        key={item.id}
-                        testID={`notif-item-${item.id}`}
-                        activeOpacity={0.8}
-                        onPress={() => handleActivityPress(item)}
-                        style={[
-                          styles.itemRow,
-                          {
-                            backgroundColor: item.isRead
-                              ? colors.background
-                              : colors.surfaceElevated,
-                            borderColor: item.isRead
-                              ? colors.borderSubtle
-                              : colors.border,
-                            opacity: item.isRead ? 0.72 : 1,
-                          },
-                        ]}
-                      >
-                        <View style={[styles.itemIconWrap, { backgroundColor: iconBg }]}>
-                          {isPositive ? (
-                            <CheckCircle2 size={16} color={iconColor} aria-hidden={true} />
-                          ) : (
-                            <Clock size={16} color={iconColor} aria-hidden={true} />
-                          )}
-                        </View>
-                        <View style={styles.itemBody}>
-                          <View style={styles.itemTitleRow}>
-                            <Text
-                              style={[styles.itemTitle, { color: colors.textPrimary }]}
-                              numberOfLines={1}
-                            >
-                              {item.title}
-                            </Text>
-                            {!item.isRead && (
-                              <View
-                                style={[
-                                  styles.unreadDot,
-                                  { backgroundColor: colors.accent },
-                                ]}
-                              />
-                            )}
-                          </View>
-                          <Text
-                            style={[styles.itemDesc, { color: colors.textSecondary }]}
-                            numberOfLines={2}
-                          >
-                            {item.description}
-                          </Text>
-                        </View>
-                        <ChevronRight
-                          size={16}
-                          color={colors.textTertiary}
-                          aria-hidden={true}
-                        />
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              )}
-
-              {/* Empty State */}
-              {setupAlerts.length === 0 && activityItems.length === 0 && (
-                <View style={styles.emptyBox}>
-                  <View
-                    style={[
-                      styles.emptyIconCircle,
-                      { backgroundColor: colors.accentLight },
-                    ]}
-                  >
-                    <Bell size={22} color={colors.accent} aria-hidden={true} />
-                  </View>
-                  <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
-                    {t('notifEmptyTitle', 'All caught up')}
-                  </Text>
-                  <Text style={[styles.emptyDesc, { color: colors.textSecondary }]}>
-                    {t('notifEmptyDesc', 'No new payment or settlement updates.')}
-                  </Text>
-                </View>
-              )}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
+        onClose={() => setIsOpen(false)}
+        onNavigateToIban={onNavigateToIban}
+        onNavigateToProfile={onNavigateToProfile}
+        onNavigateToBill={onNavigateToBill}
+      />
     </>
   );
 };
