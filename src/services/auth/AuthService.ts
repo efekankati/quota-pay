@@ -5,6 +5,7 @@ import type { Session as SupabaseSession, User as SupabaseUser } from '@supabase
 import { BankAccount, PaymentHandles, UserProfile } from '../../types/user';
 import { ENV } from '../../config/env';
 import { getSupabaseClient } from '../supabase/supabaseClient';
+import { PayoutSyncService } from '../sync/PayoutSyncService';
 import {
   getPersistentItemSync,
   persistAvatarUriLocally,
@@ -230,9 +231,17 @@ export function adaptUserProfileToCurrentSchema(
           ...rawBank,
           iban: rawBank.iban.replace(/\s+/g, '').toUpperCase(),
           accountHolder:
-            typeof rawBank.accountHolder === 'string' && rawBank.accountHolder.trim().length > 0
-              ? rawBank.accountHolder.trim()
-              : fullName,
+            typeof rawBank.ibanHolderName === 'string' && rawBank.ibanHolderName.trim().length > 0
+              ? rawBank.ibanHolderName.trim()
+              : typeof rawBank.accountHolder === 'string' && rawBank.accountHolder.trim().length > 0
+                ? rawBank.accountHolder.trim()
+                : fullName,
+          ibanHolderName:
+            typeof rawBank.ibanHolderName === 'string' && rawBank.ibanHolderName.trim().length > 0
+              ? rawBank.ibanHolderName.trim()
+              : typeof rawBank.accountHolder === 'string' && rawBank.accountHolder.trim().length > 0
+                ? rawBank.accountHolder.trim()
+                : undefined,
           bankName:
             typeof rawBank.bankName === 'string' && rawBank.bankName.trim().length > 0
               ? rawBank.bankName.trim()
@@ -1091,8 +1100,14 @@ export class AuthService {
       ? this.decryptRecordProfile(vaultId, existingRec)
       : null;
 
+    // Pull authoritative per-user payout details from dedicated RLS-protected table
+    const remotePayout = supabaseUser.id
+      ? await PayoutSyncService.pullOwnPayoutDetails(supabaseUser.id)
+      : null;
+
     const metaUpdatedAt =
       typeof meta.profile_updated_at === 'string' ? Date.parse(meta.profile_updated_at) : 0;
+    const remotePayoutUpdatedAt = remotePayout?.updatedAt ? Date.parse(remotePayout.updatedAt) : 0;
     const recUpdatedAt = existingRec?.updatedAt ? Date.parse(existingRec.updatedAt) : 0;
     const preferMeta = metaUpdatedAt > recUpdatedAt;
 
@@ -1113,35 +1128,68 @@ export class AuthService {
     const avatarUrl =
       (preferMeta ? metaAvatarUrl : undefined) || existingProfile?.avatarUrl || metaAvatarUrl;
 
-    const metaBank: BankAccount | undefined =
-      typeof meta.iban === 'string' && meta.iban.trim().length > 0
-        ? {
-            iban: meta.iban.replace(/\s+/g, '').toUpperCase(),
-            bankName:
-              typeof meta.bank_name === 'string' && meta.bank_name.trim().length > 0
-                ? meta.bank_name.trim()
-                : existingProfile?.bankAccount?.bankName || 'SEPA Bank',
-            accountHolder:
-              typeof meta.account_holder === 'string' && meta.account_holder.trim().length > 0
-                ? meta.account_holder.trim()
-                : derivedName,
-            isSepaInstantSupported: true,
-          }
-        : undefined;
+    const metaIbanHolder =
+      typeof meta.iban_holder_name === 'string' && meta.iban_holder_name.trim().length > 0
+        ? meta.iban_holder_name.trim()
+        : typeof meta.account_holder === 'string' && meta.account_holder.trim().length > 0
+          ? meta.account_holder.trim()
+          : undefined;
 
-    const metaHandles = normalizePaymentHandles({
-      revolutTag: typeof meta.revolut_tag === 'string' ? meta.revolut_tag : undefined,
-      paypalUsername: typeof meta.paypal_username === 'string' ? meta.paypal_username : undefined,
-      wiseTag: typeof meta.wise_tag === 'string' ? meta.wise_tag : undefined,
+    // Non-destructive per-field payout merge: empty local defaults NEVER clobber non-empty remote values
+    const mergedIban =
+      remotePayout?.iban ||
+      (preferMeta && typeof meta.iban === 'string' && meta.iban.trim() ? meta.iban.trim() : undefined) ||
+      existingProfile?.bankAccount?.iban ||
+      (typeof meta.iban === 'string' && meta.iban.trim() ? meta.iban.trim() : undefined);
+
+    const mergedIbanHolder =
+      remotePayout?.ibanHolderName ||
+      (preferMeta ? metaIbanHolder : undefined) ||
+      existingProfile?.bankAccount?.ibanHolderName ||
+      existingProfile?.bankAccount?.accountHolder ||
+      metaIbanHolder ||
+      derivedName;
+
+    const mergedBankName =
+      remotePayout?.bankName ||
+      (preferMeta && typeof meta.bank_name === 'string' && meta.bank_name.trim()
+        ? meta.bank_name.trim()
+        : undefined) ||
+      existingProfile?.bankAccount?.bankName ||
+      (typeof meta.bank_name === 'string' && meta.bank_name.trim()
+        ? meta.bank_name.trim()
+        : undefined) ||
+      'SEPA Bank';
+
+    const resolvedBank: BankAccount | undefined = mergedIban
+      ? {
+          iban: mergedIban.replace(/\s+/g, '').toUpperCase(),
+          bankName: mergedBankName,
+          accountHolder: mergedIbanHolder,
+          ibanHolderName: mergedIbanHolder,
+          isSepaInstantSupported: true,
+        }
+      : undefined;
+
+    const resolvedHandles = normalizePaymentHandles({
+      revolutTag:
+        remotePayout?.revtag ||
+        (preferMeta && typeof meta.revolut_tag === 'string' ? meta.revolut_tag : undefined) ||
+        existingProfile?.paymentHandles?.revolutTag ||
+        (typeof meta.revolut_tag === 'string' ? meta.revolut_tag : undefined),
+      paypalUsername:
+        remotePayout?.paypalUsername ||
+        (preferMeta && typeof meta.paypal_username === 'string'
+          ? meta.paypal_username
+          : undefined) ||
+        existingProfile?.paymentHandles?.paypalUsername ||
+        (typeof meta.paypal_username === 'string' ? meta.paypal_username : undefined),
+      wiseTag:
+        remotePayout?.wiseTag ||
+        (preferMeta && typeof meta.wise_tag === 'string' ? meta.wise_tag : undefined) ||
+        existingProfile?.paymentHandles?.wiseTag ||
+        (typeof meta.wise_tag === 'string' ? meta.wise_tag : undefined),
     });
-
-    const resolvedBank = preferMeta
-      ? metaBank || existingProfile?.bankAccount
-      : existingProfile?.bankAccount || metaBank;
-
-    const resolvedHandles = preferMeta
-      ? metaHandles || existingProfile?.paymentHandles
-      : existingProfile?.paymentHandles || metaHandles;
 
     const googleUser = adaptUserProfileToCurrentSchema(
       {
@@ -1165,11 +1213,27 @@ export class AuthService {
       existingProfile || undefined
     );
 
-    const oauthTokenHash =
-      existingRec?.passwordHash ||
-      hashPassword(`oauth:${resolvedProvider}:${supabaseUser.id}:${vaultId}`);
-    const rec = this.buildEncryptedRecord(vaultId, googleUser, oauthTokenHash, resolvedProvider);
-    await this.saveEncryptedAccountToDatabase(rec);
+    // Only write back to local vault / quota_accounts when record is new or fields actually changed
+    // (prevents bumping local `updatedAt` with empty data and suppressing newer remote saves!)
+    const didChangePayoutOrProfile =
+      !existingRec ||
+      !existingProfile ||
+      existingProfile.fullName !== googleUser.fullName ||
+      existingProfile.bankAccount?.iban !== googleUser.bankAccount?.iban ||
+      existingProfile.bankAccount?.ibanHolderName !== googleUser.bankAccount?.ibanHolderName ||
+      existingProfile.bankAccount?.bankName !== googleUser.bankAccount?.bankName ||
+      existingProfile.paymentHandles?.revolutTag !== googleUser.paymentHandles?.revolutTag ||
+      existingProfile.paymentHandles?.paypalUsername !== googleUser.paymentHandles?.paypalUsername ||
+      existingProfile.paymentHandles?.wiseTag !== googleUser.paymentHandles?.wiseTag ||
+      remotePayoutUpdatedAt > recUpdatedAt;
+
+    if (didChangePayoutOrProfile) {
+      const oauthTokenHash =
+        existingRec?.passwordHash ||
+        hashPassword(`oauth:${resolvedProvider}:${supabaseUser.id}:${vaultId}`);
+      const rec = this.buildEncryptedRecord(vaultId, googleUser, oauthTokenHash, resolvedProvider);
+      await this.saveEncryptedAccountToDatabase(rec);
+    }
 
     const session = this.createSession(
       googleUser,
@@ -1490,7 +1554,14 @@ export class AuthService {
               ...(remoteAvatar ? { avatar_url: remoteAvatar } : {}),
               iban: updatedUser.bankAccount?.iban || null,
               bank_name: updatedUser.bankAccount?.bankName || null,
-              account_holder: updatedUser.bankAccount?.accountHolder || null,
+              account_holder:
+                updatedUser.bankAccount?.ibanHolderName ||
+                updatedUser.bankAccount?.accountHolder ||
+                null,
+              iban_holder_name:
+                updatedUser.bankAccount?.ibanHolderName ||
+                updatedUser.bankAccount?.accountHolder ||
+                null,
               revolut_tag: updatedUser.paymentHandles?.revolutTag || null,
               paypal_username: updatedUser.paymentHandles?.paypalUsername || null,
               wise_tag: updatedUser.paymentHandles?.wiseTag || null,
@@ -1499,6 +1570,20 @@ export class AuthService {
           });
           if (updateErr) {
             console.warn('[Auth] Supabase updateUser failed:', updateErr.message);
+          }
+
+          // Persist immediately to dedicated RLS-protected `user_payout_details` table
+          if ('bankAccount' in updates || 'paymentHandles' in updates) {
+            await PayoutSyncService.upsertOwnPayoutDetails(updatedUser.id, {
+              iban: updatedUser.bankAccount?.iban,
+              ibanHolderName:
+                updatedUser.bankAccount?.ibanHolderName ||
+                updatedUser.bankAccount?.accountHolder,
+              bankName: updatedUser.bankAccount?.bankName,
+              revtag: updatedUser.paymentHandles?.revolutTag,
+              paypalUsername: updatedUser.paymentHandles?.paypalUsername,
+              wiseTag: updatedUser.paymentHandles?.wiseTag,
+            });
           }
         } else {
           console.warn('[Auth] updateUserProfile skipped cloud auth metadata sync: no active Supabase session.');
