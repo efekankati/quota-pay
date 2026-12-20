@@ -1,6 +1,7 @@
 import { getSupabaseClient } from '../supabase/supabaseClient';
 import { AuthService } from '../auth/AuthService';
 import { BillSyncService, isBillOwnedByUser } from './BillSyncService';
+import { PayoutSyncService } from './PayoutSyncService';
 
 const REAUTH_SYNC_ERROR_MESSAGE = 'Session expired — please sign in again to sync';
 
@@ -34,12 +35,14 @@ class AccountSyncServiceImpl {
   private prefWriteTimer: ReturnType<typeof setTimeout> | null = null;
   private notifWriteTimer: ReturnType<typeof setTimeout> | null = null;
   private accountStateChannel: any = null;
+  private payoutDetailsChannel: any = null;
   private activeRealtimeUserId: string | null = null;
   private listeners: Set<DiagnosticsListener> = new Set();
   private lastAppliedPrefTs = 0;
   private lastAppliedNotifTs = 0;
   private userAccountStateAvailable: boolean | null = null;
   private lastAuthSyncError: string | null = null;
+  private lastProfileSyncError: string | null = null;
   private syncEpoch = 0;
 
   /**
@@ -62,21 +65,30 @@ class AccountSyncServiceImpl {
     this.lastAppliedPrefTs = 0;
     this.lastAppliedNotifTs = 0;
     this.lastAuthSyncError = null;
+    this.lastProfileSyncError = null;
 
     const supabase = getSupabaseClient();
     if (this.accountStateChannel) {
       const ch = this.accountStateChannel;
       this.accountStateChannel = null;
-      this.activeRealtimeUserId = null;
       if (supabase) {
         try {
           supabase.removeChannel(ch);
         } catch {}
       }
-    } else {
-      this.activeRealtimeUserId = null;
     }
+    if (this.payoutDetailsChannel) {
+      const ch = this.payoutDetailsChannel;
+      this.payoutDetailsChannel = null;
+      if (supabase) {
+        try {
+          supabase.removeChannel(ch);
+        } catch {}
+      }
+    }
+    this.activeRealtimeUserId = null;
 
+    PayoutSyncService.resetAvailability();
     BillSyncService.resetSyncState();
     BillSyncService.teardownChannels();
     this.notifyDiagnostics();
@@ -95,6 +107,7 @@ class AccountSyncServiceImpl {
     const rawBillError = BillSyncService.getLastSyncError();
     const resolvedError =
       this.lastAuthSyncError ||
+      this.lastProfileSyncError ||
       (rawBillError === 'Missing Supabase session' ? REAUTH_SYNC_ERROR_MESSAGE : rawBillError);
 
     return {
@@ -167,6 +180,9 @@ class AccountSyncServiceImpl {
     const run = (async () => {
       try {
         this.lastFullSyncAtMs = Date.now();
+        if (options?.force) {
+          PayoutSyncService.resetAvailability();
+        }
 
         // Ensure a valid/refreshed Supabase session before fanning out to cloud sync calls
         const ensured = await AuthService.ensureActiveSupabaseSession(userId, authState.session);
@@ -217,11 +233,14 @@ class AccountSyncServiceImpl {
           useAuthStore.setState({ needsReauth: false });
         }
 
-        await Promise.all([
+        const [profileOk] = await Promise.all([
           useAuthStore.getState().refreshProfileFromCloud(),
           useBillStore.getState().syncFromCloud(),
           this.pullAccountStateFromCloud(userId),
         ]);
+        if (this.syncEpoch === myEpoch) {
+          this.lastProfileSyncError = !profileOk ? PayoutSyncService.getLastSyncError() : null;
+        }
       } catch (err) {
         console.warn('[AccountSync] syncAllFromCloud failed:', err);
       } finally {
@@ -473,6 +492,10 @@ class AccountSyncServiceImpl {
         supabase.removeChannel(this.accountStateChannel);
         this.accountStateChannel = null;
       }
+      if (this.payoutDetailsChannel) {
+        supabase.removeChannel(this.payoutDetailsChannel);
+        this.payoutDetailsChannel = null;
+      }
       this.activeRealtimeUserId = userId;
       this.accountStateChannel = supabase
         .channel(`account_state_${userId}`)
@@ -492,6 +515,31 @@ class AccountSyncServiceImpl {
           }
         )
         .subscribe();
+
+      this.payoutDetailsChannel = supabase
+        .channel(`payout_details_${userId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'user_payout_details',
+            filter: `user_id=eq.${userId}`,
+          },
+          (payload: any) => {
+            const row = payload?.new;
+            const normalized = PayoutSyncService.normalizeRow(row);
+            if (!normalized) return;
+            try {
+              // eslint-disable-next-line @typescript-eslint/no-var-requires
+              const { useAuthStore } = require('../../store/useAuthStore');
+              if (useAuthStore.getState().user?.id === userId) {
+                useAuthStore.getState().applyRemotePayoutDetails(normalized);
+              }
+            } catch {}
+          }
+        )
+        .subscribe();
     }
 
     return () => {
@@ -499,8 +547,12 @@ class AccountSyncServiceImpl {
       if (supabase && this.accountStateChannel) {
         supabase.removeChannel(this.accountStateChannel);
         this.accountStateChannel = null;
-        this.activeRealtimeUserId = null;
       }
+      if (supabase && this.payoutDetailsChannel) {
+        supabase.removeChannel(this.payoutDetailsChannel);
+        this.payoutDetailsChannel = null;
+      }
+      this.activeRealtimeUserId = null;
     };
   }
 }

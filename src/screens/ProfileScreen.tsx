@@ -421,10 +421,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
   };
   const [ibanInput, setIbanInput] = useState(
-    user?.bankAccount?.iban || 'IT60X0542811101000000123456'
+    user?.bankAccount?.iban || ''
   );
   const [bankNameInput, setBankNameInput] = useState(
-    user?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.'
+    user?.bankAccount?.bankName || ''
   );
   const [beneficiaryNameInput, setBeneficiaryNameInput] = useState(
     user?.bankAccount?.ibanHolderName || user?.bankAccount?.accountHolder || user?.fullName || ''
@@ -450,10 +450,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setWiseTagInput(user?.paymentHandles?.wiseTag || '');
   };
 
-  // Always pull the latest payout details from Supabase when Profile mounts on Web or Mobile
+  // Always pull the latest payout details from Supabase when Profile mounts or user hydrates
   useEffect(() => {
-    void useAuthStore.getState().refreshProfileFromCloud();
-  }, []);
+    if (user?.id) {
+      void useAuthStore.getState().refreshProfileFromCloud();
+    }
+  }, [user?.id]);
 
   useEffect(() => {
     if (openIbanTrigger && openIbanTrigger > 0) {
@@ -713,7 +715,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         second: '2-digit',
       })
     : t('notYetSynced', 'Not yet synced');
-  const legalItemCount = LEGAL_POLICY_ITEMS.length + (Platform.OS === 'web' ? 1 : 0);
 
   const renderLegalItemIcon = (key: LegalPageTarget) => {
     switch (key) {
@@ -768,8 +769,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
         <View style={[styles.ibanDisplayBox, { backgroundColor: colors.background, borderColor: colors.borderSubtle }]}>
           <CreditCard size={18} color={colors.accent} aria-hidden={true} />
-          <Text style={[styles.ibanMono, { color: colors.textPrimary }]} numberOfLines={user?.bankAccount?.iban ? 1 : 2}>
-            {user?.bankAccount?.iban || t('ibanNotConfigured', 'Add your IBAN to show P2P bank instructions')}
+          <Text
+            style={[
+              user?.bankAccount?.iban ? styles.ibanMono : styles.ibanPlaceholder,
+              { color: user?.bankAccount?.iban ? colors.textPrimary : colors.textSecondary },
+            ]}
+            numberOfLines={1}
+          >
+            {user?.bankAccount?.iban || 'Add your IBAN'}
           </Text>
         </View>
 
@@ -1341,7 +1348,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       <Header
         title={t('profileTitle')}
         showBack={false}
-        hideLanguageSelector={false}
+        hideLanguageSelector={true}
+        hideThemeToggle={true}
         rightAction={
           <NotificationBell
             onNavigateToIban={() => {
@@ -1700,8 +1708,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 ' · ' +
                 t('legal_cookies', 'Cookies')
               }
-              badge={String(legalItemCount)}
-              badgeTone="neutral"
               expanded={expandedSections.legal}
               onToggle={() => toggleSection('legal')}
               colors={colors}
@@ -2770,6 +2776,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     letterSpacing: 0.5,
+    flex: 1,
+  },
+  ibanPlaceholder: {
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: 12.5,
+    fontWeight: '600',
+    letterSpacing: 0,
     flex: 1,
   },
   sepaShieldBox: {

@@ -8,8 +8,10 @@ import {
   AuthSession,
   SLIDING_SESSION_TTL_MS,
   adaptUserProfileToCurrentSchema,
+  normalizePaymentHandles,
   purgeLegacyPreResetSessionsOnce,
 } from '../services/auth/AuthService';
+import { PayoutDetailsRecord, PayoutSyncService } from '../services/sync/PayoutSyncService';
 import {
   hasRuntimeAuthBypassMarker,
   persistentStateStorage,
@@ -199,6 +201,7 @@ export interface AuthStoreState extends PersistedAuthSlice {
     account: BankAccount | undefined,
     paymentHandles: PaymentHandles
   ) => Promise<boolean>;
+  applyRemotePayoutDetails: (details: PayoutDetailsRecord) => void;
   refreshProfileFromCloud: () => Promise<boolean>;
   refreshSessionSilently: () => Promise<void>;
   adaptToMergedVersion: () => void;
@@ -891,6 +894,7 @@ export const useAuthStore = create<AuthStoreState>()(
           return false;
         }
         set({ isLoading: true });
+        PayoutSyncService.resetAvailability();
         const result = await AuthService.updateUserProfile(currentUser, {
           bankAccount: account && account.iban.trim().length > 0 ? account : undefined,
           paymentHandles,
@@ -903,6 +907,69 @@ export const useAuthStore = create<AuthStoreState>()(
           isLoading: false,
         });
         return result.success;
+      },
+
+      applyRemotePayoutDetails: (details: PayoutDetailsRecord) => {
+        const currentUser = get().user;
+        if (!currentUser || !get().isAuthenticated) return;
+
+        const mergedIban = details.iban || currentUser.bankAccount?.iban;
+        const mergedBankName =
+          details.bankName || currentUser.bankAccount?.bankName || 'SEPA Bank';
+        const mergedHolder =
+          details.ibanHolderName ||
+          currentUser.bankAccount?.ibanHolderName ||
+          currentUser.bankAccount?.accountHolder ||
+          currentUser.fullName;
+
+        const nextBankAccount: BankAccount | undefined = mergedIban
+          ? {
+              ...(currentUser.bankAccount || {}),
+              iban: mergedIban.replace(/\s+/g, '').toUpperCase(),
+              bankName: mergedBankName,
+              accountHolder: mergedHolder,
+              ibanHolderName: mergedHolder,
+              isSepaInstantSupported: currentUser.bankAccount?.isSepaInstantSupported ?? true,
+            }
+          : currentUser.bankAccount;
+
+        const nextHandles = normalizePaymentHandles({
+          revolutTag: details.revtag ?? currentUser.paymentHandles?.revolutTag,
+          paypalUsername: details.paypalUsername ?? currentUser.paymentHandles?.paypalUsername,
+          wiseTag: details.wiseTag ?? currentUser.paymentHandles?.wiseTag,
+        });
+
+        const unchanged =
+          currentUser.bankAccount?.iban === nextBankAccount?.iban &&
+          currentUser.bankAccount?.bankName === nextBankAccount?.bankName &&
+          currentUser.bankAccount?.ibanHolderName === nextBankAccount?.ibanHolderName &&
+          currentUser.paymentHandles?.revolutTag === nextHandles?.revolutTag &&
+          currentUser.paymentHandles?.paypalUsername === nextHandles?.paypalUsername &&
+          currentUser.paymentHandles?.wiseTag === nextHandles?.wiseTag;
+
+        if (unchanged) return;
+
+        const mergedUser = adaptUserProfileToCurrentSchema(
+          {
+            ...currentUser,
+            bankAccount: nextBankAccount,
+            paymentHandles: nextHandles,
+            kycStatus: nextBankAccount?.iban ? 'verified' : currentUser.kycStatus,
+          },
+          currentUser
+        );
+        const currentSession = get().session;
+        const updatedSession = currentSession
+          ? { ...currentSession, user: mergedUser }
+          : null;
+        if (updatedSession) {
+          AuthService.persistSessionCookieBackup(updatedSession);
+        }
+        set({
+          user: mergedUser,
+          session: updatedSession || currentSession,
+          schemaVersion: AUTH_SCHEMA_VERSION,
+        });
       },
 
       refreshProfileFromCloud: async () => {
@@ -923,12 +990,49 @@ export const useAuthStore = create<AuthStoreState>()(
         ) {
           return false;
         }
+
         if (cloudResult?.user && cloudResult.user.id === targetUserId) {
           set({
             user: cloudResult.user,
             session: cloudResult.session || get().session,
             schemaVersion: AUTH_SCHEMA_VERSION,
           });
+
+          // If canonical `user_payout_details` returned empty (not error) while user metadata
+          // or local state already holds payout details, backfill the table so both platforms converge.
+          if (PayoutSyncService.getLastPullStatus() === 'empty') {
+            const u = cloudResult.user;
+            const hasAnyPayout = Boolean(
+              u.bankAccount?.iban ||
+                u.paymentHandles?.revolutTag ||
+                u.paymentHandles?.paypalUsername ||
+                u.paymentHandles?.wiseTag
+            );
+            if (hasAnyPayout) {
+              void PayoutSyncService.upsertOwnPayoutDetails(targetUserId, {
+                iban: u.bankAccount?.iban,
+                ibanHolderName: u.bankAccount?.ibanHolderName || u.bankAccount?.accountHolder,
+                bankName: u.bankAccount?.bankName,
+                revtag: u.paymentHandles?.revolutTag,
+                paypalUsername: u.paymentHandles?.paypalUsername,
+                wiseTag: u.paymentHandles?.wiseTag,
+              });
+            }
+          }
+          return true;
+        }
+
+        // Fallback: even if auth.getUser() failed transiently, pull canonical `user_payout_details` directly
+        const directPayout = await PayoutSyncService.pullOwnPayoutDetailsWithStatus(targetUserId);
+        if (
+          myEpoch !== authSwitchEpoch ||
+          isAuthSwitchInFlight ||
+          get().user?.id !== targetUserId
+        ) {
+          return false;
+        }
+        if (directPayout.status === 'found' && directPayout.record) {
+          get().applyRemotePayoutDetails(directPayout.record);
           return true;
         }
         return false;
