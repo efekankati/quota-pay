@@ -40,6 +40,7 @@ import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
 import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
+import { ParsedOcrBillSummary } from '../components/scanner/ReceiptOcrSplitVisualizer';
 import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
 import { SPACING, TYPOGRAPHY, RADIUS, SHADOWS } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
@@ -98,9 +99,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [newParticipantName, setNewParticipantName] = useState('');
   const [isAiAnalyzing, setIsAiAnalyzing] = useState(false);
   const [isAnalysisComplete, setIsAnalysisComplete] = useState(false);
+  const [analyzingImageUri, setAnalyzingImageUri] = useState<string | null>(null);
+  const [analyzingParsedBill, setAnalyzingParsedBill] = useState<ParsedOcrBillSummary | null>(null);
+  const [analyzingError, setAnalyzingError] = useState<string | null>(null);
   const [pendingBillId, setPendingBillId] = useState<string | null>(null);
   const activeBillIdRef = React.useRef<string>('');
   const activeBlobUrlRef = React.useRef<string | null>(null);
+  const lastGalleryAssetRef = React.useRef<{ base64: string; uri?: string } | null>(null);
   const scrollTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const modalScrollRef = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
 
@@ -184,6 +189,86 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   /**
+   * Run OCR receipt analysis for a picked gallery image (supports inline Retry).
+   */
+  const runGalleryReceiptAnalysis = async (asset: { base64: string; uri?: string }) => {
+    lastGalleryAssetRef.current = asset;
+    const previewUri = asset.uri || `data:image/jpeg;base64,${asset.base64}`;
+    setAnalyzingImageUri(previewUri);
+    setAnalyzingParsedBill(null);
+    setAnalyzingError(null);
+    setIsAiAnalyzing(true);
+    setIsAnalysisComplete(false);
+    let createdBillId: string | null = null;
+    try {
+      const parsed = await GeminiReceiptService.parseReceipt(asset.base64, 'image/jpeg');
+      const lineItems = GeminiReceiptService.toLineItems(parsed);
+
+      if (!lineItems || lineItems.length === 0) {
+        throw new Error(t('noItemsInReceipt'));
+      }
+
+      const newBillId = createBill(
+        parsed.restaurantName ? `Bill: ${parsed.restaurantName}` : 'New Restaurant Bill',
+        parsed.restaurantName || 'Restaurant',
+        {
+          id: user?.id || 'user_me',
+          name: user?.fullName || 'You (Organizer)',
+          isOrganizer: true,
+          status: 'pending',
+        },
+        {
+          currency: parsed.currency || 'EUR',
+          initialAmount: parsed.total,
+          initialItems: lineItems,
+          copertoTotal: parsed.copertoTotal,
+          grandTotal: parsed.total,
+        }
+      );
+      createdBillId = newBillId;
+      activeBillIdRef.current = newBillId;
+
+      if (activeBlobUrlRef.current) {
+        revokeBlobUrl(activeBlobUrlRef.current);
+      }
+      const managedBlobUrl = base64ToBlobUrl(asset.uri || asset.base64, 'image/jpeg');
+      activeBlobUrlRef.current = managedBlobUrl || null;
+
+      setItems(newBillId, lineItems, parsed.copertoTotal, parsed.total);
+      updateBillMetadata(newBillId, {
+        restaurantName: parsed.restaurantName,
+        title: `Bill: ${parsed.restaurantName}`,
+        receiptImageUrl: managedBlobUrl || undefined,
+      });
+
+      setActiveBill(newBillId);
+      setPendingBillId(newBillId);
+      setAnalyzingParsedBill({
+        restaurantName: parsed.restaurantName,
+        currency: parsed.currency || 'EUR',
+        total: parsed.total,
+        copertoTotal: parsed.copertoTotal,
+        items: lineItems.map((item) => ({
+          id: item.id,
+          name: item.name,
+          quantity: item.quantity,
+          totalPrice: item.totalPrice,
+          isCoperto: item.isCoperto,
+        })),
+      });
+      setIsAnalysisComplete(true);
+    } catch (err: any) {
+      setIsAnalysisComplete(false);
+      if (createdBillId) {
+        deleteBill(createdBillId);
+      }
+      setPendingBillId(null);
+      console.error('Gallery AI parsing error:', err);
+      setAnalyzingError(err?.message || t('aiErrorTitle'));
+    }
+  };
+
+  /**
    * Handle picking photo from gallery and parsing via Gemini AI
    */
   const handlePickFromGallery = async () => {
@@ -207,73 +292,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           );
           return;
         }
-
-        setIsAiAnalyzing(true);
-        setIsAnalysisComplete(false);
-        let createdBillId: string | null = null;
-        try {
-          const parsed = await GeminiReceiptService.parseReceipt(asset.base64, 'image/jpeg');
-          const lineItems = GeminiReceiptService.toLineItems(parsed);
-
-          if (!lineItems || lineItems.length === 0) {
-            throw new Error(t('noItemsInReceipt'));
-          }
-
-          const newBillId = createBill(
-            parsed.restaurantName ? `Bill: ${parsed.restaurantName}` : 'New Restaurant Bill',
-            parsed.restaurantName || 'Restaurant',
-            {
-              id: user?.id || 'user_me',
-              name: user?.fullName || 'You (Organizer)',
-              isOrganizer: true,
-              status: 'pending',
-            },
-            {
-              currency: parsed.currency || 'EUR',
-              initialAmount: parsed.total,
-              initialItems: lineItems,
-              copertoTotal: parsed.copertoTotal,
-              grandTotal: parsed.total,
-            }
-          );
-          createdBillId = newBillId;
-          activeBillIdRef.current = newBillId;
-
-          if (activeBlobUrlRef.current) {
-            revokeBlobUrl(activeBlobUrlRef.current);
-          }
-          const managedBlobUrl = base64ToBlobUrl(asset.uri || asset.base64, 'image/jpeg');
-          activeBlobUrlRef.current = managedBlobUrl || null;
-
-          setItems(newBillId, lineItems, parsed.copertoTotal, parsed.total);
-          updateBillMetadata(newBillId, {
-            restaurantName: parsed.restaurantName,
-            title: `Bill: ${parsed.restaurantName}`,
-            receiptImageUrl: managedBlobUrl || undefined,
-          });
-
-          setActiveBill(newBillId);
-          setPendingBillId(newBillId);
-          setIsAnalysisComplete(true);
-        } catch (err: any) {
-          setIsAiAnalyzing(false);
-          setIsAnalysisComplete(false);
-          if (createdBillId) {
-            deleteBill(createdBillId);
-          }
-          setPendingBillId(null);
-          console.error('Gallery AI parsing error:', err);
-          showAppAlert(
-            t('aiErrorTitle'),
-            err?.message || 'Errore durante la lettura dello scontrino con AI.',
-            [{ text: 'OK' }],
-            'warning'
-          );
-        }
+        await runGalleryReceiptAnalysis({ base64: asset.base64, uri: asset.uri });
       }
     } catch (err: any) {
       setIsAiAnalyzing(false);
       setIsAnalysisComplete(false);
+      setAnalyzingImageUri(null);
+      setAnalyzingParsedBill(null);
+      setAnalyzingError(null);
       setPendingBillId(null);
       console.error('Gallery picker error:', err);
       showAppAlert(
@@ -515,10 +541,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <ScanningOverlayHUD
         isScanning={isAiAnalyzing}
         isComplete={isAnalysisComplete}
+        receiptImageUri={analyzingImageUri}
+        parsedBill={analyzingParsedBill}
+        errorMessage={analyzingError}
+        onRetry={() => {
+          if (lastGalleryAssetRef.current) {
+            void runGalleryReceiptAnalysis(lastGalleryAssetRef.current);
+          }
+        }}
         onFinishedAnimation={() => {
           const targetBillId = activeBillIdRef.current || pendingBillId;
           setIsAiAnalyzing(false);
           setIsAnalysisComplete(false);
+          setAnalyzingImageUri(null);
+          setAnalyzingParsedBill(null);
+          setAnalyzingError(null);
           setPendingBillId(null);
           if (targetBillId) {
             if (onOpenVerification) {
@@ -535,6 +572,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }
           setIsAiAnalyzing(false);
           setIsAnalysisComplete(false);
+          setAnalyzingImageUri(null);
+          setAnalyzingParsedBill(null);
+          setAnalyzingError(null);
         }}
       />
 
