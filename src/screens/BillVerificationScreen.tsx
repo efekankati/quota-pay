@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,9 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
+  Animated,
+  Easing,
+  AccessibilityInfo,
 } from 'react-native';
 import {
   CheckCheck,
@@ -50,6 +53,46 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
   const { width, isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
   const isNarrowMobile = width < 430;
+
+  // Smooth cross-fade/settle entrance when handed off from Processing Receipt
+  const enterOpacity = useRef(new Animated.Value(0)).current;
+  const enterTranslateY = useRef(new Animated.Value(10)).current;
+  useEffect(() => {
+    let cancelled = false;
+    const useNative = Platform.OS !== 'web';
+    const run = (reduce: boolean) => {
+      if (cancelled) return;
+      if (reduce) {
+        enterOpacity.setValue(1);
+        enterTranslateY.setValue(0);
+        return;
+      }
+      Animated.parallel([
+        Animated.timing(enterOpacity, {
+          toValue: 1,
+          duration: 240,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: useNative,
+        }),
+        Animated.timing(enterTranslateY, {
+          toValue: 0,
+          duration: 260,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: useNative,
+        }),
+      ]).start();
+    };
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      run(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } else {
+      AccessibilityInfo.isReduceMotionEnabled?.()
+        .then((enabled) => run(Boolean(enabled)))
+        .catch(() => run(false));
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [enterOpacity, enterTranslateY]);
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
 
@@ -182,7 +225,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <Animated.View style={[styles.container, { backgroundColor: colors.background, opacity: enterOpacity, transform: [{ translateY: enterTranslateY }] }]}>
       <Header
         title={t('verificationTitle')}
         subtitle={bill.restaurantName}
@@ -776,7 +819,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </View>
+    </Animated.View>
   );
 };
 

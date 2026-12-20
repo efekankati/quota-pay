@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import {
   Animated,
+  Easing,
+  Modal,
   Platform,
   StyleSheet,
   Text,
@@ -32,8 +34,10 @@ interface ScanningOverlayHUDProps {
 
 /**
  * Fullscreen Theme-Aware Receipt Analysis Overlay (Web + iOS + Android).
- * Powered by `ReceiptOcrSplitVisualizer` with real receipt imagery, real parsed data,
- * synchronized 3-phase animation, QuotaPay branding, and 60fps GPU-accelerated transitions.
+ *
+ * Rendered inside a top-level `<Modal>` so bottom navigation (`OneUIBottomNav`) and
+ * desktop sidebars are completely hidden during capture processing—matching Verify Receipt
+ * as a focused full-screen flow—with a smooth cross-fade/slide handoff on completion.
  */
 export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   isScanning,
@@ -50,23 +54,39 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   const { successNotification } = useHaptics();
   const { width, height } = useWindowDimensions();
 
+  const useNative = Platform.OS !== 'web';
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(10)).current;
   const didNotifyFinishedRef = useRef(false);
+  const isExitingRef = useRef(false);
   const onFinishedRef = useRef(onFinishedAnimation);
   onFinishedRef.current = onFinishedAnimation;
 
   useEffect(() => {
     if (isScanning) {
       didNotifyFinishedRef.current = false;
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 240,
-        useNativeDriver: true,
-      }).start();
+      isExitingRef.current = false;
+      fadeAnim.setValue(0);
+      slideAnim.setValue(10);
+      Animated.parallel([
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 240,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: useNative,
+        }),
+        Animated.timing(slideAnim, {
+          toValue: 0,
+          duration: 260,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: useNative,
+        }),
+      ]).start();
     } else {
       fadeAnim.setValue(0);
+      slideAnim.setValue(10);
     }
-  }, [isScanning, fadeAnim]);
+  }, [isScanning, fadeAnim, slideAnim, useNative]);
 
   useEffect(() => {
     if (isScanning && isComplete && !errorMessage) {
@@ -75,84 +95,112 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   }, [isScanning, isComplete, errorMessage, successNotification]);
 
   const handleComplete = () => {
-    if (didNotifyFinishedRef.current) return;
-    didNotifyFinishedRef.current = true;
-    onFinishedRef.current?.();
+    if (didNotifyFinishedRef.current || isExitingRef.current) return;
+    isExitingRef.current = true;
+
+    // Smooth cross-fade / subtle upward slide into Verify Receipt instead of a hard cut
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 220,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: useNative,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: -10,
+        duration: 220,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: useNative,
+      }),
+    ]).start(() => {
+      if (didNotifyFinishedRef.current) return;
+      didNotifyFinishedRef.current = true;
+      onFinishedRef.current?.();
+    });
   };
 
   if (!isScanning) return null;
 
-  const stageWidth = Math.min(Math.max(width - 40, 272), 380);
-  const stageHeight = Math.min(Math.max(Math.round(height * 0.48), 300), 420);
+  const horizontalPadding = width < 390 ? 18 : 24;
+  const stageWidth = Math.min(Math.max(width - horizontalPadding * 2, 280), 380);
+  const stageHeight = Math.min(Math.max(Math.round(height * 0.45), 292), 400);
 
   return (
-    <Animated.View
-      style={[
-        styles.fullscreenBackdrop,
-        { backgroundColor: colors.background, opacity: fadeAnim },
-        Platform.OS === 'web' ? ({ isolation: 'isolate' } as any) : undefined,
-      ]}
+    <Modal
+      visible={isScanning}
+      transparent
+      animationType="none"
+      statusBarTranslucent
+      onRequestClose={onCancel}
     >
-      {/* Top Bar with Integrated Theme-Aware QuotaPay Logo */}
-      <View style={styles.topBar}>
-        <View style={styles.brandRow}>
-          <QuotaLogo variant="badge" size={28} />
-          <Text style={[styles.screenHeading, { color: colors.textPrimary }]} numberOfLines={1}>
-            {t('processingReceiptTitle')}
+      <Animated.View
+        style={[
+          styles.fullscreenBackdrop,
+          { backgroundColor: colors.background, opacity: fadeAnim },
+          Platform.OS === 'web' ? ({ isolation: 'isolate' } as any) : undefined,
+        ]}
+      >
+        {/* Top Bar with Integrated Theme-Aware QuotaPay Logo */}
+        <View style={styles.topBar}>
+          <View style={styles.brandRow}>
+            <QuotaLogo variant="badge" size={28} />
+            <Text style={[styles.screenHeading, { color: colors.textPrimary }]} numberOfLines={1}>
+              {t('processingReceiptTitle')}
+            </Text>
+          </View>
+          {onCancel ? (
+            <TouchableOpacity
+              activeOpacity={0.72}
+              onPress={onCancel}
+              style={[
+                styles.cancelButton,
+                { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={t('cancel')}
+            >
+              <X size={18} color={colors.textSecondary} />
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.cancelSpacer} />
+          )}
+        </View>
+
+        {/* Center Live OCR Split-Reveal Visualizer */}
+        <Animated.View
+          style={[
+            styles.stageCenter,
+            { transform: [{ translateY: slideAnim }] },
+          ]}
+        >
+          <ReceiptOcrSplitVisualizer
+            receiptImageUri={receiptImageUri}
+            parsedBill={parsedBill}
+            isComplete={isComplete}
+            errorMessage={errorMessage}
+            onRevealComplete={handleComplete}
+            onSkipHold={handleComplete}
+            onRetry={onRetry}
+            onCancel={onCancel}
+            stageWidth={stageWidth}
+            stageHeight={stageHeight}
+          />
+        </Animated.View>
+
+        {/* Footer Subtitle */}
+        <View style={styles.footerSection}>
+          <Text style={[styles.footerExplanation, { color: colors.textSecondary }]}>
+            {t('processingExplanation')}
           </Text>
         </View>
-        {onCancel ? (
-          <TouchableOpacity
-            activeOpacity={0.72}
-            onPress={onCancel}
-            style={[
-              styles.cancelButton,
-              { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel={t('cancel')}
-          >
-            <X size={18} color={colors.textSecondary} />
-          </TouchableOpacity>
-        ) : (
-          <View style={styles.cancelSpacer} />
-        )}
-      </View>
-
-      {/* Center Live OCR Split-Reveal Visualizer */}
-      <View style={styles.stageCenter}>
-        <ReceiptOcrSplitVisualizer
-          receiptImageUri={receiptImageUri}
-          parsedBill={parsedBill}
-          isComplete={isComplete}
-          errorMessage={errorMessage}
-          onRevealComplete={handleComplete}
-          onSkipHold={handleComplete}
-          onRetry={onRetry}
-          onCancel={onCancel}
-          stageWidth={stageWidth}
-          stageHeight={stageHeight}
-        />
-      </View>
-
-      {/* Footer Subtitle */}
-      <View style={styles.footerSection}>
-        <Text style={[styles.footerExplanation, { color: colors.textSecondary }]}>
-          {t('processingExplanation')}
-        </Text>
-      </View>
-    </Animated.View>
+      </Animated.View>
+    </Modal>
   );
 };
 
 const styles = StyleSheet.create({
   fullscreenBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 9999,
+    flex: 1,
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingTop: Platform.OS === 'web' ? 24 : 54,

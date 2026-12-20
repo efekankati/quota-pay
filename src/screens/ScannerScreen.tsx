@@ -222,6 +222,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       setAnalyzingParsedBill({
         restaurantName: parsed.restaurantName,
         currency: parsed.currency || 'EUR',
+        subtotal: parsed.subtotal,
+        vatAmount: parsed.vatAmount,
         total: parsed.total,
         copertoTotal: parsed.copertoTotal,
         items: lineItems.map((item) => ({

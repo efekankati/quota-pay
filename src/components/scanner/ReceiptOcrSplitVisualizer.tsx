@@ -29,6 +29,9 @@ export interface ParsedOcrBillSummary {
   restaurantName?: string;
   currency?: string;
   total: number;
+  subtotal?: number;
+  vatAmount?: number;
+  serviceFee?: number;
   copertoTotal?: number;
   items: ParsedOcrLinePreview[];
 }
@@ -48,10 +51,11 @@ interface ReceiptOcrSplitVisualizerProps {
   stageHeight?: number;
 }
 
-const MAX_PREVIEW_ITEMS = 6;
-const MIN_SCAN_FLOOR_MS = 480;
+const MIN_SCAN_FLOOR_MS = 450;
 const REVEAL_SWEEP_MS = 920;
-const COMPLETION_HOLD_MS = 600;
+const COMPLETION_HOLD_MS = 620;
+const BEAM_OVERHANG = 16;
+const TRAIL_WIDTH = 38;
 
 function formatCurrencyAmount(amount: number, currency = 'EUR'): string {
   const safe = Number.isFinite(amount) ? amount : 0;
@@ -63,12 +67,46 @@ function formatCurrencyAmount(amount: number, currency = 'EUR'): string {
 
 /**
  * Reusable Live OCR Split Visualizer (Web + iOS + Android).
- * - Phase 1 (Scan/Items): Displays the user's real receipt photo with a continuous GPU-accelerated
- *   vertical accent beam sweeping across it while OCR runs (400ms–12s+).
- * - Phase 2 (Split Reveal): Once real parsed data resolves, performs one decisive eased sweep
- *   that wipes away the raw receipt photo and unveils the actual digitized bill underneath.
- * - Phase 3 (Complete): Brief satisfaction hold (~600ms) with tap-to-skip straight into verification.
+ *
+ * 2-Phase Choreography:
+ * - Phase 1 (Scan / Items): Keeps the real receipt photo 100% visible inside the dark
+ *   viewfinder tray with a layered orange laser beam sweeping smoothly back and forth.
+ *   No dark skeleton wiping obscures the photo while OCR is in-flight.
+ * - Phase 2 (Split Reveal): Once real OCR data returns, the beam smoothly glides to the
+ *   origin edge (if mid-sweep) and executes ONE unbroken 0% → 100% eased reveal sweep
+ *   that wipes away the photo to unveil the digitized receipt card underneath.
+ * - Phase 3 (Complete): Brief confirmation hold (~620ms) with tap-to-advance into Verify Receipt.
  */
+const DashedDivider: React.FC<{ color: string }> = ({ color }) => {
+  if (Platform.OS === 'web') {
+    return (
+      <View
+        style={{
+          width: '100%',
+          borderBottomWidth: 1,
+          borderStyle: 'dashed',
+          borderBottomColor: color,
+        }}
+      />
+    );
+  }
+  return (
+    <View style={{ width: '100%', flexDirection: 'row', overflow: 'hidden', height: 1, gap: 4 }}>
+      {Array.from({ length: 48 }).map((_, idx) => (
+        <View
+          key={idx}
+          style={{
+            width: 5,
+            height: 1,
+            backgroundColor: color,
+            opacity: 0.75,
+          }}
+        />
+      ))}
+    </View>
+  );
+};
+
 export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps> = ({
   receiptImageUri,
   parsedBill,
@@ -84,20 +122,29 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
   const { colors, mode } = useThemeStore();
   const { t } = useLanguageStore();
   const isDark = mode === 'dark';
+  const isWeb = Platform.OS === 'web';
+  const useNative = !isWeb;
 
   const [reduceMotion, setReduceMotion] = useState(false);
   const [phase, setPhase] = useState<OcrVisualPhase>('scan');
   const mountTimeRef = useRef<number>(Date.now());
   const hasTriggeredRevealRef = useRef<boolean>(false);
-  const beamProgressRef = useRef<number>(0);
+  const laserPosRef = useRef<number>(0);
 
-  // Split position: 0 = full raw photo visible (beam at left), 1 = full digital bill unveiled (beam at right)
-  const splitAnim = useRef(new Animated.Value(0)).current;
-  const beamGlowAnim = useRef(new Animated.Value(0.85)).current;
+  // Separate GPU-driven tracks:
+  // - laserAnim: moves the optical orange laser beam across [0..1]
+  // - revealAnim: moves the photo-wipe curtain across [0..1] (stays at 0 during Phase 1!)
+  // - trailDirAnim: +1 when sweeping right (trail on left), 0 when sweeping left (trail on right)
+  const laserAnim = useRef(new Animated.Value(0)).current;
+  const revealAnim = useRef(new Animated.Value(0)).current;
+  const trailDirAnim = useRef(new Animated.Value(1)).current;
+  const beamOpacityAnim = useRef(new Animated.Value(0.95)).current;
   const calmFadeAnim = useRef(new Animated.Value(1)).current;
+
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const itemsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const floorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sweepLoopActiveRef = useRef<boolean>(false);
   const onRevealCompleteRef = useRef(onRevealComplete);
   onRevealCompleteRef.current = onRevealComplete;
 
@@ -105,28 +152,41 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
     AccessibilityInfo.isReduceMotionEnabled?.()
       .then((enabled) => setReduceMotion(Boolean(enabled)))
       .catch(() => {});
-  }, []);
+
+    if (isWeb && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+      if (mql.matches) setReduceMotion(true);
+      const onChange = (e: MediaQueryListEvent) => setReduceMotion(e.matches);
+      mql.addEventListener?.('change', onChange);
+      return () => mql.removeEventListener?.('change', onChange);
+    }
+  }, [isWeb]);
 
   useEffect(() => {
-    const id = splitAnim.addListener(({ value }) => {
-      beamProgressRef.current = value;
+    const id = laserAnim.addListener(({ value }) => {
+      laserPosRef.current = value;
     });
     return () => {
-      splitAnim.removeListener(id);
+      laserAnim.removeListener(id);
+      sweepLoopActiveRef.current = false;
       if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
       if (itemsTimerRef.current) clearTimeout(itemsTimerRef.current);
       if (floorTimerRef.current) clearTimeout(floorTimerRef.current);
-      splitAnim.stopAnimation();
-      beamGlowAnim.stopAnimation();
+      laserAnim.stopAnimation();
+      revealAnim.stopAnimation();
+      trailDirAnim.stopAnimation();
+      beamOpacityAnim.stopAnimation();
       calmFadeAnim.stopAnimation();
     };
-  }, [splitAnim, beamGlowAnim, calmFadeAnim]);
+  }, [laserAnim, revealAnim, trailDirAnim, beamOpacityAnim, calmFadeAnim]);
 
-  // Phase 1: continuous scanning loop while OCR is in-flight
+  // Phase 1: keep photo fully visible, sweep ONLY the glowing orange laser beam back & forth
   useEffect(() => {
     if (errorMessage) {
-      splitAnim.stopAnimation();
-      beamGlowAnim.stopAnimation();
+      sweepLoopActiveRef.current = false;
+      laserAnim.stopAnimation();
+      revealAnim.stopAnimation();
+      beamOpacityAnim.stopAnimation();
       setPhase('error');
       return;
     }
@@ -137,79 +197,103 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
 
     mountTimeRef.current = Date.now();
     hasTriggeredRevealRef.current = false;
+    sweepLoopActiveRef.current = true;
     setPhase('scan');
+    revealAnim.setValue(0);
     calmFadeAnim.setValue(1);
+    beamOpacityAnim.setValue(0.95);
 
     itemsTimerRef.current = setTimeout(() => {
       setPhase((prev) => (prev === 'scan' ? 'items' : prev));
     }, 680);
 
     if (reduceMotion) {
+      laserAnim.setValue(0.5);
       const pulse = Animated.loop(
         Animated.sequence([
-          Animated.timing(beamGlowAnim, {
-            toValue: 0.45,
+          Animated.timing(beamOpacityAnim, {
+            toValue: 0.4,
             duration: 900,
-            useNativeDriver: Platform.OS !== 'web',
+            useNativeDriver: useNative,
           }),
-          Animated.timing(beamGlowAnim, {
-            toValue: 1,
+          Animated.timing(beamOpacityAnim, {
+            toValue: 0.95,
             duration: 900,
-            useNativeDriver: Platform.OS !== 'web',
+            useNativeDriver: useNative,
           }),
         ])
       );
       pulse.start();
       return () => {
+        sweepLoopActiveRef.current = false;
         pulse.stop();
         if (itemsTimerRef.current) clearTimeout(itemsTimerRef.current);
       };
     }
 
-    // Smooth continuous back-and-forth laser sweep keeping the stage alive for 1s–15s+
-    const sweepLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(splitAnim, {
-          toValue: 0.72,
-          duration: 1350,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-        Animated.timing(splitAnim, {
-          toValue: 0.14,
-          duration: 1250,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-      ])
-    );
+    laserAnim.setValue(0.06);
+    trailDirAnim.setValue(1);
+
+    // Direction-aware ping-pong sweep so the optical wash always trails behind the beam
+    const runSweepPass = (toRight: boolean) => {
+      if (!sweepLoopActiveRef.current) return;
+      Animated.timing(trailDirAnim, {
+        toValue: toRight ? 1 : 0,
+        duration: 180,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: useNative,
+      }).start();
+
+      Animated.timing(laserAnim, {
+        toValue: toRight ? 0.92 : 0.08,
+        duration: toRight ? 1320 : 1240,
+        easing: Easing.inOut(Easing.sin),
+        useNativeDriver: useNative,
+      }).start(({ finished }) => {
+        if (finished && sweepLoopActiveRef.current) {
+          runSweepPass(!toRight);
+        }
+      });
+    };
+    runSweepPass(true);
+
     const glowLoop = Animated.loop(
       Animated.sequence([
-        Animated.timing(beamGlowAnim, {
+        Animated.timing(beamOpacityAnim, {
           toValue: 1,
-          duration: 700,
+          duration: 680,
           easing: Easing.inOut(Easing.ease),
-          useNativeDriver: Platform.OS !== 'web',
+          useNativeDriver: useNative,
         }),
-        Animated.timing(beamGlowAnim, {
-          toValue: 0.65,
-          duration: 700,
+        Animated.timing(beamOpacityAnim, {
+          toValue: 0.72,
+          duration: 680,
           easing: Easing.inOut(Easing.ease),
-          useNativeDriver: Platform.OS !== 'web',
+          useNativeDriver: useNative,
         }),
       ])
     );
-    sweepLoop.start();
     glowLoop.start();
 
     return () => {
-      sweepLoop.stop();
+      sweepLoopActiveRef.current = false;
+      laserAnim.stopAnimation();
       glowLoop.stop();
       if (itemsTimerRef.current) clearTimeout(itemsTimerRef.current);
     };
-  }, [errorMessage, isComplete, reduceMotion, splitAnim, beamGlowAnim, calmFadeAnim]);
+  }, [
+    errorMessage,
+    isComplete,
+    reduceMotion,
+    useNative,
+    laserAnim,
+    revealAnim,
+    trailDirAnim,
+    beamOpacityAnim,
+    calmFadeAnim,
+  ]);
 
-  // Phase 2 & 3: decisive split-reveal sweep on real OCR completion
+  // Phase 2 & 3: smooth return-to-origin (if mid-sweep) → ONE unbroken 0% → 100% reveal sweep
   useEffect(() => {
     if (!isComplete || errorMessage || hasTriggeredRevealRef.current) {
       return;
@@ -220,17 +304,20 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
 
     floorTimerRef.current = setTimeout(() => {
       hasTriggeredRevealRef.current = true;
+      sweepLoopActiveRef.current = false;
+      laserAnim.stopAnimation();
+      beamOpacityAnim.stopAnimation();
       setPhase('split');
-      splitAnim.stopAnimation();
-      beamGlowAnim.stopAnimation();
 
       if (reduceMotion) {
+        revealAnim.setValue(0);
         Animated.timing(calmFadeAnim, {
           toValue: 0,
-          duration: 360,
+          duration: 380,
           easing: Easing.out(Easing.ease),
-          useNativeDriver: Platform.OS !== 'web',
-        }).start(() => {
+          useNativeDriver: useNative,
+        }).start(({ finished }) => {
+          if (!finished) return;
           setPhase('complete');
           holdTimerRef.current = setTimeout(() => {
             onRevealCompleteRef.current?.();
@@ -239,53 +326,135 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
         return;
       }
 
-      Animated.timing(splitAnim, {
-        toValue: 1,
-        duration: REVEAL_SWEEP_MS,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: Platform.OS !== 'web',
-      }).start(({ finished }) => {
-        if (!finished) return;
-        setPhase('complete');
-        holdTimerRef.current = setTimeout(() => {
-          onRevealCompleteRef.current?.();
-        }, COMPLETION_HOLD_MS);
-      });
+      const startRevealFromOrigin = () => {
+        revealAnim.setValue(0);
+        laserAnim.setValue(0);
+        trailDirAnim.setValue(1);
+        beamOpacityAnim.setValue(1);
+
+        Animated.parallel([
+          Animated.timing(revealAnim, {
+            toValue: 1,
+            duration: REVEAL_SWEEP_MS,
+            easing: Easing.inOut(Easing.cubic),
+            useNativeDriver: useNative,
+          }),
+          Animated.timing(laserAnim, {
+            toValue: 1,
+            duration: REVEAL_SWEEP_MS,
+            easing: Easing.inOut(Easing.cubic),
+            useNativeDriver: useNative,
+          }),
+        ]).start(({ finished }) => {
+          if (!finished) return;
+          Animated.timing(beamOpacityAnim, {
+            toValue: 0,
+            duration: 180,
+            useNativeDriver: useNative,
+          }).start();
+          setPhase('complete');
+          holdTimerRef.current = setTimeout(() => {
+            onRevealCompleteRef.current?.();
+          }, COMPLETION_HOLD_MS);
+        });
+      };
+
+      const currentPos = Math.max(0, Math.min(1, laserPosRef.current));
+      if (currentPos > 0.08) {
+        // Glide laser only back to left edge so the real photo stays intact with zero snap
+        const returnDuration = Math.max(140, Math.round(currentPos * 260));
+        Animated.parallel([
+          Animated.timing(trailDirAnim, {
+            toValue: 0,
+            duration: 120,
+            useNativeDriver: useNative,
+          }),
+          Animated.timing(laserAnim, {
+            toValue: 0,
+            duration: returnDuration,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: useNative,
+          }),
+        ]).start(({ finished }) => {
+          if (finished) startRevealFromOrigin();
+        });
+      } else {
+        startRevealFromOrigin();
+      }
     }, waitMs);
 
     return () => {
       if (floorTimerRef.current) clearTimeout(floorTimerRef.current);
     };
-  }, [isComplete, errorMessage, reduceMotion, splitAnim, beamGlowAnim, calmFadeAnim]);
+  }, [
+    isComplete,
+    errorMessage,
+    reduceMotion,
+    useNative,
+    laserAnim,
+    revealAnim,
+    trailDirAnim,
+    beamOpacityAnim,
+    calmFadeAnim,
+  ]);
 
-  // Derived GPU-only clip-wipe transforms (zero width/left layout thrashing!)
-  const beamTranslateX = splitAnim.interpolate({
+  // GPU-only transforms (zero layout thrashing)
+  const beamTranslateX = laserAnim.interpolate({
     inputRange: [0, 1],
     outputRange: [0, stageWidth],
     extrapolate: 'clamp',
   });
 
-  // Inverse translate hides the left side of the raw receipt while keeping the image stationary
-  const inverseTranslateX = splitAnim.interpolate({
+  const curtainTranslateX = revealAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, stageWidth],
+    extrapolate: 'clamp',
+  });
+
+  const inverseCurtainTranslateX = revealAnim.interpolate({
     inputRange: [0, 1],
     outputRange: [0, -stageWidth],
     extrapolate: 'clamp',
   });
 
+  const leftTrailOpacity = trailDirAnim;
+  const rightTrailOpacity = trailDirAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0],
+    extrapolate: 'clamp',
+  });
+
+  const maxPreviewItems = stageHeight < 330 ? 4 : 6;
   const nonCopertoItems = useMemo(
     () => (parsedBill?.items || []).filter((it) => !it.isCoperto),
     [parsedBill?.items]
   );
   const visibleItems = useMemo(
-    () => nonCopertoItems.slice(0, MAX_PREVIEW_ITEMS),
-    [nonCopertoItems]
+    () => nonCopertoItems.slice(0, maxPreviewItems),
+    [nonCopertoItems, maxPreviewItems]
   );
-  const hiddenItemCount = Math.max(0, nonCopertoItems.length - MAX_PREVIEW_ITEMS);
+  const hiddenItemCount = Math.max(0, nonCopertoItems.length - maxPreviewItems);
   const currency = parsedBill?.currency || 'EUR';
   const totalItemsCount = parsedBill?.items?.length || 0;
 
-  const viewfinderBg = isDark ? '#120E0C' : '#1E1A18';
-  const cardBorder = errorMessage ? colors.crimson : colors.border;
+  const hasCoperto = Boolean(parsedBill?.copertoTotal && parsedBill.copertoTotal > 0);
+  const hasServiceFee = Boolean(parsedBill?.serviceFee && parsedBill.serviceFee > 0);
+  const hasVat = Boolean(parsedBill?.vatAmount && parsedBill.vatAmount > 0);
+  const hasSubtotal = Boolean(
+    parsedBill?.subtotal &&
+      parsedBill.subtotal > 0 &&
+      (hasCoperto || hasServiceFee || hasVat || Math.abs(parsedBill.subtotal - parsedBill.total) > 0.01)
+  );
+
+  const viewfinderBg = isDark ? '#120D0A' : '#1B1512';
+  const digitalSurface = isDark ? colors.surfaceElevated : '#FFFFFF';
+  const cardBorder = errorMessage
+    ? colors.crimson
+    : phase === 'split' || phase === 'complete'
+    ? isDark
+      ? 'rgba(255, 107, 44, 0.38)'
+      : 'rgba(255, 90, 31, 0.28)'
+    : colors.border;
 
   const stageItems: Array<{ key: 'scan' | 'items' | 'split'; label: string }> = [
     { key: 'scan', label: t('ocrStageScan') },
@@ -300,8 +469,7 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
     return false;
   };
   const isStageActive = (k: 'scan' | 'items' | 'split'): boolean => {
-    if (phase === 'error') return false;
-    if (phase === 'complete') return false;
+    if (phase === 'error' || phase === 'complete') return false;
     return phase === k;
   };
 
@@ -314,9 +482,54 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
       ? t('ocrStatusExtracting')
       : t('ocrStatusScanning');
 
+  const showDualToneBadge = Boolean(parsedBill && !errorMessage && (phase === 'split' || phase === 'complete'));
+
+  // Landing-page-inspired directional scan-light gradient wash
+  const renderTrail = (side: 'left' | 'right') => {
+    const isLeft = side === 'left';
+    const animOpacity = isLeft ? leftTrailOpacity : rightTrailOpacity;
+
+    if (isWeb) {
+      const gradient = isLeft
+        ? 'linear-gradient(270deg, rgba(255, 110, 50, 0.46) 0%, rgba(255, 110, 50, 0.26) 28%, rgba(255, 110, 50, 0.08) 65%, rgba(255, 110, 50, 0) 100%)'
+        : 'linear-gradient(90deg, rgba(255, 110, 50, 0.46) 0%, rgba(255, 110, 50, 0.26) 28%, rgba(255, 110, 50, 0.08) 65%, rgba(255, 110, 50, 0) 100%)';
+      return (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.laserTrailBase,
+            isLeft ? styles.laserTrailLeft : styles.laserTrailRight,
+            { opacity: animOpacity },
+            {
+              backgroundImage: gradient,
+              filter: 'blur(4px)',
+            } as any,
+          ]}
+        />
+      );
+    }
+
+    // Native multi-band soft optical falloff
+    return (
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.laserTrailBase,
+          isLeft ? styles.laserTrailLeft : styles.laserTrailRight,
+          { opacity: animOpacity, flexDirection: isLeft ? 'row-reverse' : 'row' },
+        ]}
+      >
+        <View style={{ width: 6, height: '100%', backgroundColor: 'rgba(255, 107, 44, 0.34)' }} />
+        <View style={{ width: 10, height: '100%', backgroundColor: 'rgba(255, 107, 44, 0.19)' }} />
+        <View style={{ width: 12, height: '100%', backgroundColor: 'rgba(255, 107, 44, 0.09)' }} />
+        <View style={{ width: 10, height: '100%', backgroundColor: 'rgba(255, 107, 44, 0.03)' }} />
+      </Animated.View>
+    );
+  };
+
   return (
     <View style={[styles.wrapper, { width: stageWidth }]}>
-      {/* Compact Stage Pills + Live Summary Pill */}
+      {/* Compact Stage Pills + Landing-Page Dual-Tone Summary Pill */}
       <View style={styles.stageBar}>
         <View style={styles.stagePillsRow}>
           {stageItems.map((st, idx) => {
@@ -357,267 +570,354 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
           })}
         </View>
 
-        <View
-          style={[
-            styles.summaryPill,
-            {
-              backgroundColor: colors.surface,
-              borderColor: parsedBill && !errorMessage ? colors.accent : colors.border,
-            },
-          ]}
-        >
-          {parsedBill && !errorMessage ? (
-            <>
-              <Text style={[styles.summaryTotal, { color: colors.textPrimary }]}>
+        {showDualToneBadge && parsedBill ? (
+          <View
+            style={[
+              styles.dualBadgePill,
+              isWeb
+                ? ({ boxShadow: '0 0 18px rgba(255, 90, 31, 0.30)' } as any)
+                : {
+                    shadowColor: colors.accent,
+                    shadowOffset: { width: 0, height: 2 },
+                    shadowOpacity: 0.28,
+                    shadowRadius: 8,
+                    elevation: 4,
+                  },
+            ]}
+          >
+            <View style={[styles.dualBadgeAmt, { backgroundColor: colors.accent }]}>
+              <Text style={styles.dualBadgeAmtText}>
                 {formatCurrencyAmount(parsedBill.total, currency)}
               </Text>
-              <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
-              <Text style={[styles.summaryMeta, { color: colors.accent }]}>
-                {totalItemsCount}{' '}
-                {totalItemsCount === 1 ? t('itemSingular') : t('itemsPlural')}
-              </Text>
-            </>
-          ) : (
-            <Text numberOfLines={1} style={[styles.summaryStatus, { color: colors.textSecondary }]}>
-              {statusText}
-            </Text>
-          )}
-        </View>
-      </View>
-
-      {/* Main Split-Reveal Stage Card */}
-      <Pressable
-        disabled={phase !== 'complete' || !onSkipHold}
-        onPress={onSkipHold}
-        style={[
-          styles.stageCard,
-          {
-            width: stageWidth,
-            height: stageHeight,
-            backgroundColor: colors.surface,
-            borderColor: cardBorder,
-          },
-        ]}
-      >
-        {errorMessage ? (
-          <View style={[styles.errorCardBody, { backgroundColor: colors.surface }]}>
-            <View style={[styles.errorIconCircle, { backgroundColor: colors.crimsonLight }]}>
-              <AlertCircle size={26} color={colors.crimson} />
             </View>
-            <Text style={[styles.errorTitle, { color: colors.textPrimary }]}>
-              {t('aiErrorTitle')}
-            </Text>
-            <Text style={[styles.errorDesc, { color: colors.textSecondary }]}>
-              {errorMessage}
-            </Text>
-            <View style={styles.errorActions}>
-              {onRetry && (
-                <TouchableOpacity
-                  activeOpacity={0.82}
-                  onPress={onRetry}
-                  style={[styles.errorPrimaryBtn, { backgroundColor: colors.accent }]}
-                >
-                  <RotateCcw size={15} color="#FFFFFF" />
-                  <Text style={styles.errorPrimaryBtnText}>{t('ocrRetryBtn')}</Text>
-                </TouchableOpacity>
-              )}
-              {onCancel && (
-                <TouchableOpacity
-                  activeOpacity={0.82}
-                  onPress={onCancel}
-                  style={[
-                    styles.errorSecondaryBtn,
-                    { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                  ]}
-                >
-                  <Text style={[styles.errorSecondaryBtnText, { color: colors.textPrimary }]}>
-                    {t('cancel')}
-                  </Text>
-                </TouchableOpacity>
-              )}
+            <View style={[styles.dualBadgeMeta, { backgroundColor: colors.accentSoft }]}>
+              <Text style={[styles.dualBadgeMetaText, { color: colors.accentSoftInk }]}>
+                {totalItemsCount} {totalItemsCount === 1 ? t('itemSingular') : t('itemsPlural')}
+              </Text>
             </View>
           </View>
         ) : (
-          <>
-            {/* UNDERLAY: Real Digitized Bill Card */}
-            <View style={[styles.digitalLayer, { backgroundColor: colors.surface }]}>
-              <View style={[styles.digitalHeader, { borderBottomColor: colors.borderSubtle }]}>
-                <View style={styles.digitalMerchantRow}>
-                  <QuotaLogo variant="badge" size={22} />
-                  <Text
-                    numberOfLines={1}
-                    ellipsizeMode="tail"
-                    style={[styles.digitalMerchantName, { color: colors.textPrimary }]}
-                  >
-                    {parsedBill?.restaurantName?.trim() || t('ocrReceiptFallbackMerchant')}
-                  </Text>
-                </View>
-                <Text style={[styles.digitalTag, { color: colors.accent }]}>
-                  {t('ocrStageSplit')}
-                </Text>
+          <View
+            style={[
+              styles.statusPill,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.statusDot,
+                { backgroundColor: errorMessage ? colors.crimson : colors.accent },
+              ]}
+            />
+            <Text numberOfLines={1} style={[styles.statusText, { color: colors.textSecondary }]}>
+              {statusText}
+            </Text>
+          </View>
+        )}
+      </View>
+
+      {/* Outer Frame: overflow visible so the glowing laser beam extends above & below the card */}
+      <View style={[styles.stageFrame, { width: stageWidth, height: stageHeight }]}>
+        {/* Inner Clipped Stage Card */}
+        <Pressable
+          disabled={phase !== 'complete' || !onSkipHold}
+          onPress={onSkipHold}
+          style={[
+            styles.stageCard,
+            {
+              width: stageWidth,
+              height: stageHeight,
+              backgroundColor: digitalSurface,
+              borderColor: cardBorder,
+            },
+            isWeb
+              ? ({
+                  boxShadow: isDark
+                    ? '0 20px 50px rgba(0, 0, 0, 0.55)'
+                    : '0 16px 42px rgba(26, 17, 12, 0.14)',
+                } as any)
+              : {
+                  shadowColor: '#000000',
+                  shadowOffset: { width: 0, height: 12 },
+                  shadowOpacity: isDark ? 0.5 : 0.14,
+                  shadowRadius: 20,
+                  elevation: 10,
+                },
+          ]}
+        >
+          {errorMessage ? (
+            <View style={[styles.errorCardBody, { backgroundColor: colors.surface }]}>
+              <View style={[styles.errorIconCircle, { backgroundColor: colors.crimsonLight }]}>
+                <AlertCircle size={26} color={colors.crimson} />
               </View>
-
-              <View style={styles.digitalItemsList}>
-                {visibleItems.length > 0 ? (
-                  visibleItems.map((item) => (
-                    <View key={item.id} style={styles.digitalItemRow}>
-                      <Text
-                        numberOfLines={1}
-                        ellipsizeMode="tail"
-                        style={[styles.digitalItemName, { color: colors.textPrimary }]}
-                      >
-                        {item.quantity > 1 ? `${item.quantity}× ` : ''}
-                        {item.name}
-                      </Text>
-                      <Text style={[styles.digitalItemPrice, { color: colors.textPrimary }]}>
-                        {formatCurrencyAmount(item.totalPrice, currency)}
-                      </Text>
-                    </View>
-                  ))
-                ) : (
-                  // Subtle skeleton rows while real OCR payload is still in-flight
-                  [0, 1, 2, 3].map((idx) => (
-                    <View key={idx} style={styles.digitalItemRow}>
-                      <View
-                        style={[
-                          styles.skeletonBar,
-                          {
-                            width: idx % 2 === 0 ? '62%' : '48%',
-                            backgroundColor: colors.surfaceElevated,
-                          },
-                        ]}
-                      />
-                      <View
-                        style={[
-                          styles.skeletonBar,
-                          { width: 46, backgroundColor: colors.surfaceElevated },
-                        ]}
-                      />
-                    </View>
-                  ))
+              <Text style={[styles.errorTitle, { color: colors.textPrimary }]}>
+                {t('aiErrorTitle')}
+              </Text>
+              <Text style={[styles.errorDesc, { color: colors.textSecondary }]}>
+                {errorMessage}
+              </Text>
+              <View style={styles.errorActions}>
+                {onRetry && (
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={onRetry}
+                    style={[styles.errorPrimaryBtn, { backgroundColor: colors.accent }]}
+                  >
+                    <RotateCcw size={15} color="#FFFFFF" />
+                    <Text style={styles.errorPrimaryBtnText}>{t('ocrRetryBtn')}</Text>
+                  </TouchableOpacity>
                 )}
-
-                {hiddenItemCount > 0 && (
-                  <View
+                {onCancel && (
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={onCancel}
                     style={[
-                      styles.moreItemsPill,
-                      { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
+                      styles.errorSecondaryBtn,
+                      { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                     ]}
                   >
-                    <Text style={[styles.moreItemsText, { color: colors.textSecondary }]}>
-                      {t('ocrMoreItems', { count: hiddenItemCount })}
+                    <Text style={[styles.errorSecondaryBtnText, { color: colors.textPrimary }]}>
+                      {t('cancel')}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
                 )}
-              </View>
-
-              <View style={[styles.digitalFooter, { borderTopColor: colors.border }]}>
-                {parsedBill?.copertoTotal && parsedBill.copertoTotal > 0 ? (
-                  <View style={styles.digitalSubRow}>
-                    <Text style={[styles.digitalSubLabel, { color: colors.textSecondary }]}>
-                      {t('copertoRow')}
-                    </Text>
-                    <Text style={[styles.digitalSubVal, { color: colors.textSecondary }]}>
-                      {formatCurrencyAmount(parsedBill.copertoTotal, currency)}
-                    </Text>
-                  </View>
-                ) : null}
-                <View style={styles.digitalTotalRow}>
-                  <Text style={[styles.digitalTotalLabel, { color: colors.textPrimary }]}>
-                    {t('totalLabel')}
-                  </Text>
-                  <Text style={[styles.digitalTotalVal, { color: colors.accent }]}>
-                    {parsedBill
-                      ? formatCurrencyAmount(parsedBill.total, currency)
-                      : '—'}
-                  </Text>
-                </View>
               </View>
             </View>
-
-            {/* OVERLAY: Raw Receipt Photo Viewfinder (GPU-clipped from left -> right) */}
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.rawClipContainer,
-                {
-                  width: stageWidth,
-                  height: stageHeight,
-                  opacity: reduceMotion ? calmFadeAnim : 1,
-                  transform: reduceMotion ? [] : [{ translateX: beamTranslateX }],
-                },
-              ]}
-            >
-              <Animated.View
-                style={[
-                  styles.rawImageInner,
-                  {
-                    width: stageWidth,
-                    height: stageHeight,
-                    backgroundColor: viewfinderBg,
-                    transform: reduceMotion ? [] : [{ translateX: inverseTranslateX }],
-                  },
-                ]}
-              >
-                {receiptImageUri ? (
-                  <Image
-                    source={{ uri: receiptImageUri }}
-                    style={styles.receiptPhoto}
-                    resizeMode="contain"
-                  />
-                ) : (
-                  <View style={styles.emptyViewfinder}>
-                    <QuotaLogo variant="badge" size={44} />
+          ) : (
+            <>
+              {/* UNDERLAY: Crisp Digitized Receipt Card (only unveiled during Phase 2!) */}
+              <View style={[styles.digitalLayer, { backgroundColor: digitalSurface }]}>
+                <View style={styles.receiptInner}>
+                  {/* Merchant Header (no duplicate SPLIT badge) */}
+                  <View style={styles.digitalHeader}>
+                    <QuotaLogo variant="badge" size={22} />
+                    <Text
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                      style={[styles.digitalMerchantName, { color: colors.textPrimary }]}
+                    >
+                      {parsedBill?.restaurantName?.trim() || t('ocrReceiptFallbackMerchant')}
+                    </Text>
                   </View>
-                )}
+                  <DashedDivider color={colors.border} />
 
-                {/* Corner Brackets */}
-                <View style={[styles.bracket, styles.bTL, { borderColor: colors.accent }]} />
-                <View style={[styles.bracket, styles.bTR, { borderColor: colors.accent }]} />
-                <View style={[styles.bracket, styles.bBL, { borderColor: colors.accent }]} />
-                <View style={[styles.bracket, styles.bBR, { borderColor: colors.accent }]} />
-              </Animated.View>
-            </Animated.View>
+                  {/* Line Items */}
+                  <View style={styles.digitalItemsList}>
+                    {visibleItems.map((item) => (
+                      <View key={item.id} style={styles.digitalItemRow}>
+                        <Text
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                          style={[styles.digitalItemName, { color: colors.textPrimary }]}
+                        >
+                          {item.quantity > 1 ? (
+                            <Text style={[styles.digitalItemQty, { color: colors.textTertiary }]}>
+                              {item.quantity}×{' '}
+                            </Text>
+                          ) : null}
+                          {item.name}
+                        </Text>
+                        <Text style={[styles.digitalItemPrice, { color: colors.textPrimary }]}>
+                          {formatCurrencyAmount(item.totalPrice, currency)}
+                        </Text>
+                      </View>
+                    ))}
 
-            {/* Glowing Vertical Split Beam */}
-            {!reduceMotion && phase !== 'complete' && (
+                    {hiddenItemCount > 0 && (
+                      <View
+                        style={[
+                          styles.moreItemsPill,
+                          {
+                            backgroundColor: isDark ? colors.surface : colors.surfaceElevated,
+                            borderColor: colors.borderSubtle,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.moreItemsText, { color: colors.textSecondary }]}>
+                          {t('ocrMoreItems', { count: hiddenItemCount })}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Totals Block separated by dashed divider */}
+                  <DashedDivider color={colors.border} />
+                  <View style={styles.digitalFooter}>
+                    {hasSubtotal && parsedBill?.subtotal !== undefined && (
+                      <View style={styles.digitalSubRow}>
+                        <Text style={[styles.digitalSubLabel, { color: colors.textSecondary }]}>
+                          {t('subtotal')}
+                        </Text>
+                        <Text style={[styles.digitalSubVal, { color: colors.textSecondary }]}>
+                          {formatCurrencyAmount(parsedBill.subtotal, currency)}
+                        </Text>
+                      </View>
+                    )}
+                    {hasCoperto && parsedBill?.copertoTotal !== undefined && (
+                      <View style={styles.digitalSubRow}>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.digitalSubLabel, { color: colors.textSecondary }]}
+                        >
+                          {t('copertoRow')}
+                        </Text>
+                        <Text style={[styles.digitalSubVal, { color: colors.textSecondary }]}>
+                          {formatCurrencyAmount(parsedBill.copertoTotal, currency)}
+                        </Text>
+                      </View>
+                    )}
+                    {hasServiceFee && parsedBill?.serviceFee !== undefined && (
+                      <View style={styles.digitalSubRow}>
+                        <Text style={[styles.digitalSubLabel, { color: colors.textSecondary }]}>
+                          Service
+                        </Text>
+                        <Text style={[styles.digitalSubVal, { color: colors.textSecondary }]}>
+                          {formatCurrencyAmount(parsedBill.serviceFee, currency)}
+                        </Text>
+                      </View>
+                    )}
+                    {hasVat && parsedBill?.vatAmount !== undefined && (
+                      <View style={styles.digitalSubRow}>
+                        <Text style={[styles.digitalSubLabel, { color: colors.textSecondary }]}>
+                          {t('vat')}
+                        </Text>
+                        <Text style={[styles.digitalSubVal, { color: colors.textSecondary }]}>
+                          {formatCurrencyAmount(parsedBill.vatAmount, currency)}
+                        </Text>
+                      </View>
+                    )}
+
+                    <View style={styles.digitalTotalRow}>
+                      <Text style={[styles.digitalTotalLabel, { color: colors.textPrimary }]}>
+                        {t('totalLabel')}
+                      </Text>
+                      <Text style={[styles.digitalTotalVal, { color: colors.accent }]}>
+                        {parsedBill ? formatCurrencyAmount(parsedBill.total, currency) : '—'}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              {/* OVERLAY: Real Receipt Photo in dark viewfinder (stays 100% intact during Phase 1!) */}
               <Animated.View
                 pointerEvents="none"
                 style={[
-                  styles.laserBeam,
+                  styles.rawClipContainer,
                   {
+                    width: stageWidth,
                     height: stageHeight,
-                    opacity: beamGlowAnim,
-                    transform: [{ translateX: beamTranslateX }],
+                    opacity: reduceMotion ? calmFadeAnim : 1,
+                    transform: reduceMotion ? [] : [{ translateX: curtainTranslateX }],
                   },
                 ]}
               >
-                <View
+                <Animated.View
                   style={[
-                    styles.laserGlowTrail,
-                    { backgroundColor: colors.accentLight },
+                    styles.rawImageInner,
+                    {
+                      width: stageWidth,
+                      height: stageHeight,
+                      backgroundColor: viewfinderBg,
+                      transform: reduceMotion ? [] : [{ translateX: inverseCurtainTranslateX }],
+                    },
                   ]}
-                />
-                <View
-                  style={[
-                    styles.laserCore,
-                    { backgroundColor: colors.accent },
-                    Platform.OS === 'web'
-                      ? ({ boxShadow: `0 0 18px 3px ${colors.accent}` } as any)
-                      : {
-                          shadowColor: colors.accent,
-                          shadowOffset: { width: 0, height: 0 },
-                          shadowOpacity: 0.95,
-                          shadowRadius: 12,
-                          elevation: 10,
-                        },
-                  ]}
-                />
+                >
+                  {receiptImageUri ? (
+                    <Image
+                      source={{ uri: receiptImageUri }}
+                      style={styles.receiptPhoto}
+                      resizeMode="contain"
+                    />
+                  ) : (
+                    <View style={styles.emptyViewfinder}>
+                      <QuotaLogo variant="badge" size={44} />
+                    </View>
+                  )}
+
+                  {/* Subtle dark vignette recess so laser & revealed receipt pop with crisp contrast */}
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.photoVignette,
+                      isWeb
+                        ? ({
+                            backgroundImage:
+                              'radial-gradient(ellipse at center, rgba(18,13,10,0) 52%, rgba(12,8,6,0.48) 100%)',
+                          } as any)
+                        : {
+                            backgroundColor: 'rgba(12, 8, 6, 0.14)',
+                          },
+                    ]}
+                  />
+
+                  {/* Corner Brackets */}
+                  <View style={[styles.bracket, styles.bTL, { borderColor: colors.accent }]} />
+                  <View style={[styles.bracket, styles.bTR, { borderColor: colors.accent }]} />
+                  <View style={[styles.bracket, styles.bBL, { borderColor: colors.accent }]} />
+                  <View style={[styles.bracket, styles.bBR, { borderColor: colors.accent }]} />
+                </Animated.View>
               </Animated.View>
+            </>
+          )}
+        </Pressable>
+
+        {/* Unclipped Layered Glowing Orange Laser Beam (extends above & below receipt card) */}
+        {!errorMessage && !reduceMotion && phase !== 'complete' && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.laserBeam,
+              {
+                top: -BEAM_OVERHANG,
+                height: stageHeight + BEAM_OVERHANG * 2,
+                opacity: beamOpacityAnim,
+                transform: [{ translateX: beamTranslateX }],
+              },
+            ]}
+          >
+            {/* Soft directional trailing scan-light wash */}
+            {renderTrail('left')}
+            {renderTrail('right')}
+
+            {/* Ambient outer bloom halo (native parity) */}
+            {!isWeb && (
+              <>
+                <View style={styles.nativeHaloOuter} />
+                <View style={styles.nativeHaloInner} />
+              </>
             )}
-          </>
+
+            {/* High-contrast glowing orange core bar */}
+            <View
+              style={[
+                styles.laserCore,
+                isWeb
+                  ? ({
+                      backgroundImage:
+                        'linear-gradient(180deg, rgba(255, 138, 77, 0.85) 0%, #ff7433 6%, #FF5A1F 16%, #FF5A1F 84%, #ff7433 94%, rgba(255, 138, 77, 0.85) 100%)',
+                      boxShadow:
+                        '0 0 10px 2px rgba(255, 90, 31, 0.85), 0 0 34px 10px rgba(255, 90, 31, 0.38)',
+                    } as any)
+                  : {
+                      backgroundColor: colors.accent,
+                      shadowColor: colors.accent,
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 0.95,
+                      shadowRadius: 14,
+                      elevation: 12,
+                    },
+              ]}
+            >
+              {/* Subtle bright inner filament */}
+              <View style={styles.laserFilament} />
+            </View>
+          </Animated.View>
         )}
-      </Pressable>
+      </View>
     </View>
   );
 };
@@ -625,7 +925,7 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
 const styles = StyleSheet.create({
   wrapper: {
     alignItems: 'center',
-    gap: 12,
+    gap: 16,
   },
   stageBar: {
     width: '100%',
@@ -658,31 +958,56 @@ const styles = StyleSheet.create({
     height: 1.5,
     borderRadius: 1,
   },
-  summaryPill: {
+  dualBadgePill: {
+    height: 28,
+    borderRadius: RADIUS.full,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  dualBadgeAmt: {
+    paddingHorizontal: 13,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dualBadgeAmtText: {
+    fontFamily: FONT_FAMILIES.mono,
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  dualBadgeMeta: {
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dualBadgeMetaText: {
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  statusPill: {
+    height: 28,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
+    gap: 7,
+    paddingHorizontal: 13,
     borderRadius: RADIUS.full,
     borderWidth: 1,
   },
-  summaryTotal: {
-    fontSize: 14,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
-  summaryDivider: {
-    width: 1,
-    height: 14,
-  },
-  summaryMeta: {
+  statusText: {
     fontSize: 12,
-    fontWeight: '700',
-  },
-  summaryStatus: {
-    fontSize: 12.5,
     fontWeight: '600',
+  },
+  stageFrame: {
+    position: 'relative',
+    overflow: 'visible',
   },
   stageCard: {
     borderRadius: RADIUS.xl,
@@ -696,39 +1021,32 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    padding: SPACING.lg,
-    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    justifyContent: 'center',
+  },
+  receiptInner: {
+    width: '100%',
+    maxHeight: '100%',
+    justifyContent: 'center',
+    gap: 12,
   },
   digitalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
+    gap: 9,
+    paddingBottom: 2,
   },
-  digitalMerchantRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  digitalMerchantName: {
+    fontSize: 15.5,
+    fontWeight: '800',
+    letterSpacing: -0.2,
     flex: 1,
     minWidth: 0,
   },
-  digitalMerchantName: {
-    fontSize: 15,
-    fontWeight: '800',
-    flexShrink: 1,
-  },
-  digitalTag: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-  },
   digitalItemsList: {
-    flex: 1,
-    paddingVertical: 12,
-    gap: 10,
-    justifyContent: 'flex-start',
+    gap: 9,
+    paddingVertical: 2,
   },
   digitalItemRow: {
     flexDirection: 'row',
@@ -742,19 +1060,22 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  digitalItemPrice: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
+  digitalItemQty: {
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 12.5,
+    fontWeight: '600',
   },
-  skeletonBar: {
-    height: 12,
-    borderRadius: 6,
+  digitalItemPrice: {
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 13,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    textAlign: 'right',
   },
   moreItemsPill: {
     alignSelf: 'flex-start',
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 3,
     borderRadius: RADIUS.full,
     borderWidth: 1,
     marginTop: 2,
@@ -764,37 +1085,42 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   digitalFooter: {
-    paddingTop: 12,
-    borderTopWidth: 1,
-    gap: 4,
+    paddingTop: 2,
+    gap: 5,
   },
   digitalSubRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 10,
   },
   digitalSubLabel: {
     fontSize: 12,
     fontWeight: '500',
+    flexShrink: 1,
   },
   digitalSubVal: {
+    fontFamily: FONT_FAMILIES.mono,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '500',
     fontVariant: ['tabular-nums'],
   },
   digitalTotalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'baseline',
+    marginTop: 4,
   },
   digitalTotalLabel: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 14.5,
+    fontWeight: '800',
   },
   digitalTotalVal: {
+    fontFamily: FONT_FAMILIES.mono,
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
+    letterSpacing: -0.4,
   },
   rawClipContainer: {
     position: 'absolute',
@@ -813,6 +1139,13 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 8,
   },
+  photoVignette: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
   emptyViewfinder: {
     flex: 1,
     alignItems: 'center',
@@ -830,23 +1163,52 @@ const styles = StyleSheet.create({
   bBR: { bottom: 14, right: 14, borderLeftWidth: 0, borderTopWidth: 0, borderBottomRightRadius: 6 },
   laserBeam: {
     position: 'absolute',
-    top: 0,
     left: -2,
     width: 4,
     alignItems: 'center',
-    zIndex: 8,
+    justifyContent: 'center',
+    zIndex: 12,
   },
-  laserGlowTrail: {
+  laserTrailBase: {
     position: 'absolute',
-    top: 0,
-    bottom: 0,
+    top: BEAM_OVERHANG + 8,
+    bottom: BEAM_OVERHANG + 8,
+    width: TRAIL_WIDTH,
+  },
+  laserTrailLeft: {
+    right: 2,
+  },
+  laserTrailRight: {
     left: 2,
-    width: 34,
+  },
+  nativeHaloOuter: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    width: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 90, 31, 0.14)',
+  },
+  nativeHaloInner: {
+    position: 'absolute',
+    top: 2,
+    bottom: 2,
+    width: 12,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255, 110, 50, 0.32)',
   },
   laserCore: {
     width: 4,
     height: '100%',
-    borderRadius: 2,
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  laserFilament: {
+    width: 1.5,
+    height: '92%',
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 232, 214, 0.72)',
   },
   errorCardBody: {
     flex: 1,
