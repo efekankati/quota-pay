@@ -117,12 +117,20 @@ export default function App() {
     document.documentElement.style.colorScheme = mode;
     document.documentElement.style.backgroundColor = colors.background;
     document.documentElement.style.setProperty('--qp-focus-ring', colors.accent);
-    syncWebScrollbarVars(colors.accent);
+    document.documentElement.style.setProperty('--qp-bg', colors.background);
+    syncWebScrollbarVars(colors.accent, colors.background, mode);
     document.body.style.backgroundColor = colors.background;
+    const rootEl = document.getElementById('root');
+    if (rootEl) {
+      rootEl.style.backgroundColor = colors.background;
+    }
     if (!document.getElementById('quotapay-web-theme-css')) {
       const style = document.createElement('style');
       style.id = 'quotapay-web-theme-css';
       style.textContent = `
+        html, body, #root {
+          background-color: var(--qp-bg, var(--initial-bg));
+        }
         html, body {
           overflow-x: clip;
         }
@@ -161,16 +169,12 @@ export default function App() {
           hanging-punctuation: first last;
           text-indent: -0.42em;
         }
-        @keyframes qpPageIn {
-          from { opacity: 0; transform: translateY(6px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
         #root > div {
-          animation: qpPageIn 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+          background-color: var(--qp-bg, var(--initial-bg));
           min-width: 0;
         }
         @media (prefers-reduced-motion: reduce) {
-          [role="button"], button, a, #root > div {
+          [role="button"], button, a {
             transition: none !important;
             animation: none !important;
             transform: none !important;
@@ -179,12 +183,6 @@ export default function App() {
       `;
       document.head.appendChild(style);
     }
-    const themeMetas = document.querySelectorAll('meta[name="theme-color"]');
-    themeMetas.forEach((meta) => meta.remove());
-    const meta = document.createElement('meta');
-    meta.setAttribute('name', 'theme-color');
-    meta.setAttribute('content', colors.background);
-    document.head.appendChild(meta);
   }, [mode, colors.background]);
 
   const handleApproveOtaUpdate = useCallback(() => {
@@ -376,6 +374,7 @@ export default function App() {
       <Animated.View
         style={[
           styles.contentLayer,
+          { backgroundColor: colors.background },
           isSplashVisible && {
             transform: [{ scale: contentScale }],
           },

@@ -285,6 +285,10 @@ export const RootNavigator: React.FC = () => {
   });
 
   const [history, setHistory] = useState<ScreenType[]>([]);
+  const currentScreenRef = useRef<ScreenType>(currentScreen);
+  const historyRef = useRef<ScreenType[]>(history);
+  currentScreenRef.current = currentScreen;
+  historyRef.current = history;
 
   // Keep body overflow clean and document.title in sync with currentScreen on web
   useEffect(() => {
@@ -460,10 +464,12 @@ export const RootNavigator: React.FC = () => {
           window.history.pushState(null, '', '/home');
         }
       }
-      setCurrentScreen((prev) => {
-        setHistory((hist) => [...hist, prev]);
-        return targetScreen;
-      });
+      const prev = currentScreenRef.current;
+      const nextHistory = [...historyRef.current, prev];
+      historyRef.current = nextHistory;
+      currentScreenRef.current = targetScreen;
+      setHistory(nextHistory);
+      setCurrentScreen(targetScreen);
     },
     [activeBillId]
   );
@@ -483,14 +489,16 @@ export const RootNavigator: React.FC = () => {
           } catch {}
         }
       }
-      setCurrentScreen((prev) => {
-        if (replaceHistoryWithHome) {
-          setHistory(['home']);
-        } else if (prev !== 'itemizer') {
-          setHistory((hist) => [...hist, prev]);
-        }
-        return 'itemizer';
-      });
+      const prev = currentScreenRef.current;
+      const nextHistory: ScreenType[] = replaceHistoryWithHome
+        ? ['home']
+        : prev !== 'itemizer'
+          ? [...historyRef.current, prev]
+          : historyRef.current;
+      historyRef.current = nextHistory;
+      currentScreenRef.current = 'itemizer';
+      setHistory(nextHistory);
+      setCurrentScreen('itemizer');
     },
     [setActiveBill]
   );
@@ -560,41 +568,42 @@ export const RootNavigator: React.FC = () => {
 
   // Pop navigation / Back action
   const goBack = useCallback(() => {
-    setHistory((prev) => {
-      let targetScreen: ScreenType;
-      let nextHistory: ScreenType[] = [];
-      if (prev.length > 0) {
-        nextHistory = [...prev];
-        targetScreen = nextHistory.pop()!;
-      } else {
-        targetScreen =
-          isGuestSession && Platform.OS === 'web' && !isAuthenticated
-            ? 'guest_claim'
-            : isAuthenticated
-              ? Platform.OS === 'web'
-                ? 'profile'
-                : 'home'
-              : getUnauthenticatedEntryScreen();
+    const prev = historyRef.current;
+    let targetScreen: ScreenType;
+    let nextHistory: ScreenType[] = [];
+    if (prev.length > 0) {
+      nextHistory = [...prev];
+      targetScreen = nextHistory.pop()!;
+    } else {
+      targetScreen =
+        isGuestSession && Platform.OS === 'web' && !isAuthenticated
+          ? 'guest_claim'
+          : isAuthenticated
+            ? Platform.OS === 'web'
+              ? 'profile'
+              : 'home'
+            : getUnauthenticatedEntryScreen();
+    }
+    if (!isAuthenticated && targetScreen !== 'web_landing' && targetScreen !== 'auth' && !isGuestSession) {
+      targetScreen = getUnauthenticatedEntryScreen();
+    }
+    if (targetScreen !== 'guest_claim' && isGuestSession) {
+      DeepLinkService.clearPendingDeepLink();
+      pendingDeepLinkUrlRef.current = null;
+      setIsGuestSession(false);
+    }
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const targetPath = SCREEN_TO_WEB_PATH[targetScreen] || (targetScreen === 'web_landing' ? '/' : '/home');
+      if (window.location?.pathname !== targetPath) {
+        try {
+          window.history.replaceState(null, '', targetPath);
+        } catch {}
       }
-      if (!isAuthenticated && targetScreen !== 'web_landing' && targetScreen !== 'auth' && !isGuestSession) {
-        targetScreen = getUnauthenticatedEntryScreen();
-      }
-      if (targetScreen !== 'guest_claim' && isGuestSession) {
-        DeepLinkService.clearPendingDeepLink();
-        pendingDeepLinkUrlRef.current = null;
-        setIsGuestSession(false);
-      }
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        const targetPath = SCREEN_TO_WEB_PATH[targetScreen] || (targetScreen === 'web_landing' ? '/' : '/home');
-        if (window.location?.pathname !== targetPath) {
-          try {
-            window.history.replaceState(null, '', targetPath);
-          } catch {}
-        }
-      }
-      setCurrentScreen(targetScreen);
-      return nextHistory;
-    });
+    }
+    historyRef.current = nextHistory;
+    currentScreenRef.current = targetScreen;
+    setHistory(nextHistory);
+    setCurrentScreen(targetScreen);
   }, [isGuestSession, isAuthenticated]);
 
   // Direct Home navigation (clears traveled wizard history)
@@ -667,7 +676,11 @@ export const RootNavigator: React.FC = () => {
             window.history.pushState(null, '', '/quotas');
           } catch {}
         }
-        setHistory((hist) => (currentScreen !== 'home' ? [...hist, currentScreen] : ['home']));
+        const prev = currentScreenRef.current;
+        const nextHistory: ScreenType[] = prev !== 'home' ? [...historyRef.current, prev] : ['home'];
+        historyRef.current = nextHistory;
+        currentScreenRef.current = 'quotas';
+        setHistory(nextHistory);
         setCurrentScreen('quotas');
       } else if (tab === 'profile') {
         if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.pathname !== '/profile') {
@@ -675,11 +688,15 @@ export const RootNavigator: React.FC = () => {
             window.history.pushState(null, '', '/profile');
           } catch {}
         }
-        setHistory((hist) => (currentScreen !== 'home' ? [...hist, currentScreen] : ['home']));
+        const prev = currentScreenRef.current;
+        const nextHistory: ScreenType[] = prev !== 'home' ? [...historyRef.current, prev] : ['home'];
+        historyRef.current = nextHistory;
+        currentScreenRef.current = 'profile';
+        setHistory(nextHistory);
         setCurrentScreen('profile');
       }
     },
-    [currentScreen, goToHome]
+    [goToHome]
   );
 
   // Is bottom navigation active (mobile only on web; desktop web uses DesktopSidebarNav)
@@ -830,31 +847,35 @@ export const RootNavigator: React.FC = () => {
         }
         setActiveBillId(billId);
         setActiveBill(billId);
+        const prev = currentScreenRef.current;
         if (claimId) {
           setIsGuestSession(true);
           setActiveParticipantId(claimId);
-          setCurrentScreen((prev) => {
-            if (!isInitialLaunch && prev !== 'payment' && prev !== 'auth' && prev !== 'web_landing') {
-              setHistory((hist) => [...hist, prev]);
-            }
-            return 'payment';
-          });
+          if (!isInitialLaunch && prev !== 'payment' && prev !== 'auth' && prev !== 'web_landing') {
+            const nextHistory = [...historyRef.current, prev];
+            historyRef.current = nextHistory;
+            setHistory(nextHistory);
+          }
+          currentScreenRef.current = 'payment';
+          setCurrentScreen('payment');
         } else if (isGuest) {
           setIsGuestSession(true);
-          setCurrentScreen((prev) => {
-            if (!isInitialLaunch && prev !== 'guest_claim' && prev !== 'auth' && prev !== 'web_landing') {
-              setHistory((hist) => [...hist, prev]);
-            }
-            return 'guest_claim';
-          });
+          if (!isInitialLaunch && prev !== 'guest_claim' && prev !== 'auth' && prev !== 'web_landing') {
+            const nextHistory = [...historyRef.current, prev];
+            historyRef.current = nextHistory;
+            setHistory(nextHistory);
+          }
+          currentScreenRef.current = 'guest_claim';
+          setCurrentScreen('guest_claim');
         } else {
           setIsGuestSession(false);
-          setCurrentScreen((prev) => {
-            if (!isInitialLaunch && prev !== 'itemizer' && prev !== 'auth' && prev !== 'web_landing') {
-              setHistory((hist) => [...hist, prev]);
-            }
-            return 'itemizer';
-          });
+          if (!isInitialLaunch && prev !== 'itemizer' && prev !== 'auth' && prev !== 'web_landing') {
+            const nextHistory = [...historyRef.current, prev];
+            historyRef.current = nextHistory;
+            setHistory(nextHistory);
+          }
+          currentScreenRef.current = 'itemizer';
+          setCurrentScreen('itemizer');
         }
       }
     },
@@ -919,6 +940,7 @@ export const RootNavigator: React.FC = () => {
     <View
       style={[
         styles.container,
+        { backgroundColor: colors.background },
         isDesktopShellVisible && styles.desktopShellRow,
         Platform.OS === 'web' &&
           currentScreen !== 'web_landing' &&
@@ -944,6 +966,7 @@ export const RootNavigator: React.FC = () => {
         {...(Platform.OS === 'web' ? ({ role: 'main' } as any) : {})}
         style={[
           styles.screenContent,
+          { backgroundColor: colors.background },
           Platform.OS === 'web' &&
           isBottomNavVisible &&
           ({

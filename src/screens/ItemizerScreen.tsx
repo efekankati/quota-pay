@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -72,6 +72,14 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   const [selectedParticipantId, setSelectedParticipantId] = useState<string>(
     bill?.participants[0]?.id || 'user_me'
   );
+
+  // Keep selectedParticipantId valid whenever the active bill changes without rendering a stale frame.
+  useEffect(() => {
+    if (!bill?.participants?.length) return;
+    if (!bill.participants.some((p) => p.id === selectedParticipantId)) {
+      setSelectedParticipantId(bill.participants[0].id);
+    }
+  }, [bill?.id, bill?.participants, selectedParticipantId]);
   const [activeFilter, setActiveFilter] = useState<ItemFilter>('all');
   const [isProportionalFees, setIsProportionalFees] = useState(false);
   const [isAddDinerModalOpen, setIsAddDinerModalOpen] = useState(false);
