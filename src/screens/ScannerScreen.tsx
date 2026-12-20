@@ -47,7 +47,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
-  const { createBill, setItems, updateBillMetadata, deleteBill } = useBillStore();
+  const { createBill, setItems, addItemToBill, updateBillMetadata, deleteBill } = useBillStore();
   const { user } = useAuthStore();
   const { lightImpact } = useHaptics();
 
@@ -468,16 +468,41 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         />
       </View>
 
-      {/* Neo-Fintech Receipt Processing Progress Steps & Bars HUD */}
+      {/* Neo-Fintech Receipt Processing & Inline Confirmation Card HUD */}
       <ScanningOverlayHUD
         isScanning={isAiAnalyzing}
         isComplete={isAnalysisComplete}
+        billId={activeBillIdRef.current || pendingBillId || billId || null}
         receiptImageUri={analyzingImageUri}
         parsedBill={analyzingParsedBill}
         errorMessage={analyzingError}
         onRetry={() => {
           if (lastCaptureRef.current) {
             void processImageWithGemini(lastCaptureRef.current.base64, lastCaptureRef.current.uri);
+          }
+        }}
+        onAddItem={(item) => {
+          const targetBillId = activeBillIdRef.current || pendingBillId || billId;
+          if (targetBillId) {
+            addItemToBill(targetBillId, item);
+          }
+        }}
+        onSplit={(resolvedBillId) => {
+          const targetBillId = resolvedBillId || activeBillIdRef.current || pendingBillId || billId;
+          setIsAiAnalyzing(false);
+          setIsAnalysisComplete(false);
+          setAnalyzingImageUri(null);
+          setAnalyzingParsedBill(null);
+          setAnalyzingError(null);
+          setPendingBillId(null);
+          if (targetBillId) {
+            // Intentionally bypass BillVerificationScreen (Accept Receipt page) and jump
+            // straight to ItemizerScreen ("I already paid · share / claim my items").
+            if (onProceedToItemizer) {
+              onProceedToItemizer(targetBillId);
+            } else {
+              onProceedToVerification(targetBillId);
+            }
           }
         }}
         onFinishedAnimation={() => {
@@ -487,8 +512,14 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           setAnalyzingImageUri(null);
           setAnalyzingParsedBill(null);
           setAnalyzingError(null);
+          setPendingBillId(null);
           if (targetBillId) {
-            onProceedToVerification(targetBillId);
+            // Intentionally bypass BillVerificationScreen in favor of ItemizerScreen.
+            if (onProceedToItemizer) {
+              onProceedToItemizer(targetBillId);
+            } else {
+              onProceedToVerification(targetBillId);
+            }
           }
         }}
         onCancel={() => {
