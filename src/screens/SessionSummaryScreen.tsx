@@ -19,7 +19,6 @@ import {
   Clock,
   Pencil,
   Copy,
-  Download,
   Printer,
   FolderPlus,
   FileText,
@@ -39,7 +38,7 @@ import { NudgeDrawer } from '../components/summary/NudgeDrawer';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { ShareService } from '../services/share/ShareService';
-import { exportBillToCsv, exportBillToPrintablePdf } from '../utils/exportBillSummary';
+import { exportBillToPrintablePdf } from '../utils/exportBillSummary';
 import { Participant, UserShareBreakdown } from '../types/bill';
 import { showAppAlert } from '../store/useAlertStore';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
@@ -106,7 +105,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 
   const [nudgeTarget, setNudgeTarget] = useState<Participant | null>(null);
   const [isDeleteHovered, setIsDeleteHovered] = useState(false);
-  const [hoveredUtility, setHoveredUtility] = useState<'group' | 'csv' | 'pdf' | null>(null);
+  const [hoveredUtility, setHoveredUtility] = useState<'group' | 'pdf' | null>(null);
   const [hoveredAction, setHoveredAction] = useState<'share' | 'qr' | 'copy' | 'edit' | null>(null);
   const [isQrModalVisible, setIsQrModalVisible] = useState(false);
   const [isReceiptViewerOpen, setIsReceiptViewerOpen] = useState(false);
@@ -932,14 +931,14 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 
                   <View style={styles.footerExportCluster}>
                     <Pressable
-                      testID="summary-export-csv-btn"
+                      testID="summary-export-pdf-btn"
                       onPress={() => {
                         lightImpact();
-                        void exportBillToCsv(bill);
+                        void exportBillToPrintablePdf(bill);
                       }}
-                      onHoverIn={() => setHoveredUtility('csv')}
+                      onHoverIn={() => setHoveredUtility('pdf')}
                       onHoverOut={() =>
-                        setHoveredUtility((prev) => (prev === 'csv' ? null : prev))
+                        setHoveredUtility((prev) => (prev === 'pdf' ? null : prev))
                       }
                       accessibilityRole="button"
                       style={({ pressed }) => [
@@ -947,10 +946,10 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         pressed && { opacity: 0.75 },
                       ]}
                     >
-                      <Download
+                      <Printer
                         size={13}
                         color={
-                          hoveredUtility === 'csv'
+                          hoveredUtility === 'pdf'
                             ? colors.textPrimary
                             : colors.textSecondary
                         }
@@ -961,57 +960,15 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                           styles.ghostUtilityText,
                           {
                             color:
-                              hoveredUtility === 'csv'
+                              hoveredUtility === 'pdf'
                                 ? colors.textPrimary
                                 : colors.textSecondary,
                           },
                         ]}
                       >
-                        {t('exportCsvBtn', 'Export CSV')}
+                        {t('printPdfBtn', 'Print PDF')}
                       </Text>
                     </Pressable>
-
-                    {Platform.OS === 'web' && (
-                      <Pressable
-                        testID="summary-export-pdf-btn"
-                        onPress={() => {
-                          lightImpact();
-                          exportBillToPrintablePdf(bill);
-                        }}
-                        onHoverIn={() => setHoveredUtility('pdf')}
-                        onHoverOut={() =>
-                          setHoveredUtility((prev) => (prev === 'pdf' ? null : prev))
-                        }
-                        accessibilityRole="button"
-                        style={({ pressed }) => [
-                          styles.ghostUtilityLink,
-                          pressed && { opacity: 0.75 },
-                        ]}
-                      >
-                        <Printer
-                          size={13}
-                          color={
-                            hoveredUtility === 'pdf'
-                              ? colors.textPrimary
-                              : colors.textSecondary
-                          }
-                        />
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.ghostUtilityText,
-                            {
-                              color:
-                                hoveredUtility === 'pdf'
-                                  ? colors.textPrimary
-                                  : colors.textSecondary,
-                            },
-                          ]}
-                        >
-                          {t('printPdfBtn', 'Print PDF')}
-                        </Text>
-                      </Pressable>
-                    )}
                   </View>
                 </View>
               </View>
