@@ -25,8 +25,9 @@ import { showAppAlert } from '../store/useAlertStore';
 import { isBillOwnedByUser } from '../services/sync/BillSyncService';
 import { AccountSyncService } from '../services/sync/AccountSyncService';
 import { Header } from '../components/common/Header';
-import { NotificationBell } from '../components/common/NotificationBell';
+import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { ActionTooltip } from '../components/common/ActionTooltip';
+import { SupportedLanguage } from '../i18n/translations';
 import { TableCard } from '../components/home/TableCard';
 import { ReceiptContextMenuModal } from '../components/home/ReceiptContextMenuModal';
 import {
@@ -37,6 +38,100 @@ import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { BillGroup, BillSession } from '../types/bill';
+
+const DELETE_ALL_COPY: Record<
+  SupportedLanguage,
+  {
+    buttonLabel: string;
+    confirmTitleOne: (category: string) => string;
+    confirmTitleMany: (count: number, category: string) => string;
+    confirmBodyOne: (category: string) => string;
+    confirmBodyMany: (count: number, category: string) => string;
+    confirmBodyGroupNote: string;
+    confirmAction: (count: number) => string;
+    countOne: string;
+    countMany: (count: number) => string;
+  }
+> = {
+  en: {
+    buttonLabel: 'Delete All',
+    confirmTitleOne: (cat) => `Delete all 1 quota in ${cat}?`,
+    confirmTitleMany: (n, cat) => `Delete all ${n} quotas in ${cat}?`,
+    confirmBodyOne: (cat) =>
+      `This will permanently delete 1 quota in ${cat} and sync the removal across your devices.`,
+    confirmBodyMany: (n, cat) =>
+      `This will permanently delete all ${n} quotas in ${cat} and sync the removals across your devices.`,
+    confirmBodyGroupNote: ' The group itself will remain.',
+    confirmAction: (n) => (n === 1 ? 'Delete 1' : `Delete ${n}`),
+    countOne: '1 quota',
+    countMany: (n) => `${n} quotas`,
+  },
+  it: {
+    buttonLabel: 'Elimina tutto',
+    confirmTitleOne: (cat) => `Eliminare 1 conto in ${cat}?`,
+    confirmTitleMany: (n, cat) => `Eliminare tutti i ${n} conti in ${cat}?`,
+    confirmBodyOne: (cat) =>
+      `Verrà eliminato definitivamente 1 conto in ${cat} con sincronizzazione su tutti i dispositivi.`,
+    confirmBodyMany: (n, cat) =>
+      `Verranno eliminati definitivamente tutti i ${n} conti in ${cat} con sincronizzazione su tutti i dispositivi.`,
+    confirmBodyGroupNote: ' Il gruppo rimarrà intatto.',
+    confirmAction: (n) => (n === 1 ? 'Elimina 1' : `Elimina ${n}`),
+    countOne: '1 conto',
+    countMany: (n) => `${n} conti`,
+  },
+  tr: {
+    buttonLabel: 'Tümünü Sil',
+    confirmTitleOne: (cat) => `${cat} içindeki 1 hesap silinsin mi?`,
+    confirmTitleMany: (n, cat) => `${cat} içindeki tüm ${n} hesap silinsin mi?`,
+    confirmBodyOne: (cat) =>
+      `${cat} içindeki 1 hesap kalıcı olarak silinecek ve tüm cihazlarında senkronize edilecektir.`,
+    confirmBodyMany: (n, cat) =>
+      `${cat} içindeki tüm ${n} hesap kalıcı olarak silinecek ve tüm cihazlarında senkronize edilecektir.`,
+    confirmBodyGroupNote: ' Grup korunacaktır.',
+    confirmAction: (n) => `${n} sil`,
+    countOne: '1 hesap',
+    countMany: (n) => `${n} hesap`,
+  },
+  es: {
+    buttonLabel: 'Eliminar todo',
+    confirmTitleOne: (cat) => `¿Eliminar 1 cuenta en ${cat}?`,
+    confirmTitleMany: (n, cat) => `¿Eliminar las ${n} cuentas en ${cat}?`,
+    confirmBodyOne: (cat) =>
+      `Se eliminará permanentemente 1 cuenta en ${cat} y se sincronizará en tus dispositivos.`,
+    confirmBodyMany: (n, cat) =>
+      `Se eliminarán permanentemente las ${n} cuentas en ${cat} y se sincronizará en tus dispositivos.`,
+    confirmBodyGroupNote: ' El grupo se conservará.',
+    confirmAction: (n) => (n === 1 ? 'Eliminar 1' : `Eliminar ${n}`),
+    countOne: '1 cuenta',
+    countMany: (n) => `${n} cuentas`,
+  },
+  de: {
+    buttonLabel: 'Alle löschen',
+    confirmTitleOne: (cat) => `1 Quota in ${cat} löschen?`,
+    confirmTitleMany: (n, cat) => `Alle ${n} Quotas in ${cat} löschen?`,
+    confirmBodyOne: (cat) =>
+      `1 Quota in ${cat} wird dauerhaft gelöscht und auf allen Geräten synchronisiert.`,
+    confirmBodyMany: (n, cat) =>
+      `Alle ${n} Quotas in ${cat} werden dauerhaft gelöscht und auf allen Geräten synchronisiert.`,
+    confirmBodyGroupNote: ' Die Gruppe bleibt erhalten.',
+    confirmAction: (n) => `${n} löschen`,
+    countOne: '1 Quota',
+    countMany: (n) => `${n} Quotas`,
+  },
+  fr: {
+    buttonLabel: 'Tout supprimer',
+    confirmTitleOne: (cat) => `Supprimer 1 note dans ${cat} ?`,
+    confirmTitleMany: (n, cat) => `Supprimer les ${n} notes dans ${cat} ?`,
+    confirmBodyOne: (cat) =>
+      `1 note dans ${cat} sera définitivement supprimée et synchronisée sur vos appareils.`,
+    confirmBodyMany: (n, cat) =>
+      `Les ${n} notes dans ${cat} seront définitivement supprimées et synchronisées sur vos appareils.`,
+    confirmBodyGroupNote: ' Le groupe sera conservé.',
+    confirmAction: (n) => `Supprimer ${n}`,
+    countOne: '1 note',
+    countMany: (n) => `${n} notes`,
+  },
+};
 
 const WEB_ICON_BTN_TRANSITION =
   Platform.OS === 'web'
@@ -78,6 +173,8 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
 
   const [refreshing, setRefreshing] = useState(false);
   const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null);
+  const [isDeletingAll, setIsDeletingAll] = useState(false);
+  const [isDeleteAllHovered, setIsDeleteAllHovered] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'active' | 'settled'>('all');
@@ -314,6 +411,84 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
 
   const settledCount = validBills.length - activeCount;
 
+  const deleteAllCopy = DELETE_ALL_COPY[language] || DELETE_ALL_COPY.en;
+
+  const activeCategoryLabel = useMemo(() => {
+    const statusLabel =
+      filterMode === 'active'
+        ? t('filterActiveQuotas')
+        : filterMode === 'settled'
+        ? t('filterSettledQuotas')
+        : t('filterAllQuotas');
+    let base: string;
+    if (selectedGroup) {
+      const groupDisplay = selectedGroup.emoji
+        ? `${selectedGroup.emoji} ${selectedGroup.name}`
+        : selectedGroup.name;
+      base = filterMode === 'all' ? groupDisplay : `${groupDisplay} · ${statusLabel}`;
+    } else {
+      base = statusLabel;
+    }
+    const trimmedSearch = searchQuery.trim();
+    return trimmedSearch ? `${base} ("${trimmedSearch}")` : base;
+  }, [filterMode, selectedGroup, searchQuery, t]);
+
+  const confirmDeleteAllInCategory = useCallback(() => {
+    if (isDeletingAll || filteredBills.length === 0) return;
+    lightImpact();
+    const idsToDelete = filteredBills.map((b) => b.id);
+    const count = idsToDelete.length;
+    const categoryLabel = activeCategoryLabel;
+    const isInGroup = Boolean(selectedGroup);
+
+    const title =
+      count === 1
+        ? deleteAllCopy.confirmTitleOne(categoryLabel)
+        : deleteAllCopy.confirmTitleMany(count, categoryLabel);
+    const body =
+      (count === 1
+        ? deleteAllCopy.confirmBodyOne(categoryLabel)
+        : deleteAllCopy.confirmBodyMany(count, categoryLabel)) +
+      (isInGroup ? deleteAllCopy.confirmBodyGroupNote : '');
+
+    showAppAlert(
+      title,
+      body,
+      [
+        {
+          text: t('cancel'),
+          style: 'cancel',
+        },
+        {
+          text: deleteAllCopy.confirmAction(count),
+          style: 'destructive',
+          onPress: () => {
+            setIsDeletingAll(true);
+            try {
+              idsToDelete.forEach((id) => {
+                deleteBill(id);
+              });
+              successNotification();
+            } finally {
+              setIsDeletingAll(false);
+            }
+          },
+        },
+      ],
+      'danger'
+    );
+  }, [
+    isDeletingAll,
+    filteredBills,
+    lightImpact,
+    activeCategoryLabel,
+    selectedGroup,
+    deleteAllCopy,
+    t,
+    deleteBill,
+    successNotification,
+  ]);
+
   const renderBillItem = useCallback(
     ({ item: bill }: { item: BillSession }) => (
       <View
@@ -346,8 +521,11 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       <Header
         title={t('allQuotasTitle')}
         subtitle={t('allQuotasSubtitle', { count: validBills.length })}
+        hideLanguageSelector={true}
+        hideThemeToggle={true}
         rightAction={
-          <NotificationBell
+          <AuthenticatedAccountMenu
+            embedNotifications={true}
             onNavigateToIban={onOpenIbanSetup || onOpenSettings}
             onNavigateToProfile={onOpenSettings}
             onNavigateToBill={(id) => {
@@ -668,10 +846,10 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                     >
                       {({ pressed }) =>
                         groupSummaryCopied ? (
-                          <Check size={16} color={colors.accent} />
+                          <Check size={14} color={colors.accent} />
                         ) : (
                           <Copy
-                            size={16}
+                            size={14}
                             color={
                               isCopyHovered || pressed
                                 ? colors.textPrimary
@@ -684,11 +862,11 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                   </ActionTooltip>
                 </View>
 
-                {/* Group Name & Total Settlement with full breathing room */}
+                {/* Group Name & Total Settlement with compact vertical rhythm */}
                 <View style={styles.groupSettlementInfo}>
                   <Text
                     style={[styles.groupSettlementTitle, { color: colors.textPrimary }]}
-                    numberOfLines={2}
+                    numberOfLines={1}
                   >
                     {selectedGroup.emoji ? `${selectedGroup.emoji} ` : ''}
                     {selectedGroup.name}
@@ -717,7 +895,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                       >
                         <Text style={[styles.transferNames, { color: colors.textPrimary }]} numberOfLines={1}>
                           {tr.from}{' '}
-                          <ArrowRight size={12} color={colors.textTertiary} />{' '}
+                          <ArrowRight size={11} color={colors.textTertiary} />{' '}
                           {tr.to}
                         </Text>
                         <Text style={[styles.transferAmount, { color: colors.accent }]}>
@@ -734,7 +912,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                     {groupDebtSummary.transfers.length === 0 ? (
                       <Text
                         style={[styles.groupAllSettledText, { color: colors.accent }]}
-                        numberOfLines={2}
+                        numberOfLines={1}
                       >
                         ✓ {t('groupAllSettled', 'All settled! No transfers needed.')}
                       </Text>
@@ -771,11 +949,63 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                       {deletingGroupId === selectedGroup.id ? (
                         <ActivityIndicator size="small" color={deleteGroupColor} />
                       ) : (
-                        <Trash2 size={16} color={deleteGroupColor} />
+                        <Trash2 size={14} color={deleteGroupColor} />
                       )}
                     </Pressable>
                   </ActionTooltip>
                 </View>
+              </View>
+            )}
+
+            {/* Category-scoped count & Delete All bar (hidden when 0 quotas in current view) */}
+            {filteredBills.length > 0 && (
+              <View style={styles.categoryActionsBar}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.categoryCountLabel, { color: colors.textSecondary }]}
+                >
+                  {filteredBills.length === 1
+                    ? deleteAllCopy.countOne
+                    : deleteAllCopy.countMany(filteredBills.length)}
+                  {' · '}
+                  {activeCategoryLabel}
+                </Text>
+
+                <Pressable
+                  testID="quotas-delete-all-btn"
+                  disabled={isDeletingAll}
+                  onPress={confirmDeleteAllInCategory}
+                  onHoverIn={() => setIsDeleteAllHovered(true)}
+                  onHoverOut={() => setIsDeleteAllHovered(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${deleteAllCopy.buttonLabel} (${filteredBills.length})`}
+                  style={({ pressed }) => [
+                    styles.deleteAllBtn,
+                    WEB_ICON_BTN_TRANSITION,
+                    {
+                      backgroundColor: deleteGroupBg,
+                      borderColor: deleteGroupColor,
+                      opacity: isDeletingAll ? 0.6 : 1,
+                    },
+                    pressed
+                      ? { transform: [{ scale: 0.97 }], opacity: 0.82 }
+                      : isDeleteAllHovered && Platform.OS === 'web'
+                      ? { transform: [{ translateY: -1 }], opacity: 0.92 }
+                      : undefined,
+                  ]}
+                >
+                  {isDeletingAll ? (
+                    <ActivityIndicator size="small" color={deleteGroupColor} />
+                  ) : (
+                    <Trash2 size={13} color={deleteGroupColor} />
+                  )}
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.deleteAllBtnText, { color: deleteGroupColor }]}
+                  >
+                    {deleteAllCopy.buttonLabel}
+                  </Text>
+                </Pressable>
               </View>
             )}
           </View>
@@ -1088,39 +1318,40 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   groupSettlementCard: {
-    padding: SPACING.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    marginBottom: SPACING.lg,
+    marginBottom: SPACING.sm + 2,
   },
   groupSettlementTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.sm,
+    gap: 8,
   },
   groupSettlementKicker: {
     flex: 1,
     minWidth: 0,
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 0.7,
+    letterSpacing: 0.65,
     textTransform: 'uppercase',
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   groupSettlementInfo: {
-    marginTop: 4,
-    gap: 3,
+    marginTop: 2,
+    gap: 1,
   },
   groupSettlementTitle: {
-    fontSize: 18,
-    lineHeight: 23,
+    fontSize: 16,
+    lineHeight: 20,
     fontWeight: '800',
-    letterSpacing: -0.3,
+    letterSpacing: -0.25,
   },
   groupSettlementSpend: {
-    fontSize: 13.5,
-    lineHeight: 18,
+    fontSize: 12.5,
+    lineHeight: 16,
     fontWeight: '600',
   },
   groupSettlementSpendValue: {
@@ -1128,9 +1359,9 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   groupActionIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: RADIUS.md,
+    width: 30,
+    height: 30,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1140,35 +1371,66 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.sm,
-    marginTop: SPACING.md,
+    gap: 8,
+    marginTop: 6,
   },
   groupAllSettledText: {
-    fontSize: 13,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '700',
   },
   transfersList: {
-    marginTop: SPACING.md,
-    gap: 6,
+    marginTop: 6,
+    gap: 4,
   },
   transferRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADIUS.md,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
   },
   transferNames: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
     flex: 1,
     marginRight: 8,
   },
   transferAmount: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  categoryActionsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginBottom: SPACING.sm + 2,
+  },
+  categoryCountLabel: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  deleteAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    flexShrink: 0,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
+  },
+  deleteAllBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   modalBackdrop: {
     flex: 1,
