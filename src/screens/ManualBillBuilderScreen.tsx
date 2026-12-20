@@ -40,6 +40,7 @@ import { Avatar } from '../components/common/Avatar';
 import { Button } from '../components/common/Button';
 import { QrShareModal } from '../components/common/QrShareModal';
 import { BillSyncService } from '../services/sync/BillSyncService';
+import { ReceiptImageUploadService } from '../services/sync/ReceiptImageUploadService';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { showAppAlert } from '../store/useAlertStore';
 import { RADIUS, SPACING, TYPOGRAPHY, SHADOWS } from '../config/theme';
@@ -320,6 +321,24 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           receiptImageHeight: processed.height,
           receiptImageAspectRatio: processed.aspectRatio,
         });
+        if (processed.base64) {
+          void ReceiptImageUploadService.uploadReceiptImage({
+            billId: bill.id,
+            base64: processed.base64,
+            mimeType: 'image/jpeg',
+            width: processed.width,
+            height: processed.height,
+            aspectRatio: processed.aspectRatio,
+          }).then((uploaded) => {
+            if (!uploaded?.publicUrl) return;
+            updateBillMetadata(bill.id, {
+              receiptImageUrl: uploaded.publicUrl,
+              receiptImageWidth: uploaded.width ?? processed.width,
+              receiptImageHeight: uploaded.height ?? processed.height,
+              receiptImageAspectRatio: uploaded.aspectRatio ?? processed.aspectRatio,
+            });
+          });
+        }
         successNotification();
       }
     } catch (err: any) {
@@ -361,6 +380,24 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           receiptImageHeight: processed.height,
           receiptImageAspectRatio: processed.aspectRatio,
         });
+        if (processed.base64) {
+          void ReceiptImageUploadService.uploadReceiptImage({
+            billId: bill.id,
+            base64: processed.base64,
+            mimeType: 'image/jpeg',
+            width: processed.width,
+            height: processed.height,
+            aspectRatio: processed.aspectRatio,
+          }).then((uploaded) => {
+            if (!uploaded?.publicUrl) return;
+            updateBillMetadata(bill.id, {
+              receiptImageUrl: uploaded.publicUrl,
+              receiptImageWidth: uploaded.width ?? processed.width,
+              receiptImageHeight: uploaded.height ?? processed.height,
+              receiptImageAspectRatio: uploaded.aspectRatio ?? processed.aspectRatio,
+            });
+          });
+        }
         successNotification();
       }
     } catch {
@@ -387,6 +424,24 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         receiptImageHeight: rotated.height,
         receiptImageAspectRatio: rotated.aspectRatio,
       });
+      if (rotated.base64) {
+        void ReceiptImageUploadService.uploadReceiptImage({
+          billId: bill.id,
+          base64: rotated.base64,
+          mimeType: 'image/jpeg',
+          width: rotated.width,
+          height: rotated.height,
+          aspectRatio: rotated.aspectRatio,
+        }).then((uploaded) => {
+          if (!uploaded?.publicUrl) return;
+          updateBillMetadata(bill.id, {
+            receiptImageUrl: uploaded.publicUrl,
+            receiptImageWidth: uploaded.width ?? rotated.width,
+            receiptImageHeight: uploaded.height ?? rotated.height,
+            receiptImageAspectRatio: uploaded.aspectRatio ?? rotated.aspectRatio,
+          });
+        });
+      }
     } catch (err: any) {
       console.warn('[ManualBillBuilder] Rotate photo error:', err);
     }
@@ -397,6 +452,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     lightImpact();
     if (bill.receiptImageUrl) {
       revokeBlobUrl(bill.receiptImageUrl);
+      void ReceiptImageUploadService.deleteReceiptImageByUrl(bill.receiptImageUrl);
     }
     updateBillMetadata(bill.id, { receiptImageUrl: '' });
   };
