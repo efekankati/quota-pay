@@ -40,12 +40,13 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
 
   const openMenu = () => {
     mediumImpact();
+    animation.stopAnimation();
     setIsMounted(true);
     setIsOpen(true);
     Animated.spring(animation, {
       toValue: 1,
-      friction: 7,
-      tension: 48,
+      friction: 7.5,
+      tension: 56,
       useNativeDriver: Platform.OS !== 'web',
     }).start();
   };
@@ -53,15 +54,18 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
   const closeMenu = (callback?: () => void) => {
     if (isOpen || isMounted) {
       lightImpact();
+      animation.stopAnimation();
       setIsOpen(false);
-      // Snappy, smooth 160ms ease-out retracting with zero spring oscillation/stutter
+      // Smooth 170ms ease-out retract with zero oscillation or flicker
       Animated.timing(animation, {
         toValue: 0,
-        duration: 160,
+        duration: 170,
         easing: Easing.bezier(0.25, 0.1, 0.25, 1),
         useNativeDriver: Platform.OS !== 'web',
-      }).start(() => {
-        setIsMounted(false);
+      }).start(({ finished }) => {
+        if (finished) {
+          setIsMounted(false);
+        }
         callback?.();
       });
     } else if (callback) {
@@ -99,32 +103,32 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
     extrapolate: 'clamp',
   });
 
-  // Action items translation: shoot up smoothly from behind plus button and retract cleanly
+  // Action items translation: rise smoothly from above the compact pill and retract cleanly
   const cameraTranslateY = animation.interpolate({
     inputRange: [0, 1],
-    outputRange: [24, -168],
+    outputRange: [12, -168],
     extrapolate: 'clamp',
   });
   const galleryTranslateY = animation.interpolate({
     inputRange: [0, 1],
-    outputRange: [16, -112],
+    outputRange: [8, -112],
     extrapolate: 'clamp',
   });
   const manualTranslateY = animation.interpolate({
     inputRange: [0, 1],
-    outputRange: [8, -56],
+    outputRange: [4, -56],
     extrapolate: 'clamp',
   });
 
   const actionScale = animation.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.65, 1],
+    outputRange: [0.8, 1],
     extrapolate: 'clamp',
   });
 
   const actionOpacity = animation.interpolate({
-    inputRange: [0, 0.35, 1],
-    outputRange: [0, 0.45, 1],
+    inputRange: [0, 0.3, 1],
+    outputRange: [0, 0.55, 1],
     extrapolate: 'clamp',
   });
 
@@ -348,7 +352,7 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
           </Animated.View>
         )}
 
-        {/* Main Floating Trigger Button */}
+        {/* Main Compact Pill Trigger Button (+ New Bill) */}
         <Pressable
           testID="fab-trigger"
           onPress={toggleMenu}
@@ -360,24 +364,40 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
             {
               backgroundColor: colors.accent,
               shadowColor: colors.accent,
-              shadowOpacity: mode === 'dark' ? 0.45 : 0.3,
+              shadowOpacity: mode === 'dark' ? 0.42 : 0.28,
             },
+            Platform.OS === 'web'
+              ? ({
+                  transition:
+                    'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease, box-shadow 180ms ease',
+                  cursor: 'pointer',
+                } as any)
+              : undefined,
             pressed
-              ? { transform: [{ scale: 0.95 }], opacity: 0.9 }
+              ? { transform: [{ scale: 0.96 }], opacity: 0.92 }
               : isFabHovered && Platform.OS === 'web'
-              ? { transform: [{ translateY: -2 }, { scale: 1.03 }] }
+              ? { transform: [{ translateY: -2 }, { scale: 1.02 }] }
               : undefined,
           ]}
           accessibilityRole="button"
-          accessibilityLabel={isOpen ? t('close') || 'Chiudi' : t('newBill') || 'Nuovo Conto'}
+          accessibilityLabel={isOpen ? t('close', 'Close') : t('newBill', 'New Bill')}
         >
           <Animated.View style={{ transform: [{ rotate: rotation }] }}>
             <Plus
-              size={28}
-              color="#FFFFFF"
-              strokeWidth={2.8}
+              size={18}
+              color={colors.onAccent || '#FFFFFF'}
+              strokeWidth={2.7}
             />
           </Animated.View>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.fabTriggerText,
+              { color: colors.onAccent || '#FFFFFF' },
+            ]}
+          >
+            {t('newBill', 'New Bill')}
+          </Text>
         </Pressable>
       </View>
     </>
@@ -396,37 +416,44 @@ const styles = StyleSheet.create({
   },
   container: {
     position: 'absolute',
-    bottom: 20,
-    right: 20,
+    bottom: 16,
+    right: 16,
     width: 280,
-    height: 250,
+    height: 240,
     alignItems: 'flex-end',
     justifyContent: 'flex-end',
     zIndex: 95,
     ...(Platform.OS === 'web'
       ? ({
           position: 'fixed',
-          bottom: 'calc(84px + env(safe-area-inset-bottom) * 0.6)',
-          right: 20,
+          bottom: 'calc(78px + max(12px, env(safe-area-inset-bottom) * 0.6))',
+          right: 16,
           zIndex: 95,
         } as any)
       : {}),
   },
   fabTrigger: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+    height: 44,
+    paddingHorizontal: 15,
+    borderRadius: RADIUS.full,
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.45,
+    shadowOpacity: 0.35,
     shadowRadius: 12,
-    elevation: 8,
+    elevation: 7,
   },
   fabTriggerDesktop: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    height: 46,
+    paddingHorizontal: 17,
+  },
+  fabTriggerText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    letterSpacing: -0.1,
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   actionRow: {
     position: 'absolute',
@@ -435,15 +462,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 12,
-    minWidth: 260,
+    gap: 10,
+    minWidth: 220,
     ...(Platform.OS === 'web' ? ({
       willChange: 'transform, opacity',
     } as any) : {}),
   },
   actionBtnSlot: {
-    width: 58,
-    height: 58,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
