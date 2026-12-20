@@ -259,7 +259,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onPendingActionHandled,
 }) => {
   const { colors } = useThemeStore();
-  const { bills, createBill, setActiveBill, updateBillMetadata, setItems, deleteBill, syncFromCloud } = useBillStore();
+  const {
+    bills,
+    createBill,
+    setActiveBill,
+    updateBillMetadata,
+    setItems,
+    addItemToBill,
+    deleteBill,
+    syncFromCloud,
+  } = useBillStore();
   const { user, refreshProfileFromCloud } = useAuthStore();
   const { t } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
@@ -284,9 +293,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const lastGalleryAssetRef = React.useRef<{ base64: string; uri?: string } | null>(null);
   const scrollTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const modalScrollRef = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const isMountedRef = React.useRef(true);
 
   React.useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (scrollTimerRef.current) {
         clearTimeout(scrollTimerRef.current);
       }
@@ -499,6 +511,41 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       void handlePickFromGallery();
     }
   }, [pendingAction]);
+
+  const handleProceedFromHud = (resolvedBillId?: string) => {
+    const targetBillId = resolvedBillId || activeBillIdRef.current || pendingBillId;
+    if (targetBillId) {
+      setActiveBill(targetBillId);
+      // Navigate straight to ItemizerScreen BEFORE clearing the scanning overlay state
+      // so the opaque HUD covers HomeScreen until ItemizerScreen mounts.
+      if (onOpenItemizer) {
+        onOpenItemizer(targetBillId);
+      } else if (onOpenVerification) {
+        onOpenVerification(targetBillId);
+      } else {
+        onOpenBillDetails(targetBillId);
+      }
+      // Fallback cleanup only if the host kept HomeScreen mounted.
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          if (!isMountedRef.current) return;
+          setIsAiAnalyzing(false);
+          setIsAnalysisComplete(false);
+          setAnalyzingImageUri(null);
+          setAnalyzingParsedBill(null);
+          setAnalyzingError(null);
+          setPendingBillId(null);
+        });
+      }
+      return;
+    }
+    setIsAiAnalyzing(false);
+    setIsAnalysisComplete(false);
+    setAnalyzingImageUri(null);
+    setAnalyzingParsedBill(null);
+    setAnalyzingError(null);
+    setPendingBillId(null);
+  };
 
   // Filter out any empty bills (no items and 0 total) and any bills not belonging to the active user
   const validBills = bills.filter(
@@ -731,6 +778,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <ScanningOverlayHUD
         isScanning={isAiAnalyzing}
         isComplete={isAnalysisComplete}
+        billId={activeBillIdRef.current || pendingBillId || null}
         receiptImageUri={analyzingImageUri}
         parsedBill={analyzingParsedBill}
         errorMessage={analyzingError}
@@ -739,27 +787,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             void runGalleryReceiptAnalysis(lastGalleryAssetRef.current);
           }
         }}
-        onFinishedAnimation={() => {
+        onAddItem={(item) => {
           const targetBillId = activeBillIdRef.current || pendingBillId;
-          setIsAiAnalyzing(false);
-          setIsAnalysisComplete(false);
-          setAnalyzingImageUri(null);
-          setAnalyzingParsedBill(null);
-          setAnalyzingError(null);
-          setPendingBillId(null);
           if (targetBillId) {
-            if (onOpenVerification) {
-              onOpenVerification(targetBillId);
-            } else {
-              onOpenBillDetails(targetBillId);
-            }
+            addItemToBill(targetBillId, item);
           }
         }}
+        onSplit={handleProceedFromHud}
+        onFinishedAnimation={() => handleProceedFromHud()}
         onCancel={() => {
           if (pendingBillId) {
             deleteBill(pendingBillId);
             setPendingBillId(null);
           }
+          activeBillIdRef.current = '';
           setIsAiAnalyzing(false);
           setIsAnalysisComplete(false);
           setAnalyzingImageUri(null);

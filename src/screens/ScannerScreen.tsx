@@ -66,6 +66,14 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   const activeBillIdRef = useRef<string>('');
   const activeBlobUrlRef = useRef<string | null>(null);
   const lastCaptureRef = useRef<{ base64: string; uri?: string } | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && 'caches' in window) {
@@ -350,21 +358,34 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
 
   const handleProceedFromHud = (resolvedBillId?: string) => {
     const targetBillId = resolvedBillId || activeBillIdRef.current || pendingBillId || billId;
+    if (targetBillId) {
+      // Navigate straight to ItemizerScreen BEFORE clearing the scanning overlay state
+      // so the opaque HUD covers the live CameraView until ItemizerScreen mounts.
+      if (onProceedToItemizer) {
+        onProceedToItemizer(targetBillId);
+      } else if (onProceedToVerification) {
+        onProceedToVerification(targetBillId);
+      }
+      // Fallback cleanup only if the host kept ScannerScreen mounted.
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          if (!isMountedRef.current) return;
+          setIsAiAnalyzing(false);
+          setIsAnalysisComplete(false);
+          setAnalyzingImageUri(null);
+          setAnalyzingParsedBill(null);
+          setAnalyzingError(null);
+          setPendingBillId(null);
+        });
+      }
+      return;
+    }
     setIsAiAnalyzing(false);
     setIsAnalysisComplete(false);
     setAnalyzingImageUri(null);
     setAnalyzingParsedBill(null);
     setAnalyzingError(null);
     setPendingBillId(null);
-    if (targetBillId) {
-      // Intentionally bypass BillVerificationScreen (Accept Receipt page) and jump
-      // straight to ItemizerScreen ("I already paid · share / claim my items").
-      if (onProceedToItemizer) {
-        onProceedToItemizer(targetBillId);
-      } else if (onProceedToVerification) {
-        onProceedToVerification(targetBillId);
-      }
-    }
   };
 
   const isPermissionGranted = !!permission?.granted;
@@ -517,6 +538,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
             deleteBill(billId);
             setBillId('');
           }
+          activeBillIdRef.current = '';
           setIsAiAnalyzing(false);
           setIsAnalysisComplete(false);
           setAnalyzingImageUri(null);

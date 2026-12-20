@@ -414,42 +414,19 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   const handleProceedSplit = useCallback(() => {
     if (didNotifyFinishedRef.current || isExitingRef.current) return;
     isExitingRef.current = true;
+    didNotifyFinishedRef.current = true;
     lightImpact();
     successNotification();
 
+    // Navigate immediately while the HUD backdrop stays fully opaque at colors.background
+    // so the underlying HomeScreen or live CameraView never flashes during exit.
     const effectiveBillId = billId || useBillStore.getState().activeBillId || undefined;
-    const triggerExitCallback = () => {
-      if (didNotifyFinishedRef.current) return;
-      didNotifyFinishedRef.current = true;
-      if (onSplitRef.current) {
-        onSplitRef.current(effectiveBillId);
-      } else {
-        onFinishedRef.current?.();
-      }
-    };
-
-    if (reduceMotion) {
-      triggerExitCallback();
-      return;
+    if (onSplitRef.current) {
+      onSplitRef.current(effectiveBillId);
+    } else {
+      onFinishedRef.current?.();
     }
-
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 0,
-        duration: 210,
-        easing: Easing.in(Easing.cubic),
-        useNativeDriver: useNative,
-      }),
-      Animated.timing(slideAnim, {
-        toValue: -10,
-        duration: 210,
-        easing: Easing.in(Easing.cubic),
-        useNativeDriver: useNative,
-      }),
-    ]).start(() => {
-      triggerExitCallback();
-    });
-  }, [billId, fadeAnim, slideAnim, lightImpact, successNotification, reduceMotion, useNative]);
+  }, [billId, lightImpact, successNotification]);
 
   const pulseSummaryBadge = useCallback(() => {
     if (reduceMotion) return;
