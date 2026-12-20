@@ -602,15 +602,16 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   const stageWidth = Math.min(Math.max(width - horizontalPadding * 2, 280), 400);
   const stageHeight = Math.min(Math.max(Math.round(height * 0.45), 292), 400);
 
-  // Responsive maxHeight for the scrollable items list so card header (SPLIT),
-  // "+ Add Missing Item" button, and Total row stay anchored and visible.
+  // Responsive maxHeight for the scrollable items list so the two-tier card header
+  // (brand/SPLIT + full-width merchant name), "+ Add Missing Item" button, and Total
+  // row stay anchored and visible on both web and mobile.
   const reservedHeight =
-    (isWeb ? 260 : 310) +
+    (isWeb ? 286 : 336) +
     (hasSubtotal ? 22 : 0) +
     (hasCoperto ? 22 : 0) +
     (hasServiceFee ? 22 : 0) +
     (hasVat ? 22 : 0);
-  const itemsWindowMaxHeight = Math.min(Math.max(height - reservedHeight, 132), 360);
+  const itemsWindowMaxHeight = Math.min(Math.max(height - reservedHeight, 128), 348);
 
   const digitalSurface = isDark ? colors.surfaceElevated : '#FFFFFF';
   const cardBorder = isDark ? 'rgba(255, 107, 44, 0.38)' : 'rgba(255, 90, 31, 0.28)';
@@ -785,63 +786,79 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                       },
                 ]}
               >
-                {/* Anchored Header: Logo + Merchant Name + Interactive SPLIT Button */}
+                {/* Two-tier Anchored Header: Brand + SPLIT button row, then full-width Merchant Name */}
                 <View style={styles.reviewHeader}>
-                  <View style={styles.reviewHeaderLeft}>
-                    <QuotaLogo variant="badge" size={24} />
+                  <View style={styles.reviewHeaderTopRow}>
+                    <View style={styles.reviewHeaderLeft}>
+                      <QuotaLogo variant="badge" size={22} />
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.reviewBrandLabel, { color: colors.textSecondary }]}
+                      >
+                        Quota Pay
+                      </Text>
+                    </View>
+
+                    <Animated.View style={[styles.splitBtnWrap, { transform: [{ scale: splitBtnScaleAnim }] }]}>
+                      <TouchableOpacity
+                        testID="scanning-hud-split-btn"
+                        activeOpacity={0.85}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('ocrStageSplit')}
+                        onPressIn={() => {
+                          if (reduceMotion) return;
+                          Animated.timing(splitBtnScaleAnim, {
+                            toValue: 0.94,
+                            duration: 90,
+                            useNativeDriver: useNative,
+                          }).start();
+                        }}
+                        onPressOut={() => {
+                          if (reduceMotion) return;
+                          Animated.spring(splitBtnScaleAnim, {
+                            toValue: 1,
+                            damping: 18,
+                            stiffness: 280,
+                            useNativeDriver: useNative,
+                          }).start();
+                        }}
+                        onPress={handleProceedSplit}
+                        style={[
+                          styles.splitBadgeBtn,
+                          { backgroundColor: colors.accent },
+                          isWeb
+                            ? ({ boxShadow: '0 4px 14px rgba(255, 90, 31, 0.36)' } as any)
+                            : {
+                                shadowColor: colors.accent,
+                                shadowOffset: { width: 0, height: 3 },
+                                shadowOpacity: 0.35,
+                                shadowRadius: 8,
+                                elevation: 5,
+                              },
+                        ]}
+                      >
+                        <Text style={styles.splitBadgeBtnText} numberOfLines={1}>
+                          {t('ocrStageSplit')}
+                        </Text>
+                        <ArrowRight size={13} color="#FFFFFF" strokeWidth={2.8} />
+                      </TouchableOpacity>
+                    </Animated.View>
+                  </View>
+
+                  <View style={styles.reviewMerchantRow}>
                     <Text
-                      numberOfLines={1}
+                      testID="scanning-hud-merchant-name"
+                      numberOfLines={2}
                       ellipsizeMode="tail"
-                      style={[styles.reviewMerchantName, { color: colors.textPrimary }]}
+                      style={[
+                        styles.reviewMerchantName,
+                        { color: colors.textPrimary },
+                        isWeb ? ({ overflowWrap: 'break-word' } as any) : undefined,
+                      ]}
                     >
                       {parsedBill?.restaurantName?.trim() || t('ocrReceiptFallbackMerchant')}
                     </Text>
                   </View>
-
-                  <Animated.View style={{ transform: [{ scale: splitBtnScaleAnim }] }}>
-                    <TouchableOpacity
-                      testID="scanning-hud-split-btn"
-                      activeOpacity={0.85}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('ocrStageSplit')}
-                      onPressIn={() => {
-                        if (reduceMotion) return;
-                        Animated.timing(splitBtnScaleAnim, {
-                          toValue: 0.94,
-                          duration: 90,
-                          useNativeDriver: useNative,
-                        }).start();
-                      }}
-                      onPressOut={() => {
-                        if (reduceMotion) return;
-                        Animated.spring(splitBtnScaleAnim, {
-                          toValue: 1,
-                          damping: 18,
-                          stiffness: 280,
-                          useNativeDriver: useNative,
-                        }).start();
-                      }}
-                      onPress={handleProceedSplit}
-                      style={[
-                        styles.splitBadgeBtn,
-                        { backgroundColor: colors.accent },
-                        isWeb
-                          ? ({ boxShadow: '0 4px 14px rgba(255, 90, 31, 0.36)' } as any)
-                          : {
-                              shadowColor: colors.accent,
-                              shadowOffset: { width: 0, height: 3 },
-                              shadowOpacity: 0.35,
-                              shadowRadius: 8,
-                              elevation: 5,
-                            },
-                      ]}
-                    >
-                      <Text style={styles.splitBadgeBtnText} numberOfLines={1}>
-                        {t('ocrStageSplit')}
-                      </Text>
-                      <ArrowRight size={13} color="#FFFFFF" strokeWidth={2.8} />
-                    </TouchableOpacity>
-                  </Animated.View>
                 </View>
 
                 <DashedDivider color={colors.border} />
@@ -1286,11 +1303,14 @@ const styles = StyleSheet.create({
   reviewCard: {
     borderRadius: RADIUS.xl,
     borderWidth: 1.5,
-    paddingHorizontal: 20,
-    paddingVertical: 18,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
     gap: 12,
   },
   reviewHeader: {
+    gap: 8,
+  },
+  reviewHeaderTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1299,15 +1319,30 @@ const styles = StyleSheet.create({
   reviewHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 8,
     flex: 1,
     minWidth: 0,
   },
+  reviewBrandLabel: {
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: 12.5,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+    flexShrink: 1,
+  },
+  splitBtnWrap: {
+    flexShrink: 0,
+  },
+  reviewMerchantRow: {
+    width: '100%',
+    minWidth: 0,
+  },
   reviewMerchantName: {
-    fontSize: 16,
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: '800',
     letterSpacing: -0.2,
-    flex: 1,
+    flexShrink: 1,
     minWidth: 0,
   },
   splitBadgeBtn: {

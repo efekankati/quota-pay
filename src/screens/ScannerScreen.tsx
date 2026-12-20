@@ -37,7 +37,7 @@ import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
 interface ScannerScreenProps {
   onBack: () => void;
   onProceedToItemizer?: (billId: string) => void;
-  onProceedToVerification: (billId: string) => void;
+  onProceedToVerification?: (billId: string) => void;
 }
 
 export const ScannerScreen: React.FC<ScannerScreenProps> = ({
@@ -348,6 +348,25 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
     }
   };
 
+  const handleProceedFromHud = (resolvedBillId?: string) => {
+    const targetBillId = resolvedBillId || activeBillIdRef.current || pendingBillId || billId;
+    setIsAiAnalyzing(false);
+    setIsAnalysisComplete(false);
+    setAnalyzingImageUri(null);
+    setAnalyzingParsedBill(null);
+    setAnalyzingError(null);
+    setPendingBillId(null);
+    if (targetBillId) {
+      // Intentionally bypass BillVerificationScreen (Accept Receipt page) and jump
+      // straight to ItemizerScreen ("I already paid · share / claim my items").
+      if (onProceedToItemizer) {
+        onProceedToItemizer(targetBillId);
+      } else if (onProceedToVerification) {
+        onProceedToVerification(targetBillId);
+      }
+    }
+  };
+
   const isPermissionGranted = !!permission?.granted;
 
   return (
@@ -487,41 +506,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
             addItemToBill(targetBillId, item);
           }
         }}
-        onSplit={(resolvedBillId) => {
-          const targetBillId = resolvedBillId || activeBillIdRef.current || pendingBillId || billId;
-          setIsAiAnalyzing(false);
-          setIsAnalysisComplete(false);
-          setAnalyzingImageUri(null);
-          setAnalyzingParsedBill(null);
-          setAnalyzingError(null);
-          setPendingBillId(null);
-          if (targetBillId) {
-            // Intentionally bypass BillVerificationScreen (Accept Receipt page) and jump
-            // straight to ItemizerScreen ("I already paid · share / claim my items").
-            if (onProceedToItemizer) {
-              onProceedToItemizer(targetBillId);
-            } else {
-              onProceedToVerification(targetBillId);
-            }
-          }
-        }}
-        onFinishedAnimation={() => {
-          const targetBillId = activeBillIdRef.current || pendingBillId || billId;
-          setIsAiAnalyzing(false);
-          setIsAnalysisComplete(false);
-          setAnalyzingImageUri(null);
-          setAnalyzingParsedBill(null);
-          setAnalyzingError(null);
-          setPendingBillId(null);
-          if (targetBillId) {
-            // Intentionally bypass BillVerificationScreen in favor of ItemizerScreen.
-            if (onProceedToItemizer) {
-              onProceedToItemizer(targetBillId);
-            } else {
-              onProceedToVerification(targetBillId);
-            }
-          }
-        }}
+        onSplit={handleProceedFromHud}
+        onFinishedAnimation={() => handleProceedFromHud()}
         onCancel={() => {
           if (pendingBillId) {
             deleteBill(pendingBillId);
