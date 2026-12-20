@@ -16,6 +16,24 @@ import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { ShareService } from '../../services/share/ShareService';
 
+function normalizeLabel(value?: string): string {
+  if (!value) return '';
+  return value
+    .trim()
+    .replace(/^(bill|conto|hesap|cuenta|rechnung|addition)\s*:\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+const WEB_BUTTON_TRANSITION =
+  Platform.OS === 'web'
+    ? ({
+        transitionProperty: 'transform, background-color, border-color, opacity',
+        transitionDuration: '160ms',
+        transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      } as any)
+    : undefined;
+
 interface TableCardProps {
   bill: BillSession;
   onPress: () => void;
@@ -23,7 +41,7 @@ interface TableCardProps {
 }
 
 export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress }) => {
-  const { colors } = useThemeStore();
+  const { colors, isChristmasActive } = useThemeStore();
   const { t } = useLanguageStore();
   const { getBillShareBreakdown, deleteBill } = useBillStore();
   const { lightImpact, mediumImpact, heavyImpact } = useHaptics();
@@ -32,6 +50,33 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
   const [isShareHovered, setIsShareHovered] = useState(false);
   const [isQrHovered, setIsQrHovered] = useState(false);
   const [isDeleteHovered, setIsDeleteHovered] = useState(false);
+
+  const deleteColor = isChristmasActive ? colors.accent : colors.danger;
+  const deleteBg = isChristmasActive ? colors.accentLight : colors.dangerLight;
+
+  const normalizedRestaurant = normalizeLabel(bill.restaurantName);
+  const rawTitle = (bill.title || '').trim();
+  const normalizedTitle = normalizeLabel(rawTitle);
+  const hasDistinctTitle =
+    Boolean(rawTitle) &&
+    normalizedTitle !== normalizedRestaurant &&
+    normalizedTitle !== 'new restaurant bill';
+
+  const formattedDate = (() => {
+    if (!bill.createdAt) return '';
+    const d = new Date(bill.createdAt);
+    if (Number.isNaN(d.getTime())) return '';
+    try {
+      return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    } catch {
+      return '';
+    }
+  })();
+  const itemCount = Array.isArray(bill.items) ? bill.items.length : 0;
+  const metaParts: string[] = [];
+  if (formattedDate) metaParts.push(formattedDate);
+  if (itemCount > 0) metaParts.push(t('itemsCount', { count: itemCount }));
+  const subtitleText = hasDistinctTitle ? rawTitle : metaParts.join(' · ');
 
   const grandTotal = bill.taxSummary.grandTotal;
   const totalPaidAmount = bill.participants.reduce((sum, p) => {
@@ -127,14 +172,16 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
       <View style={styles.topRow}>
         <View style={styles.titleArea}>
           <View style={styles.restaurantRow}>
-            <UtensilsCrossed size={16} color={colors.accent} />
-            <Text style={[styles.restaurantName, { color: colors.textPrimary }]} numberOfLines={1}>
+            <UtensilsCrossed size={16} color={colors.accent} style={styles.restaurantIcon} />
+            <Text style={[styles.restaurantName, { color: colors.textPrimary }]} numberOfLines={2}>
               {bill.restaurantName}
             </Text>
           </View>
-          <Text style={[styles.billTitle, { color: colors.textSecondary }]} numberOfLines={1}>
-            {bill.title}
-          </Text>
+          {subtitleText ? (
+            <Text style={[styles.billTitle, { color: colors.textSecondary }]} numberOfLines={1}>
+              {subtitleText}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.priceArea}>
@@ -251,10 +298,11 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
               accessibilityRole="button"
               style={({ pressed }) => [
                 styles.shareLinkBtn,
+                WEB_BUTTON_TRANSITION,
                 isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.lg },
                 {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.borderSubtle,
+                  backgroundColor: isShareHovered || pressed ? colors.surfaceMuted : colors.surfaceElevated,
+                  borderColor: isShareHovered || pressed ? colors.border : colors.borderSubtle,
                 },
                 pressed
                   ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
@@ -263,15 +311,23 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
                   : undefined,
               ]}
             >
-              <Share2 size={13} color={colors.accent} style={{ flexShrink: 0 }} />
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                style={[styles.shareLinkText, { color: colors.accent }]}
-              >
-                {t('shareLinkCardBtn')}
-              </Text>
+              {({ pressed }) => {
+                const active = isShareHovered || pressed;
+                const iconAndTextColor = active ? colors.textPrimary : colors.textSecondary;
+                return (
+                  <>
+                    <Share2 size={13} color={iconAndTextColor} style={{ flexShrink: 0 }} />
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      style={[styles.shareLinkText, { color: iconAndTextColor }]}
+                    >
+                      {t('shareLinkCardBtn')}
+                    </Text>
+                  </>
+                );
+              }}
             </Pressable>
           </ActionTooltip>
 
@@ -282,9 +338,10 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
               onHoverOut={() => setIsQrHovered(false)}
               style={({ pressed }) => [
                 styles.qrBtn,
+                WEB_BUTTON_TRANSITION,
                 {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.borderSubtle,
+                  backgroundColor: isQrHovered || pressed ? colors.surfaceMuted : colors.surfaceElevated,
+                  borderColor: isQrHovered || pressed ? colors.border : colors.borderSubtle,
                 },
                 pressed
                   ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
@@ -295,7 +352,12 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
               accessibilityRole="button"
               accessibilityLabel="Show QR Code"
             >
-              <QrCode size={16} color={colors.accent} />
+              {({ pressed }) => (
+                <QrCode
+                  size={16}
+                  color={isQrHovered || pressed ? colors.textPrimary : colors.textSecondary}
+                />
+              )}
             </Pressable>
           </ActionTooltip>
         </View>
@@ -308,28 +370,21 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
             onHoverOut={() => setIsDeleteHovered(false)}
             accessibilityRole="button"
             accessibilityLabel={t('deleteReceipt', 'Delete receipt')}
-            style={({ pressed }) => {
-              const active = isDeleteHovered || pressed;
-              return [
-                styles.qrBtn,
-                {
-                  backgroundColor: active ? colors.crimsonLight : colors.surfaceElevated,
-                  borderColor: active ? colors.crimson : colors.borderSubtle,
-                },
-                pressed
-                  ? { transform: [{ scale: 0.97 }], opacity: 0.85 }
-                  : isDeleteHovered && Platform.OS === 'web'
-                  ? { transform: [{ translateY: -1 }] }
-                  : undefined,
-              ];
-            }}
+            style={({ pressed }) => [
+              styles.qrBtn,
+              WEB_BUTTON_TRANSITION,
+              {
+                backgroundColor: deleteBg,
+                borderColor: deleteColor,
+              },
+              pressed
+                ? { transform: [{ scale: 0.96 }], opacity: 0.82 }
+                : isDeleteHovered && Platform.OS === 'web'
+                ? { transform: [{ translateY: -1 }], opacity: 0.92 }
+                : undefined,
+            ]}
           >
-            {({ pressed }) => (
-              <Trash2
-                size={16}
-                color={isDeleteHovered || pressed ? colors.crimson : colors.textSecondary}
-              />
-            )}
+            <Trash2 size={16} color={deleteColor} />
           </Pressable>
         </ActionTooltip>
       </View>
@@ -355,32 +410,40 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: SPACING.sm,
     marginBottom: SPACING.md,
   },
   titleArea: {
     flex: 1,
     minWidth: 0,
-    paddingRight: SPACING.sm,
   },
   restaurantRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 6,
-    marginBottom: 2,
+  },
+  restaurantIcon: {
+    marginTop: 3,
+    flexShrink: 0,
   },
   restaurantName: {
     ...TYPOGRAPHY.titleMedium,
+    fontSize: 16.5,
+    lineHeight: 21,
     fontWeight: '700',
-    flexShrink: 1,
+    flex: 1,
+    minWidth: 0,
   },
   billTitle: {
     ...TYPOGRAPHY.bodyMedium,
+    fontSize: 12.5,
+    lineHeight: 17,
+    marginTop: 3,
     flexShrink: 1,
   },
   priceArea: {
     alignItems: 'flex-end',
     flexShrink: 0,
-    minWidth: 75,
   },
   grandTotal: {
     fontSize: 20,
@@ -402,6 +465,9 @@ const styles = StyleSheet.create({
   progressFill: {
     height: '100%',
     borderRadius: 3,
+    ...(Platform.OS === 'web'
+      ? ({ transition: 'width 320ms cubic-bezier(0.22, 1, 0.36, 1)' } as any)
+      : {}),
   },
   progressLabelRow: {
     flexDirection: 'row',

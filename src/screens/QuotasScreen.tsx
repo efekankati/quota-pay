@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -7,10 +7,13 @@ import {
   ScrollView,
   RefreshControl,
   TouchableOpacity,
+  Pressable,
   TextInput,
   Modal,
   Platform,
   ActivityIndicator,
+  Animated,
+  Easing,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Search, X, Receipt, FolderPlus, Copy, Check, ArrowRight, Trash2 } from 'lucide-react-native';
@@ -23,6 +26,7 @@ import { isBillOwnedByUser } from '../services/sync/BillSyncService';
 import { AccountSyncService } from '../services/sync/AccountSyncService';
 import { Header } from '../components/common/Header';
 import { NotificationBell } from '../components/common/NotificationBell';
+import { ActionTooltip } from '../components/common/ActionTooltip';
 import { TableCard } from '../components/home/TableCard';
 import { ReceiptContextMenuModal } from '../components/home/ReceiptContextMenuModal';
 import {
@@ -33,6 +37,15 @@ import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { BillGroup, BillSession } from '../types/bill';
+
+const WEB_ICON_BTN_TRANSITION =
+  Platform.OS === 'web'
+    ? ({
+        transitionProperty: 'transform, background-color, border-color, opacity',
+        transitionDuration: '160ms',
+        transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      } as any)
+    : undefined;
 
 interface QuotasScreenProps {
   onOpenBillDetails: (billId: string) => void;
@@ -53,12 +66,15 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   onOpenSettings,
   onOpenIbanSetup,
 }) => {
-  const { colors } = useThemeStore();
+  const { colors, isChristmasActive } = useThemeStore();
   const { bills, groups, setActiveBill, deleteBill, getBillShareBreakdown, createGroup, deleteGroup, syncFromCloud } = useBillStore();
   const { user, refreshProfileFromCloud } = useAuthStore();
   const { t, language } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
+
+  const deleteGroupColor = isChristmasActive ? colors.accent : colors.danger;
+  const deleteGroupBg = isChristmasActive ? colors.accentLight : colors.dangerLight;
 
   const [refreshing, setRefreshing] = useState(false);
   const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null);
@@ -67,9 +83,42 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   const [filterMode, setFilterMode] = useState<'all' | 'active' | 'settled'>('all');
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [isNewGroupModalOpen, setIsNewGroupModalOpen] = useState(false);
+  const [isNewGroupModalRendered, setIsNewGroupModalRendered] = useState(false);
+  const isNewGroupModalRenderedRef = useRef(false);
+  const newGroupModalAnim = useRef(new Animated.Value(0)).current;
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupEmoji, setNewGroupEmoji] = useState('');
   const [groupSummaryCopied, setGroupSummaryCopied] = useState(false);
+  const [isCopyHovered, setIsCopyHovered] = useState(false);
+  const [isDeleteGroupHovered, setIsDeleteGroupHovered] = useState(false);
+
+  useEffect(() => {
+    if (isNewGroupModalOpen) {
+      isNewGroupModalRenderedRef.current = true;
+      setIsNewGroupModalRendered(true);
+      newGroupModalAnim.stopAnimation();
+      newGroupModalAnim.setValue(0);
+      Animated.spring(newGroupModalAnim, {
+        toValue: 1,
+        friction: 8,
+        tension: 85,
+        useNativeDriver: Platform.OS !== 'web',
+      }).start();
+    } else if (isNewGroupModalRenderedRef.current) {
+      newGroupModalAnim.stopAnimation();
+      Animated.timing(newGroupModalAnim, {
+        toValue: 0,
+        duration: 150,
+        easing: Easing.bezier(0.32, 0, 0.67, 0),
+        useNativeDriver: Platform.OS !== 'web',
+      }).start(({ finished }) => {
+        if (finished) {
+          isNewGroupModalRenderedRef.current = false;
+          setIsNewGroupModalRendered(false);
+        }
+      });
+    }
+  }, [isNewGroupModalOpen, newGroupModalAnim]);
 
   // Context Menu state
   const [selectedBillForMenu, setSelectedBillForMenu] = useState<BillSession | null>(null);
@@ -559,77 +608,104 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                   { backgroundColor: colors.surface, borderColor: colors.border },
                 ]}
               >
-                <View style={styles.groupSettlementHeader}>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={[styles.groupSettlementKicker, { color: colors.accent }]}>
-                      {t('groupNetSettlementTitle', 'GROUP NET SETTLEMENT')}
-                    </Text>
-                    <Text style={[styles.groupSettlementTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-                      {selectedGroup.emoji ? `${selectedGroup.emoji} ` : ''}
-                      {selectedGroup.name} · {t('groupTotalSpendLabel', 'Total Spend')} €{groupDebtSummary.totalSpend.toFixed(2)}
-                    </Text>
-                  </View>
+                {/* Top Row: single-line header + icon-only copy button in top-right */}
+                <View style={styles.groupSettlementTopRow}>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                    style={[styles.groupSettlementKicker, { color: colors.accent }]}
+                  >
+                    {t('groupNetSettlementTitle', 'GROUP NET SETTLEMENT')}
+                  </Text>
 
-                  <View style={styles.groupHeaderActions}>
-                    <TouchableOpacity
+                  <ActionTooltip
+                    label={
+                      groupSummaryCopied
+                        ? t('groupSummaryCopied', 'Group summary copied!')
+                        : t('copyGroupSummaryBtn', 'Copy Group Summary')
+                    }
+                  >
+                    <Pressable
                       testID="quotas-copy-group-summary-btn"
-                      activeOpacity={0.85}
                       onPress={handleCopyGroupSummary}
-                      style={[
-                        styles.copyGroupBtn,
-                        {
-                          backgroundColor: groupSummaryCopied ? colors.accentLight : colors.surfaceElevated,
-                          borderColor: groupSummaryCopied ? colors.accent : colors.border,
-                        },
-                      ]}
-                    >
-                      {groupSummaryCopied ? (
-                        <Check size={13} color={colors.accent} />
-                      ) : (
-                        <Copy size={13} color={colors.textPrimary} />
-                      )}
-                      <Text
-                        style={[
-                          styles.copyGroupBtnText,
-                          { color: groupSummaryCopied ? colors.accent : colors.textPrimary },
-                        ]}
-                      >
-                        {groupSummaryCopied
-                          ? t('groupSummaryCopied')
-                          : t('copyGroupSummaryBtn')}
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      testID="quotas-delete-group-btn"
-                      activeOpacity={0.85}
-                      disabled={deletingGroupId === selectedGroup.id}
-                      onPress={() => confirmDeleteGroup(selectedGroup)}
+                      onHoverIn={() => setIsCopyHovered(true)}
+                      onHoverOut={() => setIsCopyHovered(false)}
                       accessibilityRole="button"
-                      accessibilityLabel={t('deleteGroupBtn')}
-                      style={[
-                        styles.deleteGroupBtn,
+                      accessibilityLabel={
+                        groupSummaryCopied
+                          ? t('groupSummaryCopied', 'Group summary copied!')
+                          : t('copyGroupSummaryBtn', 'Copy Group Summary')
+                      }
+                      {...(Platform.OS === 'web'
+                        ? ({
+                            title: groupSummaryCopied
+                              ? t('groupSummaryCopied', 'Group summary copied!')
+                              : 'Copy Group Summary',
+                          } as any)
+                        : {})}
+                      style={({ pressed }) => [
+                        styles.groupActionIconBtn,
+                        WEB_ICON_BTN_TRANSITION,
                         {
-                          backgroundColor: colors.dangerLight,
-                          borderColor: colors.danger,
-                          opacity: deletingGroupId === selectedGroup.id ? 0.6 : 1,
+                          backgroundColor: groupSummaryCopied
+                            ? colors.accentLight
+                            : isCopyHovered || pressed
+                            ? colors.surfaceMuted
+                            : colors.surfaceElevated,
+                          borderColor: groupSummaryCopied
+                            ? colors.accent
+                            : isCopyHovered || pressed
+                            ? colors.border
+                            : colors.borderSubtle,
                         },
+                        pressed
+                          ? { transform: [{ scale: 0.96 }], opacity: 0.85 }
+                          : isCopyHovered && Platform.OS === 'web'
+                          ? { transform: [{ translateY: -1 }] }
+                          : undefined,
                       ]}
                     >
-                      {deletingGroupId === selectedGroup.id ? (
-                        <ActivityIndicator size="small" color={colors.danger} />
-                      ) : (
-                        <Trash2 size={14} color={colors.danger} />
-                      )}
-                    </TouchableOpacity>
-                  </View>
+                      {({ pressed }) =>
+                        groupSummaryCopied ? (
+                          <Check size={16} color={colors.accent} />
+                        ) : (
+                          <Copy
+                            size={16}
+                            color={
+                              isCopyHovered || pressed
+                                ? colors.textPrimary
+                                : colors.textSecondary
+                            }
+                          />
+                        )
+                      }
+                    </Pressable>
+                  </ActionTooltip>
                 </View>
 
-                {groupDebtSummary.transfers.length === 0 ? (
-                  <Text style={[styles.groupAllSettledText, { color: colors.accent }]}>
-                    ✓ {t('groupAllSettled', 'All settled! No transfers needed.')}
+                {/* Group Name & Total Settlement with full breathing room */}
+                <View style={styles.groupSettlementInfo}>
+                  <Text
+                    style={[styles.groupSettlementTitle, { color: colors.textPrimary }]}
+                    numberOfLines={2}
+                  >
+                    {selectedGroup.emoji ? `${selectedGroup.emoji} ` : ''}
+                    {selectedGroup.name}
                   </Text>
-                ) : (
+                  <Text
+                    style={[styles.groupSettlementSpend, { color: colors.textSecondary }]}
+                    numberOfLines={1}
+                  >
+                    {t('groupTotalSpendLabel', 'Total Spend')}
+                    {' · '}
+                    <Text style={[styles.groupSettlementSpendValue, { color: colors.textPrimary }]}>
+                      €{groupDebtSummary.totalSpend.toFixed(2)}
+                    </Text>
+                  </Text>
+                </View>
+
+                {groupDebtSummary.transfers.length > 0 && (
                   <View style={styles.transfersList}>
                     {groupDebtSummary.transfers.map((tr, idx) => (
                       <View
@@ -651,6 +727,55 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                     ))}
                   </View>
                 )}
+
+                {/* Footer Row: settled status (if applicable) + red trash button in bottom-right */}
+                <View style={styles.groupSettlementFooter}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    {groupDebtSummary.transfers.length === 0 ? (
+                      <Text
+                        style={[styles.groupAllSettledText, { color: colors.accent }]}
+                        numberOfLines={2}
+                      >
+                        ✓ {t('groupAllSettled', 'All settled! No transfers needed.')}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  <ActionTooltip label={t('deleteGroupBtn', 'Delete group')}>
+                    <Pressable
+                      testID="quotas-delete-group-btn"
+                      disabled={deletingGroupId === selectedGroup.id}
+                      onPress={() => confirmDeleteGroup(selectedGroup)}
+                      onHoverIn={() => setIsDeleteGroupHovered(true)}
+                      onHoverOut={() => setIsDeleteGroupHovered(false)}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('deleteGroupBtn', 'Delete group')}
+                      {...(Platform.OS === 'web'
+                        ? ({ title: t('deleteGroupBtn', 'Delete group') } as any)
+                        : {})}
+                      style={({ pressed }) => [
+                        styles.groupActionIconBtn,
+                        WEB_ICON_BTN_TRANSITION,
+                        {
+                          backgroundColor: deleteGroupBg,
+                          borderColor: deleteGroupColor,
+                          opacity: deletingGroupId === selectedGroup.id ? 0.6 : 1,
+                        },
+                        pressed
+                          ? { transform: [{ scale: 0.96 }], opacity: 0.82 }
+                          : isDeleteGroupHovered && Platform.OS === 'web'
+                          ? { transform: [{ translateY: -1 }], opacity: 0.92 }
+                          : undefined,
+                      ]}
+                    >
+                      {deletingGroupId === selectedGroup.id ? (
+                        <ActivityIndicator size="small" color={deleteGroupColor} />
+                      ) : (
+                        <Trash2 size={16} color={deleteGroupColor} />
+                      )}
+                    </Pressable>
+                  </ActionTooltip>
+                </View>
               </View>
             )}
           </View>
@@ -712,79 +837,123 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       />
 
       {/* Create New Group Modal */}
-      <Modal
-        visible={isNewGroupModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsNewGroupModalOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View
+      {isNewGroupModalRendered && (
+        <Modal
+          visible={isNewGroupModalRendered}
+          transparent
+          animationType="none"
+          statusBarTranslucent
+          onRequestClose={() => setIsNewGroupModalOpen(false)}
+        >
+          <Animated.View
             style={[
-              styles.modalCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              styles.modalBackdrop,
+              {
+                backgroundColor: colors.overlay,
+                opacity: newGroupModalAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0, 1],
+                  extrapolate: 'clamp',
+                }),
+              },
+              Platform.OS === 'web' && ({
+                backdropFilter: 'blur(6px)',
+                WebkitBackdropFilter: 'blur(6px)',
+              } as any),
             ]}
           >
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
-                {t('createGroupTitle', 'New Multi-Receipt Group')}
-              </Text>
-              <TouchableOpacity
-                onPress={() => setIsNewGroupModalOpen(false)}
-                style={[styles.modalCloseBtn, { backgroundColor: colors.surfaceElevated }]}
-              >
-                <X size={16} color={colors.textPrimary} />
-              </TouchableOpacity>
-            </View>
-
-            <TextInput
-              value={newGroupName}
-              onChangeText={setNewGroupName}
-              placeholder={t('groupNamePlaceholder', 'e.g. Rome Trip, Housemates')}
-              placeholderTextColor={colors.textTertiary}
-              style={[
-                styles.modalInput,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.border,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
-
-            <TextInput
-              value={newGroupEmoji}
-              onChangeText={setNewGroupEmoji}
-              placeholder={t('groupEmojiPlaceholder', 'Emoji (optional, e.g. 🍕)')}
-              placeholderTextColor={colors.textTertiary}
-              style={[
-                styles.modalInput,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.border,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
-
             <TouchableOpacity
-              testID="quotas-create-group-submit"
-              activeOpacity={0.85}
-              onPress={handleCreateGroup}
-              disabled={!newGroupName.trim()}
+              style={StyleSheet.absoluteFill}
+              activeOpacity={1}
+              onPress={() => setIsNewGroupModalOpen(false)}
+            />
+            <Animated.View
               style={[
-                styles.modalSubmitBtn,
+                styles.modalCard,
+                SHADOWS.modal,
                 {
-                  backgroundColor: colors.accent,
-                  opacity: newGroupName.trim() ? 1 : 0.5,
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  opacity: newGroupModalAnim.interpolate({
+                    inputRange: [0, 0.4, 1],
+                    outputRange: [0, 0.8, 1],
+                    extrapolate: 'clamp',
+                  }),
+                  transform: [
+                    {
+                      scale: newGroupModalAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.94, 1],
+                        extrapolate: 'clamp',
+                      }),
+                    },
+                  ],
                 },
               ]}
             >
-              <Text style={styles.modalSubmitText}>{t('save', 'Save')}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+              <View style={styles.modalHeader}>
+                <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
+                  {t('createGroupTitle', 'New Multi-Receipt Group')}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setIsNewGroupModalOpen(false)}
+                  style={[styles.modalCloseBtn, { backgroundColor: colors.surfaceElevated }]}
+                >
+                  <X size={16} color={colors.textPrimary} />
+                </TouchableOpacity>
+              </View>
+
+              <TextInput
+                value={newGroupName}
+                onChangeText={setNewGroupName}
+                placeholder={t('groupNamePlaceholder', 'e.g. Rome Trip, Housemates')}
+                placeholderTextColor={colors.textTertiary}
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.border,
+                    color: colors.textPrimary,
+                  },
+                ]}
+              />
+
+              <TextInput
+                value={newGroupEmoji}
+                onChangeText={setNewGroupEmoji}
+                placeholder={t('groupEmojiPlaceholder', 'Emoji (optional, e.g. 🍕)')}
+                placeholderTextColor={colors.textTertiary}
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.border,
+                    color: colors.textPrimary,
+                  },
+                ]}
+              />
+
+              <TouchableOpacity
+                testID="quotas-create-group-submit"
+                activeOpacity={0.85}
+                onPress={handleCreateGroup}
+                disabled={!newGroupName.trim()}
+                style={[
+                  styles.modalSubmitBtn,
+                  {
+                    backgroundColor: colors.accent,
+                    opacity: newGroupName.trim() ? 1 : 0.5,
+                  },
+                ]}
+              >
+                <Text style={[styles.modalSubmitText, { color: colors.onAccent }]}>
+                  {t('save', 'Save')}
+                </Text>
+              </TouchableOpacity>
+            </Animated.View>
+          </Animated.View>
+        </Modal>
+      )}
     </View>
   );
 };
@@ -919,60 +1088,67 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   groupSettlementCard: {
-    padding: SPACING.md,
-    borderRadius: RADIUS.xl,
+    padding: SPACING.lg,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
     marginBottom: SPACING.lg,
   },
-  groupSettlementHeader: {
+  groupSettlementTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-    marginBottom: SPACING.sm,
-    flexWrap: 'wrap',
+    gap: SPACING.sm,
   },
   groupSettlementKicker: {
-    fontSize: 10,
+    flex: 1,
+    minWidth: 0,
+    fontSize: 10.5,
     fontWeight: '800',
-    letterSpacing: 0.6,
-    marginBottom: 2,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+  },
+  groupSettlementInfo: {
+    marginTop: 4,
+    gap: 3,
   },
   groupSettlementTitle: {
-    fontSize: 15,
+    fontSize: 18,
+    lineHeight: 23,
     fontWeight: '800',
+    letterSpacing: -0.3,
   },
-  copyGroupBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
+  groupSettlementSpend: {
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: '600',
   },
-  copyGroupBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
+  groupSettlementSpendValue: {
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
-  groupHeaderActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  deleteGroupBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: RADIUS.full,
+  groupActionIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
+  },
+  groupSettlementFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginTop: SPACING.md,
   },
   groupAllSettledText: {
     fontSize: 13,
     fontWeight: '700',
   },
   transfersList: {
+    marginTop: SPACING.md,
     gap: 6,
   },
   transferRow: {
@@ -996,7 +1172,6 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: SPACING.lg,
