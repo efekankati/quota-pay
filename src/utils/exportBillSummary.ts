@@ -1,6 +1,29 @@
 import { Platform } from 'react-native';
 import * as Print from 'expo-print';
 import { BillSession } from '../types/bill';
+import { SupportedLanguage, TRANSLATIONS, TranslationKey } from '../i18n/translations';
+import { useLanguageStore } from '../store/useLanguageStore';
+
+export type PdfTranslateFn = (
+  key: TranslationKey,
+  defaultValueOrParams?: string | Record<string, string | number>,
+  params?: Record<string, string | number>
+) => string;
+
+export interface PdfLocaleOptions {
+  language?: SupportedLanguage;
+  locale?: string;
+  t?: PdfTranslateFn;
+}
+
+const BCP47_LOCALES: Record<SupportedLanguage, string> = {
+  en: 'en-GB',
+  it: 'it-IT',
+  tr: 'tr-TR',
+  es: 'es-ES',
+  de: 'de-DE',
+  fr: 'fr-FR',
+};
 
 function escapeHtml(value: string | number | undefined | null): string {
   const str = value === undefined || value === null ? '' : String(value);
@@ -21,35 +44,116 @@ function getCurrencySymbol(currency?: string): string {
   return `${code} `;
 }
 
-function resolveItemPaidStatus(bill: BillSession, assignedIds: string[]): string {
-  if (!assignedIds || assignedIds.length === 0) return 'Unclaimed';
-  const assignedParticipants = bill.participants.filter((p) => assignedIds.includes(p.id));
-  if (assignedParticipants.length === 0) return 'Unpaid';
-  if (assignedParticipants.every((p) => p.status === 'paid')) return 'Paid';
-  if (assignedParticipants.some((p) => p.status === 'pending_confirmation')) {
-    return 'Pending Verification';
+function createFallbackTranslator(lang: SupportedLanguage): PdfTranslateFn {
+  const dictionary = (TRANSLATIONS[lang] || TRANSLATIONS.en) as Record<string, string>;
+  const enDict = TRANSLATIONS.en as Record<string, string>;
+  return (key, defaultValueOrParams, maybeParams) => {
+    const defaultValue = typeof defaultValueOrParams === 'string' ? defaultValueOrParams : undefined;
+    const params =
+      typeof defaultValueOrParams === 'object' && defaultValueOrParams
+        ? defaultValueOrParams
+        : maybeParams;
+    let text = dictionary[key] || enDict[key] || defaultValue || key;
+    if (params) {
+      Object.entries(params).forEach(([placeholder, value]) => {
+        text = text.replace(new RegExp(`\\{${placeholder}\\}`, 'g'), String(value));
+      });
+    }
+    return text;
+  };
+}
+
+function formatBillDate(createdAt: string | undefined, locale: string): string {
+  const raw = createdAt || new Date().toISOString();
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) {
+    return raw.slice(0, 10);
   }
-  return 'Unpaid';
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(parsed);
+  } catch {
+    return raw.slice(0, 10);
+  }
+}
+
+function formatBillTitleMeta(
+  rawTitle: string | undefined,
+  restaurantName: string | undefined,
+  t: PdfTranslateFn
+): string {
+  const prefix = t('pdfBillMetaPrefix', 'Bill:');
+  const trimmed = (rawTitle || '').trim();
+  if (!trimmed) {
+    return restaurantName ? `${prefix} ${restaurantName}` : '';
+  }
+  // Replace only the app-generated English "Bill:" prefix while keeping the user's bill/restaurant name untouched
+  const stripped = trimmed.replace(/^bill\s*:\s*/i, '');
+  return `${prefix} ${stripped}`;
+}
+
+function resolveParticipantStatusLabel(status: string | undefined, t: PdfTranslateFn): string {
+  if (status === 'paid') return t('pdfStatusPaid', 'Paid');
+  if (status === 'pending_confirmation') return t('pdfStatusPending', 'Pending Verification');
+  return t('pdfStatusUnpaid', 'Unpaid');
+}
+
+function resolveBillStatusLabel(status: string | undefined, t: PdfTranslateFn): string {
+  const normalized = (status || '').toLowerCase();
+  if (normalized === 'settled' || normalized === 'paid') return t('pdfStatusPaid', 'Paid');
+  if (normalized === 'partial') return t('pdfStatusPartial', 'Partial');
+  if (normalized === 'pending' || normalized === 'pending_confirmation') {
+    return t('pdfStatusPending', 'Pending Verification');
+  }
+  if (normalized === 'open' || normalized === 'active') return t('pdfStatusOpen', 'Open');
+  return t('pdfStatusUnpaid', 'Unpaid');
+}
+
+function resolveItemPaidStatus(
+  bill: BillSession,
+  assignedIds: string[],
+  t: PdfTranslateFn
+): string {
+  if (!assignedIds || assignedIds.length === 0) {
+    return t('pdfStatusUnclaimed', 'Unclaimed');
+  }
+  const assignedParticipants = bill.participants.filter((p) => assignedIds.includes(p.id));
+  if (assignedParticipants.length === 0) {
+    return t('pdfStatusUnpaid', 'Unpaid');
+  }
+  const paidCount = assignedParticipants.filter((p) => p.status === 'paid').length;
+  if (paidCount === assignedParticipants.length) {
+    return t('pdfStatusPaid', 'Paid');
+  }
+  if (paidCount > 0) {
+    return t('pdfStatusPartial', 'Partial');
+  }
+  if (assignedParticipants.some((p) => p.status === 'pending_confirmation')) {
+    return t('pdfStatusPending', 'Pending Verification');
+  }
+  return t('pdfStatusUnpaid', 'Unpaid');
 }
 
 /**
- * Builds the print-styled HTML receipt report used for both Web printing and
- * native iOS/Android PDF generation via `expo-print`.
+ * Builds the localized, print-styled HTML receipt report used for both Web printing
+ * and native iOS/Android PDF generation via `expo-print`.
  */
-export function buildBillPrintableHtml(bill: BillSession): string {
+export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOptions): string {
+  const storeState = useLanguageStore.getState();
+  const lang: SupportedLanguage = options?.language || storeState.language || 'en';
+  const locale = options?.locale || BCP47_LOCALES[lang] || 'en-GB';
+  const t: PdfTranslateFn = options?.t || createFallbackTranslator(lang);
+
   const sym = getCurrencySymbol(bill.currency);
   const participantMap = new Map(bill.participants.map((p) => [p.id, p.name]));
-  const dateStr = (() => {
-    try {
-      return new Date(bill.createdAt).toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      });
-    } catch {
-      return (bill.createdAt || new Date().toISOString()).slice(0, 10);
-    }
-  })();
+  const dateStr = formatBillDate(bill.createdAt, locale);
+  const billMetaText = formatBillTitleMeta(bill.title, bill.restaurantName, t);
+  const metaLine = billMetaText ? `${billMetaText} · ${dateStr}` : dateStr;
+
+  const unclaimedLabel = t('pdfStatusUnclaimed', 'Unclaimed');
 
   const itemsRowsHtml =
     bill.items && bill.items.length > 0
@@ -63,44 +167,39 @@ export function buildBillPrintableHtml(bill: BillSession): string {
             const names =
               claimedArr.length > 0
                 ? claimedArr.map((id) => participantMap.get(id) || id).join(', ')
-                : 'Unclaimed';
+                : unclaimedLabel;
             return `
               <tr>
-                <td>${escapeHtml(item.name)}</td>
-                <td class="num">${escapeHtml(item.quantity)}</td>
-                <td class="num">${escapeHtml(sym)}${item.unitPrice.toFixed(2)}</td>
-                <td class="num"><strong>${escapeHtml(sym)}${item.totalPrice.toFixed(2)}</strong></td>
-                <td>${escapeHtml(names)}</td>
-                <td>${escapeHtml(resolveItemPaidStatus(bill, claimedArr))}</td>
+                <td class="col-item wrap">${escapeHtml(item.name)}</td>
+                <td class="col-qty num">${escapeHtml(item.quantity)}</td>
+                <td class="col-unit num">${escapeHtml(sym)}${item.unitPrice.toFixed(2)}</td>
+                <td class="col-total num"><strong>${escapeHtml(sym)}${item.totalPrice.toFixed(2)}</strong></td>
+                <td class="col-claimed wrap">${escapeHtml(names)}</td>
+                <td class="col-status wrap">${escapeHtml(resolveItemPaidStatus(bill, claimedArr, t))}</td>
               </tr>
             `;
           })
           .join('')
       : `
         <tr>
-          <td>${escapeHtml(bill.title || bill.restaurantName)}</td>
-          <td class="num">1</td>
-          <td class="num">${escapeHtml(sym)}${(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0).toFixed(2)}</td>
-          <td class="num"><strong>${escapeHtml(sym)}${(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0).toFixed(2)}</strong></td>
-          <td>${escapeHtml(bill.participants.map((p) => p.name).join(', '))}</td>
-          <td>${escapeHtml(bill.status)}</td>
+          <td class="col-item wrap">${escapeHtml(bill.title || bill.restaurantName)}</td>
+          <td class="col-qty num">1</td>
+          <td class="col-unit num">${escapeHtml(sym)}${(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0).toFixed(2)}</td>
+          <td class="col-total num"><strong>${escapeHtml(sym)}${(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0).toFixed(2)}</strong></td>
+          <td class="col-claimed wrap">${escapeHtml(bill.participants.map((p) => p.name).join(', '))}</td>
+          <td class="col-status wrap">${escapeHtml(resolveBillStatusLabel(bill.status, t))}</td>
         </tr>
       `;
 
   const participantRowsHtml = bill.participants
     .map((p) => {
-      const statusLabel =
-        p.status === 'paid'
-          ? 'Paid'
-          : p.status === 'pending_confirmation'
-          ? 'Pending Verification'
-          : 'Unpaid';
+      const statusLabel = resolveParticipantStatusLabel(p.status, t);
       const amount = p.paidAmount ?? p.owedAmount ?? 0;
       return `
         <tr>
-          <td>${escapeHtml(p.name)}</td>
-          <td>${escapeHtml(statusLabel)}</td>
-          <td class="num">${escapeHtml(sym)}${amount.toFixed(2)}</td>
+          <td class="p-col-name wrap">${escapeHtml(p.name)}</td>
+          <td class="p-col-status wrap">${escapeHtml(statusLabel)}</td>
+          <td class="p-col-recorded num">${escapeHtml(sym)}${amount.toFixed(2)}</td>
         </tr>
       `;
     })
@@ -112,20 +211,21 @@ export function buildBillPrintableHtml(bill: BillSession): string {
   const grandTotal = bill.taxSummary?.grandTotal ?? bill.manualTotalAmount ?? 0;
 
   return `<!doctype html>
-<html>
+<html lang="${escapeHtml(lang)}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QuotaPay Receipt — ${escapeHtml(bill.restaurantName)}</title>
+  <title>${escapeHtml(t('pdfDocTitle', 'QuotaPay Receipt'))} — ${escapeHtml(bill.restaurantName)}</title>
   <style>
     * { box-sizing: border-box; }
-    @page { margin: 18mm 14mm; }
+    @page { margin: 16mm 13mm; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "DejaVu Sans", "Liberation Sans", Helvetica, Arial, sans-serif;
       color: #1A1412;
       margin: 0;
       padding: 24px;
       background: #FFFFFF;
+      -webkit-font-smoothing: antialiased;
     }
     .header {
       display: flex;
@@ -136,18 +236,106 @@ export function buildBillPrintableHtml(bill: BillSession): string {
       margin-bottom: 24px;
       gap: 16px;
     }
-    h1 { margin: 0 0 4px 0; font-size: 22px; line-height: 1.2; }
-    .meta { color: #6B5E58; font-size: 13px; }
-    .brand { font-weight: 800; color: #FF5A1F; font-size: 13px; letter-spacing: 0.6px; white-space: nowrap; }
-    h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.6px; color: #6B5E58; margin: 24px 0 8px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { border-bottom: 1px solid #EAE2DD; padding: 8px 6px; text-align: left; }
-    th { font-size: 11px; text-transform: uppercase; color: #6B5E58; }
-    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .totals { margin-top: 20px; width: 280px; max-width: 100%; margin-left: auto; font-size: 13px; }
-    .totals-row { display: flex; justify-content: space-between; padding: 4px 0; font-variant-numeric: tabular-nums; }
-    .totals-grand { border-top: 2px solid #1A1412; margin-top: 6px; padding-top: 8px; font-weight: 800; font-size: 16px; }
-    .footer { margin-top: 36px; font-size: 11px; color: #8A7E78; text-align: center; }
+    h1 {
+      margin: 0 0 4px 0;
+      font-size: 21px;
+      line-height: 1.25;
+      overflow-wrap: break-word;
+    }
+    .meta {
+      color: #6B5E58;
+      font-size: 13px;
+      line-height: 1.4;
+      overflow-wrap: break-word;
+    }
+    .brand {
+      font-weight: 800;
+      color: #FF5A1F;
+      font-size: 12px;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    h2 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #6B5E58;
+      margin: 24px 0 8px;
+    }
+    table {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    th, td {
+      border-bottom: 1px solid #EAE2DD;
+      padding: 8px 5px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      font-size: 10px;
+      line-height: 1.25;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      color: #6B5E58;
+      overflow-wrap: break-word;
+      word-break: normal;
+      hyphens: auto;
+    }
+    .wrap {
+      overflow-wrap: break-word;
+      word-break: normal;
+    }
+    .num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .col-item { width: 27%; }
+    .col-qty { width: 8%; }
+    .col-unit { width: 12%; }
+    .col-total { width: 13%; }
+    .col-claimed { width: 23%; }
+    .col-status { width: 17%; }
+    .p-col-name { width: 46%; }
+    .p-col-status { width: 34%; }
+    .p-col-recorded { width: 20%; }
+    .totals {
+      margin-top: 20px;
+      width: 300px;
+      max-width: 100%;
+      margin-left: auto;
+      font-size: 13px;
+    }
+    .totals-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .totals-row span:last-child {
+      white-space: nowrap;
+      text-align: right;
+    }
+    .totals-grand {
+      border-top: 2px solid #1A1412;
+      margin-top: 6px;
+      padding-top: 8px;
+      font-weight: 800;
+      font-size: 15.5px;
+    }
+    .footer {
+      margin-top: 36px;
+      font-size: 11px;
+      color: #8A7E78;
+      text-align: center;
+      line-height: 1.4;
+    }
     @media print {
       body { padding: 0; }
     }
@@ -157,57 +345,60 @@ export function buildBillPrintableHtml(bill: BillSession): string {
   <div class="header">
     <div>
       <h1>${escapeHtml(bill.restaurantName)}</h1>
-      <div class="meta">${escapeHtml(bill.title)} · ${escapeHtml(dateStr)}</div>
+      <div class="meta">${escapeHtml(metaLine)}</div>
     </div>
-    <div class="brand">QUOTAPAY RECEIPT</div>
+    <div class="brand">${escapeHtml(t('pdfReceiptBadge', 'QUOTAPAY RECEIPT'))}</div>
   </div>
 
-  <h2>Itemized Breakdown</h2>
+  <h2>${escapeHtml(t('pdfSectionItems', 'Itemized Breakdown'))}</h2>
   <table>
     <thead>
       <tr>
-        <th>Item</th>
-        <th class="num">Qty</th>
-        <th class="num">Unit</th>
-        <th class="num">Total</th>
-        <th>Claimed By</th>
-        <th>Status</th>
+        <th class="col-item">${escapeHtml(t('pdfColItem', 'Item'))}</th>
+        <th class="col-qty num">${escapeHtml(t('pdfColQty', 'Qty'))}</th>
+        <th class="col-unit num">${escapeHtml(t('pdfColUnit', 'Unit'))}</th>
+        <th class="col-total num">${escapeHtml(t('pdfColTotal', 'Total'))}</th>
+        <th class="col-claimed">${escapeHtml(t('pdfColClaimedBy', 'Claimed By'))}</th>
+        <th class="col-status">${escapeHtml(t('pdfColStatus', 'Status'))}</th>
       </tr>
     </thead>
     <tbody>${itemsRowsHtml}</tbody>
   </table>
 
   <div class="totals">
-    <div class="totals-row"><span>Subtotal</span><span>${escapeHtml(sym)}${subtotal.toFixed(2)}</span></div>
-    <div class="totals-row"><span>Coperto / Service</span><span>${escapeHtml(sym)}${coperto.toFixed(2)}</span></div>
-    <div class="totals-row"><span>VAT</span><span>${escapeHtml(sym)}${vat.toFixed(2)}</span></div>
-    <div class="totals-row totals-grand"><span>Grand Total</span><span>${escapeHtml(sym)}${grandTotal.toFixed(2)}</span></div>
+    <div class="totals-row"><span>${escapeHtml(t('subtotal', 'Subtotal'))}</span><span>${escapeHtml(sym)}${subtotal.toFixed(2)}</span></div>
+    <div class="totals-row"><span>${escapeHtml(t('pdfCopertoService', 'Coperto / Service'))}</span><span>${escapeHtml(sym)}${coperto.toFixed(2)}</span></div>
+    <div class="totals-row"><span>${escapeHtml(t('vat', 'VAT'))}</span><span>${escapeHtml(sym)}${vat.toFixed(2)}</span></div>
+    <div class="totals-row totals-grand"><span>${escapeHtml(t('pdfGrandTotal', 'Grand Total'))}</span><span>${escapeHtml(sym)}${grandTotal.toFixed(2)}</span></div>
   </div>
 
-  <h2>Participants</h2>
+  <h2>${escapeHtml(t('pdfSectionParticipants', 'Participants'))}</h2>
   <table>
     <thead>
       <tr>
-        <th>Participant</th>
-        <th>Status</th>
-        <th class="num">Recorded</th>
+        <th class="p-col-name">${escapeHtml(t('pdfColParticipant', 'Participant'))}</th>
+        <th class="p-col-status">${escapeHtml(t('pdfColStatus', 'Status'))}</th>
+        <th class="p-col-recorded num">${escapeHtml(t('pdfColRecorded', 'Recorded'))}</th>
       </tr>
     </thead>
     <tbody>${participantRowsHtml}</tbody>
   </table>
 
-  <div class="footer">Generated by QuotaPay · Zero-fee peer-to-peer bill splitting</div>
+  <div class="footer">${escapeHtml(t('pdfFooter', 'Generated by QuotaPay · Zero-fee peer-to-peer bill splitting'))}</div>
 </body>
 </html>`;
 }
 
 /**
- * Generates and actually opens the print / Save-as-PDF dialog on both Web and Mobile.
+ * Generates and opens the localized print / Save-as-PDF dialog on both Web and Mobile.
  * - On Web: prints via a hidden off-screen iframe (popup-blocker safe), falling back to a new window.
  * - On iOS & Android: opens the native AirPrint / Android Print Spooler dialog via `expo-print`.
  */
-export async function exportBillToPrintablePdf(bill: BillSession): Promise<boolean> {
-  const html = buildBillPrintableHtml(bill);
+export async function exportBillToPrintablePdf(
+  bill: BillSession,
+  options?: PdfLocaleOptions
+): Promise<boolean> {
+  const html = buildBillPrintableHtml(bill, options);
 
   if (Platform.OS === 'web' && typeof document !== 'undefined' && typeof window !== 'undefined') {
     try {

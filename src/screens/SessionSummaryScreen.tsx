@@ -934,7 +934,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       testID="summary-export-pdf-btn"
                       onPress={() => {
                         lightImpact();
-                        void exportBillToPrintablePdf(bill);
+                        void exportBillToPrintablePdf(bill, { language, t });
                       }}
                       onHoverIn={() => setHoveredUtility('pdf')}
                       onHoverOut={() =>

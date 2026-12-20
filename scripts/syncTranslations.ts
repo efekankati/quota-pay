@@ -35,6 +35,10 @@ const ALLOWED_IDENTICAL_TO_EN = new Set<string>([
   'qrCodeShort',
   'participantsLabel',
   'notificationsTitle',
+  'pdfColTotal',
+  'pdfColStatus',
+  'pdfSectionParticipants',
+  'pdfColParticipant',
 ]);
 
 function walkSourceFiles(dir: string, out: string[] = []): string[] {
