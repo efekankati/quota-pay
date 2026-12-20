@@ -68,7 +68,7 @@
       "env": {
         "EXPO_PUBLIC_APP_ENV": "production",
         "EXPO_PUBLIC_APP_NAME": "Quota Pay",
-        "EXPO_PUBLIC_APP_VERSION": "1.1.0",
+        "EXPO_PUBLIC_APP_VERSION": "1.2.0",
         "EXPO_PUBLIC_API_URL": "https://api.quotapay.me",
         "EXPO_PUBLIC_AI_PROXY_URL": "https://api.quotapay.me",
         "EXPO_PUBLIC_API_BASE_URL": "https://api.quotapay.me",
