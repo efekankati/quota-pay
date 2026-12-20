@@ -1,5 +1,7 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   Modal,
   Platform,
   View,
@@ -17,16 +19,58 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react-native';
-import { useAlertStore, AlertButton } from '../../store/useAlertStore';
+import { useAlertStore, AlertButton, AlertOptions } from '../../store/useAlertStore';
 import { useThemeStore } from '../../store/useThemeStore';
 import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 export const CustomAlertModal: React.FC = () => {
   const { isVisible, options, hideAlert } = useAlertStore();
-  const { colors, shadows, mode } = useThemeStore();
+  const { colors, shadows, mode, isChristmasActive } = useThemeStore();
   const { lightImpact } = useHaptics();
   const { width } = useWindowDimensions();
+
+  const [isRendered, setIsRendered] = useState(isVisible && Boolean(options));
+  const [cachedOptions, setCachedOptions] = useState<AlertOptions | null>(options);
+  const isRenderedRef = useRef(isVisible && Boolean(options));
+  const anim = useRef(new Animated.Value(0)).current;
+  const pendingActionRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (isVisible && options) {
+      pendingActionRef.current = null;
+      setCachedOptions(options);
+      isRenderedRef.current = true;
+      setIsRendered(true);
+      anim.stopAnimation();
+      anim.setValue(0);
+      Animated.spring(anim, {
+        toValue: 1,
+        friction: 8,
+        tension: 90,
+        useNativeDriver: Platform.OS !== 'web',
+      }).start();
+    } else if (isRenderedRef.current) {
+      anim.stopAnimation();
+      Animated.timing(anim, {
+        toValue: 0,
+        duration: 150,
+        easing: Easing.bezier(0.32, 0, 0.67, 0),
+        useNativeDriver: Platform.OS !== 'web',
+      }).start(({ finished }) => {
+        if (finished) {
+          isRenderedRef.current = false;
+          setIsRendered(false);
+          setCachedOptions(null);
+          const action = pendingActionRef.current;
+          pendingActionRef.current = null;
+          if (action) {
+            action();
+          }
+        }
+      });
+    }
+  }, [isVisible, options, anim]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || !isVisible) return;
@@ -39,22 +83,23 @@ export const CustomAlertModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isVisible, hideAlert]);
 
-  if (!isVisible || !options) return null;
+  const activeOptions = isVisible && options ? options : cachedOptions;
+  if (!isRendered || !activeOptions) return null;
+
+  const destructiveColor = isChristmasActive ? colors.accent : colors.danger;
+  const destructiveBg = isChristmasActive ? colors.accentLight : colors.dangerLight;
+  const useSolidDestructiveBtn = isChristmasActive || mode === 'light';
 
   const handleButtonPress = (btn: AlertButton) => {
     lightImpact();
+    pendingActionRef.current = btn.onPress || null;
     hideAlert();
-    if (btn.onPress) {
-      setTimeout(() => {
-        btn.onPress?.();
-      }, 100);
-    }
   };
 
   const renderIcon = () => {
-    const titleStr = typeof options?.title === 'string' ? options.title : '';
+    const titleStr = typeof activeOptions?.title === 'string' ? activeOptions.title : '';
     const iconType =
-      options?.icon ||
+      activeOptions?.icon ||
       (titleStr.includes('✅') || titleStr.includes('🎉')
         ? 'success'
         : titleStr.includes('⚡')
@@ -75,8 +120,8 @@ export const CustomAlertModal: React.FC = () => {
       bgColor = colors.amberLight;
     } else if (iconType === 'danger') {
       IconComp = Trash2;
-      iconColor = colors.crimson;
-      bgColor = colors.crimsonLight;
+      iconColor = destructiveColor;
+      bgColor = destructiveBg;
     } else if (iconType === 'zap') {
       IconComp = Zap;
       iconColor = colors.accent;
@@ -98,16 +143,54 @@ export const CustomAlertModal: React.FC = () => {
     );
   };
 
-  const buttons = options?.buttons && options.buttons.length > 0 ? options.buttons : [{ text: 'OK' }];
+  const buttons =
+    activeOptions?.buttons && activeOptions.buttons.length > 0
+      ? activeOptions.buttons
+      : [{ text: 'OK' }];
+
+  const backdropOpacity = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 1],
+    extrapolate: 'clamp',
+  });
+
+  const cardOpacity = anim.interpolate({
+    inputRange: [0, 0.35, 1],
+    outputRange: [0, 0.75, 1],
+    extrapolate: 'clamp',
+  });
+
+  const cardScale = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.92, 1],
+    extrapolate: 'clamp',
+  });
+
+  const cardTranslateY = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [10, 0],
+    extrapolate: 'clamp',
+  });
 
   return (
     <Modal
-      visible={isVisible}
+      visible={isRendered}
       transparent
-      animationType="fade"
+      animationType="none"
+      statusBarTranslucent
       onRequestClose={hideAlert}
     >
-      <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
+      <Animated.View
+        style={[
+          styles.backdrop,
+          { backgroundColor: colors.overlay, opacity: backdropOpacity },
+          Platform.OS === 'web' && ({
+            backdropFilter: 'blur(6px)',
+            WebkitBackdropFilter: 'blur(6px)',
+            willChange: 'opacity',
+          } as any),
+        ]}
+      >
         {/* Full-screen backdrop touch dismiss */}
         <TouchableOpacity
           style={StyleSheet.absoluteFill}
@@ -122,21 +205,31 @@ export const CustomAlertModal: React.FC = () => {
         />
 
         {/* Modal Card Content */}
-        <View
+        <Animated.View
+          needsOffscreenAlphaCompositing={Platform.OS === 'android'}
+          shouldRasterizeIOS={Platform.OS === 'ios'}
           {...(Platform.OS === 'web'
             ? ({ role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'alert-modal-title' } as any)
             : {})}
           style={[
             styles.alertCard,
+            shadows.modal,
             {
               width: Math.min(width * 0.88, 380),
               backgroundColor: colors.surface,
               borderColor: colors.border,
+              opacity: cardOpacity,
+              transform: [{ translateY: cardTranslateY }, { scale: cardScale }],
             },
+            Platform.OS === 'web'
+              ? ({ willChange: 'transform, opacity' } as any)
+              : undefined,
           ]}
         >
-          {/* Animated Icon Circle */}
-          <View style={styles.iconContainer} accessibilityElementsHidden={true}>{renderIcon()}</View>
+          {/* Icon Circle */}
+          <View style={styles.iconContainer} accessibilityElementsHidden={true}>
+            {renderIcon()}
+          </View>
 
           {/* Title & Message */}
           <Text
@@ -145,12 +238,12 @@ export const CustomAlertModal: React.FC = () => {
             accessibilityRole="header"
             style={[styles.title, { color: colors.textPrimary }]}
           >
-            {options?.title || ''}
+            {activeOptions?.title || ''}
           </Text>
 
-          {options?.message ? (
+          {activeOptions?.message ? (
             <Text testID="alert-modal-message" style={[styles.message, { color: colors.textSecondary }]}>
-              {options.message}
+              {activeOptions.message}
             </Text>
           ) : null}
 
@@ -160,7 +253,6 @@ export const CustomAlertModal: React.FC = () => {
               const isCancel = btn.style === 'cancel';
               const isDestructive = btn.style === 'destructive';
               const isPrimary = !isCancel && !isDestructive && (index === buttons.length - 1 || buttons.length === 1);
-              const primaryTextColor = '#FFFFFF';
 
               return (
                 <TouchableOpacity
@@ -174,7 +266,19 @@ export const CustomAlertModal: React.FC = () => {
                     styles.button,
                     buttons.length > 1 && { flex: 1 },
                     isDestructive
-                      ? [styles.destructiveBtn, { backgroundColor: colors.crimson, borderColor: colors.crimson }]
+                      ? [
+                          styles.destructiveBtn,
+                          useSolidDestructiveBtn
+                            ? {
+                                backgroundColor: destructiveColor,
+                                borderColor: destructiveColor,
+                                ...(isChristmasActive ? shadows.glowAccent : {}),
+                              }
+                            : {
+                                backgroundColor: destructiveBg,
+                                borderColor: destructiveColor,
+                              },
+                        ]
                       : isPrimary
                       ? [styles.primaryBtn, shadows.glowAccent, { backgroundColor: colors.accent }]
                       : [styles.secondaryBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }],
@@ -187,9 +291,12 @@ export const CustomAlertModal: React.FC = () => {
                     style={[
                       styles.buttonText,
                       isDestructive
-                        ? { color: '#FFFFFF', fontWeight: '800' }
+                        ? {
+                            color: useSolidDestructiveBtn ? colors.onAccent : destructiveColor,
+                            fontWeight: '800',
+                          }
                         : isPrimary
-                        ? { color: primaryTextColor, fontWeight: '800' }
+                        ? { color: colors.onAccent, fontWeight: '800' }
                         : { color: colors.textPrimary, fontWeight: '600' },
                     ]}
                   >
@@ -199,8 +306,8 @@ export const CustomAlertModal: React.FC = () => {
               );
             })}
           </View>
-        </View>
-      </View>
+        </Animated.View>
+      </Animated.View>
     </Modal>
   );
 };
