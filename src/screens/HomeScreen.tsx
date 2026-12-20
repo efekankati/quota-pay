@@ -29,7 +29,7 @@ import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
-import { NotificationBell } from '../components/common/NotificationBell';
+import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { QuotaLogo } from '../components/common/QuotaLogo';
 import { Avatar } from '../components/common/Avatar';
 import { BalanceCard } from '../components/home/BalanceCard';
@@ -66,7 +66,6 @@ const AnimatedHeaderGreeting: React.FC<{
   color: string;
 }> = ({ text, color }) => {
   const [isRendered, setIsRendered] = useState(true);
-  const clipAnim = useRef(new Animated.Value(0)).current;
   const contentAnim = useRef(new Animated.Value(0)).current;
   const waveAnim = useRef(new Animated.Value(0)).current;
 
@@ -86,27 +85,18 @@ const AnimatedHeaderGreeting: React.FC<{
     let isCancelled = false;
     let holdTimer: ReturnType<typeof setTimeout> | null = null;
     setIsRendered(true);
-    clipAnim.setValue(0);
     contentAnim.setValue(0);
     waveAnim.setValue(0);
 
     const useNative = Platform.OS !== 'web';
 
-    // 1. Smoothly drop down and pop in from the header
-    const enterAnim = Animated.parallel([
-      Animated.timing(clipAnim, {
-        toValue: 1,
-        duration: 360,
-        easing: Easing.bezier(0.22, 1, 0.36, 1),
-        useNativeDriver: false,
-      }),
-      Animated.spring(contentAnim, {
-        toValue: 1,
-        friction: 7.5,
-        tension: 54,
-        useNativeDriver: useNative,
-      }),
-    ]);
+    // 1. Smoothly drop down and pop in as an overlay (zero layout shift)
+    const enterAnim = Animated.spring(contentAnim, {
+      toValue: 1,
+      friction: 7.5,
+      tension: 54,
+      useNativeDriver: useNative,
+    });
 
     // 2. Playful waving rotation oscillations on the wave emoji
     const waveSequence = Animated.sequence([
@@ -148,23 +138,15 @@ const AnimatedHeaderGreeting: React.FC<{
       enterAnim.start();
       waveSequence.start();
 
-      // 3. Hold briefly (~2.2s), then smoothly retract & collapse height
+      // 3. Hold briefly (~2.2s), then smoothly retract & fade away
       holdTimer = setTimeout(() => {
         if (isCancelled) return;
-        Animated.parallel([
-          Animated.timing(contentAnim, {
-            toValue: 0,
-            duration: 300,
-            easing: Easing.bezier(0.4, 0, 0.2, 1),
-            useNativeDriver: useNative,
-          }),
-          Animated.timing(clipAnim, {
-            toValue: 0,
-            duration: 340,
-            easing: Easing.bezier(0.4, 0, 0.2, 1),
-            useNativeDriver: false,
-          }),
-        ]).start(({ finished }) => {
+        Animated.timing(contentAnim, {
+          toValue: 0,
+          duration: 300,
+          easing: Easing.bezier(0.4, 0, 0.2, 1),
+          useNativeDriver: useNative,
+        }).start(({ finished }) => {
           if (finished && !isCancelled) {
             setIsRendered(false);
           }
@@ -176,31 +158,18 @@ const AnimatedHeaderGreeting: React.FC<{
       isCancelled = true;
       clearTimeout(startTimer);
       if (holdTimer) clearTimeout(holdTimer);
-      clipAnim.stopAnimation();
       contentAnim.stopAnimation();
       waveAnim.stopAnimation();
     };
-  }, [text, clipAnim, contentAnim, waveAnim]);
+  }, [text, contentAnim, waveAnim]);
 
   if (!isRendered) {
     return null;
   }
 
-  const maxHeight = clipAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 26],
-    extrapolate: 'clamp',
-  });
-
-  const marginTop = clipAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 3],
-    extrapolate: 'clamp',
-  });
-
   const translateY = contentAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [-10, 0],
+    outputRange: [-8, 0],
     extrapolate: 'clamp',
   });
 
@@ -212,7 +181,7 @@ const AnimatedHeaderGreeting: React.FC<{
 
   const opacity = contentAnim.interpolate({
     inputRange: [0, 0.25, 1],
-    outputRange: [0, 0.5, 1],
+    outputRange: [0, 0.55, 1],
     extrapolate: 'clamp',
   });
 
@@ -224,46 +193,40 @@ const AnimatedHeaderGreeting: React.FC<{
 
   return (
     <Animated.View
+      pointerEvents="none"
       style={[
-        styles.greetingClipWrap,
-        { maxHeight, marginTop },
+        styles.greetingRow,
+        {
+          opacity,
+          transform: [{ translateY }, { scale }],
+        },
       ]}
     >
-      <Animated.View
-        style={[
-          styles.greetingRow,
-          {
-            opacity,
-            transform: [{ translateY }, { scale }],
-          },
-        ]}
+      <Text
+        style={[styles.greetingText, { color }]}
+        numberOfLines={1}
+        ellipsizeMode="tail"
       >
-        <Text
-          style={[styles.greetingText, { color }]}
-          numberOfLines={1}
-          ellipsizeMode="tail"
+        {beforeEmoji}
+      </Text>
+      {hasWave && (
+        <Animated.View
+          style={[
+            styles.waveEmojiWrap,
+            { transform: [{ rotate: waveRotate }] },
+            Platform.OS === 'web'
+              ? ({ transformOrigin: '70% 70%' } as any)
+              : undefined,
+          ]}
         >
-          {beforeEmoji}
+          <Text style={styles.waveEmoji}>👋</Text>
+        </Animated.View>
+      )}
+      {afterEmoji ? (
+        <Text style={[styles.greetingText, { color }]} numberOfLines={1}>
+          {afterEmoji}
         </Text>
-        {hasWave && (
-          <Animated.View
-            style={[
-              styles.waveEmojiWrap,
-              { transform: [{ rotate: waveRotate }] },
-              Platform.OS === 'web'
-                ? ({ transformOrigin: '70% 70%' } as any)
-                : undefined,
-            ]}
-          >
-            <Text style={styles.waveEmoji}>👋</Text>
-          </Animated.View>
-        )}
-        {afterEmoji ? (
-          <Text style={[styles.greetingText, { color }]} numberOfLines={1}>
-            {afterEmoji}
-          </Text>
-        ) : null}
-      </Animated.View>
+      ) : null}
     </Animated.View>
   );
 };
@@ -573,16 +536,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         title="Quota Pay"
         hideTitle={isWideWeb}
         titleLeading={!isWideWeb ? <QuotaLogo variant="badge" size={28} /> : undefined}
-        subtitleNode={
+        titleOverlayNode={
           <AnimatedHeaderGreeting
             text={t('greeting', { name: user?.fullName?.split(' ')[0] || 'Quota' })}
             color={colors.textSecondary}
           />
         }
         rightAction={
-          <NotificationBell
-            onNavigateToIban={onOpenIbanSetup || onOpenSettings}
+          <AuthenticatedAccountMenu
+            embedNotifications
             onNavigateToProfile={onOpenSettings}
+            onNavigateToIban={onOpenIbanSetup || onOpenSettings}
             onNavigateToBill={(id) => {
               setActiveBill(id);
               onOpenBillDetails(id);
@@ -1140,16 +1104,12 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.md,
     paddingBottom: SPACING.xxxl + 56,
   },
-  greetingClipWrap: {
-    overflow: 'hidden',
-    alignSelf: 'flex-start',
-    maxWidth: '100%',
-  },
   greetingRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    alignSelf: 'flex-start',
     gap: 5,
-    minHeight: 20,
+    minHeight: 18,
   },
   greetingText: {
     ...TYPOGRAPHY.kicker,

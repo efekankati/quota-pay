@@ -30,7 +30,6 @@ import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
-import { NotificationBell } from '../components/common/NotificationBell';
 import { QrShareModal } from '../components/common/QrShareModal';
 import { ActionTooltip } from '../components/common/ActionTooltip';
 import { LiveStatusDeck } from '../components/summary/LiveStatusDeck';
@@ -386,30 +385,18 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         subtitle={headerSubtitle}
         showBack={!isGuestBrowser || isAuthenticated}
         onBack={onBack}
-        hideLanguageSelector={true}
-        hideThemeToggle={true}
+        hideAccountMenu={isGuestBrowser && !isAuthenticated}
         rightAction={
-          !isGuestBrowser || isAuthenticated ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              {!isGuestBrowser && !isAuthenticated && (
-                <NotificationBell
-                  onNavigateToBill={(targetId) => {
-                    setActiveBill(targetId);
-                  }}
-                />
-              )}
-              {isAuthenticated && (
-                <AuthenticatedAccountMenu
-                  embedNotifications={!isGuestBrowser}
-                  onNavigateToProfile={onNavigateToProfile}
-                  onNavigateToIban={onNavigateToProfile}
-                  onNavigateToHome={onNavigateToHome || onBack}
-                  onNavigateToBill={(targetId) => {
-                    setActiveBill(targetId);
-                  }}
-                />
-              )}
-            </View>
+          isAuthenticated ? (
+            <AuthenticatedAccountMenu
+              embedNotifications={!isGuestBrowser}
+              onNavigateToProfile={onNavigateToProfile}
+              onNavigateToIban={onNavigateToProfile}
+              onNavigateToHome={onNavigateToHome || onBack}
+              onNavigateToBill={(targetId) => {
+                setActiveBill(targetId);
+              }}
+            />
           ) : undefined
         }
       />

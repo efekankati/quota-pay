@@ -411,6 +411,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         subtitle={t('quotaBuilderSubtitle')}
         showBack
         onBack={onBack}
+        onNavigateToHome={onBack}
       />
 
       <ScrollView

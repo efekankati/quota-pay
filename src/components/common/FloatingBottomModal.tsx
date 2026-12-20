@@ -12,6 +12,7 @@ import {
   LayoutAnimation,
   useWindowDimensions,
 } from 'react-native';
+import { BlurView } from 'expo-blur';
 import { useThemeStore } from '../../store/useThemeStore';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
@@ -39,7 +40,7 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
   children,
   maxWidth = 420,
 }) => {
-  const { colors } = useThemeStore();
+  const { colors, mode } = useThemeStore();
   const { height: windowHeight } = useWindowDimensions();
   const [isRendered, setIsRendered] = useState(visible);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -185,15 +186,38 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
         <Animated.View
           style={[
             styles.backdrop,
-            { backgroundColor: colors.overlay, opacity: backdropOpacity },
-            Platform.OS === 'web' && ({
-              backdropFilter: 'blur(8px)',
-              WebkitBackdropFilter: 'blur(8px)',
-              willChange: 'opacity',
-              transform: 'translateZ(0)',
-            } as any),
+            { opacity: backdropOpacity },
+            Platform.OS === 'web'
+              ? ({
+                  backgroundColor: colors.overlay,
+                  backdropFilter: 'blur(12px)',
+                  WebkitBackdropFilter: 'blur(12px)',
+                  willChange: 'opacity',
+                  transform: 'translateZ(0)',
+                } as any)
+              : undefined,
           ]}
         >
+          {Platform.OS !== 'web' && (
+            <>
+              <BlurView
+                intensity={mode === 'dark' ? 75 : 68}
+                tint={mode === 'dark' ? 'dark' : 'light'}
+                experimentalBlurMethod="dimezisBlurView"
+                style={StyleSheet.absoluteFill}
+              />
+              <View
+                pointerEvents="none"
+                style={[
+                  StyleSheet.absoluteFill,
+                  {
+                    backgroundColor: colors.overlay,
+                    opacity: 0.72,
+                  },
+                ]}
+              />
+            </>
+          )}
           <TouchableOpacity
             style={styles.backdropTouch}
             activeOpacity={1}

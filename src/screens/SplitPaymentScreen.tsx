@@ -65,7 +65,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
     getBillShareBreakdown,
     markParticipantPendingConfirmation,
   } = useBillStore();
-  const { user } = useAuthStore();
+  const { user, isAuthenticated } = useAuthStore();
   const { isVisible: isAlertVisible } = useAlertStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceGutter } = useResponsiveLayout();
@@ -289,6 +289,8 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
         subtitle={bill?.restaurantName || 'Restaurant'}
         showBack={!isGuestBrowser}
         onBack={onBack}
+        hideAccountMenu={isGuestBrowser && !isAuthenticated}
+        onNavigateToHome={!isGuestBrowser && isAuthenticated ? onBack : undefined}
       />
 
       <ScrollView
