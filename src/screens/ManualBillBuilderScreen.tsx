@@ -28,6 +28,7 @@ import {
   QrCode,
   Camera,
   Image as ImageIcon,
+  RotateCw,
 } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useThemeStore } from '../store/useThemeStore';
@@ -49,6 +50,7 @@ import {
   revokeBlobUrl,
   useReceiptBlobUrl,
 } from '../utils/imageMemoryManager';
+import { processReceiptImage, rotateReceiptImage } from '../utils/receiptImageProcessor';
 
 interface ManualBillBuilderScreenProps {
   billId: string;
@@ -289,7 +291,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     successNotification();
   };
 
-  // Pick a photo of the bill from gallery (converted to Blob Object URL, never raw base64 in global state)
+  // Pick a photo of the bill from gallery (normalized upright + auto-isolated + Blob Object URL)
   const handlePickBillPhoto = async () => {
     lightImpact();
     try {
@@ -297,15 +299,27 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         mediaTypes: ['images'],
         allowsEditing: false,
         base64: true,
-        quality: 0.85,
+        quality: 0.9,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
-        const blobUrl = base64ToBlobUrl(
-          asset.uri || asset.base64 || '',
-          asset.mimeType || 'image/jpeg'
+        const processed = await processReceiptImage(
+          {
+            uri: asset.uri,
+            base64: asset.base64,
+            width: asset.width,
+            height: asset.height,
+            mimeType: asset.mimeType,
+          },
+          { autoIsolate: true, autoPolish: true, maxLongestEdge: 1800, quality: 0.88 }
         );
-        updateBillMetadata(bill.id, { receiptImageUrl: blobUrl });
+        const blobUrl = base64ToBlobUrl(processed.uri || processed.base64, 'image/jpeg');
+        updateBillMetadata(bill.id, {
+          receiptImageUrl: blobUrl,
+          receiptImageWidth: processed.width,
+          receiptImageHeight: processed.height,
+          receiptImageAspectRatio: processed.aspectRatio,
+        });
         successNotification();
       }
     } catch (err: any) {
@@ -313,7 +327,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     }
   };
 
-  // Take a photo of the bill with camera (converted to Blob Object URL)
+  // Take a photo of the bill with camera (normalized upright + auto-isolated + Blob Object URL)
   const handleTakeBillPhoto = async () => {
     lightImpact();
     try {
@@ -326,19 +340,55 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         mediaTypes: ['images'],
         allowsEditing: false,
         base64: true,
-        quality: 0.85,
+        quality: 0.9,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
-        const blobUrl = base64ToBlobUrl(
-          asset.uri || asset.base64 || '',
-          asset.mimeType || 'image/jpeg'
+        const processed = await processReceiptImage(
+          {
+            uri: asset.uri,
+            base64: asset.base64,
+            width: asset.width,
+            height: asset.height,
+            mimeType: asset.mimeType,
+          },
+          { autoIsolate: true, autoPolish: true, maxLongestEdge: 1800, quality: 0.88 }
         );
-        updateBillMetadata(bill.id, { receiptImageUrl: blobUrl });
+        const blobUrl = base64ToBlobUrl(processed.uri || processed.base64, 'image/jpeg');
+        updateBillMetadata(bill.id, {
+          receiptImageUrl: blobUrl,
+          receiptImageWidth: processed.width,
+          receiptImageHeight: processed.height,
+          receiptImageAspectRatio: processed.aspectRatio,
+        });
         successNotification();
       }
     } catch {
       handlePickBillPhoto();
+    }
+  };
+
+  // Optional manual 90° rotate tweak in preview modal
+  const handleRotateBillPhoto = async () => {
+    const currentUri = receiptBlobUrl || bill.receiptImageUrl;
+    if (!currentUri) return;
+    lightImpact();
+    try {
+      const rotated = await rotateReceiptImage(currentUri, 90, {
+        width: bill.receiptImageWidth,
+        height: bill.receiptImageHeight,
+      });
+      if (bill.receiptImageUrl && bill.receiptImageUrl.startsWith('blob:') && bill.receiptImageUrl !== rotated.uri) {
+        revokeBlobUrl(bill.receiptImageUrl);
+      }
+      updateBillMetadata(bill.id, {
+        receiptImageUrl: rotated.uri,
+        receiptImageWidth: rotated.width,
+        receiptImageHeight: rotated.height,
+        receiptImageAspectRatio: rotated.aspectRatio,
+      });
+    } catch (err: any) {
+      console.warn('[ManualBillBuilder] Rotate photo error:', err);
     }
   };
 
@@ -1608,14 +1658,34 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               <Text style={[styles.modalDialogTitle, { color: colors.textPrimary }]}>
                 {t('billPhotoTitle')}
               </Text>
-              <TouchableOpacity onPress={() => setIsPhotoPreviewOpen(false)}>
-                <X size={20} color={colors.textPrimary} />
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <TouchableOpacity
+                  onPress={handleRotateBillPhoto}
+                  accessibilityLabel="Rotate Receipt 90 degrees"
+                  style={{
+                    padding: 6,
+                    borderRadius: RADIUS.sm,
+                    backgroundColor: colors.surfaceElevated,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <RotateCw size={16} color={colors.textPrimary} />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setIsPhotoPreviewOpen(false)}>
+                  <X size={20} color={colors.textPrimary} />
+                </TouchableOpacity>
+              </View>
             </View>
             {bill.receiptImageUrl ? (
               <Image
                 source={{ uri: receiptBlobUrl || bill.receiptImageUrl }}
-                style={styles.fullBillPhotoImage}
+                style={[
+                  styles.fullBillPhotoImage,
+                  bill.receiptImageAspectRatio
+                    ? { aspectRatio: bill.receiptImageAspectRatio, height: undefined, maxHeight: 460 }
+                    : null,
+                ]}
                 resizeMode="contain"
               />
             ) : null}

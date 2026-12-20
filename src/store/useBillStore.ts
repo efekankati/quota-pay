@@ -118,6 +118,9 @@ interface BillStoreState {
       restaurantName?: string;
       title?: string;
       receiptImageUrl?: string;
+      receiptImageWidth?: number;
+      receiptImageHeight?: number;
+      receiptImageAspectRatio?: number;
       notes?: string;
       currency?: string;
       manualTotalAmount?: number;

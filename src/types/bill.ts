@@ -72,6 +72,9 @@ export interface BillSession {
   tipCustomAmount?: number;
   taxSummary: ItalianTaxSummary;
   receiptImageUrl?: string;
+  receiptImageWidth?: number;
+  receiptImageHeight?: number;
+  receiptImageAspectRatio?: number;
   notes?: string;
   splitMode?: 'even' | 'by_item';
   manualTotalAmount?: number;
