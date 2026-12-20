@@ -4,7 +4,53 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { getThemeColors, EffectiveThemePalette } from '../../config/theme';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useConsentStore } from '../../store/useConsentStore';
+import { TranslationKey } from '../../i18n/translations';
 import { LegalPageTarget } from './CookieConsentBanner';
+
+export interface LegalPolicyItem {
+  key: LegalPageTarget;
+  labelKey: TranslationKey;
+  fallbackLabel: string;
+  accessibilityFallback: string;
+  href?: string;
+}
+
+export const LEGAL_POLICY_ITEMS: LegalPolicyItem[] = [
+  {
+    key: 'privacy',
+    labelKey: 'legal_privacy',
+    fallbackLabel: 'Privacy Policy',
+    accessibilityFallback: 'Privacy Policy',
+    href: '/privacy',
+  },
+  {
+    key: 'terms',
+    labelKey: 'legal_terms',
+    fallbackLabel: 'Terms & Conditions',
+    accessibilityFallback: 'Terms & Conditions',
+    href: '/terms',
+  },
+  {
+    key: 'cookies',
+    labelKey: 'legal_cookies',
+    fallbackLabel: 'Cookie Policy',
+    accessibilityFallback: 'Cookie Policy',
+  },
+  {
+    key: 'refunds',
+    labelKey: 'legal_refunds',
+    fallbackLabel: 'Refunds',
+    accessibilityFallback: 'Refund & Cancellation',
+  },
+  {
+    key: 'legal',
+    labelKey: 'legal_notice',
+    fallbackLabel: 'Legal Notice & Contact',
+    accessibilityFallback: 'Legal Notice & Contact',
+  },
+];
+
+export const LEGAL_FOOTER_COPYRIGHT_LINE = `© ${new Date().getFullYear()} Quota Pay · support@quotapay.me`;
 
 interface LegalFooterProps {
   onOpenLegal: (page: LegalPageTarget) => void;
@@ -37,68 +83,23 @@ export const LegalFooter: React.FC<LegalFooterProps> = ({
       ]}
     >
       <View style={styles.linksRow}>
-        <TouchableOpacity
-          onPress={(e: any) => {
-            e?.preventDefault?.();
-            onOpenLegal('privacy');
-          }}
-          accessibilityRole="link"
-          {...(Platform.OS === 'web' ? ({ href: '/privacy' } as any) : {})}
-          accessibilityLabel={t('legal_privacy', 'Privacy Policy')}
-          style={styles.linkBtn}
-        >
-          <Text style={[styles.linkText, { color: colors.textSecondary }]}>
-            {t('legal_privacy', 'Privacy Policy')}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={(e: any) => {
-            e?.preventDefault?.();
-            onOpenLegal('terms');
-          }}
-          accessibilityRole="link"
-          {...(Platform.OS === 'web' ? ({ href: '/terms' } as any) : {})}
-          accessibilityLabel={t('legal_terms', 'Terms & Conditions')}
-          style={styles.linkBtn}
-        >
-          <Text style={[styles.linkText, { color: colors.textSecondary }]}>
-            {t('legal_terms', 'Terms & Conditions')}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => onOpenLegal('cookies')}
-          accessibilityRole="link"
-          accessibilityLabel={t('legal_cookies', 'Cookie Policy')}
-          style={styles.linkBtn}
-        >
-          <Text style={[styles.linkText, { color: colors.textSecondary }]}>
-            {t('legal_cookies', 'Cookie Policy')}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => onOpenLegal('refunds')}
-          accessibilityRole="link"
-          accessibilityLabel={t('legal_refunds', 'Refund & Cancellation')}
-          style={styles.linkBtn}
-        >
-          <Text style={[styles.linkText, { color: colors.textSecondary }]}>
-            {t('legal_refunds', 'Refunds')}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => onOpenLegal('legal')}
-          accessibilityRole="link"
-          accessibilityLabel={t('legal_notice', 'Legal Notice & Contact')}
-          style={styles.linkBtn}
-        >
-          <Text style={[styles.linkText, { color: colors.textSecondary }]}>
-            {t('legal_notice', 'Legal Notice & Contact')}
-          </Text>
-        </TouchableOpacity>
+        {LEGAL_POLICY_ITEMS.map((item) => (
+          <TouchableOpacity
+            key={item.key}
+            onPress={(e: any) => {
+              e?.preventDefault?.();
+              onOpenLegal(item.key);
+            }}
+            accessibilityRole="link"
+            {...(Platform.OS === 'web' && item.href ? ({ href: item.href } as any) : {})}
+            accessibilityLabel={t(item.labelKey, item.accessibilityFallback)}
+            style={styles.linkBtn}
+          >
+            <Text style={[styles.linkText, { color: colors.textSecondary }]}>
+              {t(item.labelKey, item.fallbackLabel)}
+            </Text>
+          </TouchableOpacity>
+        ))}
 
         {Platform.OS === 'web' && (
           <TouchableOpacity
@@ -115,7 +116,7 @@ export const LegalFooter: React.FC<LegalFooterProps> = ({
       </View>
 
       <Text style={[styles.metaText, { color: colors.textTertiary }]}>
-        © {new Date().getFullYear()} Quota Pay · support@quotapay.me
+        {LEGAL_FOOTER_COPYRIGHT_LINE}
       </Text>
     </View>
   );
