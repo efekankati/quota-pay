@@ -447,7 +447,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   { backgroundColor: colors.surface, borderColor: colors.border },
                 ]}
               >
-                {/* 1. Stacked Two-Row Hero Header (prevents 4+ digit total truncation) */}
+                {/* 1. Stacked Two-Row Hero Header (prevents label truncation & 4+ digit collision) */}
                 <View style={styles.heroHeaderRow}>
                   <Text
                     style={[styles.heroLabel, { color: colors.textMuted }]}
@@ -458,28 +458,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   </Text>
 
                   <View style={styles.heroTopRightCluster}>
-                    <View
-                      testID="summary-status-badge"
-                      style={[
-                        styles.statusBadgePill,
-                        {
-                          backgroundColor: isFullySettled
-                            ? colors.successLight
-                            : colors.warningLight,
-                        },
-                      ]}
-                    >
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.statusBadgeText,
-                          { color: isFullySettled ? colors.success : colors.warning },
-                        ]}
-                      >
-                        {statusPillLabel}
-                      </Text>
-                    </View>
-
                     {Boolean(bill.receiptImageUrl) && (
                       <ActionTooltip label={t('billPhotoTitle', 'Receipt Photo')}>
                         <Pressable
@@ -493,12 +471,18 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                           style={({ pressed }) => [
                             styles.trashIconBtn,
                             {
-                              backgroundColor: pressed ? colors.accentLight : colors.surfaceElevated,
-                              borderColor: pressed ? colors.accent : colors.border,
+                              backgroundColor: colors.surfaceElevated,
+                              borderColor: pressed ? colors.textSecondary : colors.border,
+                              opacity: pressed ? 0.82 : 1,
                             },
                           ]}
                         >
-                          <FileText size={15} color={colors.accent} />
+                          {({ pressed }) => (
+                            <FileText
+                              size={15}
+                              color={pressed ? colors.textPrimary : colors.textMuted}
+                            />
+                          )}
                         </Pressable>
                       </ActionTooltip>
                     )}
@@ -534,22 +518,14 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                             return [
                               styles.trashIconBtn,
                               {
-                                backgroundColor: active
-                                  ? colors.dangerLight
-                                  : colors.surfaceElevated,
-                                borderColor: active ? colors.danger : colors.border,
+                                backgroundColor: colors.dangerLight,
+                                borderColor: colors.danger,
+                                opacity: pressed ? 0.82 : active ? 0.92 : 1,
                               },
                             ];
                           }}
                         >
-                          {({ pressed }) => (
-                            <Trash2
-                              size={16}
-                              color={
-                                isDeleteHovered || pressed ? colors.danger : colors.textMuted
-                              }
-                            />
-                          )}
+                          <Trash2 size={16} color={colors.danger} />
                         </Pressable>
                       </ActionTooltip>
                     )}
@@ -562,13 +538,35 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                     style={[styles.heroAmount, { color: colors.textPrimary }]}
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    minimumFontScale={0.7}
+                    minimumFontScale={0.68}
                   >
                     €{collectedAmount.toFixed(2)}{' '}
                     <Text style={[styles.heroTotal, { color: colors.textSecondary }]}>
                       / €{grandTotal.toFixed(2)}
                     </Text>
                   </Text>
+
+                  <View
+                    testID="summary-status-badge"
+                    style={[
+                      styles.statusBadgePill,
+                      {
+                        backgroundColor: isFullySettled
+                          ? colors.successLight
+                          : colors.warningLight,
+                      },
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.statusBadgeText,
+                        { color: isFullySettled ? colors.success : colors.warning },
+                      ]}
+                    >
+                      {statusPillLabel}
+                    </Text>
+                  </View>
                 </View>
 
                 {/* 2. Clean 2-Column Inset Share Strip */}
@@ -1348,6 +1346,10 @@ const styles = StyleSheet.create({
   },
   heroAmountRow: {
     width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
     marginBottom: SPACING.md,
   },
   heroLabel: {
@@ -1359,6 +1361,8 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   heroAmount: {
+    flexShrink: 1,
+    minWidth: 0,
     fontSize: 26,
     lineHeight: 32,
     fontWeight: '800',
@@ -1367,7 +1371,7 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web'
       ? ({
           whiteSpace: 'nowrap',
-          fontSize: 'clamp(20px, 5.8vw, 28px)',
+          fontSize: 'clamp(16px, 4.9vw, 26px)',
         } as any)
       : {}),
   },
