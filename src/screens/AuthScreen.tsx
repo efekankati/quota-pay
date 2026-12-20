@@ -75,7 +75,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     isResolvingSession,
   } = useAuthStore();
   const { lightImpact, mediumImpact, successNotification } = useHaptics();
-  const { isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
+  const { width: viewportWidth, isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
+  const isCompactHeader = viewportWidth < 640;
 
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -244,7 +245,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             isWideWeb && { maxWidth: workspaceMaxWidth, width: '100%', alignSelf: 'center' },
           ]}
         >
-          <View style={styles.authHeaderLeft}>
+          <View style={[styles.authHeaderLeft, isCompactHeader && styles.authHeaderLeftCompact]}>
             {Platform.OS === 'web' ? (
               <>
                 <TouchableOpacity
@@ -255,7 +256,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     onBack();
                   }}
                   accessibilityRole="link"
-                  accessibilityLabel="QuotaPay — Back to home"
+                  accessibilityLabel={`QuotaPay — ${t('backToHome', 'Back to home')}`}
                   style={styles.authBrandLink}
                 >
                   <QuotaLogo variant="badge" size={28} palette={effectiveAuthPalette} />
@@ -264,25 +265,49 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   </Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  testID="auth-back-home-pill"
-                  activeOpacity={0.8}
-                  onPress={() => {
-                    lightImpact();
-                    onBack();
-                  }}
-                  accessibilityRole="link"
-                  accessibilityLabel={t('backToHome', 'Back to home')}
-                  style={[
-                    styles.backHomePill,
-                    { backgroundColor: colors.surface, borderColor: colors.border },
-                  ]}
-                >
-                  <ArrowLeft size={14} color={colors.textSecondary} aria-hidden={true} />
-                  <Text numberOfLines={1} style={[styles.backHomeText, { color: colors.textSecondary }]}>
-                    {t('backToHome', 'Back to home')}
-                  </Text>
-                </TouchableOpacity>
+                {isCompactHeader ? (
+                  <ActionTooltip label={t('backToHome', 'Back to home')} placement="bottom">
+                    <TouchableOpacity
+                      testID="auth-back-home-pill"
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        lightImpact();
+                        onBack();
+                      }}
+                      accessibilityRole="link"
+                      accessibilityLabel={t('backToHome', 'Back to home')}
+                      {...(Platform.OS === 'web'
+                        ? ({ title: t('backToHome', 'Back to home') } as any)
+                        : {})}
+                      style={[
+                        styles.headerIconBtn,
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      <ArrowLeft size={16} color={colors.textPrimary} aria-hidden={true} />
+                    </TouchableOpacity>
+                  </ActionTooltip>
+                ) : (
+                  <TouchableOpacity
+                    testID="auth-back-home-pill"
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      lightImpact();
+                      onBack();
+                    }}
+                    accessibilityRole="link"
+                    accessibilityLabel={t('backToHome', 'Back to home')}
+                    style={[
+                      styles.backHomePill,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    <ArrowLeft size={14} color={colors.textSecondary} aria-hidden={true} />
+                    <Text numberOfLines={1} style={[styles.backHomeText, { color: colors.textSecondary }]}>
+                      {t('backToHome', 'Back to home')}
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </>
             ) : canGoBack ? (
               <TouchableOpacity
@@ -862,6 +887,9 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flexShrink: 1,
   },
+  authHeaderLeftCompact: {
+    gap: 8,
+  },
   authBrandLink: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -906,6 +934,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: RADIUS.full,
     borderWidth: 1,
+    flexShrink: 0,
   },
   langPillCode: {
     fontSize: 12.5,
@@ -919,6 +948,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   scrollContent: {
     paddingHorizontal: SPACING.lg,
