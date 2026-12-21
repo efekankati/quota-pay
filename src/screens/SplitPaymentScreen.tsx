@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Modal,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import {
   ShieldCheck,
@@ -69,6 +70,8 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
   const { isVisible: isAlertVisible } = useAlertStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceGutter } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
+  const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
   const [ibanCopied, setIbanCopied] = useState(false);
   const [showSepaQrModal, setShowSepaQrModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -301,6 +304,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
             paddingHorizontal: workspaceGutter,
             paddingTop: SPACING.xl,
           },
+          nativeBottomInset > 0 ? { paddingBottom: 100 + nativeBottomInset } : undefined,
         ]}
       >
         <View

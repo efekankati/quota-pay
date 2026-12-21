@@ -1,13 +1,13 @@
 import React from 'react';
 import {
   Platform,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useThemeStore } from '../store/useThemeStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { useConsentStore } from '../store/useConsentStore';
@@ -302,7 +302,7 @@ export const LegalPageScreen: React.FC<LegalPageScreenProps> = ({
   ];
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={['bottom']} style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
         title={content.title}
         showBack

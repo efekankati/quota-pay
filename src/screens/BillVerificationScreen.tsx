@@ -20,6 +20,7 @@ import {
   Easing,
   AccessibilityInfo,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CheckCheck,
   CheckCircle2,
@@ -59,6 +60,8 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   const { bills, addItemToBill, updateLineItem, deleteLineItem } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
   const { width, isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
+  const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
   const isNarrowMobile = width < 430;
 
   // Smooth cross-fade/settle entrance when handed off from Processing Receipt
@@ -522,6 +525,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
           SHADOWS.floating,
           isWideWeb && styles.bottomStickyBarDesktopWrap,
           { backgroundColor: colors.surface, borderTopColor: colors.border },
+          nativeBottomInset > 0 ? { paddingBottom: SPACING.md + nativeBottomInset } : undefined,
         ]}
       >
         <View style={[styles.bottomBarInner, isWideWeb && styles.bottomBarInnerDesktop]}>

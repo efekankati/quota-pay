@@ -257,6 +257,49 @@ class AccountSyncServiceImpl {
   }
 
   /**
+   * Refreshes ONLY bills from Supabase without touching auth/profile/avatar state.
+   * Used by pull-to-refresh on live feed screens (HomeScreen, QuotasScreen).
+   */
+  public async syncBillsOnlyFromCloud(options?: { force?: boolean }): Promise<void> {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { useAuthStore } = require('../../store/useAuthStore');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { useBillStore } = require('../../store/useBillStore');
+
+    const authState = useAuthStore.getState();
+    const userId = authState.user?.id;
+    if (!authState.isAuthenticated || !userId) {
+      return;
+    }
+
+    const myEpoch = this.syncEpoch;
+    this.isSyncing = true;
+    this.notifyDiagnostics();
+
+    try {
+      const ensured = await AuthService.ensureActiveSupabaseSession(userId, authState.session);
+      if (this.syncEpoch !== myEpoch) return;
+      if (
+        ensured.status === 'expired' ||
+        ensured.status === 'missing' ||
+        ensured.status === 'mismatch'
+      ) {
+        return;
+      }
+      if (options?.force || ensured.status === 'valid' || ensured.status === 'restored' || ensured.status === 'refreshed') {
+        await useBillStore.getState().syncFromCloud();
+      }
+    } catch (err) {
+      console.warn('[AccountSync] syncBillsOnlyFromCloud failed:', err);
+    } finally {
+      if (this.syncEpoch === myEpoch) {
+        this.isSyncing = false;
+        this.notifyDiagnostics();
+      }
+    }
+  }
+
+  /**
    * Pulls `notification_state` and `preferences` from `public.user_account_state`
    * and applies them cleanly if newer than local edits.
    */

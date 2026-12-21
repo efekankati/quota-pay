@@ -126,6 +126,56 @@ export class ReceiptImageUploadService {
   }
 
   /**
+   * Uploads a user avatar JPEG to Supabase Storage under `<user_id>/avatar/<ts>.jpg`
+   * (reusing the existing `receipt-images` bucket with `<auth.uid()>` folder RLS)
+   * and returns a permanent public `https://` URL.
+   *
+   * Returns `null` (non-throwing) if offline, unauthenticated, or unavailable.
+   */
+  public static async uploadAvatarImage(
+    userId: string,
+    base64: string,
+    mimeType: string = 'image/jpeg'
+  ): Promise<string | null> {
+    if (!userId || !base64 || !supabase) return null;
+    try {
+      const sessionRes = await AuthService.ensureActiveSupabaseSession(userId);
+      const authedUserId = sessionRes.session?.user?.id;
+      if (!authedUserId || authedUserId !== userId) {
+        return null;
+      }
+
+      const bytes = base64ToUint8Array(base64);
+      if (bytes.byteLength === 0) return null;
+
+      const ext = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
+      const storagePath = `${sanitizeSegment(userId)}/avatar/${Date.now()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from(RECEIPT_IMAGES_BUCKET)
+        .upload(storagePath, bytes, {
+          contentType: mimeType,
+          cacheControl: '31536000',
+          upsert: true,
+        });
+
+      if (uploadError) {
+        console.warn('[ReceiptImageUpload] Avatar upload skipped:', uploadError.message);
+        return null;
+      }
+
+      const { data: urlData } = supabase.storage
+        .from(RECEIPT_IMAGES_BUCKET)
+        .getPublicUrl(storagePath);
+
+      return urlData?.publicUrl || null;
+    } catch (err) {
+      console.warn('[ReceiptImageUpload] Avatar upload error:', err);
+      return null;
+    }
+  }
+
+  /**
    * Best-effort deletion of a previously uploaded receipt image when a user removes it.
    */
   public static async deleteReceiptImageByUrl(url?: string | null): Promise<void> {

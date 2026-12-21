@@ -7,6 +7,7 @@ import {
   Image,
   Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Home } from 'lucide-react-native';
 import { QuotaLogo } from './QuotaLogo';
 import { useThemeStore } from '../../store/useThemeStore';
@@ -36,6 +37,11 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
   const { user } = useAuthStore();
   const { t } = useLanguageStore();
   const { lightImpact } = useHaptics();
+  const insets = useSafeAreaInsets();
+  const nativeBottomPad =
+    Platform.OS === 'web'
+      ? undefined
+      : Math.max(insets.bottom, Platform.OS === 'ios' ? 18 : 10);
 
   const handlePress = (tab: MainTabType) => {
     if (activeTab !== tab) {
@@ -55,6 +61,12 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
           backgroundColor: colors.surface,
           borderTopColor: colors.borderSubtle,
         },
+        Platform.OS !== 'web' && nativeBottomPad !== undefined
+          ? {
+              paddingBottom: nativeBottomPad,
+              minHeight: 58 + nativeBottomPad,
+            }
+          : undefined,
       ]}
     >
       {/* Tab 1: Home */}

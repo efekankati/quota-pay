@@ -13,6 +13,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeStore } from '../../store/useThemeStore';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
@@ -42,6 +43,7 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
 }) => {
   const { colors, mode } = useThemeStore();
   const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [isRendered, setIsRendered] = useState(visible);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [overlayHeight, setOverlayHeight] = useState(windowHeight);
@@ -154,7 +156,9 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
   const verticalPadBottom =
     keyboardHeight > 0
       ? effectiveKeyboardShift + SPACING.md
-      : SPACING.xl;
+      : Platform.OS === 'web'
+        ? SPACING.xl
+        : Math.max(SPACING.xl, insets.bottom + SPACING.md);
   const availableCardMaxHeight =
     keyboardHeight > 0
       ? Math.max(240, windowHeight - keyboardHeight - (Platform.OS === 'ios' ? 68 : 44))

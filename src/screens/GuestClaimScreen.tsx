@@ -10,6 +10,7 @@ import {
   Platform,
   BackHandler,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   UtensilsCrossed,
   Lock,
@@ -79,6 +80,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
+  const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
 
   // Match the guest user's phone system language on mount
   React.useEffect(() => {
@@ -1464,6 +1467,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         SHADOWS.floating,
         isWideWeb && { alignItems: 'center' },
         { backgroundColor: colors.surface, borderTopColor: colors.border },
+        nativeBottomInset > 0 ? { paddingBottom: SPACING.md + nativeBottomInset } : undefined,
       ]}
     >
       <View

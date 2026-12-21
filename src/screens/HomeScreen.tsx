@@ -319,7 +319,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     lightImpact();
     setRefreshing(true);
     try {
-      await AccountSyncService.syncAllFromCloud({ force: true });
+      await AccountSyncService.syncBillsOnlyFromCloud({ force: true });
     } finally {
       setRefreshing(false);
     }
