@@ -61,8 +61,6 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   const { bills, addItemToBill, updateLineItem, deleteLineItem } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
   const { width, isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
-  const insets = useSafeAreaInsets();
-  const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
   const isNarrowMobile = width < 430;
 
   // Smooth cross-fade/settle entrance when handed off from Processing Receipt

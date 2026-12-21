@@ -120,10 +120,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   const [newItemQty, setNewItemQty] = useState(1);
   const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false);
   const [copertoPerPersonInput, setCopertoPerPersonInput] = useState(
-    initialDraftRef.current?.copertoPerPersonInput ??
-      (bill?.copertoPerPerson && bill.copertoPerPerson > 0
-        ? bill.copertoPerPerson.toFixed(2)
-        : '2.50')
+    bill?.copertoPerPerson && bill.copertoPerPerson > 0 ? bill.copertoPerPerson.toFixed(2) : '2.50'
   );
 
   // Guest Management State
@@ -1118,21 +1115,18 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                     placeholder="2.50"
                     placeholderTextColor={colors.textTertiary}
                     style={[
-                      styles.copertoAmountInput,
+                      styles.textInput,
                       {
+                        width: 90,
+                        height: 36,
+                        textAlign: 'right',
                         backgroundColor: colors.surfaceElevated,
                         borderColor: colors.border,
                         color: colors.textPrimary,
                       },
                     ]}
                   />
-                  <Text
-                    testID="manual-coperto-total-text"
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.75}
-                    style={[styles.copertoTotalText, { color: colors.accent }]}
-                  >
+                  <Text testID="manual-coperto-total-text" style={[styles.itemName, { color: colors.accent }]}>
                     {currentCurrency.symbol}{formatAmount(copertoItem.totalPrice)}
                   </Text>
                 </View>
