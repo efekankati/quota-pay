@@ -26,6 +26,13 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   GBP: '£',
   TRY: '₺',
   CHF: 'CHF ',
+  PLN: 'zł ',
+  CAD: 'CA$',
+  AUD: 'A$',
+  JPY: '¥',
+  SEK: 'kr ',
+  NOK: 'kr ',
+  DKK: 'kr ',
 };
 
 /**

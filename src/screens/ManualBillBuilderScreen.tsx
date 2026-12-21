@@ -50,6 +50,9 @@ import { Header } from '../components/common/Header';
 import { Avatar } from '../components/common/Avatar';
 import { Button } from '../components/common/Button';
 import { QrShareModal } from '../components/common/QrShareModal';
+import { CurrencySwitcherModal } from '../components/common/CurrencySwitcherModal';
+import { CurrencyConversionBanner } from '../components/common/CurrencyConversionBanner';
+import { SUPPORTED_CURRENCIES } from '../utils/currencyDetection';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { ReceiptImageUploadService } from '../services/sync/ReceiptImageUploadService';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
@@ -75,13 +78,7 @@ interface ManualBillBuilderScreenProps {
   onProceedToSummary: (billId: string) => void;
 }
 
-const CURRENCIES = [
-  { code: 'EUR', symbol: '€', label: 'EUR (€)' },
-  { code: 'USD', symbol: '$', label: 'USD ($)' },
-  { code: 'GBP', symbol: '£', label: 'GBP (£)' },
-  { code: 'CHF', symbol: 'CHF', label: 'CHF (CHF)' },
-  { code: 'TRY', symbol: '₺', label: 'TRY (₺)' },
-];
+const CURRENCIES = SUPPORTED_CURRENCIES;
 
 const SUGGESTED_GUEST_NAMES = ['Marco', 'Sara', 'Elena', 'Davide', 'Giulia', 'Matteo', 'Luca', 'Chiara'];
 
@@ -112,6 +109,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     removeParticipant,
     renameParticipant,
     setBillCurrency,
+    convertBillCurrency,
     addItemToBill,
     updateLineItem,
     deleteLineItem,
@@ -940,6 +938,13 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           ]}
         >
         {/* --- SECTION 1: Quota Title & Currency Card --- */}
+        {/* Venue & Currency Banner Card */}
+        <CurrencyConversionBanner
+          originalCurrency={bill.originalCurrency}
+          currency={bill.currency}
+          exchangeRate={bill.exchangeRate}
+          convertedAt={bill.convertedAt}
+        />
         <View
           style={[
             styles.venueCard,
@@ -965,10 +970,11 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               {/* Currency Selector Pill & Dropdown */}
               <View style={styles.currencyDropdownWrapper}>
                 <TouchableOpacity
+                  testID="manual-currency-btn"
                   activeOpacity={0.8}
                   onPress={() => {
                     lightImpact();
-                    setIsCurrencyModalOpen(!isCurrencyModalOpen);
+                    setIsCurrencyModalOpen(true);
                   }}
                   style={[
                     styles.currencyPill,
@@ -984,53 +990,8 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   <ChevronDown
                     size={14}
                     color={colors.accent}
-                    style={isCurrencyModalOpen ? { transform: [{ rotate: '180deg' }] } : undefined}
                   />
                 </TouchableOpacity>
-
-                {isCurrencyModalOpen && (
-                  <View
-                    style={[
-                      styles.currencyDropdownMenu,
-                      {
-                        backgroundColor: colors.surfaceElevated,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  >
-                    {CURRENCIES.map((cur) => {
-                      const isSelected = bill.currency === cur.code;
-                      return (
-                        <TouchableOpacity
-                          key={cur.code}
-                          activeOpacity={0.75}
-                          onPress={() => {
-                            lightImpact();
-                            setBillCurrency(bill.id, cur.code);
-                            setIsCurrencyModalOpen(false);
-                          }}
-                          style={[
-                            styles.currencyDropdownItem,
-                            isSelected && { backgroundColor: colors.accentLight },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.currencyDropdownItemText,
-                              {
-                                color: isSelected ? colors.accent : colors.textPrimary,
-                                fontWeight: isSelected ? '700' : '500',
-                              },
-                            ]}
-                          >
-                            {cur.label}
-                          </Text>
-                          {isSelected && <Check size={12} color={colors.accent} strokeWidth={2.5} />}
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                )}
               </View>
 
               {/* QR Code Quick View Button */}
@@ -2248,6 +2209,24 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         visible={isQrModalOpen}
         bill={bill}
         onClose={() => setIsQrModalOpen(false)}
+      />
+
+      {/* Currency Switcher with Live FX Conversion */}
+      <CurrencySwitcherModal
+        visible={isCurrencyModalOpen}
+        currentCurrency={bill.currency || 'EUR'}
+        previewTotal={totalAmount}
+        onClose={() => setIsCurrencyModalOpen(false)}
+        onChangeCurrencyOnly={(target) => {
+          setBillCurrency(bill.id, target);
+        }}
+        onConvertCurrency={(target, rate) => {
+          convertBillCurrency(bill.id, target, rate);
+          if (splitMode === 'even') {
+            const convertedTotal = Math.round(totalAmount * rate * 100) / 100;
+            setManualAmountInput(convertedTotal > 0 ? convertedTotal.toFixed(2) : '');
+          }
+        }}
       />
 
       {/* Full Bill Photo Preview Modal */}

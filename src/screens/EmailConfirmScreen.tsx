@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -14,10 +15,13 @@ import {
   CheckCircle2,
   Info,
   Mail,
+  RefreshCw,
   Smartphone,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useLanguageStore } from '../store/useLanguageStore';
+import { toLocaleUpper } from '../utils/localeText';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { QuotaLogo } from '../components/common/QuotaLogo';
 
@@ -25,11 +29,20 @@ interface EmailConfirmScreenProps {
   tokenHash: string | null;
   type: string | null;
   confirmedParam?: boolean;
+  pendingEmail?: string | null;
   onContinueToApp: () => void;
   onGoToSignIn: () => void;
 }
 
-type ConfirmStatus = 'ready' | 'verifying' | 'success' | 'already_verified' | 'error';
+type ConfirmStatus =
+  | 'pending_confirmation'
+  | 'ready'
+  | 'verifying'
+  | 'success'
+  | 'already_verified'
+  | 'error';
+
+const RESEND_COOLDOWN_SECONDS = 60;
 
 function detectMobileWebPlatform(): 'android' | 'ios' | 'desktop' {
   if (Platform.OS !== 'web' || typeof navigator === 'undefined') return 'desktop';
@@ -43,20 +56,31 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
   tokenHash,
   type,
   confirmedParam = false,
+  pendingEmail = null,
   onContinueToApp,
   onGoToSignIn,
 }) => {
   const { colors, mode } = useThemeStore();
+  const { t, language } = useLanguageStore();
   const isDark = mode === 'dark';
   const mobileWebPlatform = useMemo(() => detectMobileWebPlatform(), []);
   const isMobileWeb = Platform.OS === 'web' && mobileWebPlatform !== 'desktop';
 
+  const normalizedPendingEmail = useMemo(
+    () => (pendingEmail ? pendingEmail.trim().toLowerCase() : ''),
+    [pendingEmail]
+  );
+
   const initialStatus: ConfirmStatus = useMemo(() => {
     if (confirmedParam && !tokenHash) return 'success';
-    if (!tokenHash) return 'already_verified';
-    // Protect against email-scanner GET prefetch burning single-use tokens on web
-    return Platform.OS === 'web' ? 'ready' : 'verifying';
-  }, [confirmedParam, tokenHash]);
+    if (tokenHash) {
+      // Require an explicit user tap on BOTH Web and Native so email scanners and
+      // Android link previewers cannot consume single-use tokens on prefetch.
+      return 'ready';
+    }
+    if (normalizedPendingEmail) return 'pending_confirmation';
+    return 'already_verified';
+  }, [confirmedParam, tokenHash, normalizedPendingEmail]);
 
   const [status, setStatus] = useState<ConfirmStatus>(initialStatus);
   const [verifiedEmail, setVerifiedEmail] = useState<string | null>(() => {
@@ -66,11 +90,27 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
     return null;
   });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const hasAutoStartedRef = useRef(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpEmailInput, setOtpEmailInput] = useState(normalizedPendingEmail);
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(normalizedPendingEmail ? RESEND_COOLDOWN_SECONDS : 0);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendFeedback, setResendFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setStatus(initialStatus);
+  }, [initialStatus]);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
 
   const runVerification = useCallback(async () => {
     if (!tokenHash) {
-      setStatus('already_verified');
+      setStatus(normalizedPendingEmail ? 'pending_confirmation' : 'already_verified');
       return;
     }
     setStatus('verifying');
@@ -91,22 +131,75 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
     if (res.alreadyVerified) {
       setErrorMessage(
         res.error ||
-          'This confirmation link has already been used or has expired. If you already confirmed your email, you can sign in right away.'
+          t(
+            'alreadyVerifiedDesc',
+            'Your email may already be confirmed (some mail apps scan links automatically). Open QuotaPay and sign in with your email and password.'
+          )
       );
       setStatus('already_verified');
       return;
     }
 
-    setErrorMessage(res.error || 'We could not verify your email. Please try signing in.');
+    setErrorMessage(
+      res.error ||
+        t('verifyEmailGenericError', 'We could not verify your email. Please try signing in.')
+    );
     setStatus('error');
-  }, [tokenHash, type]);
+  }, [normalizedPendingEmail, t, tokenHash, type]);
 
-  useEffect(() => {
-    if (Platform.OS !== 'web' && tokenHash && !hasAutoStartedRef.current) {
-      hasAutoStartedRef.current = true;
-      void runVerification();
+  const handleVerifyOtp = useCallback(async () => {
+    const targetEmail = (normalizedPendingEmail || otpEmailInput).trim().toLowerCase();
+    const cleanCode = otpCode.replace(/\D+/g, '').slice(0, 6);
+    setOtpError(null);
+    if (!targetEmail || !targetEmail.includes('@')) {
+      setOtpError(t('invalidEmailError', 'Please enter a valid email address'));
+      return;
     }
-  }, [tokenHash, runVerification]);
+    if (cleanCode.length !== 6) {
+      setOtpError(t('otpInvalidLength', 'Enter the 6-digit code from your email.'));
+      return;
+    }
+    setOtpBusy(true);
+    try {
+      const res = await useAuthStore.getState().verifyEmailOtpCode(targetEmail, cleanCode);
+      if (res.success && res.user) {
+        setVerifiedEmail(res.user.email || targetEmail);
+        setStatus('success');
+        return;
+      }
+      if (res.alreadyVerified) {
+        setErrorMessage(res.error || null);
+        setStatus('already_verified');
+        return;
+      }
+      setOtpError(res.error || t('verifyEmailGenericError', 'We could not verify your code.'));
+    } finally {
+      setOtpBusy(false);
+    }
+  }, [normalizedPendingEmail, otpCode, otpEmailInput, t]);
+
+  const handleResendEmail = useCallback(async () => {
+    const targetEmail = (normalizedPendingEmail || otpEmailInput).trim().toLowerCase();
+    if (!targetEmail || cooldown > 0 || resendBusy) return;
+    setResendBusy(true);
+    setResendFeedback(null);
+    setOtpError(null);
+    try {
+      const res = await useAuthStore.getState().resendSignupConfirmation(targetEmail);
+      if (res.success) {
+        setCooldown(RESEND_COOLDOWN_SECONDS);
+        setResendFeedback(
+          t('resendEmailSent', 'A fresh confirmation email has been sent. Please check your inbox and spam folder.')
+        );
+      } else {
+        setOtpError(
+          res.error || t('resendEmailFailed', 'Could not resend email right now. Please try again shortly.')
+        );
+      }
+    } finally {
+      setResendBusy(false);
+    }
+  }, [cooldown, normalizedPendingEmail, otpEmailInput, resendBusy, t]);
 
   const handleOpenInNativeApp = useCallback(() => {
     if (Platform.OS !== 'web') {
@@ -133,20 +226,37 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
     Linking.openURL(customSchemeUrl).catch(() => {});
   }, [confirmedParam, mobileWebPlatform, onContinueToApp, status, tokenHash, type]);
 
-  const amber = '#D97706';
-  const amberSoftBg = isDark ? 'rgba(217, 119, 6, 0.14)' : '#FFFBF0';
-  const amberBorder = isDark ? 'rgba(217, 119, 6, 0.35)' : '#FDE68A';
+  const accent = colors.accent || '#D97706';
+  const emerald = colors.success || '#059669';
+  const softHeroBg =
+    status === 'success' || status === 'pending_confirmation'
+      ? isDark
+        ? 'rgba(16, 185, 129, 0.10)'
+        : '#F0FDF4'
+      : isDark
+        ? 'rgba(217, 119, 6, 0.12)'
+        : '#FFFBF0';
+  const heroBorder =
+    status === 'success' || status === 'pending_confirmation'
+      ? isDark
+        ? 'rgba(16, 185, 129, 0.28)'
+        : '#BBF7D0'
+      : isDark
+        ? 'rgba(217, 119, 6, 0.30)'
+        : '#FDE68A';
   const pageBg = isDark ? colors.background : '#F4F5F7';
   const cardBg = isDark ? colors.surface : '#FFFFFF';
   const cardBorder = isDark ? colors.border : '#E5E7EB';
   const headingColor = isDark ? colors.textPrimary : '#0F172A';
   const bodyColor = isDark ? colors.textSecondary : '#475569';
+  const inputBg = isDark ? colors.surfaceElevated : '#FFFFFF';
 
   return (
     <View style={[styles.outer, { backgroundColor: pageBg }]}>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         <View style={[styles.card, { backgroundColor: cardBg, borderColor: cardBorder }]}>
           {/* Header bar */}
@@ -155,8 +265,23 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
               <QuotaLogo size={28} />
               <Text style={[styles.brandWordmark, { color: headingColor }]}>QuotaPay</Text>
             </View>
-            <View style={styles.pillBadge}>
-              <Text style={styles.pillBadgeText}>CONFIRM EMAIL</Text>
+            <View
+              style={[
+                styles.pillBadge,
+                {
+                  backgroundColor:
+                    status === 'pending_confirmation' || status === 'success' ? emerald : accent,
+                },
+              ]}
+            >
+              <Text style={styles.pillBadgeText}>
+                {toLocaleUpper(
+                  status === 'pending_confirmation'
+                    ? t('checkEmailBadge', 'Verify Email')
+                    : t('confirmEmailBadge', 'Confirm Email'),
+                  language
+                )}
+              </Text>
             </View>
           </View>
 
@@ -164,19 +289,159 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
           <View
             style={[
               styles.heroBlock,
-              { backgroundColor: amberSoftBg, borderBottomColor: amberBorder },
+              { backgroundColor: softHeroBg, borderBottomColor: heroBorder },
             ]}
           >
+            {status === 'pending_confirmation' && (
+              <>
+                <View style={[styles.iconCircle, { backgroundColor: 'rgba(16,185,129,0.16)' }]}>
+                  <Mail size={26} color={emerald} />
+                </View>
+                <Text
+                  testID="check-email-title"
+                  style={[styles.title, { color: headingColor }]}
+                >
+                  {t('checkEmailTitle', 'Check your email')}
+                </Text>
+                <Text style={[styles.subtitle, { color: bodyColor }]}>
+                  {t(
+                    'checkEmailDesc',
+                    'We sent a confirmation link and a 6-digit code to activate your account:'
+                  )}
+                </Text>
+                {normalizedPendingEmail ? (
+                  <View
+                    style={[
+                      styles.emailChip,
+                      {
+                        backgroundColor: cardBg,
+                        borderColor: heroBorder,
+                      },
+                    ]}
+                  >
+                    <Text
+                      testID="check-email-address"
+                      style={[styles.emailChipText, { color: headingColor }]}
+                    >
+                      {normalizedPendingEmail}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {/* Optional 6-digit OTP verification fallback */}
+                <View style={styles.otpBox}>
+                  <Text style={[styles.otpLabel, { color: bodyColor }]}>
+                    {t('otpCodePrompt', 'Or enter the 6-digit code from the email')}
+                  </Text>
+                  <TextInput
+                    testID="confirm-otp-input"
+                    value={otpCode}
+                    onChangeText={(v) => setOtpCode(v.replace(/\D+/g, '').slice(0, 6))}
+                    placeholder="123456"
+                    placeholderTextColor={colors.textTertiary}
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    textContentType="oneTimeCode"
+                    autoComplete="one-time-code"
+                    style={[
+                      styles.otpInput,
+                      {
+                        backgroundColor: inputBg,
+                        borderColor: otpError ? colors.crimson : cardBorder,
+                        color: headingColor,
+                      },
+                    ]}
+                  />
+                  {otpError ? (
+                    <Text style={[styles.otpErrorText, { color: colors.crimson }]}>{otpError}</Text>
+                  ) : null}
+                  {resendFeedback ? (
+                    <Text style={[styles.resendSuccessText, { color: emerald }]}>
+                      {resendFeedback}
+                    </Text>
+                  ) : null}
+                  <TouchableOpacity
+                    testID="confirm-otp-submit-btn"
+                    style={[
+                      styles.primaryBtn,
+                      {
+                        backgroundColor: emerald,
+                        opacity: otpBusy || otpCode.replace(/\D+/g, '').length !== 6 ? 0.65 : 1,
+                      },
+                    ]}
+                    activeOpacity={0.85}
+                    disabled={otpBusy}
+                    onPress={() => void handleVerifyOtp()}
+                    accessibilityRole="button"
+                  >
+                    {otpBusy ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.primaryBtnText}>
+                        {t('verifyOtpCodeBtn', 'Verify Code')}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+
+                {/* Resend button with 60s cooldown */}
+                <TouchableOpacity
+                  testID="resend-confirmation-btn"
+                  style={[
+                    styles.secondaryBtn,
+                    {
+                      borderColor: cardBorder,
+                      backgroundColor: cardBg,
+                      opacity: cooldown > 0 || resendBusy ? 0.6 : 1,
+                    },
+                  ]}
+                  activeOpacity={0.85}
+                  disabled={cooldown > 0 || resendBusy}
+                  onPress={() => void handleResendEmail()}
+                  accessibilityRole="button"
+                >
+                  {resendBusy ? (
+                    <ActivityIndicator size="small" color={headingColor} />
+                  ) : (
+                    <RefreshCw size={15} color={headingColor} />
+                  )}
+                  <Text style={[styles.secondaryBtnText, { color: headingColor }]}>
+                    {cooldown > 0
+                      ? t('resendConfirmationCooldown', 'Resend email in {seconds}s').replace(
+                          '{seconds}',
+                          String(cooldown)
+                        )
+                      : t('resendConfirmationBtn', 'Resend confirmation email')}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  testID="check-email-back-signin-btn"
+                  style={[styles.textActionBtn]}
+                  activeOpacity={0.8}
+                  onPress={onGoToSignIn}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.textActionBtnLabel, { color: bodyColor }]}>
+                    {t('backToSignInBtn', 'Back to Sign In')}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
+
             {status === 'verifying' && (
               <>
                 <View style={[styles.iconCircle, { backgroundColor: 'rgba(217,119,6,0.16)' }]}>
-                  <ActivityIndicator size="small" color={amber} />
+                  <ActivityIndicator size="small" color={accent} />
                 </View>
                 <Text style={[styles.title, { color: headingColor }]}>
-                  Confirming your email…
+                  {t('confirmingEmailTitle', 'Confirming your email…')}
                 </Text>
                 <Text style={[styles.subtitle, { color: bodyColor }]}>
-                  Clearing any previous session and activating your new QuotaPay account securely.
+                  {t(
+                    'confirmingEmailDesc',
+                    'Clearing any previous session and activating your QuotaPay account securely.'
+                  )}
                 </Text>
               </>
             )}
@@ -184,22 +449,27 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
             {status === 'ready' && (
               <>
                 <View style={[styles.iconCircle, { backgroundColor: 'rgba(217,119,6,0.16)' }]}>
-                  <Mail size={24} color={amber} />
+                  <Mail size={24} color={accent} />
                 </View>
                 <Text style={[styles.title, { color: headingColor }]}>
-                  Confirm your email address
+                  {t('confirmReadyTitle', 'Confirm your email address')}
                 </Text>
                 <Text style={[styles.subtitle, { color: bodyColor }]}>
-                  Tap below to activate your QuotaPay account. Any previously signed-in browser
-                  account will be signed out first so you land cleanly in your new account.
+                  {t(
+                    'confirmReadyDesc',
+                    'Tap the button below to activate your QuotaPay account. This extra step prevents email scanners from expiring your link.'
+                  )}
                 </Text>
                 <TouchableOpacity
-                  style={[styles.primaryBtn, { backgroundColor: amber }]}
+                  testID="confirm-account-btn"
+                  style={[styles.primaryBtn, { backgroundColor: accent }]}
                   activeOpacity={0.85}
                   onPress={() => void runVerification()}
                   accessibilityRole="button"
                 >
-                  <Text style={styles.primaryBtnText}>Confirm Email Address →</Text>
+                  <Text style={styles.primaryBtnText}>
+                    {t('confirmMyAccountBtn', 'Confirm My Account')}
+                  </Text>
                 </TouchableOpacity>
                 {isMobileWeb && (
                   <TouchableOpacity
@@ -210,7 +480,7 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
                   >
                     <Smartphone size={16} color={headingColor} />
                     <Text style={[styles.secondaryBtnText, { color: headingColor }]}>
-                      Open in QuotaPay App
+                      {t('openInQuotaPayAppBtn', 'Open in QuotaPay App')}
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -220,25 +490,35 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
             {status === 'success' && (
               <>
                 <View style={[styles.iconCircle, { backgroundColor: 'rgba(16,185,129,0.16)' }]}>
-                  <CheckCircle2 size={26} color="#059669" />
+                  <CheckCircle2 size={26} color={emerald} />
                 </View>
-                <Text style={[styles.title, { color: headingColor }]}>Email confirmed!</Text>
+                <Text style={[styles.title, { color: headingColor }]}>
+                  {t('emailConfirmedTitle', 'Email confirmed!')}
+                </Text>
                 <Text style={[styles.subtitle, { color: bodyColor }]}>
                   {verifiedEmail
-                    ? `Your account (${verifiedEmail}) is verified and ready. Start scanning receipts and splitting bills.`
-                    : 'Your email address is verified and ready. You can now open QuotaPay and sign in to start splitting.'}
+                    ? t(
+                        'emailConfirmedWithAddr',
+                        'Your account ({email}) is verified and ready. Start scanning receipts and splitting bills.'
+                      ).replace('{email}', verifiedEmail)
+                    : t(
+                        'emailConfirmedDesc',
+                        'Your email address is verified and ready. You can now open QuotaPay and sign in to start splitting.'
+                      )}
                 </Text>
 
                 {isMobileWeb ? (
                   <>
                     <TouchableOpacity
-                      style={[styles.primaryBtn, { backgroundColor: amber }]}
+                      style={[styles.primaryBtn, { backgroundColor: accent }]}
                       activeOpacity={0.85}
                       onPress={handleOpenInNativeApp}
                       accessibilityRole="button"
                     >
                       <Smartphone size={17} color="#FFFFFF" />
-                      <Text style={styles.primaryBtnText}>Open in QuotaPay App</Text>
+                      <Text style={styles.primaryBtnText}>
+                        {t('openInQuotaPayAppBtn', 'Open in QuotaPay App')}
+                      </Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.secondaryBtn, { borderColor: cardBorder, backgroundColor: cardBg }]}
@@ -247,19 +527,21 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
                       accessibilityRole="button"
                     >
                       <Text style={[styles.secondaryBtnText, { color: headingColor }]}>
-                        Continue in Browser →
+                        {t('continueInBrowserBtn', 'Continue in Browser')}
                       </Text>
                     </TouchableOpacity>
                   </>
                 ) : (
                   <TouchableOpacity
-                    style={[styles.primaryBtn, { backgroundColor: amber }]}
+                    style={[styles.primaryBtn, { backgroundColor: emerald }]}
                     activeOpacity={0.85}
                     onPress={verifiedEmail ? onContinueToApp : onGoToSignIn}
                     accessibilityRole="button"
                   >
                     <Text style={styles.primaryBtnText}>
-                      {verifiedEmail ? 'Start Splitting →' : 'Sign In to QuotaPay →'}
+                      {verifiedEmail
+                        ? t('startSplittingBtn', 'Start Splitting')
+                        : t('signInToQuotaPayBtn', 'Sign In to QuotaPay')}
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -269,25 +551,46 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
             {status === 'already_verified' && (
               <>
                 <View style={[styles.iconCircle, { backgroundColor: 'rgba(217,119,6,0.16)' }]}>
-                  <Info size={24} color={amber} />
+                  <Info size={24} color={accent} />
                 </View>
                 <Text style={[styles.title, { color: headingColor }]}>
-                  Link already opened or expired
+                  {t('alreadyVerifiedTitle', 'Already verified — Sign in')}
                 </Text>
                 <Text style={[styles.subtitle, { color: bodyColor }]}>
                   {errorMessage ||
-                    'Your email may already be confirmed (some mail apps scan links automatically). Open QuotaPay and sign in with your email and password.'}
+                    t(
+                      'alreadyVerifiedDesc',
+                      'Your email may already be confirmed (some mail apps scan links automatically). Open QuotaPay and sign in with your email and password.'
+                    )}
                 </Text>
+                {!normalizedPendingEmail && (
+                  <View style={styles.otpBox}>
+                    <TextInput
+                      value={otpEmailInput}
+                      onChangeText={setOtpEmailInput}
+                      placeholder={t('emailPlaceholder', 'you@example.com')}
+                      placeholderTextColor={colors.textTertiary}
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                      style={[
+                        styles.inlineEmailInput,
+                        { backgroundColor: inputBg, borderColor: cardBorder, color: headingColor },
+                      ]}
+                    />
+                  </View>
+                )}
                 {isMobileWeb ? (
                   <>
                     <TouchableOpacity
-                      style={[styles.primaryBtn, { backgroundColor: amber }]}
+                      style={[styles.primaryBtn, { backgroundColor: accent }]}
                       activeOpacity={0.85}
                       onPress={handleOpenInNativeApp}
                       accessibilityRole="button"
                     >
                       <Smartphone size={17} color="#FFFFFF" />
-                      <Text style={styles.primaryBtnText}>Open in QuotaPay App</Text>
+                      <Text style={styles.primaryBtnText}>
+                        {t('openInQuotaPayAppBtn', 'Open in QuotaPay App')}
+                      </Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.secondaryBtn, { borderColor: cardBorder, backgroundColor: cardBg }]}
@@ -296,18 +599,20 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
                       accessibilityRole="button"
                     >
                       <Text style={[styles.secondaryBtnText, { color: headingColor }]}>
-                        Sign In in Browser
+                        {t('signInInBrowserBtn', 'Sign In in Browser')}
                       </Text>
                     </TouchableOpacity>
                   </>
                 ) : (
                   <TouchableOpacity
-                    style={[styles.primaryBtn, { backgroundColor: amber }]}
+                    style={[styles.primaryBtn, { backgroundColor: accent }]}
                     activeOpacity={0.85}
                     onPress={onGoToSignIn}
                     accessibilityRole="button"
                   >
-                    <Text style={styles.primaryBtnText}>Go to Sign In →</Text>
+                    <Text style={styles.primaryBtnText}>
+                      {t('goToSignInBtn', 'Go to Sign In')}
+                    </Text>
                   </TouchableOpacity>
                 )}
               </>
@@ -319,19 +624,22 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
                   <AlertCircle size={24} color="#DC2626" />
                 </View>
                 <Text style={[styles.title, { color: headingColor }]}>
-                  Verification couldn't finish
+                  {t('verifyErrorTitle', 'Verification couldn’t finish')}
                 </Text>
                 <Text style={[styles.subtitle, { color: bodyColor }]}>
-                  {errorMessage || 'Please try again or sign in directly.'}
+                  {errorMessage ||
+                    t('verifyEmailGenericError', 'Please try again or sign in directly.')}
                 </Text>
                 {tokenHash && (
                   <TouchableOpacity
-                    style={[styles.primaryBtn, { backgroundColor: amber }]}
+                    style={[styles.primaryBtn, { backgroundColor: accent }]}
                     activeOpacity={0.85}
                     onPress={() => void runVerification()}
                     accessibilityRole="button"
                   >
-                    <Text style={styles.primaryBtnText}>Try Again</Text>
+                    <Text style={styles.primaryBtnText}>
+                      {t('tryAgainBtn', 'Try Again')}
+                    </Text>
                   </TouchableOpacity>
                 )}
                 <TouchableOpacity
@@ -341,7 +649,7 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
                   accessibilityRole="button"
                 >
                   <Text style={[styles.secondaryBtnText, { color: headingColor }]}>
-                    Back to Sign In
+                    {t('backToSignInBtn', 'Back to Sign In')}
                   </Text>
                 </TouchableOpacity>
               </>
@@ -351,8 +659,8 @@ export const EmailConfirmScreen: React.FC<EmailConfirmScreenProps> = ({
           {/* Footer info */}
           <View style={styles.footerBlock}>
             <Text style={[styles.footerText, { color: bodyColor }]}>
-              Need help? Contact{' '}
-              <Text style={{ color: amber, fontWeight: '600' }}>support@quotapay.me</Text>
+              {t('needHelpContact', 'Need help? Contact')}{' '}
+              <Text style={{ color: accent, fontWeight: '600' }}>support@quotapay.me</Text>
             </Text>
           </View>
         </View>
@@ -398,7 +706,6 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   pillBadge: {
-    backgroundColor: '#D97706',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
@@ -411,7 +718,7 @@ const styles = StyleSheet.create({
   },
   heroBlock: {
     paddingHorizontal: 24,
-    paddingVertical: 32,
+    paddingVertical: 30,
     alignItems: 'center',
     borderBottomWidth: 1,
   },
@@ -434,8 +741,60 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
     textAlign: 'center',
-    marginBottom: 24,
+    marginBottom: 16,
     maxWidth: 380,
+  },
+  emailChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginBottom: 20,
+    maxWidth: '100%',
+  },
+  emailChipText: {
+    fontSize: 14,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  otpBox: {
+    width: '100%',
+    marginBottom: 10,
+    gap: 10,
+  },
+  otpLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  otpInput: {
+    width: '100%',
+    height: 48,
+    borderRadius: 10,
+    borderWidth: 1,
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: 6,
+    textAlign: 'center',
+    paddingHorizontal: 14,
+  },
+  inlineEmailInput: {
+    width: '100%',
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    fontSize: 14,
+    paddingHorizontal: 14,
+  },
+  otpErrorText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  resendSuccessText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   primaryBtn: {
     width: '100%',
@@ -467,6 +826,15 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   secondaryBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  textActionBtn: {
+    marginTop: 14,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  textActionBtnLabel: {
     fontSize: 14,
     fontWeight: '600',
   },

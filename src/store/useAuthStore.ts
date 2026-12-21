@@ -173,9 +173,24 @@ export interface AuthStoreState extends PersistedAuthSlice {
   signUpWithEmail: (
     email: string,
     pass: string,
-    fullName: string,
+    fullName?: string,
     phone?: string
-  ) => Promise<{ success: boolean; error?: string }>;
+  ) => Promise<{
+    success: boolean;
+    needsEmailConfirmation?: boolean;
+    pendingEmail?: string;
+    error?: string;
+  }>;
+  resendSignupConfirmation: (email: string) => Promise<{ success: boolean; error?: string }>;
+  verifyEmailOtpCode: (
+    email: string,
+    code: string
+  ) => Promise<{
+    success: boolean;
+    alreadyVerified?: boolean;
+    user?: UserProfile;
+    error?: string;
+  }>;
   resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   sendOtp: (phone: string) => Promise<boolean>;
   verifyOtp: (code: string) => Promise<boolean>;
@@ -426,7 +441,7 @@ export const useAuthStore = create<AuthStoreState>()(
         }
       },
 
-      signUpWithEmail: async (email: string, pass: string, fullName: string, phone?: string) => {
+      signUpWithEmail: async (email: string, pass: string, fullName?: string, phone?: string) => {
         set({ isLoading: true, error: null });
         const myEpoch = await prepareAtomicAccountSwitch();
         try {
@@ -438,6 +453,22 @@ export const useAuthStore = create<AuthStoreState>()(
           });
           if (myEpoch !== authSwitchEpoch) {
             return { success: false, error: 'Account switch interrupted.' };
+          }
+          if (response.success && response.needsEmailConfirmation) {
+            set({
+              isAuthenticated: false,
+              user: null,
+              session: null,
+              isLoading: false,
+              isResolvingSession: false,
+              needsReauth: false,
+              error: null,
+            });
+            return {
+              success: true,
+              needsEmailConfirmation: true,
+              pendingEmail: response.pendingEmail || email.trim().toLowerCase(),
+            };
           }
           if (response.success && response.user) {
             const session = response.session || AuthService.createSession(response.user, 'email');
@@ -465,6 +496,51 @@ export const useAuthStore = create<AuthStoreState>()(
             error: errorMsg,
           });
           return { success: false, error: errorMsg };
+        } finally {
+          finishAtomicAccountSwitch(myEpoch);
+        }
+      },
+
+      resendSignupConfirmation: async (email: string) => {
+        return await AuthService.resendSignupConfirmation(email);
+      },
+
+      verifyEmailOtpCode: async (email: string, code: string) => {
+        set({ isLoading: true, isResolvingSession: true, error: null });
+        const myEpoch = await prepareAtomicAccountSwitch();
+        try {
+          const response = await AuthService.verifyEmailOtpCode(email, code);
+          if (myEpoch !== authSwitchEpoch) {
+            return { success: false, error: 'Verification interrupted.' };
+          }
+          if (response.success && response.user) {
+            const session = response.session || AuthService.createSession(response.user, 'email');
+            set({
+              isAuthenticated: true,
+              user: response.user,
+              session,
+              schemaVersion: AUTH_SCHEMA_VERSION,
+              isLoading: false,
+              isResolvingSession: false,
+              needsReauth: false,
+              error: null,
+            });
+            syncUserScopedStores(response.user.id);
+            return { success: true, user: response.user };
+          }
+          set({
+            isAuthenticated: false,
+            user: null,
+            session: null,
+            isLoading: false,
+            isResolvingSession: false,
+            error: response.error || null,
+          });
+          return {
+            success: false,
+            alreadyVerified: response.alreadyVerified,
+            error: response.error,
+          };
         } finally {
           finishAtomicAccountSwitch(myEpoch);
         }

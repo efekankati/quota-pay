@@ -1,4 +1,5 @@
 import { ParsedItemCandidate, ParsedReceiptData } from '../../types/ocr';
+import { detectCurrencyFromText } from '../../utils/currencyDetection';
 
 /**
  * Intelligent Heuristic Parser for Italian / European Dining Receipts (Scontrino Fiscale / Documento Commerciale)
@@ -139,9 +140,12 @@ export class ReceiptParser {
       vatAmount = Math.round((grandTotal - subtotal) * 100) / 100;
     }
 
+    const detectedCurrency = detectCurrencyFromText(cleanedLines.join('\n'));
+
     return {
       merchantName: merchantName || 'Restaurant',
       vatNumber,
+      currency: detectedCurrency,
       items,
       copertoTotal,
       copertoCount: copertoCount > 0 ? copertoCount : (copertoTotal > 0 ? 1 : 0),

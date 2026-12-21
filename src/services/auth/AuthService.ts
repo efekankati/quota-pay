@@ -26,6 +26,7 @@ import {
   sha256Hex,
   verifyPassword,
 } from '../../utils/passwordCrypto';
+import { deriveDisplayNameFromEmail } from '../../utils/passwordStrength';
 
 try {
   if (typeof WebBrowser?.maybeCompleteAuthSession === 'function') {
@@ -139,6 +140,8 @@ export interface AuthResponse {
   error?: string;
   cancelled?: boolean;
   pendingRedirect?: boolean;
+  needsEmailConfirmation?: boolean;
+  pendingEmail?: string;
 }
 
 export interface OAuthCallbackParams {
@@ -194,7 +197,7 @@ export function parseOAuthCallbackParams(url: string): OAuthCallbackParams {
 export interface SignUpParams {
   email: string;
   password: string;
-  fullName: string;
+  fullName?: string;
   phoneNumber?: string;
 }
 
@@ -438,6 +441,194 @@ function stripLargeAvatarForCloud(profile: UserProfile): UserProfile {
  * - Persists credentials in Supabase PostgreSQL (`quota_accounts` table with automatic `bills` vault fallback)
  * - Keeps active session ON permanently after first registration across APK restarts & OTA git merges
  */
+export interface ReconcileAccountProfileOptions {
+  canonicalUserId: string;
+  email?: string | null;
+  phone?: string | null;
+  createdAt?: string | null;
+  existingProfile: UserProfile | null;
+  existingRecordUpdatedAt?: string | null;
+  incomingMeta: Record<string, any>;
+  remotePayout?: {
+    iban?: string;
+    ibanHolderName?: string;
+    bankName?: string;
+    revtag?: string;
+    paypalUsername?: string;
+    wiseTag?: string;
+    updatedAt?: string;
+  } | null;
+  isOAuthLink?: boolean;
+}
+
+/**
+ * Reconciles an existing local/email-registered profile with incoming Supabase Auth
+ * metadata (e.g., when Google Sign-In links to an existing email/password account).
+ * - Always uses canonical `auth.users.id` and normalized lowercase email.
+ * - Preserves an existing custom `fullName` and custom `avatarUrl` instead of
+ *   overwriting them with Google's default profile name/photo.
+ * - Merges bankAccount and paymentHandles non-destructively.
+ */
+export function reconcileAccountProfileMerge(
+  opts: ReconcileAccountProfileOptions
+): UserProfile {
+  const {
+    canonicalUserId,
+    existingProfile,
+    existingRecordUpdatedAt,
+    incomingMeta,
+    remotePayout,
+    isOAuthLink = false,
+  } = opts;
+
+  const normalizedEmail = (opts.email || incomingMeta.email || existingProfile?.email || '')
+    .trim()
+    .toLowerCase();
+
+  const metaUpdatedAt =
+    typeof incomingMeta.profile_updated_at === 'string'
+      ? Date.parse(incomingMeta.profile_updated_at)
+      : 0;
+  const recUpdatedAt = existingRecordUpdatedAt ? Date.parse(existingRecordUpdatedAt) : 0;
+  const hasNewerQuotaProfileMeta = metaUpdatedAt > 0 && metaUpdatedAt > recUpdatedAt;
+
+  const existingCustomName =
+    typeof existingProfile?.fullName === 'string' && existingProfile.fullName.trim().length > 0
+      ? existingProfile.fullName.trim()
+      : undefined;
+  const incomingName =
+    typeof incomingMeta.full_name === 'string' && incomingMeta.full_name.trim().length > 0
+      ? incomingMeta.full_name.trim()
+      : typeof incomingMeta.name === 'string' && incomingMeta.name.trim().length > 0
+        ? incomingMeta.name.trim()
+        : undefined;
+
+  const derivedName = isOAuthLink
+    ? existingCustomName ||
+      incomingName ||
+      (normalizedEmail ? deriveDisplayNameFromEmail(normalizedEmail) : 'QuotaPay User')
+    : (hasNewerQuotaProfileMeta ? incomingName : undefined) ||
+      existingCustomName ||
+      incomingName ||
+      (normalizedEmail ? deriveDisplayNameFromEmail(normalizedEmail) : 'QuotaPay User');
+
+  const metaAvatarUrl =
+    typeof incomingMeta.avatar_url === 'string' && incomingMeta.avatar_url.trim().length > 0
+      ? incomingMeta.avatar_url.trim()
+      : typeof incomingMeta.picture === 'string' && incomingMeta.picture.trim().length > 0
+        ? incomingMeta.picture.trim()
+        : undefined;
+  const existingAvatarUrl =
+    typeof existingProfile?.avatarUrl === 'string' && existingProfile.avatarUrl.trim().length > 0
+      ? existingProfile.avatarUrl.trim()
+      : undefined;
+
+  // Never overwrite an existing custom uploaded avatar with Google's default photo
+  const avatarUrl = isOAuthLink
+    ? existingAvatarUrl || metaAvatarUrl
+    : (hasNewerQuotaProfileMeta ? metaAvatarUrl : undefined) || existingAvatarUrl || metaAvatarUrl;
+
+  const metaIbanHolder =
+    typeof incomingMeta.iban_holder_name === 'string' &&
+    incomingMeta.iban_holder_name.trim().length > 0
+      ? incomingMeta.iban_holder_name.trim()
+      : typeof incomingMeta.account_holder === 'string' &&
+          incomingMeta.account_holder.trim().length > 0
+        ? incomingMeta.account_holder.trim()
+        : undefined;
+
+  const mergedIban =
+    remotePayout?.iban ||
+    (hasNewerQuotaProfileMeta &&
+    typeof incomingMeta.iban === 'string' &&
+    incomingMeta.iban.trim()
+      ? incomingMeta.iban.trim()
+      : undefined) ||
+    existingProfile?.bankAccount?.iban ||
+    (typeof incomingMeta.iban === 'string' && incomingMeta.iban.trim()
+      ? incomingMeta.iban.trim()
+      : undefined);
+
+  const mergedIbanHolder =
+    remotePayout?.ibanHolderName ||
+    (hasNewerQuotaProfileMeta ? metaIbanHolder : undefined) ||
+    existingProfile?.bankAccount?.ibanHolderName ||
+    existingProfile?.bankAccount?.accountHolder ||
+    metaIbanHolder ||
+    derivedName;
+
+  const mergedBankName =
+    remotePayout?.bankName ||
+    (hasNewerQuotaProfileMeta &&
+    typeof incomingMeta.bank_name === 'string' &&
+    incomingMeta.bank_name.trim()
+      ? incomingMeta.bank_name.trim()
+      : undefined) ||
+    existingProfile?.bankAccount?.bankName ||
+    (typeof incomingMeta.bank_name === 'string' && incomingMeta.bank_name.trim()
+      ? incomingMeta.bank_name.trim()
+      : undefined) ||
+    'SEPA Bank';
+
+  const resolvedBank: BankAccount | undefined = mergedIban
+    ? {
+        iban: mergedIban.replace(/\s+/g, '').toUpperCase(),
+        bankName: mergedBankName,
+        accountHolder: mergedIbanHolder,
+        ibanHolderName: mergedIbanHolder,
+        isSepaInstantSupported: true,
+      }
+    : undefined;
+
+  const resolvedHandles = normalizePaymentHandles({
+    revolutTag:
+      remotePayout?.revtag ||
+      (hasNewerQuotaProfileMeta && typeof incomingMeta.revolut_tag === 'string'
+        ? incomingMeta.revolut_tag
+        : undefined) ||
+      existingProfile?.paymentHandles?.revolutTag ||
+      (typeof incomingMeta.revolut_tag === 'string' ? incomingMeta.revolut_tag : undefined),
+    paypalUsername:
+      remotePayout?.paypalUsername ||
+      (hasNewerQuotaProfileMeta && typeof incomingMeta.paypal_username === 'string'
+        ? incomingMeta.paypal_username
+        : undefined) ||
+      existingProfile?.paymentHandles?.paypalUsername ||
+      (typeof incomingMeta.paypal_username === 'string'
+        ? incomingMeta.paypal_username
+        : undefined),
+    wiseTag:
+      remotePayout?.wiseTag ||
+      (hasNewerQuotaProfileMeta && typeof incomingMeta.wise_tag === 'string'
+        ? incomingMeta.wise_tag
+        : undefined) ||
+      existingProfile?.paymentHandles?.wiseTag ||
+      (typeof incomingMeta.wise_tag === 'string' ? incomingMeta.wise_tag : undefined),
+  });
+
+  return adaptUserProfileToCurrentSchema(
+    {
+      ...(existingProfile || {}),
+      id: canonicalUserId || existingProfile?.id || `user_google_${Date.now()}`,
+      fullName: derivedName,
+      email: normalizedEmail || existingProfile?.email,
+      phoneNumber:
+        (hasNewerQuotaProfileMeta ? incomingMeta.phone : undefined) ||
+        opts.phone ||
+        existingProfile?.phoneNumber ||
+        incomingMeta.phone ||
+        '',
+      avatarUrl,
+      bankAccount: resolvedBank,
+      paymentHandles: resolvedHandles,
+      kycStatus: existingProfile?.kycStatus || (resolvedBank ? 'verified' : 'unverified'),
+      isOrganizerEligible: true,
+      createdAt: opts.createdAt || existingProfile?.createdAt || new Date().toISOString(),
+    },
+    existingProfile || undefined
+  );
+}
+
 export class AuthService {
   private static currentSession: AuthSession | null = null;
   private static quotaAccountsTableAvailable: boolean | null = null;
@@ -1192,8 +1383,8 @@ export class AuthService {
     await this.teardownActiveSessionBeforeSwitch();
 
     const primaryType: 'email' | 'signup' =
-      rawType && rawType.trim().toLowerCase() === 'signup' ? 'signup' : 'email';
-    const fallbackType: 'email' | 'signup' = primaryType === 'email' ? 'signup' : 'email';
+      rawType && rawType.trim().toLowerCase() === 'email' ? 'email' : 'signup';
+    const fallbackType: 'email' | 'signup' = primaryType === 'signup' ? 'email' : 'signup';
 
     const attemptVerify = async (verifyType: 'email' | 'signup') =>
       supabase.auth.verifyOtp({
@@ -1246,10 +1437,118 @@ export class AuthService {
   }
 
   /**
-   * Sign Up with Email, Password & Name:
+   * Resends the signup confirmation email (with both HTTPS token_hash link and 6-digit OTP).
+   */
+  public static async resendSignupConfirmation(
+    email: string
+  ): Promise<{ success: boolean; error?: string }> {
+    const normalizedEmail = (email || '').trim().toLowerCase();
+    if (!this.isValidEmail(normalizedEmail)) {
+      return { success: false, error: 'Invalid email address' };
+    }
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return { success: false, error: 'Unable to resend email while offline.' };
+    }
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: normalizedEmail,
+        options: {
+          emailRedirectTo: this.getEmailConfirmRedirectUri(),
+        },
+      });
+      if (error) {
+        return { success: false, error: error.message || 'Could not resend confirmation email.' };
+      }
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Could not resend confirmation email.' };
+    }
+  }
+
+  /**
+   * Verifies a 6-digit email OTP confirmation code (prefetch-proof fallback).
+   */
+  public static async verifyEmailOtpCode(
+    email: string,
+    code: string
+  ): Promise<AuthResponse & { alreadyVerified?: boolean }> {
+    const normalizedEmail = (email || '').trim().toLowerCase();
+    const cleanCode = (code || '').replace(/\s+/g, '').trim();
+    if (!this.isValidEmail(normalizedEmail)) {
+      return { success: false, error: 'Invalid email address' };
+    }
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return { success: false, error: 'Please enter the 6-digit verification code.' };
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return {
+        success: false,
+        error: 'Unable to verify code while offline. Please check your connection.',
+      };
+    }
+
+    await this.teardownActiveSessionBeforeSwitch();
+
+    const attemptVerify = async (verifyType: 'signup' | 'email') =>
+      supabase.auth.verifyOtp({
+        email: normalizedEmail,
+        token: cleanCode,
+        type: verifyType,
+      });
+
+    try {
+      let { data, error } = await attemptVerify('signup');
+      if (error && !data?.session?.user) {
+        const msg = String(error.message || '');
+        if (/type|otp/i.test(msg)) {
+          const fallbackRes = await attemptVerify('email');
+          if (!fallbackRes.error && fallbackRes.data?.user) {
+            data = fallbackRes.data;
+            error = null;
+          }
+        }
+      }
+
+      if (error) {
+        const msg = String(error.message || '');
+        const isExpiredOrUsed = /expired|invalid|already|consumed/i.test(msg);
+        return {
+          success: false,
+          alreadyVerified: isExpiredOrUsed,
+          error: isExpiredOrUsed
+            ? 'This verification code is invalid or expired. Request a new email or sign in if your account is already verified.'
+            : msg || 'Verification failed. Please try again.',
+        };
+      }
+
+      const confirmedUser = data?.session?.user || data?.user;
+      if (!confirmedUser) {
+        return {
+          success: false,
+          alreadyVerified: true,
+          error: 'Your email may already be confirmed. Please sign in to continue.',
+        };
+      }
+
+      return await this.syncSupabaseUserToQuotaAccount(confirmedUser, data?.session || null);
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Unable to verify confirmation code.',
+      };
+    }
+  }
+
+  /**
+   * Sign Up with Email, Password & optional Display Name:
    * - Hashes password with salted PBKDF2-HMAC-SHA256 (zero plaintext!)
    * - Encrypts profile with Encrypt-then-MAC and persists to Supabase PostgreSQL + Supabase Auth
-   * - Establishes permanent 365-day sliding session so user never re-enters credentials after first registration
+   * - When email confirmation is required, returns `{ success: true, needsEmailConfirmation: true, pendingEmail }`
+   *   so the UI can forward cleanly to the Check Your Email screen instead of showing an error banner.
    */
   public static async signUpWithEmail(params: SignUpParams): Promise<AuthResponse> {
     const normalizedEmail = params.email.trim().toLowerCase();
@@ -1263,9 +1562,10 @@ export class AuthService {
       return { success: false, error: passCheck.error };
     }
 
-    if (!params.fullName || params.fullName.trim().length < 2) {
-      return { success: false, error: 'Full name is required' };
-    }
+    const resolvedFullName =
+      params.fullName && params.fullName.trim().length > 0
+        ? params.fullName.trim()
+        : deriveDisplayNameFromEmail(normalizedEmail);
 
     // Prevent overwriting an existing registered account with a different password
     const existingDbRecord = await this.fetchEncryptedAccountFromDatabase(normalizedEmail);
@@ -1299,7 +1599,7 @@ export class AuthService {
           options: {
             emailRedirectTo: this.getEmailConfirmRedirectUri(),
             data: {
-              full_name: params.fullName.trim(),
+              full_name: resolvedFullName,
               phone: params.phoneNumber?.trim() || '',
             },
           },
@@ -1318,8 +1618,9 @@ export class AuthService {
         }
         if (!data.session?.access_token) {
           return {
-            success: false,
-            error: 'Account created! Please check your email and tap the confirmation link to activate your account.',
+            success: true,
+            needsEmailConfirmation: true,
+            pendingEmail: normalizedEmail,
           };
         }
         resolvedUserId = data.user.id;
@@ -1336,7 +1637,7 @@ export class AuthService {
 
     const newProfile = adaptUserProfileToCurrentSchema({
       id: resolvedUserId,
-      fullName: params.fullName.trim(),
+      fullName: resolvedFullName,
       email: normalizedEmail,
       phoneNumber: params.phoneNumber?.trim() || '',
       createdAt: new Date().toISOString(),
@@ -1456,18 +1757,21 @@ export class AuthService {
       ? await PayoutSyncService.pullOwnPayoutDetails(supabaseUser.id)
       : null;
 
-    const metaUpdatedAt =
-      typeof meta.profile_updated_at === 'string' ? Date.parse(meta.profile_updated_at) : 0;
     const remotePayoutUpdatedAt = remotePayout?.updatedAt ? Date.parse(remotePayout.updatedAt) : 0;
     const recUpdatedAt = existingRec?.updatedAt ? Date.parse(existingRec.updatedAt) : 0;
-    const preferMeta = metaUpdatedAt > recUpdatedAt;
+    const isOAuthLink = resolvedProvider === 'google' || resolvedProvider === 'apple';
 
-    const derivedName =
-      (preferMeta ? meta.full_name || meta.name : undefined) ||
-      existingProfile?.fullName ||
-      meta.full_name ||
-      meta.name ||
-      (normalizedEmail ? normalizedEmail.split('@')[0] : 'Google User');
+    const reconciledProfile = reconcileAccountProfileMerge({
+      canonicalUserId: supabaseUser.id,
+      email: normalizedEmail,
+      phone: supabaseUser.phone,
+      createdAt: supabaseUser.created_at,
+      existingProfile,
+      existingRecordUpdatedAt: existingRec?.updatedAt,
+      incomingMeta: meta,
+      remotePayout,
+      isOAuthLink,
+    });
 
     const avatarMeta = extractCloudAvatarMeta(meta);
     const reconciledAvatar = reconcileAvatarState({
@@ -1478,100 +1782,20 @@ export class AuthService {
       cloudExplicitlyRemoved: avatarMeta.cloudExplicitlyRemoved,
       oauthFallbackAvatarUrl: avatarMeta.oauthFallbackAvatarUrl,
     });
-    const avatarUrl = reconciledAvatar.avatarUrl;
-    const avatarUpdatedAt = reconciledAvatar.avatarUpdatedAt;
 
-    const metaIbanHolder =
-      typeof meta.iban_holder_name === 'string' && meta.iban_holder_name.trim().length > 0
-        ? meta.iban_holder_name.trim()
-        : typeof meta.account_holder === 'string' && meta.account_holder.trim().length > 0
-          ? meta.account_holder.trim()
-          : undefined;
+    const googleUser: UserProfile = {
+      ...reconciledProfile,
+      avatarUrl: reconciledAvatar.avatarUrl,
+      avatarUpdatedAt: reconciledAvatar.avatarUpdatedAt,
+    };
 
-    // Non-destructive per-field payout merge: empty local defaults NEVER clobber non-empty remote values
-    const mergedIban =
-      remotePayout?.iban ||
-      (preferMeta && typeof meta.iban === 'string' && meta.iban.trim() ? meta.iban.trim() : undefined) ||
-      existingProfile?.bankAccount?.iban ||
-      (typeof meta.iban === 'string' && meta.iban.trim() ? meta.iban.trim() : undefined);
-
-    const mergedIbanHolder =
-      remotePayout?.ibanHolderName ||
-      (preferMeta ? metaIbanHolder : undefined) ||
-      existingProfile?.bankAccount?.ibanHolderName ||
-      existingProfile?.bankAccount?.accountHolder ||
-      metaIbanHolder ||
-      derivedName;
-
-    const mergedBankName =
-      remotePayout?.bankName ||
-      (preferMeta && typeof meta.bank_name === 'string' && meta.bank_name.trim()
-        ? meta.bank_name.trim()
-        : undefined) ||
-      existingProfile?.bankAccount?.bankName ||
-      (typeof meta.bank_name === 'string' && meta.bank_name.trim()
-        ? meta.bank_name.trim()
-        : undefined) ||
-      'SEPA Bank';
-
-    const resolvedBank: BankAccount | undefined = mergedIban
-      ? {
-          iban: mergedIban.replace(/\s+/g, '').toUpperCase(),
-          bankName: mergedBankName,
-          accountHolder: mergedIbanHolder,
-          ibanHolderName: mergedIbanHolder,
-          isSepaInstantSupported: true,
-        }
-      : undefined;
-
-    const resolvedHandles = normalizePaymentHandles({
-      revolutTag:
-        remotePayout?.revtag ||
-        (preferMeta && typeof meta.revolut_tag === 'string' ? meta.revolut_tag : undefined) ||
-        existingProfile?.paymentHandles?.revolutTag ||
-        (typeof meta.revolut_tag === 'string' ? meta.revolut_tag : undefined),
-      paypalUsername:
-        remotePayout?.paypalUsername ||
-        (preferMeta && typeof meta.paypal_username === 'string'
-          ? meta.paypal_username
-          : undefined) ||
-        existingProfile?.paymentHandles?.paypalUsername ||
-        (typeof meta.paypal_username === 'string' ? meta.paypal_username : undefined),
-      wiseTag:
-        remotePayout?.wiseTag ||
-        (preferMeta && typeof meta.wise_tag === 'string' ? meta.wise_tag : undefined) ||
-        existingProfile?.paymentHandles?.wiseTag ||
-        (typeof meta.wise_tag === 'string' ? meta.wise_tag : undefined),
-    });
-
-    const googleUser = adaptUserProfileToCurrentSchema(
-      {
-        ...(existingProfile || {}),
-        id: supabaseUser.id || existingProfile?.id || `user_google_${Date.now()}`,
-        fullName: derivedName,
-        email: normalizedEmail || existingProfile?.email,
-        phoneNumber:
-          (preferMeta ? meta.phone : undefined) ||
-          supabaseUser.phone ||
-          existingProfile?.phoneNumber ||
-          meta.phone ||
-          '',
-        avatarUrl,
-        avatarUpdatedAt,
-        bankAccount: resolvedBank,
-        paymentHandles: resolvedHandles,
-        kycStatus: existingProfile?.kycStatus || (resolvedBank ? 'verified' : 'unverified'),
-        isOrganizerEligible: true,
-        createdAt: supabaseUser.created_at || existingProfile?.createdAt || new Date().toISOString(),
-      },
-      existingProfile || undefined
-    );
-
-    // Only write back to local vault / quota_accounts when record is new or fields actually changed
-    // (prevents bumping local `updatedAt` with empty data and suppressing newer remote saves!)
+    // Only write back to local vault / quota_accounts when record is new, user_id reconciled,
+    // or fields actually changed (prevents bumping local `updatedAt` with empty data).
     const didChangePayoutOrProfile =
       !existingRec ||
       !existingProfile ||
+      existingRec.userId !== googleUser.id ||
+      existingProfile.id !== googleUser.id ||
       existingProfile.fullName !== googleUser.fullName ||
       existingProfile.avatarUrl !== googleUser.avatarUrl ||
       existingProfile.avatarUpdatedAt !== googleUser.avatarUpdatedAt ||
@@ -2198,10 +2422,17 @@ export class AuthService {
       if (raw) {
         const vault = JSON.parse(raw) as Record<string, unknown>;
         const emailKey = currentUser?.email?.trim().toLowerCase();
-        if (emailKey && vault[emailKey]) {
-          delete vault[emailKey];
+        if (emailKey) {
+          const emailSha = sha256Hex(emailKey);
+          if (vault[emailSha]) {
+            delete vault[emailSha];
+          }
+          if (vault[emailKey]) {
+            delete vault[emailKey];
+          }
         }
         if (currentUser?.id) {
+          delete vault[sha256Hex(`oauth:google:${currentUser.id}`)];
           delete vault[`oauth:google:${currentUser.id}`];
         }
         setPersistentItemSync(ACCOUNTS_VAULT_KEY, JSON.stringify(vault));
