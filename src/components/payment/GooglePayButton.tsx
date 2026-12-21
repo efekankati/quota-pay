@@ -9,6 +9,7 @@ import {
 import { RADIUS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useLanguageStore } from '../../store/useLanguageStore';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 interface GooglePayButtonProps {
   amount: number;
@@ -48,7 +49,7 @@ export const GooglePayButton: React.FC<GooglePayButtonProps> = ({
         noHorizontalMargin && { marginHorizontal: 0 },
         disabled && styles.disabled,
       ]}
-      accessibilityLabel={`${t('payWithGooglePay')} €${amount.toFixed(2)}`}
+      accessibilityLabel={`${t('payWithGooglePay')} ${formatCurrency(amount, 'EUR')}`}
     >
       {isLoading ? (
         <ActivityIndicator color="#1F1F1F" size="small" />
@@ -62,7 +63,7 @@ export const GooglePayButton: React.FC<GooglePayButtonProps> = ({
           >
             {t('payWithGooglePay')}
           </Text>
-          <Text style={styles.amountText}> • €{amount.toFixed(2)}</Text>
+          <Text style={styles.amountText}> • {formatCurrency(amount, 'EUR')}</Text>
         </View>
       )}
     </TouchableOpacity>

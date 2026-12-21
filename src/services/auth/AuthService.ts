@@ -1835,17 +1835,23 @@ export class AuthService {
         const ensured = await this.ensureActiveSupabaseSession(updatedUser.id, updatedSession);
         if (ensured.session) {
           this.syncRealSupabaseTokensToBackup(ensured.session, updatedUser.id);
+          const isExplicitAvatarRemoval = 'avatarUrl' in updates && !updates.avatarUrl;
           const remoteAvatar =
             updatedUser.avatarUrl &&
             !updatedUser.avatarUrl.startsWith('data:') &&
-            !updatedUser.avatarUrl.startsWith('file:')
+            !updatedUser.avatarUrl.startsWith('file:') &&
+            !updatedUser.avatarUrl.startsWith('blob:')
               ? updatedUser.avatarUrl
               : null;
           const { error: updateErr } = await supabase.auth.updateUser({
             data: {
               full_name: updatedUser.fullName,
               phone: updatedUser.phoneNumber,
-              ...(remoteAvatar ? { avatar_url: remoteAvatar } : {}),
+              ...(isExplicitAvatarRemoval
+                ? { avatar_url: null, picture: null }
+                : remoteAvatar
+                  ? { avatar_url: remoteAvatar }
+                  : {}),
               iban: updatedUser.bankAccount?.iban || null,
               bank_name: updatedUser.bankAccount?.bankName || null,
               account_holder:
@@ -1926,7 +1932,19 @@ export class AuthService {
 
       const synced = await this.syncSupabaseUserToQuotaAccount(userData.user, ensured.session);
       if (synced.success && synced.user) {
-        return { user: synced.user, session: synced.session };
+        // Non-destructive avatar preservation: never wipe an existing local/remote avatar
+        // during refresh unless the server metadata explicitly cleared it (`avatar_url: null`).
+        const remoteMeta = (userData.user.user_metadata || {}) as Record<string, unknown>;
+        const explicitlyRemoved =
+          'avatar_url' in remoteMeta && remoteMeta.avatar_url === null;
+        const preservedAvatar = explicitlyRemoved
+          ? undefined
+          : synced.user.avatarUrl || currentUser.avatarUrl;
+        const mergedUser: UserProfile = {
+          ...synced.user,
+          avatarUrl: preservedAvatar,
+        };
+        return { user: mergedUser, session: synced.session };
       }
     } catch (err) {
       console.warn('[Auth] fetchProfileFromCloud failed:', err);

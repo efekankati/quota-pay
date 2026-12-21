@@ -3,6 +3,7 @@ import * as Print from 'expo-print';
 import { BillSession } from '../types/bill';
 import { SupportedLanguage, TRANSLATIONS, TranslationKey } from '../i18n/translations';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { formatAmount } from './formatCurrency';
 
 export type PdfTranslateFn = (
   key: TranslationKey,
@@ -172,8 +173,8 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
               <tr>
                 <td class="col-item wrap">${escapeHtml(item.name)}</td>
                 <td class="col-qty num">${escapeHtml(item.quantity)}</td>
-                <td class="col-unit num">${escapeHtml(sym)}${item.unitPrice.toFixed(2)}</td>
-                <td class="col-total num"><strong>${escapeHtml(sym)}${item.totalPrice.toFixed(2)}</strong></td>
+                <td class="col-unit num">${escapeHtml(sym)}${formatAmount(item.unitPrice)}</td>
+                <td class="col-total num"><strong>${escapeHtml(sym)}${formatAmount(item.totalPrice)}</strong></td>
                 <td class="col-claimed wrap">${escapeHtml(names)}</td>
                 <td class="col-status wrap">${escapeHtml(resolveItemPaidStatus(bill, claimedArr, t))}</td>
               </tr>
@@ -184,8 +185,8 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
         <tr>
           <td class="col-item wrap">${escapeHtml(bill.title || bill.restaurantName)}</td>
           <td class="col-qty num">1</td>
-          <td class="col-unit num">${escapeHtml(sym)}${(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0).toFixed(2)}</td>
-          <td class="col-total num"><strong>${escapeHtml(sym)}${(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0).toFixed(2)}</strong></td>
+          <td class="col-unit num">${escapeHtml(sym)}${formatAmount(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0)}</td>
+          <td class="col-total num"><strong>${escapeHtml(sym)}${formatAmount(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0)}</strong></td>
           <td class="col-claimed wrap">${escapeHtml(bill.participants.map((p) => p.name).join(', '))}</td>
           <td class="col-status wrap">${escapeHtml(resolveBillStatusLabel(bill.status, t))}</td>
         </tr>
@@ -199,7 +200,7 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
         <tr>
           <td class="p-col-name wrap">${escapeHtml(p.name)}</td>
           <td class="p-col-status wrap">${escapeHtml(statusLabel)}</td>
-          <td class="p-col-recorded num">${escapeHtml(sym)}${amount.toFixed(2)}</td>
+          <td class="p-col-recorded num">${escapeHtml(sym)}${formatAmount(amount)}</td>
         </tr>
       `;
     })
@@ -366,10 +367,10 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
   </table>
 
   <div class="totals">
-    <div class="totals-row"><span>${escapeHtml(t('subtotal', 'Subtotal'))}</span><span>${escapeHtml(sym)}${subtotal.toFixed(2)}</span></div>
-    <div class="totals-row"><span>${escapeHtml(t('pdfCopertoService', 'Coperto / Service'))}</span><span>${escapeHtml(sym)}${coperto.toFixed(2)}</span></div>
-    <div class="totals-row"><span>${escapeHtml(t('vat', 'VAT'))}</span><span>${escapeHtml(sym)}${vat.toFixed(2)}</span></div>
-    <div class="totals-row totals-grand"><span>${escapeHtml(t('pdfGrandTotal', 'Grand Total'))}</span><span>${escapeHtml(sym)}${grandTotal.toFixed(2)}</span></div>
+    <div class="totals-row"><span>${escapeHtml(t('subtotal', 'Subtotal'))}</span><span>${escapeHtml(sym)}${formatAmount(subtotal)}</span></div>
+    <div class="totals-row"><span>${escapeHtml(t('pdfCopertoService', 'Coperto / Service'))}</span><span>${escapeHtml(sym)}${formatAmount(coperto)}</span></div>
+    <div class="totals-row"><span>${escapeHtml(t('vat', 'VAT'))}</span><span>${escapeHtml(sym)}${formatAmount(vat)}</span></div>
+    <div class="totals-row totals-grand"><span>${escapeHtml(t('pdfGrandTotal', 'Grand Total'))}</span><span>${escapeHtml(sym)}${formatAmount(grandTotal)}</span></div>
   </div>
 
   <h2>${escapeHtml(t('pdfSectionParticipants', 'Participants'))}</h2>

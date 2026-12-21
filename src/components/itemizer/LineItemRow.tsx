@@ -7,6 +7,7 @@ import { LineItem, Participant } from '../../types/bill';
 import { Avatar } from '../common/Avatar';
 import { RADIUS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 interface LineItemRowProps {
   item: LineItem;
@@ -292,27 +293,28 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
         {isMultiple && myClaimedCount > 0 ? (
           <>
             <Text style={[styles.itemTotal, { color: colors.accent }]} numberOfLines={1}>
-              €{(myClaimedCount * item.unitPrice).toFixed(2)}
+              {formatCurrency(myClaimedCount * item.unitPrice, 'EUR')}
             </Text>
             <Text style={[styles.splitShareText, { color: colors.textSecondary }]} numberOfLines={1}>
-              {myClaimedCount}x €{item.unitPrice.toFixed(2)}
+              {myClaimedCount}x {formatCurrency(item.unitPrice, 'EUR')}
             </Text>
           </>
         ) : (
           <>
             <Text style={[styles.itemTotal, { color: colors.textPrimary }]} numberOfLines={1}>
-              €{item.totalPrice.toFixed(2)}
+              {formatCurrency(item.totalPrice, 'EUR')}
             </Text>
             {item.quantity > 1 ? (
               <Text style={[styles.unitPriceText, { color: colors.textTertiary }]}>
-                €{item.unitPrice.toFixed(2)} {t('eachUnit')}
+                {formatCurrency(item.unitPrice, 'EUR')} {t('eachUnit')}
               </Text>
             ) : item.assignedParticipantIds.length > 1 ? (
               <Text style={[styles.splitShareText, { color: colors.accent }]}>
-                (1/{item.assignedParticipantIds.length}: €
-                {(
-                  item.totalPrice / Math.max(item.assignedParticipantIds.length, 1)
-                ).toFixed(2)}
+                (1/{item.assignedParticipantIds.length}:{' '}
+                {formatCurrency(
+                  item.totalPrice / Math.max(item.assignedParticipantIds.length, 1),
+                  'EUR'
+                )}
                 )
               </Text>
             ) : null}

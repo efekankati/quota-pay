@@ -28,6 +28,7 @@ import { useLanguageStore } from '../../store/useLanguageStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
 import { useHaptics } from '../../hooks/useHaptics';
 import { ActionTooltip } from './ActionTooltip';
+import { formatAmount } from '../../utils/formatCurrency';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
 interface NotificationBellProps {
@@ -138,7 +139,7 @@ export function useNotificationSummary() {
               }),
               description: t('notifParticipantPaidDesc', '{restaurant} · €{amount}', {
                 restaurant,
-                amount: paidAmount.toFixed(2),
+                amount: formatAmount(paidAmount),
               }),
               isRead: readIds.includes(paidId),
               timestampMs: new Date(p.paidAt || bill.createdAt || 0).getTime() || baseTime,
@@ -165,7 +166,7 @@ export function useNotificationSummary() {
           title: t('notifBillSettledTitle', 'Bill fully settled'),
           description: t('notifBillSettledDesc', '{restaurant} · €{amount}', {
             restaurant,
-            amount: grandTotal.toFixed(2),
+            amount: formatAmount(grandTotal),
           }),
           isRead: readIds.includes(settledId),
           timestampMs: baseTime + 1,
@@ -178,7 +179,7 @@ export function useNotificationSummary() {
           kind: 'pending',
           billId: bill.id,
           title: t('notifPendingBalanceTitle', '€{amount} pending to collect', {
-            amount: remaining.toFixed(2),
+            amount: formatAmount(remaining),
           }),
           description: t(
             'notifPendingBalanceDesc',

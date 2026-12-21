@@ -15,6 +15,8 @@ import { Avatar } from '../common/Avatar';
 import { Badge } from '../common/Badge';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
+import { toLocaleUpper } from '../../utils/localeText';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 interface LiveStatusDeckProps {
   bill: BillSession;
@@ -34,7 +36,7 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
   isDesktopCard = false,
 }) => {
   const { colors } = useThemeStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
   const { getBillShareBreakdown } = useBillStore();
   const { lightImpact } = useHaptics();
 
@@ -62,7 +64,7 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
     >
       <View style={styles.sectionHeaderRow}>
         <Text style={[styles.sectionTitle, { color: colors.textMuted }]} numberOfLines={1}>
-          {t('settlementRealTimeHeader')}
+          {toLocaleUpper(t('settlementRealTimeHeader'), language)}
         </Text>
         <Text
           style={[
@@ -89,24 +91,26 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
               isOrganizerAutoSettled(bill, participant));
           const isPendingVerification =
             !isPaid && !isNeedsAdjustment && participant.status === 'pending_confirmation';
-          const methodTag = (
-            participant.paymentMethodUsed ||
-            participant.paymentMethod ||
-            ''
-          )
-            .toString()
-            .replace('_', ' ')
-            .trim()
-            .toUpperCase();
+          const methodTag = toLocaleUpper(
+            (
+              participant.paymentMethodUsed ||
+              participant.paymentMethod ||
+              ''
+            )
+              .toString()
+              .replace('_', ' ')
+              .trim(),
+            language
+          );
           const displayAmount = isOrg
             ? bill.isManual
               ? isPaid && participant.paidAmount !== undefined
                 ? participant.paidAmount
                 : breakdown.totalDue > 0
                 ? breakdown.totalDue
-                : participant.paidAmount || 0
+                : participant.owedAmount ?? participant.paidAmount ?? 0
               : breakdown.totalDue
-            : isPaid && participant.paidAmount !== undefined
+            : isPaid && participant.paidAmount !== undefined && !bill.isManual
             ? participant.paidAmount
             : breakdown.totalDue;
           const prevPaid = participant.previouslyPaidAmount || 0;
@@ -195,7 +199,7 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
                   testID={`summary-participant-amount-${idx}`}
                   style={[styles.amountText, { color: colors.textPrimary }]}
                 >
-                  €{displayAmount.toFixed(2)}
+                  {formatCurrency(displayAmount, 'EUR')}
                 </Text>
 
                 <View style={styles.actionButtonsRow}>
@@ -273,7 +277,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.8,
-    textTransform: 'uppercase',
     flex: 1,
   },
   settledSummaryCount: {

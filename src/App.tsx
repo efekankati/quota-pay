@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { StyleSheet, View, Animated, Platform, Easing, AppState, Appearance, useColorScheme } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useThemeStore, syncWebScrollbarVars } from './store/useThemeStore';
 import { useAuthStore, isWebAuthConfirmPath } from './store/useAuthStore';
@@ -130,6 +131,7 @@ export default function App() {
       style.textContent = `
         html, body, #root {
           background-color: var(--qp-bg, var(--initial-bg));
+          overscroll-behavior-y: contain;
         }
         html, body {
           overflow-x: clip;
@@ -369,38 +371,40 @@ export default function App() {
   }, [contentScale]);
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
-      <Animated.View
-        style={[
-          styles.contentLayer,
-          { backgroundColor: colors.background },
-          isSplashVisible && {
-            transform: [{ scale: contentScale }],
-          },
-        ]}
-        pointerEvents={isSplashVisible ? 'none' : 'auto'}
-        accessibilityElementsHidden={isSplashVisible}
-        importantForAccessibility={isSplashVisible ? 'no-hide-descendants' : 'auto'}
-      >
-        <IosPwaInstallBanner />
-        <RootNavigator />
-      </Animated.View>
-      <CustomAlertModal />
-      <OtaUpdateModal
-        visible={isOtaModalVisible}
-        isDownloading={isDownloadingOta}
-        onApprove={handleApproveOtaUpdate}
-        onDismiss={handleDismissOtaUpdate}
-      />
-      {isSplashVisible && (
-        <OpeningSplashScreen
-          onFinish={handleSplashFinish}
-          onRevealStart={handleRevealStart}
+    <SafeAreaProvider>
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+        <Animated.View
+          style={[
+            styles.contentLayer,
+            { backgroundColor: colors.background },
+            isSplashVisible && {
+              transform: [{ scale: contentScale }],
+            },
+          ]}
+          pointerEvents={isSplashVisible ? 'none' : 'auto'}
+          accessibilityElementsHidden={isSplashVisible}
+          importantForAccessibility={isSplashVisible ? 'no-hide-descendants' : 'auto'}
+        >
+          <IosPwaInstallBanner />
+          <RootNavigator />
+        </Animated.View>
+        <CustomAlertModal />
+        <OtaUpdateModal
+          visible={isOtaModalVisible}
+          isDownloading={isDownloadingOta}
+          onApprove={handleApproveOtaUpdate}
+          onDismiss={handleDismissOtaUpdate}
         />
-      )}
-      <ChristmasSnowOverlay />
-    </View>
+        {isSplashVisible && (
+          <OpeningSplashScreen
+            onFinish={handleSplashFinish}
+            onRevealStart={handleRevealStart}
+          />
+        )}
+        <ChristmasSnowOverlay />
+      </View>
+    </SafeAreaProvider>
   );
 }
 

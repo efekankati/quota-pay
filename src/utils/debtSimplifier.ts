@@ -1,4 +1,5 @@
 import { BillSession } from '../types/bill';
+import { formatCurrency } from './formatCurrency';
 
 export interface SimplifiedTransfer {
   from: string;
@@ -199,12 +200,13 @@ export function formatGroupDebtSummaryText(
   billCount: number,
   language = 'en'
 ): string {
+  const formattedTotal = formatCurrency(summary.totalSpend, 'EUR');
   const header =
     language === 'it'
-      ? `🧾 *${groupName}* (${billCount} conti) — Totale €${summary.totalSpend.toFixed(2)}`
+      ? `🧾 *${groupName}* (${billCount} conti) — Totale ${formattedTotal}`
       : language === 'tr'
-      ? `🧾 *${groupName}* (${billCount} hesap) — Toplam €${summary.totalSpend.toFixed(2)}`
-      : `🧾 *${groupName}* (${billCount} receipts) — Total €${summary.totalSpend.toFixed(2)}`;
+      ? `🧾 *${groupName}* (${billCount} hesap) — Toplam ${formattedTotal}`
+      : `🧾 *${groupName}* (${billCount} receipts) — Total ${formattedTotal}`;
 
   if (summary.transfers.length === 0) {
     const settledMsg =
@@ -218,10 +220,10 @@ export function formatGroupDebtSummaryText(
 
   const lines = summary.transfers.map((tr) =>
     language === 'it'
-      ? `💸 ${tr.from} → ${tr.to}: €${tr.amount.toFixed(2)}`
+      ? `💸 ${tr.from} → ${tr.to}: ${formatCurrency(tr.amount, 'EUR')}`
       : language === 'tr'
-      ? `💸 ${tr.from} → ${tr.to}: €${tr.amount.toFixed(2)}`
-      : `💸 ${tr.from} pays ${tr.to} €${tr.amount.toFixed(2)}`
+      ? `💸 ${tr.from} → ${tr.to}: ${formatCurrency(tr.amount, 'EUR')}`
+      : `💸 ${tr.from} pays ${tr.to} ${formatCurrency(tr.amount, 'EUR')}`
   );
 
   return `${header}\n\n${lines.join('\n')}`;

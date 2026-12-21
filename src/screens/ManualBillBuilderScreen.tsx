@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,7 +10,9 @@ import {
   Platform,
   Image,
   KeyboardAvoidingView,
+  AppState,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import {
   Users,
@@ -42,6 +44,7 @@ import {
   isParticipantEffectivelySettled,
 } from '../utils/settlementIntegrity';
 import { BillSession } from '../types/bill';
+import { formatAmount } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { Avatar } from '../components/common/Avatar';
 import { Button } from '../components/common/Button';
@@ -59,6 +62,11 @@ import {
   useReceiptBlobUrl,
 } from '../utils/imageMemoryManager';
 import { processReceiptImage, rotateReceiptImage } from '../utils/receiptImageProcessor';
+import {
+  clearManualBillDraft,
+  createManualBillDraftDebouncer,
+  loadManualBillDraft,
+} from '../services/storage/manualBillDraft';
 
 interface ManualBillBuilderScreenProps {
   billId: string;
@@ -86,12 +94,17 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   const { user } = useAuthStore();
   const { lightImpact, mediumImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
+  const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
 
   const {
     bills,
+    ownerUserId,
     updateBillMetadata,
     setSplitMode,
     setManualTotalAmount,
+    regenerateManualBill,
+    deleteBill,
     toggleIncludedParticipant,
     selectAllParticipantsForSplit,
     addParticipant,
@@ -108,8 +121,18 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
 
+  // Attempt synchronous restoration of any crash-safe atomic draft for this bill
+  const initialDraftRef = useRef(
+    bill ? loadManualBillDraft(bill.id, ownerUserId) : null
+  );
+  const draftDebouncerRef = useRef(createManualBillDraftDebouncer(250));
+  const draftClearedRef = useRef(false);
+  const didHydrateDraftRef = useRef(false);
+
   // Quota Title State
-  const [quotaTitle, setQuotaTitle] = useState(bill?.title || bill?.restaurantName || '');
+  const [quotaTitle, setQuotaTitle] = useState(
+    initialDraftRef.current?.title ?? (bill?.title || bill?.restaurantName || '')
+  );
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isCurrencyModalOpen, setIsCurrencyModalOpen] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
@@ -117,7 +140,8 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
 
   // Equal Split Amount State
   const [manualAmountInput, setManualAmountInput] = useState(
-    bill?.manualTotalAmount ? bill.manualTotalAmount.toString() : ''
+    initialDraftRef.current?.manualAmountInput ??
+      (bill?.manualTotalAmount ? bill.manualTotalAmount.toString() : '')
   );
 
   // Itemized Form State
@@ -126,7 +150,10 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   const [newItemQty, setNewItemQty] = useState(1);
   const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false);
   const [copertoPerPersonInput, setCopertoPerPersonInput] = useState(
-    bill?.copertoPerPerson && bill.copertoPerPerson > 0 ? bill.copertoPerPerson.toFixed(2) : '2.50'
+    initialDraftRef.current?.copertoPerPersonInput ??
+      (bill?.copertoPerPerson && bill.copertoPerPerson > 0
+        ? bill.copertoPerPerson.toFixed(2)
+        : '2.50')
   );
 
   // Guest Management State
@@ -134,9 +161,144 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   const [editingGuest, setEditingGuest] = useState<{ id: string; name: string } | null>(null);
   const receiptBlobUrl = useReceiptBlobUrl(bill?.receiptImageUrl);
 
-  // Sync state if bill changes from store
+  // Apply restored draft fields into bill store once on mount so store & UI match atomically
   useEffect(() => {
-    if (bill) {
+    const draft = initialDraftRef.current;
+    if (!draft || !bill || didHydrateDraftRef.current) return;
+    didHydrateDraftRef.current = true;
+    const parsedAmt = parseFloat(draft.manualAmountInput.replace(',', '.'));
+    regenerateManualBill(bill.id, {
+      title: draft.title || bill.title,
+      restaurantName: draft.title || bill.restaurantName,
+      currency: draft.currency || bill.currency || 'EUR',
+      splitMode: draft.splitMode,
+      ...(draft.splitMode === 'even'
+        ? { manualTotalAmount: !isNaN(parsedAmt) && parsedAmt >= 0 ? parsedAmt : 0 }
+        : {}),
+      items: draft.items,
+      participants: draft.participants.length > 0 ? draft.participants : bill.participants,
+      includedParticipantIds: draft.includedParticipantIds,
+      tipPercentage: draft.tipPercentage,
+      tipCustomAmount: draft.tipCustomAmount,
+    });
+  }, []);
+
+  // Debounced atomic auto-save covering ALL manual builder fields
+  useEffect(() => {
+    if (!bill || draftClearedRef.current) return;
+    const copertoEnabled = Boolean(bill.items?.some((it) => it.isCoperto));
+    draftDebouncerRef.current.schedule(
+      {
+        billId: bill.id,
+        title: quotaTitle,
+        currency: bill.currency || 'EUR',
+        splitMode: bill.splitMode || 'even',
+        manualAmountInput,
+        items: bill.items || [],
+        copertoEnabled,
+        copertoPerPersonInput,
+        tipPercentage: bill.tipPercentage || 0,
+        tipCustomAmount: bill.tipCustomAmount,
+        participants: bill.participants || [],
+        includedParticipantIds:
+          bill.includedParticipantIds || (bill.participants || []).map((p) => p.id),
+      },
+      ownerUserId
+    );
+  }, [
+    bill?.id,
+    bill?.currency,
+    bill?.splitMode,
+    bill?.items,
+    bill?.tipPercentage,
+    bill?.tipCustomAmount,
+    bill?.participants,
+    bill?.includedParticipantIds,
+    quotaTitle,
+    manualAmountInput,
+    copertoPerPersonInput,
+    ownerUserId,
+  ]);
+
+  // Crash-safe flush on backgrounding, pagehide, beforeunload, visibilitychange, and unmount
+  useEffect(() => {
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        if (!draftClearedRef.current) {
+          draftDebouncerRef.current.flush();
+        }
+      }
+    });
+
+    const handleWebPersist = () => {
+      if (!draftClearedRef.current) {
+        draftDebouncerRef.current.flush();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        handleWebPersist();
+      }
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.addEventListener('pagehide', handleWebPersist);
+      window.addEventListener('beforeunload', handleWebPersist);
+      document?.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      appStateSub.remove();
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', handleWebPersist);
+        window.removeEventListener('beforeunload', handleWebPersist);
+        document?.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      if (!draftClearedRef.current) {
+        draftDebouncerRef.current.flush();
+      }
+    };
+  }, []);
+
+  const handleBack = useCallback(() => {
+    if (!draftClearedRef.current) {
+      draftDebouncerRef.current.flush();
+    }
+    onBack();
+  }, [onBack]);
+
+  const handleDiscardDraft = useCallback(() => {
+    lightImpact();
+    showAppAlert(
+      t('discardDraftTitle', 'Discard Draft?'),
+      t(
+        'discardDraftDesc',
+        'All unsaved changes for this manual receipt will be cleared.'
+      ),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('discardBtn', 'Discard'),
+          style: 'destructive',
+          onPress: () => {
+            draftClearedRef.current = true;
+            draftDebouncerRef.current.cancel();
+            clearManualBillDraft(ownerUserId);
+            if (bill && bill.status === 'draft') {
+              deleteBill(bill.id);
+            }
+            onBack();
+          },
+        },
+      ],
+      'warning'
+    );
+  }, [bill, deleteBill, lightImpact, onBack, ownerUserId, t]);
+
+  // Sync state if bill changes from store (when no draft edit is overriding)
+  useEffect(() => {
+    if (bill && !initialDraftRef.current) {
       const activeTitle = bill.title || bill.restaurantName || '';
       if (activeTitle && quotaTitle !== activeTitle && !isEditingTitle) {
         setQuotaTitle(activeTitle);
@@ -649,29 +811,28 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     const commitAndProceed = async () => {
       mediumImpact();
 
-      // 1. Ensure latest metadata is stored
+      // 1. Atomically recompute and overwrite all derived items, participant shares, totals, and metadata
       const cleanTitle = quotaTitle.trim() || bill.title || 'Quota';
-      updateBillMetadata(bill.id, {
-        restaurantName: cleanTitle,
-        title: cleanTitle,
-        manualTotalAmount: totalAmount,
-        currency: bill.currency || 'EUR',
-        splitMode,
-      });
-
-      if (splitMode === 'even') {
-        setManualTotalAmount(bill.id, totalAmount);
-      }
+      const freshBill =
+        regenerateManualBill(bill.id, {
+          restaurantName: cleanTitle,
+          title: cleanTitle,
+          manualTotalAmount: splitMode === 'even' ? totalAmount : undefined,
+          currency: bill.currency || 'EUR',
+          splitMode,
+        }) ||
+        useBillStore.getState().bills.find((b) => b.id === bill.id) ||
+        bill;
 
       // Apply any buffered coperto per-person edit
-      const copertoItem = bill.items.find((it) => it.isCoperto);
+      const copertoItem = freshBill.items.find((it) => it.isCoperto);
       if (splitMode === 'by_item' && copertoItem) {
         const parsedCoperto = parseFloat(copertoPerPersonInput.replace(',', '.'));
         if (!isNaN(parsedCoperto) && parsedCoperto > 0) {
           const unitPrice = Math.round(parsedCoperto * 100) / 100;
           if (Math.abs(unitPrice - copertoItem.unitPrice) >= 0.01) {
-            const dinerCount = Math.max(bill.participants.length, 1);
-            updateLineItem(bill.id, copertoItem.id, {
+            const dinerCount = Math.max(freshBill.participants.length, 1);
+            updateLineItem(freshBill.id, copertoItem.id, {
               quantity: dinerCount,
               unitPrice,
               totalPrice: Math.round(dinerCount * unitPrice * 100) / 100,
@@ -680,23 +841,28 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         }
       }
 
-      // 2. Persist bill to Supabase with bill_splits and bill_items
-      const freshBill = useBillStore.getState().bills.find((b) => b.id === bill.id) || bill;
+      // 2. Clear atomic draft immediately so leftover values never bleed into the next receipt
+      draftClearedRef.current = true;
+      draftDebouncerRef.current.cancel();
+      clearManualBillDraft(ownerUserId);
+
+      // 3. Persist recomputed bill to Supabase with bill_splits and bill_items
+      const latestBill = useBillStore.getState().bills.find((b) => b.id === bill.id) || freshBill;
       try {
-        await BillSyncService.saveBillToCloud(freshBill);
+        await BillSyncService.saveBillToCloud(latestBill);
       } catch (err) {
         console.warn('[ManualBuilder] Sync notice:', err);
       }
 
-      // 3. Generate Public Link & Clipboard
-      const publicUrl = DeepLinkService.getUniversalLink(freshBill);
+      // 4. Generate Public Link & Clipboard
+      const publicUrl = DeepLinkService.getUniversalLink(latestBill);
       try {
         await Clipboard.setStringAsync(publicUrl);
       } catch {}
 
       successNotification();
 
-      // 4. Transition to SessionSummaryScreen
+      // 5. Transition to SessionSummaryScreen
       onProceedToSummary(bill.id);
     };
 
@@ -747,8 +913,8 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         title={quotaTitle || 'Quota'}
         subtitle={t('quotaBuilderSubtitle')}
         showBack
-        onBack={onBack}
-        onNavigateToHome={onBack}
+        onBack={handleBack}
+        onNavigateToHome={handleBack}
       />
 
       <ScrollView
@@ -756,6 +922,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         contentContainerStyle={[
           styles.scrollContent,
           isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
+          nativeBottomInset > 0 ? { paddingBottom: SPACING.xxxl * 2 + 60 + nativeBottomInset } : undefined,
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -889,6 +1056,19 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 ]}
               >
                 <Edit2 size={16} color={colors.textPrimary} />
+              </TouchableOpacity>
+
+              {/* Discard Draft Button */}
+              <TouchableOpacity
+                testID="manual-discard-draft-btn"
+                onPress={handleDiscardDraft}
+                accessibilityLabel={t('discardBtn', 'Discard')}
+                style={[
+                  styles.iconButton,
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                ]}
+              >
+                <Trash2 size={15} color={colors.crimson} />
               </TouchableOpacity>
             </View>
           </View>
@@ -1261,7 +1441,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       ]}
                     >
                       {currentCurrency.symbol}
-                      {participant.share.toFixed(2)}
+                      {formatAmount(participant.share)}
                     </Text>
                     <Text style={[styles.shareBadgeLabel, { color: colors.textTertiary }]}>
                       {t('perPersonLabel')}
@@ -1301,7 +1481,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   </Text>
                   <Text style={[styles.itemPriceDetail, { color: colors.textSecondary }]}>
                     {copertoEnabled && copertoItem
-                      ? `${dinerCount}x ${currentCurrency.symbol}${copertoItem.unitPrice.toFixed(2)} = ${currentCurrency.symbol}${copertoItem.totalPrice.toFixed(2)}`
+                      ? `${dinerCount}x ${currentCurrency.symbol}${formatAmount(copertoItem.unitPrice)} = ${currentCurrency.symbol}${formatAmount(copertoItem.totalPrice)}`
                       : t('seatedCount', { count: dinerCount })}
                   </Text>
                 </View>
@@ -1366,8 +1546,12 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               </View>
 
               {copertoEnabled && copertoItem && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, gap: 10 }}>
-                  <Text style={[styles.itemPriceDetail, { color: colors.textSecondary, marginTop: 0 }]}>
+                <View style={styles.copertoControlRow}>
+                  <Text
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                    style={[styles.copertoUnitLabel, { color: colors.textSecondary }]}
+                  >
                     {currentCurrency.symbol} / {t('perPersonLabel')}
                   </Text>
                   <TextInput
@@ -1390,11 +1574,8 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                     placeholder="2.50"
                     placeholderTextColor={colors.textTertiary}
                     style={[
-                      styles.textInput,
+                      styles.copertoAmountInput,
                       {
-                        width: 90,
-                        height: 36,
-                        textAlign: 'right',
                         backgroundColor: colors.surfaceElevated,
                         borderColor: colors.border,
                         color: colors.textPrimary,
@@ -1435,8 +1616,14 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       </Text>
                     </TouchableOpacity>
                   ) : (
-                    <Text testID="manual-coperto-total-text" style={[styles.itemName, { color: colors.accent }]}>
-                      {currentCurrency.symbol}{copertoItem.totalPrice.toFixed(2)}
+                    <Text
+                      testID="manual-coperto-total-text"
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.75}
+                      style={[styles.copertoTotalText, { color: colors.accent }]}
+                    >
+                      {currentCurrency.symbol}{formatAmount(copertoItem.totalPrice)}
                     </Text>
                   )}
                 </View>
@@ -1449,7 +1636,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   {t('lineItemsHeader', { count: nonCopertoItems.length })}
                 </Text>
                 <Text style={[styles.subSectionSubtitle, { color: colors.textSecondary }]}>
-                  {t('totalLabel')}: {currentCurrency.symbol}{totalAmount.toFixed(2)}
+                  {t('totalLabel')}: {currentCurrency.symbol}{formatAmount(totalAmount)}
                 </Text>
               </View>
 
@@ -1493,7 +1680,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 {nonCopertoItems.map((item, itemIdx) => {
                   const assignedCount = item.assignedParticipantIds?.length || 0;
                   const itemSharePerPerson =
-                    assignedCount > 0 ? (item.totalPrice / assignedCount).toFixed(2) : '0.00';
+                    assignedCount > 0 ? formatAmount(item.totalPrice / assignedCount) : '0.00';
 
                   return (
                     <View
@@ -1510,9 +1697,9 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                             {item.name}
                           </Text>
                           <Text style={[styles.itemPriceDetail, { color: colors.textSecondary }]}>
-                            {item.quantity}x {currentCurrency.symbol}{item.unitPrice.toFixed(2)} ={' '}
+                            {item.quantity}x {currentCurrency.symbol}{formatAmount(item.unitPrice)} ={' '}
                             <Text style={{ color: colors.accent, fontWeight: '700' }}>
-                              {currentCurrency.symbol}{item.totalPrice.toFixed(2)}
+                              {currentCurrency.symbol}{formatAmount(item.totalPrice)}
                             </Text>
                           </Text>
                         </View>
@@ -1757,7 +1944,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       )}
                     </View>
                     <Text style={[styles.rosterSub, { color: colors.textTertiary }]}>
-                      {t('shareDueAmount', { amount: `${currentCurrency.symbol}${participant.share.toFixed(2)}` })}
+                      {t('shareDueAmount', { amount: `${currentCurrency.symbol}${formatAmount(participant.share)}` })}
                     </Text>
                   </View>
                 </View>
@@ -1845,7 +2032,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               minimumFontScale={0.8}
               style={[styles.footerGrandTotal, { color: colors.textPrimary }]}
             >
-              {currentCurrency.symbol}{totalAmount.toFixed(2)}
+              {currentCurrency.symbol}{formatAmount(totalAmount)}
             </Text>
           </View>
 
@@ -1867,7 +2054,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               minimumFontScale={0.8}
               style={[styles.footerShareVal, { color: colors.accent }]}
             >
-              {currentCurrency.symbol}{organizerShare.toFixed(2)}
+              {currentCurrency.symbol}{formatAmount(organizerShare)}
             </Text>
           </View>
 
@@ -1888,7 +2075,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               minimumFontScale={0.8}
               style={[styles.footerShareVal, { color: colors.textPrimary }]}
             >
-              {currentCurrency.symbol}{friendsShare.toFixed(2)}
+              {currentCurrency.symbol}{formatAmount(friendsShare)}
             </Text>
           </View>
         </View>
@@ -2387,10 +2574,58 @@ const styles = StyleSheet.create({
   },
   bigAmountInput: {
     flex: 1,
+    minWidth: 0,
     fontSize: 36,
+    lineHeight: 44,
     fontWeight: '900',
-    padding: 0,
-    height: 52,
+    paddingVertical: 6,
+    paddingHorizontal: 0,
+    minHeight: 56,
+    fontVariant: ['tabular-nums'],
+    ...(Platform.OS === 'android'
+      ? { includeFontPadding: false, textAlignVertical: 'center' as const }
+      : {}),
+  },
+  copertoControlRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 12,
+    gap: 10,
+  },
+  copertoUnitLabel: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 12,
+    lineHeight: 16,
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : {}),
+  },
+  copertoAmountInput: {
+    width: 116,
+    minWidth: 116,
+    flexShrink: 0,
+    minHeight: 44,
+    paddingHorizontal: 10,
+    paddingVertical: Platform.OS === 'android' ? 8 : 10,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+    ...(Platform.OS === 'android'
+      ? { includeFontPadding: false, textAlignVertical: 'center' as const }
+      : {}),
+  },
+  copertoTotalText: {
+    minWidth: 92,
+    flexShrink: 0,
+    textAlign: 'right',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : {}),
   },
   quickPillsRow: {
     flexDirection: 'row',

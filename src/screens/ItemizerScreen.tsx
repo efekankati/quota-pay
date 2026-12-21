@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowRight,
   UserPlus,
@@ -20,6 +21,7 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { formatAmount, formatCurrency } from '../utils/formatCurrency';
 import { showAppAlert } from '../store/useAlertStore';
 import {
   findMatchingUserParticipant,
@@ -76,6 +78,8 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
+  const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
   const isHost = isBillHost(bill, user, false);
@@ -343,7 +347,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
         title={bill.restaurantName}
-        subtitle={t('receiptTotalSubtitle', { total: grandTotal.toFixed(2) })}
+        subtitle={t('receiptTotalSubtitle', { total: formatAmount(grandTotal) })}
         showBack
         onBack={onBack}
         hideLanguageSelector={true}
@@ -439,7 +443,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       {extraFeesTotal > 0 && (
         <View style={[styles.feeToggleRow, { borderBottomColor: colors.borderSubtle }]}>
           <Text style={[styles.feeToggleLabel, { color: colors.textSecondary }]}>
-            Coperto &amp; fees (€{extraFeesTotal.toFixed(2)})
+            Coperto &amp; fees ({formatCurrency(extraFeesTotal, 'EUR')})
           </Text>
           <TouchableOpacity
             testID="itemizer-proportional-fees-toggle"
@@ -661,6 +665,9 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             { borderColor: colors.border },
           ],
           { backgroundColor: colors.surface, borderTopColor: colors.border },
+          nativeBottomInset > 0
+            ? { paddingBottom: SPACING.sm + nativeBottomInset, minHeight: 80 + nativeBottomInset }
+            : undefined,
         ]}
       >
         <View style={styles.bottomInfo}>
@@ -683,18 +690,18 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             adjustsFontSizeToFit
             minimumFontScale={0.8}
           >
-            €{displayedTotalDue.toFixed(2)}
+            {formatCurrency(displayedTotalDue, 'EUR')}
           </Text>
           {displayedCopertoShare > 0 ? (
             <Text style={[styles.bottomSubtext, { color: colors.accent }]} numberOfLines={1}>
               {t('itemizerBreakdownSubtitle', {
-                items: `€${shareBreakdown.itemsShare.toFixed(2)}`,
-                coperto: `€${displayedCopertoShare.toFixed(2)}`,
+                items: formatCurrency(shareBreakdown.itemsShare, 'EUR'),
+                coperto: formatCurrency(displayedCopertoShare, 'EUR'),
               })}
             </Text>
           ) : isOrganizerSelected ? (
             <Text style={[styles.bottomSubtext, { color: colors.textTertiary }]} numberOfLines={1}>
-              {t('remainingToCollect')}: €{remainingToCollectFromFriends.toFixed(2)}
+              {t('remainingToCollect')}: {formatCurrency(remainingToCollectFromFriends, 'EUR')}
             </Text>
           ) : null}
         </View>

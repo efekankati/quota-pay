@@ -30,13 +30,19 @@ jobs:
           cache: "npm"
 
       - name: Install Dependencies
-        run: npm install --legacy-peer-deps
+        run: npm ci
 
       - name: Verify Expo Config & Dependencies (expo-doctor)
         run: npx expo-doctor
 
       - name: Validate TypeScript
         run: npx tsc --noEmit
+
+      - name: Verify i18n Integrity & Locale Casing Lint
+        run: npx tsx scripts/syncTranslations.ts --check
+
+      - name: Run Locale, Currency & Payment Payload Safety Tests
+        run: npx tsx scripts/testLocaleAndCurrency.ts
 
       - name: Verify Android Metro Bundle & Asset Resolution
         env:

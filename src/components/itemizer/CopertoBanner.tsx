@@ -1,9 +1,10 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { RADIUS, SPACING } from '../../config/theme';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 interface CopertoBannerProps {
   totalCoperto: number;
@@ -38,12 +39,12 @@ export const CopertoBanner: React.FC<CopertoBannerProps> = ({
       <View style={styles.textContainer}>
         <View style={styles.titleRow}>
           <Text style={[styles.title, { color: colors.accent }]}>
-            {t('copertoDetectedTitle', { total: `€${totalCoperto.toFixed(2)}` })}
+            {t('copertoDetectedTitle', { total: formatCurrency(totalCoperto, 'EUR') })}
           </Text>
         </View>
         <Text style={[styles.description, { color: colors.textPrimary }]}>
           {t('copertoDetectedDesc', {
-            perPerson: `€${copertoPerPerson.toFixed(2)}`,
+            perPerson: formatCurrency(copertoPerPerson, 'EUR'),
             diners: dinerCount,
           })}
         </Text>
@@ -76,12 +77,15 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 13,
+    lineHeight: 18,
     fontWeight: '700',
     letterSpacing: 0.2,
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : {}),
   },
   description: {
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 17,
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : {}),
   },
   boldText: {
     fontWeight: '700',

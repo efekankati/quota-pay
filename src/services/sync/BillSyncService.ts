@@ -241,10 +241,11 @@ class BillSyncServiceImpl {
       : 0;
     const cloudUpdatedTs = (cloudBill as SyncableBillSession).updatedAt
       ? Date.parse((cloudBill as SyncableBillSession).updatedAt!)
-      : 0;
+      : Date.parse(cloudBill.createdAt || '0');
     const localUpdatedTs = (localBill as SyncableBillSession).updatedAt
       ? Date.parse((localBill as SyncableBillSession).updatedAt!)
-      : 0;
+      : Date.parse(localBill.createdAt || '0');
+    const localIsNewer = localUpdatedTs >= cloudUpdatedTs;
     const winningStructTs = Math.max(cloudStructTs, localStructTs);
     const localHasNewerStruct = localStructTs > cloudStructTs;
     const cloudHasNewerStruct = cloudStructTs > localStructTs;
@@ -253,7 +254,7 @@ class BillSyncServiceImpl {
         ? localBill
         : cloudHasNewerStruct
         ? cloudBill
-        : localUpdatedTs >= cloudUpdatedTs
+        : localIsNewer
         ? localBill
         : cloudBill;
 
@@ -1043,7 +1044,91 @@ class BillSyncServiceImpl {
       }
 
       const grandTotal =
-        cloudSafeBill.taxSummary?.grandTotal || cloudSafeBill.manualTotalAmount || 0;
+        cloudSafeBill.splitMode === 'even'
+          ? (cloudSafeBill.manualTotalAmount ?? cloudSafeBill.taxSummary?.grandTotal ?? 0)
+          : (cloudSafeBill.taxSummary?.grandTotal || cloudSafeBill.manualTotalAmount || 0);
+
+      // Recompute participant owed amounts from canonical bill totals so stale splits never persist
+      const computedOwedByParticipant = new Map<string, number>();
+      if (cloudSafeBill.splitMode === 'even') {
+        const allIds = cloudSafeBill.participants.map((pt) => pt.id);
+        const included =
+          Array.isArray(cloudSafeBill.includedParticipantIds) &&
+          cloudSafeBill.includedParticipantIds.length > 0
+            ? cloudSafeBill.includedParticipantIds.filter((id) => allIds.includes(id))
+            : allIds;
+        const count = included.length || 1;
+        const totalCents = Math.round(grandTotal * 100);
+        const base = Math.floor(totalCents / count);
+        const rem = totalCents % count;
+        cloudSafeBill.participants.forEach((p) => {
+          const idx = included.indexOf(p.id);
+          computedOwedByParticipant.set(
+            p.id,
+            idx === -1 ? 0 : (base + (idx < rem ? 1 : 0)) / 100
+          );
+        });
+      } else {
+        const centsMap = new Map<string, number>();
+        const claimedSet = new Set<string>();
+        cloudSafeBill.participants.forEach((p) => centsMap.set(p.id, 0));
+        (cloudSafeBill.items || []).forEach((it) => {
+          if (it.isCoperto) return;
+          const assignedIds = it.assignedParticipantIds || [];
+          const claimedMap = it.claimedQuantities || {};
+          const totalClaimed = Object.values(claimedMap).reduce((s, q) => s + (q || 0), 0);
+          if (totalClaimed > 0 && totalClaimed <= it.quantity) {
+            cloudSafeBill.participants.forEach((p) => {
+              const q = claimedMap[p.id] || 0;
+              if (q > 0) {
+                claimedSet.add(p.id);
+                centsMap.set(p.id, (centsMap.get(p.id) || 0) + Math.round(q * it.unitPrice * 100));
+              }
+            });
+          } else if (assignedIds.length > 0) {
+            const sorted = [...assignedIds].sort();
+            const totalCents = Math.round(it.totalPrice * 100);
+            const base = Math.floor(totalCents / sorted.length);
+            const rem = totalCents % sorted.length;
+            sorted.forEach((pid, idx) => {
+              claimedSet.add(pid);
+              centsMap.set(pid, (centsMap.get(pid) || 0) + base + (idx < rem ? 1 : 0));
+            });
+          }
+        });
+        const copertoItem = (cloudSafeBill.items || []).find((it) => it.isCoperto);
+        if (copertoItem && copertoItem.totalPrice > 0 && claimedSet.size > 0) {
+          const divisor = Math.max(
+            copertoItem.quantity || 1,
+            claimedSet.size,
+            cloudSafeBill.participants.length
+          );
+          const totalCents = Math.round(copertoItem.totalPrice * 100);
+          const sortedIds = [...cloudSafeBill.participants.map((p) => p.id)].sort();
+          const base = Math.floor(totalCents / divisor);
+          const rem = totalCents % divisor;
+          cloudSafeBill.participants.forEach((p) => {
+            if (!claimedSet.has(p.id)) return;
+            const idx = sortedIds.indexOf(p.id);
+            centsMap.set(p.id, (centsMap.get(p.id) || 0) + base + (idx !== -1 && idx < rem ? 1 : 0));
+          });
+        }
+        cloudSafeBill.participants.forEach((p) => {
+          computedOwedByParticipant.set(p.id, Math.round(centsMap.get(p.id) || 0) / 100);
+        });
+      }
+
+      cloudSafeBill = {
+        ...cloudSafeBill,
+        participants: cloudSafeBill.participants.map((p) => {
+          const freshOwed = computedOwedByParticipant.get(p.id);
+          const resolvedFresh = freshOwed !== undefined ? freshOwed : (p.owedAmount ?? 0);
+          return {
+            ...p,
+            owedAmount: resolvedFresh,
+          };
+        }),
+      };
 
       // Only notify local store & broadcast once this save reflects the latest local mutation
       const isLatestLocalGen =
@@ -1090,13 +1175,13 @@ class BillSyncServiceImpl {
             p.splitId ||
             `split_${cloudSafeBill.id.replace(/^bill_/, '')}_${p.id.replace(/^part_/, '')}`;
           const isSettled = isParticipantEffectivelySettled(p);
-          const computedShare = calculateParticipantShare(cloudSafeBill, p.id).totalDue;
+          const freshOwed = computedOwedByParticipant.get(p.id) ?? calculateParticipantShare(cloudSafeBill, p.id).totalDue;
           const resolvedOwedAmount =
-            isSettled && p.paidAmount !== undefined
+            isSettled && p.paidAmount !== undefined && !cloudSafeBill.isManual
               ? p.paidAmount
               : p.owedAmount !== undefined
               ? p.owedAmount
-              : computedShare;
+              : freshOwed;
 
           return {
             id: splitId,

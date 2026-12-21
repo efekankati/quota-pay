@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Modal,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import {
   ShieldCheck,
@@ -25,6 +26,8 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { toLocaleUpper } from '../utils/localeText';
+import { formatCurrency } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
@@ -56,7 +59,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
   onOpenLegal,
 }) => {
   const { colors } = useThemeStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
   const {
     bills,
     setTipPercentage,
@@ -69,6 +72,8 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
   const { isVisible: isAlertVisible } = useAlertStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceGutter } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
+  const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
   const [ibanCopied, setIbanCopied] = useState(false);
   const [showSepaQrModal, setShowSepaQrModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -220,7 +225,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
     setSelectedMethodUsed('sepa');
     await Clipboard.setStringAsync(`${organizerHolderName}\n${organizerIban}\nEUR ${share.totalDue.toFixed(2)}`);
     setIbanCopied(true);
-    showToast(`IBAN copied — Transfer €${share.totalDue.toFixed(2)}`);
+    showToast(`IBAN copied — Transfer ${formatCurrency(share.totalDue, 'EUR')}`);
     if (ibanCopyTimerRef.current) {
       clearTimeout(ibanCopyTimerRef.current);
     }
@@ -300,6 +305,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
             paddingHorizontal: workspaceGutter,
             paddingTop: SPACING.xl,
           },
+          nativeBottomInset > 0 ? { paddingBottom: 100 + nativeBottomInset } : undefined,
         ]}
       >
         <View
@@ -343,12 +349,12 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.copertoNoticeTitle, { color: colors.accent }]}>
-                        {t('checkoutCopertoTitle', { amount: `€${share.copertoShare.toFixed(2)}` })}
+                        {t('checkoutCopertoTitle', { amount: formatCurrency(share.copertoShare, 'EUR') })}
                       </Text>
                       <Text style={[styles.copertoNoticeDesc, { color: colors.textPrimary }]}>
                         {t('checkoutCopertoDesc', {
-                          amount: `€${share.copertoShare.toFixed(2)}`,
-                          total: `€${bill.taxSummary.copertoTotal.toFixed(2)}`,
+                          amount: formatCurrency(share.copertoShare, 'EUR'),
+                          total: formatCurrency(bill.taxSummary.copertoTotal, 'EUR'),
                         })}
                       </Text>
                     </View>
@@ -385,7 +391,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
               {/* Payment Methods Section Header (Zero-Fee P2P to Organizer) */}
               <View style={[styles.paymentSectionHeader, isWideWeb && { marginHorizontal: 0 }]}>
                 <Text style={[styles.paymentTitle, { color: colors.textSecondary }]}>
-                  {t('instantPaymentMethodHeader')} • {organizerHolderName.toUpperCase()}
+                  {t('instantPaymentMethodHeader')} • {toLocaleUpper(organizerHolderName, language)}
                 </Text>
               </View>
 
@@ -440,7 +446,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                     </Text>
                   </View>
                   <Text style={[styles.sepaPayAmount, { color: '#0075EB' }]}>
-                    €{share.totalDue.toFixed(2)}
+                    {formatCurrency(share.totalDue, 'EUR')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -476,7 +482,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                     </Text>
                   </View>
                   <Text style={[styles.sepaPayAmount, { color: '#0070BA' }]}>
-                    €{share.totalDue.toFixed(2)}
+                    {formatCurrency(share.totalDue, 'EUR')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -512,7 +518,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                     </Text>
                   </View>
                   <Text style={[styles.sepaPayAmount, { color: colors.accent }]}>
-                    €{share.totalDue.toFixed(2)}
+                    {formatCurrency(share.totalDue, 'EUR')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -657,7 +663,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                 >
                   <CheckCircle2 size={20} color="#FFFFFF" strokeWidth={2.4} />
                   <Text style={styles.iveSentBtnText}>
-                    {t('iveSentPaymentCta', { amount: `€${share.totalDue.toFixed(2)}` })}
+                    {t('iveSentPaymentCta', { amount: formatCurrency(share.totalDue, 'EUR') })}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -721,7 +727,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
               </TouchableOpacity>
             </View>
             <Text style={[styles.qrModalAmount, { color: colors.accent }]}>
-              €{share.totalDue.toFixed(2)}
+              {formatCurrency(share.totalDue, 'EUR')}
             </Text>
             <Text style={[styles.qrModalSub, { color: colors.textSecondary }]}>
               {organizerHolderName} • {organizerIban}

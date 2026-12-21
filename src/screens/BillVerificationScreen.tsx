@@ -20,6 +20,7 @@ import {
   Easing,
   AccessibilityInfo,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CheckCheck,
   CheckCircle2,
@@ -37,6 +38,8 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { toLocaleUpper } from '../utils/localeText';
+import { formatCurrency } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { showAppAlert } from '../store/useAlertStore';
 import {
@@ -61,10 +64,12 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
 }) => {
   const { colors } = useThemeStore();
   const { user } = useAuthStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
   const { bills, addItemToBill, updateLineItem, deleteLineItem } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
   const { width, isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
+  const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
   const isNarrowMobile = width < 430;
 
   // Smooth cross-fade/settle entrance when handed off from Processing Receipt
@@ -384,7 +389,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                     {t('verifiedTotals')}
                   </Text>
                   <Text testID="verification-grand-total" style={[styles.overviewGrandTotal, { color: colors.accent }]}>
-                    €{bill.taxSummary.grandTotal.toFixed(2)}
+                    {formatCurrency(bill.taxSummary.grandTotal, 'EUR')}
                   </Text>
                 </View>
 
@@ -399,23 +404,23 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
               {/* Sub-breakdown metrics */}
               <View style={[styles.metricsGrid, { borderTopColor: colors.borderSubtle }]}>
                 <View style={styles.metricItem}>
-                  <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>{t('subtotal').toUpperCase()}</Text>
+                  <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>{toLocaleUpper(t('subtotal'), language)}</Text>
                   <Text style={[styles.metricVal, { color: colors.textPrimary }]} numberOfLines={1}>
-                    €{bill.taxSummary.subtotal.toFixed(2)}
+                    {formatCurrency(bill.taxSummary.subtotal, 'EUR')}
                   </Text>
                 </View>
 
                 <View style={styles.metricItem}>
-                  <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>{t('coperto').toUpperCase()}</Text>
+                  <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>{toLocaleUpper(t('coperto'), language)}</Text>
                   <Text style={[styles.metricVal, { color: colors.textPrimary }]} numberOfLines={1}>
-                    €{bill.taxSummary.copertoTotal.toFixed(2)}
+                    {formatCurrency(bill.taxSummary.copertoTotal, 'EUR')}
                   </Text>
                 </View>
 
                 <View style={styles.metricItem}>
                   <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>{t('vat')}</Text>
                   <Text style={[styles.metricVal, { color: colors.textPrimary }]} numberOfLines={1}>
-                    €{bill.taxSummary.totalVat.toFixed(2)}
+                    {formatCurrency(bill.taxSummary.totalVat, 'EUR')}
                   </Text>
                 </View>
               </View>
@@ -498,14 +503,14 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
               </View>
 
               <Text style={[styles.itemSubText, { color: colors.textTertiary }]} numberOfLines={1}>
-                {item.quantity}x • €{item.unitPrice.toFixed(2)} {t('eachUnit')}
+                {item.quantity}x • {formatCurrency(item.unitPrice, 'EUR')} {t('eachUnit')}
               </Text>
             </View>
 
             {/* Quantity Stepper & Price */}
             <View style={styles.itemActionCol}>
               <Text style={[styles.itemTotalPriceText, { color: colors.textPrimary }]} numberOfLines={1}>
-                €{item.totalPrice.toFixed(2)}
+                {formatCurrency(item.totalPrice, 'EUR')}
               </Text>
 
               <View style={styles.itemControlsRow}>
@@ -620,6 +625,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
           SHADOWS.floating,
           isWideWeb && styles.bottomStickyBarDesktopWrap,
           { backgroundColor: colors.surface, borderTopColor: colors.border },
+          nativeBottomInset > 0 ? { paddingBottom: SPACING.md + nativeBottomInset } : undefined,
         ]}
       >
         <View style={[styles.bottomBarInner, isWideWeb && styles.bottomBarInnerDesktop]}>
@@ -628,7 +634,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
               {t('verifiedTotals')}
             </Text>
             <Text testID="verification-bottom-total" style={[styles.bottomGrandTotal, { color: colors.accent }]} numberOfLines={1}>
-              €{bill.taxSummary.grandTotal.toFixed(2)}
+              {formatCurrency(bill.taxSummary.grandTotal, 'EUR')}
             </Text>
           </View>
 

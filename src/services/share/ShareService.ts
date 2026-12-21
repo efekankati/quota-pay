@@ -3,6 +3,7 @@ import * as Clipboard from 'expo-clipboard';
 import { BillSession, UserShareBreakdown } from '../../types/bill';
 import { BillSyncService } from '../sync/BillSyncService';
 import { useLanguageStore } from '../../store/useLanguageStore';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 export class ShareService {
   /**
@@ -27,12 +28,13 @@ export class ShareService {
       }
     })();
 
+    const formattedTotal = formatCurrency(grandTotal, 'EUR');
     const headerLabel =
       language === 'it'
-        ? `🧾 *${bill.restaurantName}* — €${grandTotal.toFixed(2)} (${dateStr})`
+        ? `🧾 *${bill.restaurantName}* — ${formattedTotal} (${dateStr})`
         : language === 'tr'
-        ? `🧾 *${bill.restaurantName}* — €${grandTotal.toFixed(2)} (${dateStr})`
-        : `🧾 *${bill.restaurantName}* — €${grandTotal.toFixed(2)} (${dateStr})`;
+        ? `🧾 *${bill.restaurantName}* — ${formattedTotal} (${dateStr})`
+        : `🧾 *${bill.restaurantName}* — ${formattedTotal} (${dateStr})`;
 
     const lines: string[] = [headerLabel, ''];
 
@@ -68,7 +70,7 @@ export class ShareService {
         );
       }
       const noteSuffix = notes.length > 0 ? ` (${notes.join(', ')})` : '';
-      lines.push(`${statusIcon} ${p.name}: €${amount.toFixed(2)}${noteSuffix}`);
+      lines.push(`${statusIcon} ${p.name}: ${formatCurrency(amount, 'EUR')}${noteSuffix}`);
     });
 
     const ctaLabel =

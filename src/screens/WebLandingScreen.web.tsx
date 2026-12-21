@@ -4,6 +4,7 @@ import { useThemeStore, syncWebScrollbarVars } from '../store/useThemeStore';
 import { getThemeColors } from '../config/theme';
 import { COLORS } from '../config/theme';
 import { ENV } from '../config/env';
+import { formatCurrency } from '../utils/formatCurrency';
 
 const APK_RELEASE_VERSION = (ENV.APP_VERSION || '1.2.0').replace(/^v/i, '');
 const APK_ASSET_FILENAME = 'quota-pay.apk';
@@ -1612,7 +1613,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
             badgeSplitRef.current.textContent = cardData.splitLabel;
           }
           displayedEuro += (targetEuro - displayedEuro) * (1 - Math.exp(-12 * dt));
-          badgeAmtRef.current.textContent = `€${displayedEuro.toFixed(2)}`;
+          badgeAmtRef.current.textContent = formatCurrency(displayedEuro, 'EUR');
         }
 
         ctx.globalAlpha = 1;

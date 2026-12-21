@@ -21,6 +21,7 @@
     "test:ocr": "tsc scripts/testReceiptParser.ts --ignoreConfig --ignoreDeprecations 6.0 --outDir .dist_test --module commonjs --target es2020 --moduleResolution node --esModuleInterop && node .dist_test/scripts/testReceiptParser.js",
     "test:auth": "tsc scripts/testAuthPersistenceAndOta.ts --types node --ignoreConfig --outDir .dist_test --module commonjs --target es2020 --moduleResolution bundler --esModuleInterop --skipLibCheck && node .dist_test/scripts/testAuthPersistenceAndOta.js",
     "test:table": "tsc scripts/testTableJoinSettlementAndRejoin.ts --types node --ignoreConfig --outDir .dist_test --module commonjs --target es2020 --moduleResolution bundler --esModuleInterop --skipLibCheck && node .dist_test/scripts/testTableJoinSettlementAndRejoin.js",
+    "test:i18n-currency": "npx tsx scripts/testLocaleAndCurrency.ts",
     "i18n:sync": "tsc scripts/syncTranslations.ts --types node --ignoreConfig --ignoreDeprecations 6.0 --outDir .dist_test --module commonjs --target es2020 --moduleResolution node --esModuleInterop && node .dist_test/scripts/syncTranslations.js"
   },
   "dependencies": {
@@ -54,6 +55,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
     "react-native-svg": "15.16.0",
     "react-native-web": "^0.21.2",
     "zustand": "^5.0.3"

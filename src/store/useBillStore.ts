@@ -38,6 +38,212 @@ import {
   removePersistentItemSync,
   setActiveStorageUserId,
 } from '../services/storage/persistentStorage';
+import { clearManualBillDraft } from '../services/storage/manualBillDraft';
+
+/**
+ * Pure helper that deterministically recomputes all derived manual bill values:
+ * - grandTotal, subtotal, totalVat, copertoTotal, copertoPerPerson
+ * - synthetic placeholder line item synced in even mode
+ * - cent-exact owedAmount for every participant
+ * - organizer paidAmount refreshed on manual bills (never leaving stale creation-time shares)
+ * - bill status downgraded from 'settled' if new total exceeds total paid
+ */
+export function recomputeManualBillDerivedState(bill: BillSession): BillSession {
+  const splitMode = bill.splitMode || 'even';
+  const participants = Array.isArray(bill.participants) ? bill.participants : [];
+  const allParticipantIds = participants.map((p) => p.id);
+  const includedIds =
+    Array.isArray(bill.includedParticipantIds) && bill.includedParticipantIds.length > 0
+      ? bill.includedParticipantIds.filter((id) => allParticipantIds.includes(id))
+      : allParticipantIds;
+
+  let nextItems = Array.isArray(bill.items) ? bill.items.map((it) => ({ ...it })) : [];
+  let grandTotal = 0;
+  let copertoTotal = 0;
+  let copertoPerPerson = bill.copertoPerPerson || 0;
+
+  if (splitMode === 'even') {
+    const rawTotal =
+      bill.manualTotalAmount !== undefined && Number.isFinite(bill.manualTotalAmount)
+        ? bill.manualTotalAmount
+        : bill.taxSummary?.grandTotal || 0;
+    grandTotal = Math.max(0, Math.round(rawTotal * 100) / 100);
+
+    // Keep any single synthetic manual placeholder item synced so stale amounts never survive
+    if (
+      nextItems.length === 1 &&
+      !nextItems[0].isCoperto &&
+      (nextItems[0].name.startsWith('Conto') || bill.isManual)
+    ) {
+      nextItems = [
+        {
+          ...nextItems[0],
+          quantity: 1,
+          unitPrice: grandTotal,
+          totalPrice: grandTotal,
+          rawText: `1 ${nextItems[0].name} ${grandTotal.toFixed(2)}`,
+          assignedParticipantIds: includedIds,
+          claimedQuantities: {},
+        },
+      ];
+    }
+    copertoTotal = 0;
+    copertoPerPerson = 0;
+  } else {
+    nextItems.forEach((it) => {
+      grandTotal += it.totalPrice || 0;
+      if (it.isCoperto) copertoTotal += it.totalPrice || 0;
+    });
+    grandTotal = Math.max(0, Math.round(grandTotal * 100) / 100);
+    copertoTotal = Math.max(0, Math.round(copertoTotal * 100) / 100);
+    const copertoItem = nextItems.find((it) => it.isCoperto);
+    const coversCount =
+      copertoItem && copertoItem.quantity > 0
+        ? Math.max(copertoItem.quantity, participants.length)
+        : Math.max(participants.length, 1);
+    copertoPerPerson =
+      copertoTotal > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
+  }
+
+  // Compute cent-exact share per participant
+  const sharesById = new Map<string, number>();
+  if (splitMode === 'even') {
+    const totalCents = Math.round(grandTotal * 100);
+    const count = includedIds.length;
+    const baseCents = count > 0 ? Math.floor(totalCents / count) : 0;
+    const remainderCents = count > 0 ? totalCents % count : 0;
+    participants.forEach((p) => {
+      const idx = includedIds.indexOf(p.id);
+      if (idx === -1 || count === 0 || totalCents <= 0) {
+        sharesById.set(p.id, 0);
+      } else {
+        sharesById.set(p.id, (baseCents + (idx < remainderCents ? 1 : 0)) / 100);
+      }
+    });
+  } else {
+    const totalByIdCents = new Map<string, number>();
+    const claimedAny = new Set<string>();
+    participants.forEach((p) => totalByIdCents.set(p.id, 0));
+
+    nextItems.forEach((item) => {
+      if (item.isCoperto) return;
+      const assignedIds = item.assignedParticipantIds || [];
+      const claimedMap = item.claimedQuantities || {};
+      const totalClaimedUnits = Object.values(claimedMap).reduce((sum, q) => sum + (q || 0), 0);
+      if (totalClaimedUnits > 0 && totalClaimedUnits <= item.quantity) {
+        participants.forEach((p) => {
+          const isOrg = Boolean(p.isOrganizer) || p.id === bill.organizerId || p.id === 'user_me';
+          const q = isOrg
+            ? (claimedMap[p.id] ?? claimedMap[bill.organizerId] ?? claimedMap['user_me'] ?? 0)
+            : (claimedMap[p.id] || 0);
+          if (q > 0) {
+            claimedAny.add(p.id);
+            totalByIdCents.set(
+              p.id,
+              (totalByIdCents.get(p.id) || 0) + Math.round(q * item.unitPrice * 100)
+            );
+          }
+        });
+      } else if (assignedIds.length > 0) {
+        const sortedAssignedIds = [...assignedIds].sort();
+        const totalCents = Math.round(item.totalPrice * 100);
+        const count = sortedAssignedIds.length;
+        const baseCents = Math.floor(totalCents / count);
+        const remCents = totalCents % count;
+        participants.forEach((p) => {
+          const isOrg = Boolean(p.isOrganizer) || p.id === bill.organizerId || p.id === 'user_me';
+          let idx = sortedAssignedIds.indexOf(p.id);
+          if (idx === -1 && isOrg) {
+            idx = sortedAssignedIds.indexOf(bill.organizerId);
+            if (idx === -1) idx = sortedAssignedIds.indexOf('user_me');
+          }
+          if (idx !== -1) {
+            claimedAny.add(p.id);
+            totalByIdCents.set(
+              p.id,
+              (totalByIdCents.get(p.id) || 0) + baseCents + (idx < remCents ? 1 : 0)
+            );
+          }
+        });
+      }
+    });
+
+    const copertoItem = nextItems.find((it) => it.isCoperto);
+    if (copertoItem && copertoItem.totalPrice > 0 && claimedAny.size > 0) {
+      const divisor = Math.max(copertoItem.quantity || 1, claimedAny.size, participants.length);
+      const copertoTotalCents = Math.round(copertoItem.totalPrice * 100);
+      const sortedIds = [...allParticipantIds].sort();
+      const baseCopertoCents = Math.floor(copertoTotalCents / divisor);
+      const remCopertoCents = copertoTotalCents % divisor;
+      participants.forEach((p) => {
+        if (!claimedAny.has(p.id)) return;
+        const idx = sortedIds.indexOf(p.id);
+        totalByIdCents.set(
+          p.id,
+          (totalByIdCents.get(p.id) || 0) +
+            baseCopertoCents +
+            (idx !== -1 && idx < remCopertoCents ? 1 : 0)
+        );
+      });
+    }
+
+    participants.forEach((p) => {
+      sharesById.set(p.id, Math.round(totalByIdCents.get(p.id) || 0) / 100);
+    });
+  }
+
+  const nextParticipants: Participant[] = participants.map((p) => {
+    const isOrg = Boolean(p.isOrganizer) || p.id === bill.organizerId || p.id === 'user_me';
+    const baseShare = sharesById.get(p.id) ?? 0;
+    let tipShare = 0;
+    if (isOrg) {
+      if (bill.tipCustomAmount !== undefined && bill.tipCustomAmount > 0) {
+        tipShare = Math.round(bill.tipCustomAmount * 100) / 100;
+      } else if (bill.tipPercentage > 0) {
+        tipShare = Math.round(baseShare * (bill.tipPercentage / 100) * 100) / 100;
+      }
+    }
+    const freshOwed = Math.round((baseShare + tipShare) * 100) / 100;
+
+    return {
+      ...p,
+      owedAmount: freshOwed,
+      // Refresh organizer paidAmount on manual bills so creation-time shares never stay stale
+      ...(isOrg && bill.isManual && p.status === 'paid' ? { paidAmount: freshOwed } : {}),
+    };
+  });
+
+  const totalPaidCents = nextParticipants.reduce(
+    (sum, p) => (p.status === 'paid' ? sum + Math.round((p.paidAmount || 0) * 100) : sum),
+    0
+  );
+  const allPaid =
+    nextParticipants.length > 0 && nextParticipants.every((p) => p.status === 'paid');
+  const allMoneyCovered = grandTotal > 0 && totalPaidCents >= Math.round(grandTotal * 100);
+  const nextStatus =
+    allPaid && allMoneyCovered
+      ? ('settled' as const)
+      : bill.status === 'settled'
+      ? ('collecting' as const)
+      : bill.status;
+
+  return {
+    ...bill,
+    items: nextItems,
+    participants: nextParticipants,
+    includedParticipantIds: includedIds,
+    manualTotalAmount: splitMode === 'even' ? grandTotal : bill.manualTotalAmount,
+    copertoPerPerson,
+    status: nextStatus,
+    taxSummary: {
+      ...bill.taxSummary,
+      copertoTotal,
+      grandTotal,
+      subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
+      totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
+    },
+  };
+}
 
 export const BILL_STORAGE_BASE_KEY = 'quota_bills_v2';
 
@@ -155,6 +361,21 @@ interface BillStoreState {
   ) => void;
   setSplitMode: (billId: string, splitMode: 'even' | 'by_item') => void;
   setManualTotalAmount: (billId: string, amount: number) => void;
+  regenerateManualBill: (
+    billId: string,
+    updates: {
+      title?: string;
+      restaurantName?: string;
+      currency?: string;
+      splitMode?: 'even' | 'by_item';
+      manualTotalAmount?: number;
+      includedParticipantIds?: string[];
+      participants?: Participant[];
+      items?: LineItem[];
+      tipPercentage?: number;
+      tipCustomAmount?: number;
+    }
+  ) => BillSession | null;
   setIncludedParticipants: (billId: string, participantIds: string[]) => void;
   toggleIncludedParticipant: (billId: string, participantId: string) => void;
   selectAllParticipantsForSplit: (billId: string) => void;
@@ -590,35 +811,12 @@ export const useBillStore = create<BillStoreState>()(
       bills: state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
         const validAmount = Math.max(0, Math.round(amount * 100) / 100);
-        let updatedItems = bill.items;
-        if (
-          bill.isManual &&
-          bill.items.length === 1 &&
-          (bill.items[0].name.startsWith('Conto') || bill.items[0].id.startsWith('item_'))
-        ) {
-          updatedItems = [
-            {
-              ...bill.items[0],
-              unitPrice: validAmount,
-              totalPrice: validAmount,
-              rawText: `1 ${bill.items[0].name} ${validAmount.toFixed(2)}`,
-              claimedQuantities: {},
-            },
-          ];
-        }
-
-        const nextDraft: BillSession = {
+        const recomputed = recomputeManualBillDerivedState({
           ...bill,
           manualTotalAmount: validAmount,
-          items: updatedItems,
-          taxSummary: {
-            ...bill.taxSummary,
-            grandTotal: validAmount,
-            subtotal: Math.round((validAmount / 1.1) * 100) / 100,
-            totalVat: Math.round((validAmount - validAmount / 1.1) * 100) / 100,
-          },
-        };
-        return applySettlementInvalidation(bill, nextDraft, {
+          updatedAt: nowIso,
+        } as SyncableBillSession);
+        return applySettlementInvalidation(bill, recomputed, {
           reason: 'amount_changed',
           nowIso,
           markStructuralChange: true,
@@ -629,6 +827,46 @@ export const useBillStore = create<BillStoreState>()(
     if (updated) {
       get().enqueueBillSave(updated);
     }
+  },
+
+  regenerateManualBill: (billId, updates) => {
+    let regenerated: SyncableBillSession | null = null;
+    const nowIso = new Date().toISOString();
+    set((state) => ({
+      bills: state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const nextSplitMode = updates.splitMode ?? bill.splitMode ?? 'even';
+        const nextTitle = updates.title ?? bill.title;
+        const nextRestaurant = updates.restaurantName ?? updates.title ?? bill.restaurantName;
+        const merged: SyncableBillSession = {
+          ...(bill as SyncableBillSession),
+          isManual: true,
+          title: nextTitle,
+          restaurantName: nextRestaurant,
+          currency: updates.currency ?? bill.currency ?? 'EUR',
+          splitMode: nextSplitMode,
+          ...(updates.manualTotalAmount !== undefined
+            ? { manualTotalAmount: Math.max(0, Math.round(updates.manualTotalAmount * 100) / 100) }
+            : {}),
+          ...(updates.includedParticipantIds !== undefined
+            ? { includedParticipantIds: updates.includedParticipantIds }
+            : {}),
+          ...(updates.participants !== undefined ? { participants: updates.participants } : {}),
+          ...(updates.items !== undefined ? { items: updates.items } : {}),
+          ...(updates.tipPercentage !== undefined ? { tipPercentage: updates.tipPercentage } : {}),
+          ...(updates.tipCustomAmount !== undefined
+            ? { tipCustomAmount: updates.tipCustomAmount }
+            : {}),
+          updatedAt: nowIso,
+        };
+        regenerated = recomputeManualBillDerivedState(merged) as SyncableBillSession;
+        return regenerated;
+      }),
+    }));
+    if (regenerated) {
+      get().enqueueBillSave(regenerated);
+    }
+    return regenerated;
   },
 
   setIncludedParticipants: (billId, participantIds) => {
@@ -2174,6 +2412,7 @@ export const useBillStore = create<BillStoreState>()(
     if (prevOwner) {
       removePersistentItemSync(getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, prevOwner));
     }
+    clearManualBillDraft(prevOwner);
     removePersistentItemSync('quota_bills_storage');
   },
 

@@ -1,6 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, ViewStyle, Platform } from 'react-native';
 import { useThemeStore } from '../../store/useThemeStore';
+import { useLanguageStore } from '../../store/useLanguageStore';
+import { toLocaleUpper } from '../../utils/localeText';
 import { FONT_FAMILIES, RADIUS, SPACING } from '../../config/theme';
 
 interface BadgeProps {
@@ -15,6 +17,7 @@ export const Badge: React.FC<BadgeProps> = ({
   style,
 }) => {
   const { colors } = useThemeStore();
+  const language = useLanguageStore((s) => s.language);
 
   const getColors = () => {
     switch (variant) {
@@ -48,7 +51,7 @@ export const Badge: React.FC<BadgeProps> = ({
         minimumFontScale={0.8}
         style={[styles.text, { color: current.text }]}
       >
-        {label}
+        {toLocaleUpper(label, language)}
       </Text>
     </View>
   );
@@ -67,7 +70,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.3,
-    textTransform: 'uppercase',
     flexShrink: 1,
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },

@@ -49,6 +49,8 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { toLocaleUpper } from '../utils/localeText';
+import { formatCurrency } from '../utils/formatCurrency';
 import { useConsentStore } from '../store/useConsentStore';
 import { Header } from '../components/common/Header';
 import { NotificationBell } from '../components/common/NotificationBell';
@@ -61,6 +63,7 @@ import {
 import { LanguageSelectorModal } from '../components/common/LanguageSelectorModal';
 import { FlagIcon } from '../components/common/FlagIcon';
 import { ActionTooltip } from '../components/common/ActionTooltip';
+import { ReceiptImageUploadService } from '../services/sync/ReceiptImageUploadService';
 import { QuotaBrandIcon } from '../components/common/QuotaBrandIcon';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { OtaUpdateService } from '../services/updates/OtaUpdateService';
@@ -552,11 +555,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.85,
+        base64: true,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        const photoUri = result.assets[0].uri;
-        await updateProfile({ avatarUrl: photoUri });
+        const asset = result.assets[0];
+        let nextAvatarUrl: string = asset.uri;
+        if (user?.id && asset.base64) {
+          const uploadedUrl = await ReceiptImageUploadService.uploadAvatarImage(
+            user.id,
+            asset.base64,
+            asset.mimeType || 'image/jpeg'
+          );
+          if (uploadedUrl) {
+            nextAvatarUrl = uploadedUrl;
+          }
+        }
+        await updateProfile({ avatarUrl: nextAvatarUrl });
         successNotification();
         showAppAlert(
           t('photoUpdatedTitle'),
@@ -580,11 +595,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.85,
+        base64: true,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        const photoUri = result.assets[0].uri;
-        await updateProfile({ avatarUrl: photoUri });
+        const asset = result.assets[0];
+        let nextAvatarUrl: string = asset.uri;
+        if (user?.id && asset.base64) {
+          const uploadedUrl = await ReceiptImageUploadService.uploadAvatarImage(
+            user.id,
+            asset.base64,
+            asset.mimeType || 'image/jpeg'
+          );
+          if (uploadedUrl) {
+            nextAvatarUrl = uploadedUrl;
+          }
+        }
+        await updateProfile({ avatarUrl: nextAvatarUrl });
         successNotification();
         showAppAlert(
           t('photoUpdatedTitle'),
@@ -602,6 +629,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const handleRemovePhoto = async () => {
     lightImpact();
     setIsPhotoMenuOpen(false);
+    if (user?.avatarUrl) {
+      void ReceiptImageUploadService.deleteReceiptImageByUrl(user.avatarUrl);
+    }
     await updateProfile({ avatarUrl: undefined });
     successNotification();
   };
@@ -1604,18 +1634,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={styles.desktopHeroRight}>
                 <View style={[styles.statMiniBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle }]}>
                   <Text numberOfLines={1} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
-                    {t('toCollect', 'To Collect')}
+                    {toLocaleUpper(t('toCollect', 'To Collect'), language)}
                   </Text>
                   <Text numberOfLines={1} style={[styles.statMiniValue, { color: colors.amber }]}>
-                    €{accountBalances.toCollect.toFixed(2)}
+                    {formatCurrency(accountBalances.toCollect, 'EUR')}
                   </Text>
                 </View>
                 <View style={[styles.statMiniBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle }]}>
                   <Text numberOfLines={1} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
-                    {t('settled', 'Settled')}
+                    {toLocaleUpper(t('settled', 'Settled'), language)}
                   </Text>
                   <Text numberOfLines={1} style={[styles.statMiniValue, { color: colors.accent }]}>
-                    €{accountBalances.settled.toFixed(2)}
+                    {formatCurrency(accountBalances.settled, 'EUR')}
                   </Text>
                 </View>
                 <ActionTooltip label={t('editProfile', 'Edit Details')}>
@@ -2426,7 +2456,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.4,
-    textTransform: 'uppercase',
     marginBottom: 2,
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
