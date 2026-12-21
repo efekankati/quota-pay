@@ -9,7 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import * as ImagePicker from 'expo-image-picker';
+import { pickImageFromGallery } from '../utils/imagePicker';
 import {
   Camera,
   Flashlight,
@@ -400,15 +400,14 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
     lightImpact();
 
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
+      const result = await pickImageFromGallery({
         allowsEditing: false,
         base64: true,
         quality: 0.85,
       });
 
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
+      if (!result.canceled && result.asset) {
+        const asset = result.asset;
         if (asset.base64) {
           await processImageWithGemini(asset.base64, asset.uri, {
             width: asset.width,
