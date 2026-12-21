@@ -5,6 +5,12 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { BillSession, Participant } from '../../types/bill';
 import { useBillStore } from '../../store/useBillStore';
+import {
+  isOrganizerAutoSettled,
+  isOrganizerParticipant,
+  isParticipantEffectivelySettled,
+} from '../../utils/settlementIntegrity';
+import { Trash2 } from 'lucide-react-native';
 import { Avatar } from '../common/Avatar';
 import { Badge } from '../common/Badge';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
@@ -15,6 +21,8 @@ import { formatCurrency } from '../../utils/formatCurrency';
 interface LiveStatusDeckProps {
   bill: BillSession;
   onNudgeParticipant: (participant: Participant) => void;
+  canRemoveParticipant?: (participant: Participant) => boolean;
+  onRemoveParticipant?: (participant: Participant) => void;
   noHorizontalMargin?: boolean;
   isDesktopCard?: boolean;
 }
@@ -22,6 +30,8 @@ interface LiveStatusDeckProps {
 export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
   bill,
   onNudgeParticipant,
+  canRemoveParticipant,
+  onRemoveParticipant,
   noHorizontalMargin = false,
   isDesktopCard = false,
 }) => {
@@ -32,11 +42,10 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
 
   const totalParticipants = bill.participants.length;
   const settledCount = bill.participants.filter((participant) => {
-    const isOrg =
-      Boolean(participant.isOrganizer) ||
-      participant.id === 'user_me' ||
-      participant.id === bill.organizerId;
-    return bill.isManual ? participant.status === 'paid' : isOrg || participant.status === 'paid';
+    return (
+      isParticipantEffectivelySettled(participant) ||
+      isOrganizerAutoSettled(bill, participant)
+    );
   }).length;
   const allParticipantsSettled = totalParticipants > 0 && settledCount === totalParticipants;
 
@@ -74,15 +83,14 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
       <View style={styles.list}>
         {bill.participants.map((participant, idx) => {
           const breakdown = getBillShareBreakdown(bill.id, participant.id);
-          const isOrg =
-            Boolean(participant.isOrganizer) ||
-            participant.id === 'user_me' ||
-            participant.id === bill.organizerId;
-          const isPaid = bill.isManual
-            ? participant.status === 'paid'
-            : isOrg || participant.status === 'paid';
+          const isOrg = isOrganizerParticipant(bill, participant);
+          const isNeedsAdjustment = Boolean(participant.needsAdjustment);
+          const isPaid =
+            !isNeedsAdjustment &&
+            (isParticipantEffectivelySettled(participant) ||
+              isOrganizerAutoSettled(bill, participant));
           const isPendingVerification =
-            !isPaid && participant.status === 'pending_confirmation';
+            !isPaid && !isNeedsAdjustment && participant.status === 'pending_confirmation';
           const methodTag = toLocaleUpper(
             (
               participant.paymentMethodUsed ||
@@ -96,13 +104,24 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
           );
           const displayAmount = isOrg
             ? bill.isManual
-              ? breakdown.totalDue > 0
+              ? isPaid && participant.paidAmount !== undefined
+                ? participant.paidAmount
+                : breakdown.totalDue > 0
                 ? breakdown.totalDue
                 : participant.owedAmount ?? participant.paidAmount ?? 0
               : breakdown.totalDue
-            : participant.status === 'paid' && participant.paidAmount !== undefined && !bill.isManual
+            : isPaid && participant.paidAmount !== undefined && !bill.isManual
             ? participant.paidAmount
             : breakdown.totalDue;
+          const prevPaid = participant.previouslyPaidAmount || 0;
+          const adjustmentDelta = isNeedsAdjustment
+            ? Math.round((displayAmount - prevPaid) * 100) / 100
+            : 0;
+          const showRemoveBtn = Boolean(
+            onRemoveParticipant &&
+              !isOrg &&
+              (!canRemoveParticipant || canRemoveParticipant(participant))
+          );
 
           return (
             <View
@@ -147,6 +166,11 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
                         }
                         variant="success"
                       />
+                    ) : isNeedsAdjustment ? (
+                      <Badge
+                        label={t('needsAdjustmentBadge')}
+                        variant="warning"
+                      />
                     ) : isPendingVerification ? (
                       <Badge
                         label={t('pendingVerificationStatus', 'Pending Verification')}
@@ -156,10 +180,20 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
                       <Badge label={t('pendingStatus')} variant="muted" />
                     )}
                   </View>
+                  {isNeedsAdjustment && prevPaid > 0 && (
+                    <Text
+                      testID={`summary-participant-prev-paid-${idx}`}
+                      style={[styles.adjustmentNote, { color: colors.warning }]}
+                      numberOfLines={1}
+                    >
+                      {t('previouslyPaidNote', { amount: prevPaid.toFixed(2) })} (
+                      {adjustmentDelta >= 0 ? `+€${adjustmentDelta.toFixed(2)}` : `-€${Math.abs(adjustmentDelta).toFixed(2)}`})
+                    </Text>
+                  )}
                 </View>
               </View>
 
-              {/* Amount & Nudge CTA */}
+              {/* Amount & Nudge / Remove CTA */}
               <View style={styles.rightActions}>
                 <Text
                   testID={`summary-participant-amount-${idx}`}
@@ -168,28 +202,47 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
                   {formatCurrency(displayAmount, 'EUR')}
                 </Text>
 
-                {!isPaid && !isPendingVerification && !isOrg && (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      lightImpact();
-                      onNudgeParticipant(participant);
-                    }}
-                    style={[
-                      styles.nudgeBtn,
-                      { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                    ]}
-                    accessibilityLabel={t('nudgeDrawerTitle', { name: participant.name })}
-                  >
-                    <Send size={12} color={colors.textSecondary} style={{ flexShrink: 0 }} />
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.nudgeText, { color: colors.textPrimary }]}
+                <View style={styles.actionButtonsRow}>
+                  {!isPaid && !isPendingVerification && !isOrg && (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        lightImpact();
+                        onNudgeParticipant(participant);
+                      }}
+                      style={[
+                        styles.nudgeBtn,
+                        { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                      ]}
+                      accessibilityLabel={t('nudgeDrawerTitle', { name: participant.name })}
                     >
-                      {t('nudgeButton')}
-                    </Text>
-                  </TouchableOpacity>
-                )}
+                      <Send size={12} color={colors.textSecondary} style={{ flexShrink: 0 }} />
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.nudgeText, { color: colors.textPrimary }]}
+                      >
+                        {t('nudgeButton')}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  {showRemoveBtn && (
+                    <TouchableOpacity
+                      testID={`summary-remove-participant-${idx}`}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        lightImpact();
+                        onRemoveParticipant?.(participant);
+                      }}
+                      style={[
+                        styles.removeParticipantBtn,
+                        { backgroundColor: colors.dangerLight, borderColor: colors.danger },
+                      ]}
+                      accessibilityLabel={t('removeParticipantTooltip')}
+                    >
+                      <Trash2 size={12} color={colors.danger} />
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
             </View>
           );
@@ -267,9 +320,28 @@ const styles = StyleSheet.create({
   statusSnippet: {
     flexDirection: 'row',
   },
+  adjustmentNote: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
+  },
   rightActions: {
     alignItems: 'flex-end',
     gap: 4,
+  },
+  actionButtonsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  removeParticipantBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   amountText: {
     fontSize: 16,

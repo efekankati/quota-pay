@@ -170,6 +170,8 @@ export class DeepLinkService {
         r: bill.restaurantName,
         cur: bill.currency || 'EUR',
         sm: bill.splitMode === 'even' ? 'e' : 'i',
+        ...(bill.isManual ? { mn: 1 } : {}),
+        ...(bill.organizerId && bill.organizerId !== 'user_me' ? { oid: bill.organizerId } : {}),
         mt: bill.manualTotalAmount || bill.taxSummary?.grandTotal || 0,
         cp: bill.copertoPerPerson || 0,
         tp: bill.tipPercentage || 0,
@@ -374,7 +376,8 @@ export class DeepLinkService {
           createdAt: new Date().toISOString(),
           currency: raw.cur || 'EUR',
           status: 'collecting',
-          organizerId: 'user_me',
+          organizerId: raw.oid ? String(raw.oid) : 'user_me',
+          isManual: raw.mn !== undefined ? Boolean(raw.mn) : undefined,
           splitMode: raw.sm === 'e' ? 'even' : 'by_item',
           manualTotalAmount: raw.mt !== undefined ? Number(raw.mt) : grandTotal,
           copertoPerPerson:

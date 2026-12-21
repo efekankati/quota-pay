@@ -6,7 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
 } from 'react-native';
-import { Plus } from 'lucide-react-native';
+import { Plus, X } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { Participant } from '../../types/bill';
@@ -19,6 +19,8 @@ interface ParticipantSelectorProps {
   selectedParticipantId: string;
   onSelectParticipant: (id: string) => void;
   onAddParticipant: () => void;
+  canRemoveParticipant?: (participant: Participant) => boolean;
+  onRemoveParticipant?: (participant: Participant) => void;
 }
 
 export const ParticipantSelector: React.FC<ParticipantSelectorProps> = ({
@@ -26,6 +28,8 @@ export const ParticipantSelector: React.FC<ParticipantSelectorProps> = ({
   selectedParticipantId,
   onSelectParticipant,
   onAddParticipant,
+  canRemoveParticipant,
+  onRemoveParticipant,
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
@@ -82,6 +86,26 @@ export const ParticipantSelector: React.FC<ParticipantSelectorProps> = ({
                   </Text>
                 )}
               </View>
+              {onRemoveParticipant &&
+                !p.isOrganizer &&
+                (!canRemoveParticipant || canRemoveParticipant(p)) && (
+                  <TouchableOpacity
+                    testID={`itemizer-remove-participant-${p.id}`}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      lightImpact();
+                      onRemoveParticipant(p);
+                    }}
+                    style={[
+                      styles.removeBtn,
+                      { backgroundColor: colors.dangerLight },
+                    ]}
+                    accessibilityLabel={t('removeParticipantTooltip')}
+                  >
+                    <X size={11} color={colors.danger} strokeWidth={2.6} />
+                  </TouchableOpacity>
+                )}
             </TouchableOpacity>
           );
         })}
@@ -155,5 +179,13 @@ const styles = StyleSheet.create({
   addText: {
     fontSize: 13,
     fontWeight: '600',
+  },
+  removeBtn: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 2,
   },
 });

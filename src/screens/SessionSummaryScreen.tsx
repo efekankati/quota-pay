@@ -45,6 +45,14 @@ import { ShareService } from '../services/share/ShareService';
 import { exportBillToPrintablePdf } from '../utils/exportBillSummary';
 import { Participant, UserShareBreakdown } from '../types/bill';
 import { showAppAlert } from '../store/useAlertStore';
+import {
+  findMatchingUserParticipant,
+  isBillHost,
+  isOrganizerAutoSettled,
+  isOrganizerParticipant,
+  isParticipantEffectivelySettled,
+} from '../utils/settlementIntegrity';
+import { LogOut } from 'lucide-react-native';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -76,13 +84,15 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   onNavigateToHome,
 }) => {
   const { colors } = useThemeStore();
-  const { isAuthenticated } = useAuthStore();
+  const { user, isAuthenticated } = useAuthStore();
   const { t, language } = useLanguageStore();
   const {
     bills,
     groups,
     getBillShareBreakdown,
     deleteBill,
+    removeParticipant,
+    leaveTable,
     upsertBill,
     markParticipantPaid,
     confirmParticipantPaid,
@@ -113,6 +123,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     }
   };
 
+  // Never treat `/bill/<id>` as a guest route — `/bill/<id>` is the host's own summary URL on web!
   const isGuestBrowser =
     Boolean(isGuest) ||
     (Platform.OS === 'web' &&
@@ -121,11 +132,17 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         window.location?.search?.includes('bill=') ||
           window.location?.search?.includes('claim=') ||
           window.location?.search?.includes('split=') ||
-          window.location?.pathname?.includes('/pay/') ||
-          window.location?.pathname?.includes('/bill/')
+          window.location?.pathname?.includes('/pay/')
       ));
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
+  const isHost = isBillHost(bill, user, isGuestBrowser);
+  const currentUserParticipant = findMatchingUserParticipant(bill, user);
+  const canLeaveTable = Boolean(
+    !isHost &&
+      currentUserParticipant &&
+      !isOrganizerParticipant(bill, currentUserParticipant)
+  );
 
   const [nudgeTarget, setNudgeTarget] = useState<Participant | null>(null);
   const [isDeleteHovered, setIsDeleteHovered] = useState(false);
@@ -153,12 +170,11 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     if (!targetId) return;
 
     // Only the organizer device auto-marks the organizer's share for non-manual scanned receipts
-    if (!isGuestBrowser && bill && !bill.isManual) {
-      const orgParticipant = bill.participants.find(
-        (p) => p.isOrganizer || p.id === 'user_me' || p.id === bill.organizerId
-      );
+    // (and never silently overrides an invalidated `needsAdjustment` state!)
+    if (isHost && bill && !bill.isManual) {
+      const orgParticipant = bill.participants.find((p) => isOrganizerParticipant(bill, p));
       let didMarkOrganizerPaid = false;
-      if (orgParticipant) {
+      if (orgParticipant && !orgParticipant.needsAdjustment) {
         const orgDue = getBillShareBreakdown(bill.id, orgParticipant.id).totalDue;
         if (
           orgParticipant.status !== 'paid' ||
@@ -245,7 +261,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
       unsubscribe();
       unsubscribeSplits();
     };
-  }, [billId, bill?.id, isGuestBrowser, upsertBill, markParticipantPaid]);
+  }, [billId, bill?.id, isHost, upsertBill, markParticipantPaid]);
 
   const headerSubtitle = useMemo(() => {
     if (!bill) return undefined;
@@ -308,18 +324,19 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   let friendsCollectedTotal = 0;
 
   bill.participants.forEach((p) => {
-    const isOrg =
-      Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
+    const isOrg = isOrganizerParticipant(bill, p);
     const breakdown = getBillShareBreakdown(bill.id, p.id);
-    const isParticipantSettled = bill.isManual
-      ? p.status === 'paid'
-      : isOrg || p.status === 'paid';
+    const isParticipantSettled =
+      !p.needsAdjustment &&
+      (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p));
     const settledVal = isOrg
       ? bill.isManual
-        ? breakdown.totalDue > 0
-          ? breakdown.totalDue
-          : p.paidAmount || 0
-        : breakdown.totalDue
+        ? isParticipantSettled && p.paidAmount !== undefined
+          ? p.paidAmount
+          : 0
+        : isParticipantSettled
+        ? breakdown.totalDue
+        : 0
       : p.paidAmount || breakdown.totalDue;
 
     if (isParticipantSettled) {
@@ -357,11 +374,15 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     ? getBillShareBreakdown(bill.id, organizer.id)
     : null;
   const organizerSettledAmount = bill.isManual
-    ? (organizerBreakdown?.totalDue && organizerBreakdown.totalDue > 0
-        ? organizerBreakdown.totalDue
-        : organizer?.paidAmount || 0)
+    ? (isParticipantEffectivelySettled(organizer)
+        ? organizer?.paidAmount || organizerBreakdown?.totalDue || 0
+        : organizerBreakdown?.totalDue || 0)
     : (organizerBreakdown?.totalDue || 0);
-  const isOrganizerShareSettled = Boolean(!bill.isManual || organizer?.status === 'paid');
+  const isOrganizerShareSettled = Boolean(
+    organizer &&
+      !organizer.needsAdjustment &&
+      (!bill.isManual || isParticipantEffectivelySettled(organizer))
+  );
 
   if (isFullySettled) {
     friendsRemainingTotal = 0;
@@ -519,7 +540,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       </ActionTooltip>
                     )}
 
-                    {!isGuestBrowser && (
+                    {isHost && (
                       <ActionTooltip label={t('deleteReceipt', 'Delete receipt')}>
                         <Pressable
                           testID="summary-delete-receipt-btn"
@@ -844,7 +865,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                     </Pressable>
                   </ActionTooltip>
 
-                  {!isGuestBrowser && (
+                  {isHost && (
                     <ActionTooltip
                       label={t('tooltipEditItems', 'Adjust who ordered each item')}
                       style={styles.flexActionWrapper}
@@ -883,6 +904,35 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       </Pressable>
                     </ActionTooltip>
                   )}
+
+                  {!isHost && !bill.isManual && currentUserParticipant && !isParticipantEffectivelySettled(currentUserParticipant) && (
+                    <ActionTooltip
+                      label={t('editMyItemsBtn')}
+                      style={styles.flexActionWrapper}
+                    >
+                      <Pressable
+                        testID="summary-edit-my-items-btn"
+                        onPress={() => onItemizeAgain(bill.id)}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          styles.secondaryActionBtn,
+                          {
+                            backgroundColor: 'transparent',
+                            borderColor: colors.border,
+                          },
+                          pressed && { opacity: 0.85 },
+                        ]}
+                      >
+                        <Pencil size={14} color={colors.textSecondary} style={styles.noShrink} />
+                        <Text
+                          style={[styles.secondaryActionText, { color: colors.textPrimary }]}
+                          numberOfLines={1}
+                        >
+                          {t('editMyItemsBtn')}
+                        </Text>
+                      </Pressable>
+                    </ActionTooltip>
+                  )}
                 </View>
 
                 {summaryToast && (
@@ -909,7 +959,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                     { borderTopColor: colors.border },
                   ]}
                 >
-                  {!isGuestBrowser ? (
+                  {isHost ? (
                     <Pressable
                       testID="summary-add-to-group-btn"
                       onPress={() => {
@@ -956,6 +1006,54 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         {bill.groupName
                           ? bill.groupName
                           : `+ ${t('addToGroupChip', 'Add to Group').replace(/^\+\s*/, '')}`}
+                      </Text>
+                    </Pressable>
+                  ) : canLeaveTable && currentUserParticipant ? (
+                    <Pressable
+                      testID="summary-leave-table-btn"
+                      onPress={() => {
+                        lightImpact();
+                        const isSettledOrPending =
+                          isParticipantEffectivelySettled(currentUserParticipant) ||
+                          currentUserParticipant.status === 'pending_confirmation';
+                        const settledAmt =
+                          currentUserParticipant.paidAmount && currentUserParticipant.paidAmount > 0
+                            ? currentUserParticipant.paidAmount
+                            : getBillShareBreakdown(bill.id, currentUserParticipant.id).totalDue;
+                        showAppAlert(
+                          t('leaveTableConfirmTitle'),
+                          isSettledOrPending
+                            ? t('leaveTableSettledWarning', { amount: settledAmt.toFixed(2) })
+                            : t('leaveTableConfirmDesc'),
+                          [
+                            { text: t('cancel'), style: 'cancel' },
+                            {
+                              text: t('leaveTableBtn'),
+                              style: 'destructive',
+                              onPress: () => {
+                                void (async () => {
+                                  await leaveTable(bill.id, currentUserParticipant.id);
+                                  successNotification();
+                                  onBack();
+                                })();
+                              },
+                            },
+                          ],
+                          'warning'
+                        );
+                      }}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.ghostUtilityLink,
+                        pressed && { opacity: 0.75 },
+                      ]}
+                    >
+                      <LogOut size={13} color={colors.danger} />
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.ghostUtilityText, { color: colors.danger }]}
+                      >
+                        {t('leaveTableBtn')}
                       </Text>
                     </Pressable>
                   ) : (
@@ -1006,9 +1104,9 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 </View>
               </View>
 
-              {!isGuestBrowser &&
+              {isHost &&
                 organizer &&
-                (organizer.status !== 'paid' ||
+                (!isParticipantEffectivelySettled(organizer) ||
                   Math.abs((organizer.paidAmount || 0) - organizerSettledAmount) > 0.005) && (
                   <TouchableOpacity
                     testID="summary-confirm-organizer-settlement-btn"
@@ -1050,13 +1148,11 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 
             {/* RIGHT COLUMN: Pending Verification Queue + Real-Time Settlement Status */}
             <View style={[isDesktopWeb && styles.desktopSummaryRightCol]}>
-              {!isGuestBrowser &&
+              {isHost &&
                 bill.participants
                   .filter(
                     (p) =>
-                      !p.isOrganizer &&
-                      p.id !== 'user_me' &&
-                      p.id !== bill.organizerId &&
+                      !isOrganizerParticipant(bill, p) &&
                       p.status === 'pending_confirmation'
                   )
                   .map((p) => {
@@ -1122,6 +1218,43 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 bill={bill}
                 noHorizontalMargin={isWideWeb}
                 isDesktopCard={isDesktopWeb}
+                canRemoveParticipant={
+                  isHost ? (p) => !isOrganizerParticipant(bill, p) : undefined
+                }
+                onRemoveParticipant={
+                  isHost
+                    ? (participant) => {
+                        const isSettledOrPending =
+                          isParticipantEffectivelySettled(participant) ||
+                          participant.status === 'pending_confirmation';
+                        const settledAmt =
+                          participant.paidAmount && participant.paidAmount > 0
+                            ? participant.paidAmount
+                            : getBillShareBreakdown(bill.id, participant.id).totalDue;
+                        showAppAlert(
+                          t('removeParticipantConfirmTitle', { name: participant.name }),
+                          isSettledOrPending
+                            ? t('removeParticipantSettledWarning', {
+                                name: participant.name,
+                                amount: settledAmt.toFixed(2),
+                              })
+                            : t('removeParticipantConfirmDesc', { name: participant.name }),
+                          [
+                            { text: t('cancel'), style: 'cancel' },
+                            {
+                              text: t('confirmDelete'),
+                              style: 'destructive',
+                              onPress: () => {
+                                removeParticipant(bill.id, participant.id);
+                                successNotification();
+                              },
+                            },
+                          ],
+                          'warning'
+                        );
+                      }
+                    : undefined
+                }
                 onNudgeParticipant={(participant) => setNudgeTarget(participant)}
               />
             </View>

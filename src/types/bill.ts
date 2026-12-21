@@ -15,11 +15,18 @@ export interface Participant {
   name: string;
   phone?: string;
   avatarUrl?: string;
+  userId?: string;
+  email?: string;
+  joinedAt?: string;
   isOrganizer: boolean;
   status: ParticipantPaymentStatus;
   paid?: boolean;
   paidAmount?: number;
   paidAt?: string;
+  previouslyPaidAmount?: number;
+  previousPaymentMethod?: 'apple_pay' | 'google_pay' | 'satispay' | 'cash' | 'card' | 'sepa_iban' | P2PPaymentMethod;
+  needsAdjustment?: boolean;
+  adjustmentReason?: string;
   paymentMethod?: 'apple_pay' | 'google_pay' | 'satispay' | 'cash' | 'card' | 'sepa_iban' | P2PPaymentMethod;
   paymentMethodUsed?: P2PPaymentMethod;
   splitId?: string;
@@ -79,6 +86,8 @@ export interface BillSession {
   splitMode?: 'even' | 'by_item';
   manualTotalAmount?: number;
   includedParticipantIds?: string[];
+  removedParticipantIds?: Record<string, string>;
+  structuralUpdatedAt?: string;
   isManual?: boolean;
   organizerIban?: string;
   organizerBankName?: string;

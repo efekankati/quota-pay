@@ -109,8 +109,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
         window.location?.search?.includes('bill=') ||
           window.location?.search?.includes('claim=') ||
           window.location?.search?.includes('split=') ||
-          window.location?.pathname?.includes('/pay/') ||
-          window.location?.pathname?.includes('/bill/')
+          window.location?.pathname?.includes('/pay/')
       ));
 
   const bill = bills.find((b) => b.id === billId) || bills[0];

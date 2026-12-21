@@ -19,9 +19,17 @@ import {
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
+import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { formatAmount, formatCurrency } from '../utils/formatCurrency';
 import { showAppAlert } from '../store/useAlertStore';
+import {
+  findMatchingUserParticipant,
+  getAffectedSettledParticipants,
+  isBillHost,
+  isOrganizerParticipant,
+  isParticipantEffectivelySettled,
+} from '../utils/settlementIntegrity';
 import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { ParticipantSelector } from '../components/itemizer/ParticipantSelector';
@@ -57,12 +65,14 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   onNavigateToBill,
 }) => {
   const { colors } = useThemeStore();
+  const { user } = useAuthStore();
   const { t } = useLanguageStore();
   const {
     bills,
     toggleItemAssignment,
     setItemClaimedQuantity,
     addParticipant,
+    removeParticipant,
     getBillShareBreakdown,
     markParticipantPaid,
   } = useBillStore();
@@ -72,18 +82,26 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
+  const isHost = isBillHost(bill, user, false);
+  const myMatchedParticipant = findMatchingUserParticipant(bill, user);
 
   const [selectedParticipantId, setSelectedParticipantId] = useState<string>(
-    bill?.participants[0]?.id || 'user_me'
+    (!isHost && myMatchedParticipant?.id) || bill?.participants[0]?.id || 'user_me'
   );
 
-  // Keep selectedParticipantId valid whenever the active bill changes without rendering a stale frame.
+  // Keep selectedParticipantId valid (and locked to own seat for non-hosts)
   useEffect(() => {
     if (!bill?.participants?.length) return;
+    if (!isHost && myMatchedParticipant) {
+      if (selectedParticipantId !== myMatchedParticipant.id) {
+        setSelectedParticipantId(myMatchedParticipant.id);
+      }
+      return;
+    }
     if (!bill.participants.some((p) => p.id === selectedParticipantId)) {
       setSelectedParticipantId(bill.participants[0].id);
     }
-  }, [bill?.id, bill?.participants, selectedParticipantId]);
+  }, [bill?.id, bill?.participants, selectedParticipantId, isHost, myMatchedParticipant]);
   const [activeFilter, setActiveFilter] = useState<ItemFilter>('all');
   const [isProportionalFees, setIsProportionalFees] = useState(false);
   const [isAddDinerModalOpen, setIsAddDinerModalOpen] = useState(false);
@@ -169,7 +187,76 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     0
   );
 
+  const handleConfirmStructuralEdit = (
+    draftBill: typeof bill,
+    runMutation: () => void
+  ) => {
+    const affected = getAffectedSettledParticipants(bill, draftBill);
+    if (affected.length === 0) {
+      runMutation();
+      return;
+    }
+    const summaryNames = affected
+      .map(
+        (a) =>
+          `${a.name} (€${a.previousPaidAmount.toFixed(2)} → €${a.newTotalDue.toFixed(2)})`
+      )
+      .join(', ');
+    showAppAlert(
+      t('recalcConfirmTitle'),
+      t('recalcConfirmDesc', { names: summaryNames }),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('recalcConfirmAction'),
+          style: 'destructive',
+          onPress: () => {
+            runMutation();
+            successNotification();
+          },
+        },
+      ],
+      'warning'
+    );
+  };
+
+  const handleRemoveDiner = (participant: typeof bill.participants[number]) => {
+    if (!isHost || isOrganizerParticipant(bill, participant)) return;
+    const isSettledOrPending =
+      isParticipantEffectivelySettled(participant) ||
+      participant.status === 'pending_confirmation';
+    const settledAmt =
+      participant.paidAmount && participant.paidAmount > 0
+        ? participant.paidAmount
+        : getBillShareBreakdown(bill.id, participant.id).totalDue;
+    showAppAlert(
+      t('removeParticipantConfirmTitle', { name: participant.name }),
+      isSettledOrPending
+        ? t('removeParticipantSettledWarning', {
+            name: participant.name,
+            amount: settledAmt.toFixed(2),
+          })
+        : t('removeParticipantConfirmDesc', { name: participant.name }),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('confirmDelete'),
+          style: 'destructive',
+          onPress: () => {
+            removeParticipant(bill.id, participant.id);
+            successNotification();
+          },
+        },
+      ],
+      'warning'
+    );
+  };
+
   const handleAddDiner = () => {
+    if (!isHost) {
+      showAppAlert(t('appName'), t('hostOnlyEditNotice'), [{ text: 'OK' }], 'info');
+      return;
+    }
     if (isOrganizerAlreadySettled) {
       showAppAlert(
         t('appName'),
@@ -285,11 +372,35 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
           ],
         ]}
       >
+      {/* Non-host permission notice */}
+      {!isHost && (
+        <View
+          testID="itemizer-non-host-banner"
+          style={{
+            marginHorizontal: SPACING.lg,
+            paddingHorizontal: SPACING.md,
+            paddingVertical: SPACING.sm,
+            borderRadius: RADIUS.md,
+            backgroundColor: colors.warningLight,
+            borderWidth: 1,
+            borderColor: colors.warning,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.warning }}>
+            {t('hostOnlyEditNotice')}
+          </Text>
+        </View>
+      )}
+
       {/* Diners selector bar */}
       <ParticipantSelector
         participants={bill.participants}
         selectedParticipantId={selectedParticipantId}
         onSelectParticipant={(id) => {
+          if (!isHost && myMatchedParticipant && id !== myMatchedParticipant.id) {
+            showAppAlert(t('appName'), t('hostOnlyEditNotice'), [{ text: 'OK' }], 'info');
+            return;
+          }
           if (isOrganizerAlreadySettled && id !== organizerParticipant?.id) {
             showAppAlert(
               t('appName'),
@@ -302,6 +413,10 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
           setSelectedParticipantId(id);
         }}
         onAddParticipant={() => {
+          if (!isHost) {
+            showAppAlert(t('appName'), t('hostOnlyEditNotice'), [{ text: 'OK' }], 'info');
+            return;
+          }
           if (isOrganizerAlreadySettled) {
             showAppAlert(
               t('appName'),
@@ -313,6 +428,8 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
           }
           setIsAddDinerModalOpen(true);
         }}
+        canRemoveParticipant={isHost ? (p) => !isOrganizerParticipant(bill, p) : undefined}
+        onRemoveParticipant={isHost ? handleRemoveDiner : undefined}
       />
 
       {/* Automatic Coperto Rule Banner */}
@@ -478,7 +595,22 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                   );
                   return;
                 }
-                toggleItemAssignment(bill.id, item.id, selectedParticipantId);
+                const nextItems = bill.items.map((it) => {
+                  if (it.id !== item.id) return it;
+                  const exists = it.assignedParticipantIds.includes(selectedParticipantId);
+                  const claimed = { ...(it.claimedQuantities || {}) };
+                  const hasClaim = (claimed[selectedParticipantId] || 0) > 0;
+                  const assignedNow = exists || hasClaim;
+                  const newAssigned = assignedNow
+                    ? it.assignedParticipantIds.filter((id) => id !== selectedParticipantId)
+                    : [...it.assignedParticipantIds, selectedParticipantId];
+                  if (assignedNow) delete claimed[selectedParticipantId];
+                  else if (!bill.isManual && it.quantity > 1 && !it.isCoperto) claimed[selectedParticipantId] = 1;
+                  return { ...it, assignedParticipantIds: newAssigned, claimedQuantities: claimed };
+                });
+                handleConfirmStructuralEdit({ ...bill, items: nextItems }, () => {
+                  toggleItemAssignment(bill.id, item.id, selectedParticipantId);
+                });
               }}
               onChangeQuantity={(newQty) => {
                 if (isOrganizerAlreadySettled) {
@@ -490,7 +622,25 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                   );
                   return;
                 }
-                setItemClaimedQuantity(bill.id, item.id, selectedParticipantId, newQty);
+                const nextItems = bill.items.map((it) => {
+                  if (it.id !== item.id) return it;
+                  const claimed = { ...(it.claimedQuantities || {}) };
+                  let otherTotal = 0;
+                  Object.entries(claimed).forEach(([pid, q]) => {
+                    if (pid !== selectedParticipantId) otherTotal += q;
+                  });
+                  const validQty = Math.max(0, Math.min(newQty, Math.max(it.quantity - otherTotal, 0)));
+                  if (validQty > 0) claimed[selectedParticipantId] = validQty;
+                  else delete claimed[selectedParticipantId];
+                  return {
+                    ...it,
+                    claimedQuantities: claimed,
+                    assignedParticipantIds: Object.keys(claimed).filter((id) => (claimed[id] || 0) > 0),
+                  };
+                });
+                handleConfirmStructuralEdit({ ...bill, items: nextItems }, () => {
+                  setItemClaimedQuantity(bill.id, item.id, selectedParticipantId, newQty);
+                });
               }}
             />
           );

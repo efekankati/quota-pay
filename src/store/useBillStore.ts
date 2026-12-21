@@ -16,6 +16,15 @@ import {
   isBillOrganizedByUser,
   isBillOwnedByUser,
 } from '../services/sync/BillSyncService';
+import {
+  applySettlementInvalidation,
+  calculateParticipantShare,
+  clearRejoinRemovalFlags,
+  isBillHost,
+  isOrganizerParticipant,
+  isParticipantEffectivelySettled,
+  recalculateBillTotalsFromItems,
+} from '../utils/settlementIntegrity';
 import { useAuthStore } from './useAuthStore';
 import {
   base64ToBlobUrl,
@@ -271,7 +280,23 @@ interface BillStoreState {
       email?: string;
     }
   ) => string;
+  claimParticipantSlot: (
+    billId: string,
+    participantId: string,
+    identity: {
+      userId: string;
+      email?: string;
+      name?: string;
+      avatarUrl?: string;
+    }
+  ) => { ok: boolean; reason?: 'not_found' | 'already_claimed'; participantId?: string };
   removeParticipant: (billId: string, participantId: string) => void;
+  leaveTable: (billId: string, participantId: string) => Promise<void>;
+  clearBillDeletionTombstone: (billId: string) => void;
+  rejoinBill: (
+    billId: string,
+    options?: { fallbackBill?: BillSession | null }
+  ) => Promise<BillSession | null>;
   setItems: (billId: string, items: LineItem[], copertoTotal: number, grandTotal: number) => void;
   addItemToBill: (
     billId: string,
@@ -547,12 +572,18 @@ export const useBillStore = create<BillStoreState>()(
         window.location?.search?.includes('bill=') ||
           window.location?.search?.includes('claim=') ||
           window.location?.search?.includes('split=') ||
-          window.location?.pathname?.includes('/pay/') ||
-          window.location?.pathname?.includes('/bill/')
+          window.location?.pathname?.includes('/pay/')
       )
     ) {
       return;
     }
+    const currentUser = useAuthStore.getState().user;
+    const targetBill = get().bills.find((b) => b.id === billId);
+    const shouldDeleteRemotely =
+      !currentUser?.id ||
+      !targetBill ||
+      isBillHost(targetBill, currentUser, false);
+
     set((state) => {
       const target = state.bills.find((b) => b.id === billId);
       if (target?.receiptImageUrl) {
@@ -567,26 +598,95 @@ export const useBillStore = create<BillStoreState>()(
         bills: remaining,
         activeBillId: nextActiveId,
         pendingUpsertIds: state.pendingUpsertIds.filter((id) => id !== billId),
-        pendingDeleteIds: state.pendingDeleteIds.includes(billId)
-          ? state.pendingDeleteIds
-          : [...state.pendingDeleteIds, billId],
+        pendingDeleteIds: shouldDeleteRemotely
+          ? state.pendingDeleteIds.includes(billId)
+            ? state.pendingDeleteIds
+            : [...state.pendingDeleteIds, billId]
+          : state.pendingDeleteIds.filter((id) => id !== billId),
         deletedBillIds: {
           ...state.deletedBillIds,
           [billId]: Date.now(),
         },
       };
     });
-    void BillSyncService.deleteBillInCloud(
-      billId,
-      get().ownerUserId,
-      useAuthStore.getState().user?.email
-    ).then((ok) => {
-      if (ok) {
-        set((s) => ({
-          pendingDeleteIds: s.pendingDeleteIds.filter((id) => id !== billId),
-        }));
-      }
+
+    if (shouldDeleteRemotely) {
+      void BillSyncService.deleteBillInCloud(
+        billId,
+        get().ownerUserId,
+        currentUser?.email
+      ).then((ok) => {
+        if (ok) {
+          set((s) => ({
+            pendingDeleteIds: s.pendingDeleteIds.filter((id) => id !== billId),
+          }));
+        }
+      });
+    }
+  },
+
+  clearBillDeletionTombstone: (billId) => {
+    if (!billId) return;
+    set((state) => {
+      const hasTombstone = Boolean(state.deletedBillIds[billId]);
+      const hasPendingDelete = state.pendingDeleteIds.includes(billId);
+      if (!hasTombstone && !hasPendingDelete) return state;
+      const nextDeleted = { ...state.deletedBillIds };
+      delete nextDeleted[billId];
+      return {
+        deletedBillIds: nextDeleted,
+        pendingDeleteIds: state.pendingDeleteIds.filter((id) => id !== billId),
+      };
     });
+  },
+
+  rejoinBill: async (billId, options) => {
+    if (!billId) return null;
+    get().clearBillDeletionTombstone(billId);
+
+    const currentUser = useAuthStore.getState().user;
+    let restored: BillSession | null = null;
+
+    try {
+      const cloudBill = await BillSyncService.fetchBillFromCloud(billId, {
+        includeDeleted: true,
+      });
+      if (cloudBill) {
+        const asSyncable = cloudBill as SyncableBillSession;
+        if (asSyncable.deletedAt) {
+          restored = await BillSyncService.restoreDeletedBillInCloud(
+            billId,
+            currentUser?.id,
+            currentUser?.email,
+            options?.fallbackBill || cloudBill
+          );
+        } else {
+          const normEmail = currentUser?.email?.trim().toLowerCase();
+          const rejoiningIds = (cloudBill.participants || [])
+            .filter(
+              (p) =>
+                (currentUser?.id && (p.id === currentUser.id || p.userId === currentUser.id)) ||
+                (normEmail && p.email?.trim().toLowerCase() === normEmail)
+            )
+            .map((p) => p.id);
+          if (currentUser?.id) rejoiningIds.push(currentUser.id);
+          restored = clearRejoinRemovalFlags(cloudBill, rejoiningIds);
+        }
+      } else if (options?.fallbackBill) {
+        restored = clearRejoinRemovalFlags(options.fallbackBill);
+      }
+    } catch (err) {
+      console.warn('[BillStore] rejoinBill failed:', err);
+      if (options?.fallbackBill) {
+        restored = clearRejoinRemovalFlags(options.fallbackBill);
+      }
+    }
+
+    if (restored) {
+      get().upsertBill(restored);
+      set({ activeBillId: restored.id });
+    }
+    return restored || get().bills.find((b) => b.id === billId) || null;
   },
 
   updateBillMetadata: (billId, data) => {
@@ -625,12 +725,12 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   setSplitMode: (billId, splitMode) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
       bills: state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
         let updatedItems = [...bill.items];
 
-        // When switching to By Item, if bill has no items yet but has a manual amount, create an initial item for that amount
         if (splitMode === 'by_item') {
           const allParticipantIds = bill.participants.map((p) => p.id);
           const includedIds =
@@ -680,7 +780,7 @@ export const useBillStore = create<BillStoreState>()(
         const newManualTotal = splitMode === 'even' && totalItemsSum > 0 ? totalItemsSum : bill.manualTotalAmount;
         const newGrandTotal = splitMode === 'by_item' ? totalItemsSum : (newManualTotal || bill.taxSummary?.grandTotal || 0);
 
-        return {
+        const nextDraft: BillSession = {
           ...bill,
           splitMode,
           items: updatedItems,
@@ -692,6 +792,11 @@ export const useBillStore = create<BillStoreState>()(
             totalVat: Math.round((newGrandTotal - newGrandTotal / 1.1) * 100) / 100,
           },
         };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'split_mode_changed',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       }),
     }));
     const updated = get().bills.find((b) => b.id === billId);
@@ -701,16 +806,21 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   setManualTotalAmount: (billId, amount) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
       bills: state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
         const validAmount = Math.max(0, Math.round(amount * 100) / 100);
-        const nowIso = new Date().toISOString();
-        return recomputeManualBillDerivedState({
+        const recomputed = recomputeManualBillDerivedState({
           ...bill,
           manualTotalAmount: validAmount,
           updatedAt: nowIso,
         } as SyncableBillSession);
+        return applySettlementInvalidation(bill, recomputed, {
+          reason: 'amount_changed',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       }),
     }));
     const updated = get().bills.find((b) => b.id === billId);
@@ -760,10 +870,21 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   setIncludedParticipants: (billId, participantIds) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
-      bills: state.bills.map((bill) =>
-        bill.id === billId ? { ...bill, includedParticipantIds: participantIds } : bill
-      ),
+      bills: state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const validSet = new Set(bill.participants.map((p) => p.id));
+        const nextDraft: BillSession = {
+          ...bill,
+          includedParticipantIds: participantIds.filter((id) => validSet.has(id)),
+        };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'participants_changed',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
+      }),
     }));
     const updated = get().bills.find((b) => b.id === billId);
     if (updated) {
@@ -772,13 +893,22 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   toggleIncludedParticipant: (billId, participantId) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
       bills: state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
-        const current = bill.includedParticipantIds || bill.participants.map((p) => p.id);
+        const current =
+          bill.includedParticipantIds !== undefined
+            ? bill.includedParticipantIds
+            : bill.participants.map((p) => p.id);
         const exists = current.includes(participantId);
         const next = exists ? current.filter((id) => id !== participantId) : [...current, participantId];
-        return { ...bill, includedParticipantIds: next };
+        const nextDraft: BillSession = { ...bill, includedParticipantIds: next };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'participants_changed',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       }),
     }));
     const updated = get().bills.find((b) => b.id === billId);
@@ -788,15 +918,21 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   selectAllParticipantsForSplit: (billId) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
       bills: state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
         const allIds = bill.participants.map((p) => p.id);
         const isAllSelected = (bill.includedParticipantIds || []).length === allIds.length;
-        return {
+        const nextDraft: BillSession = {
           ...bill,
           includedParticipantIds: isAllSelected ? [] : allIds,
         };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'participants_changed',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       }),
     }));
     const updated = get().bills.find((b) => b.id === billId);
@@ -836,6 +972,7 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   assignAllParticipantsToItem: (billId, itemId) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
       bills: state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
@@ -850,7 +987,12 @@ export const useBillStore = create<BillStoreState>()(
             claimedQuantities: {},
           };
         });
-        return { ...bill, items: updatedItems };
+        const nextDraft: BillSession = { ...bill, items: updatedItems };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'items_reassigned',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       }),
     }));
     const updated = get().bills.find((b) => b.id === billId);
@@ -860,6 +1002,7 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   clearItemAssignments: (billId, itemId) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
       bills: state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
@@ -868,7 +1011,12 @@ export const useBillStore = create<BillStoreState>()(
             ? { ...it, assignedParticipantIds: [], claimedQuantities: {} }
             : it
         );
-        return { ...bill, items: updatedItems };
+        const nextDraft: BillSession = { ...bill, items: updatedItems };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'items_reassigned',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       }),
     }));
     const updated = get().bills.find((b) => b.id === billId);
@@ -880,6 +1028,7 @@ export const useBillStore = create<BillStoreState>()(
   addParticipant: (billId, participantData) => {
     const newId = `part_${Date.now()}_${Math.random().toString(36).substring(5)}`;
     const splitId = `split_${billId.replace(/^bill_/, '')}_${newId.replace(/^part_/, '')}`;
+    const nowIso = new Date().toISOString();
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
@@ -887,6 +1036,7 @@ export const useBillStore = create<BillStoreState>()(
           ...participantData,
           id: newId,
           status: 'pending',
+          joinedAt: nowIso,
           splitId,
         };
         const updatedParticipants = [...bill.participants, newParticipant];
@@ -894,7 +1044,6 @@ export const useBillStore = create<BillStoreState>()(
           ? [...bill.includedParticipantIds, newId]
           : updatedParticipants.map((p) => p.id);
 
-        // Recalculate automatic Coperto distribution divided into covers count or seated diners
         const updatedItems = bill.items.map((item) => {
           if (item.isCoperto) {
             const nextQty = bill.isManual
@@ -910,7 +1059,6 @@ export const useBillStore = create<BillStoreState>()(
               assignedParticipantIds: updatedParticipants.map((p) => p.id),
             };
           }
-          // In manual bills, if an item was assigned to all previous diners, expand to include the new diner
           if (bill.isManual && item.assignedParticipantIds.length === bill.participants.length) {
             return {
               ...item,
@@ -920,41 +1068,35 @@ export const useBillStore = create<BillStoreState>()(
           return item;
         });
 
-        let grandTotal = 0;
-        let copertoTotal = 0;
-        updatedItems.forEach((it) => {
-          grandTotal += it.totalPrice;
-          if (it.isCoperto) copertoTotal += it.totalPrice;
-        });
-        grandTotal = Math.round(grandTotal * 100) / 100;
-        copertoTotal = Math.round(copertoTotal * 100) / 100;
+        const nextRemoved = bill.removedParticipantIds
+          ? { ...bill.removedParticipantIds }
+          : undefined;
+        if (nextRemoved && nextRemoved[newId]) {
+          delete nextRemoved[newId];
+        }
 
-        const nextCopertoItem = updatedItems.find((item) => item.isCoperto);
-        const coversCount =
-          nextCopertoItem && nextCopertoItem.quantity > 0
-            ? Math.max(nextCopertoItem.quantity, updatedParticipants.length)
-            : updatedParticipants.length;
-        const copertoPerPerson =
-          nextCopertoItem && coversCount > 0
-            ? Math.round((nextCopertoItem.totalPrice / coversCount) * 100) / 100
-            : 0;
+        const totals =
+          updatedItems.length > 0
+            ? recalculateBillTotalsFromItems(bill, updatedItems, updatedParticipants.length)
+            : {
+                items: updatedItems,
+                copertoPerPerson: 0,
+                taxSummary: bill.taxSummary,
+              };
 
-        return {
+        const nextDraft: BillSession = {
           ...bill,
           participants: updatedParticipants,
           includedParticipantIds: updatedIncluded,
-          items: updatedItems,
-          copertoPerPerson,
-          taxSummary: updatedItems.length > 0
-            ? {
-                ...bill.taxSummary,
-                copertoTotal,
-                grandTotal,
-                subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
-                totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
-              }
-            : bill.taxSummary,
+          removedParticipantIds:
+            nextRemoved && Object.keys(nextRemoved).length > 0 ? nextRemoved : undefined,
+          ...totals,
         };
+
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'participant_added',
+          nowIso,
+        }).bill;
       });
       return { bills };
     });
@@ -965,12 +1107,73 @@ export const useBillStore = create<BillStoreState>()(
     return newId;
   },
 
+  claimParticipantSlot: (billId, participantId, identity) => {
+    const cleanUserId = identity.userId?.trim();
+    if (!cleanUserId) {
+      return { ok: false, reason: 'not_found' };
+    }
+    const targetBill = get().bills.find((b) => b.id === billId);
+    if (!targetBill) return { ok: false, reason: 'not_found' };
+    const targetParticipant = targetBill.participants.find((p) => p.id === participantId);
+    if (!targetParticipant) return { ok: false, reason: 'not_found' };
+    if (targetParticipant.userId && targetParticipant.userId !== cleanUserId) {
+      return { ok: false, reason: 'already_claimed' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const normEmail = identity.email?.trim().toLowerCase();
+    const resolvedName = identity.name?.trim() || targetParticipant.name;
+
+    set((state) => ({
+      bills: state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const nextRemoved = bill.removedParticipantIds
+          ? { ...bill.removedParticipantIds }
+          : undefined;
+        if (nextRemoved && nextRemoved[participantId]) {
+          delete nextRemoved[participantId];
+        }
+        return {
+          ...bill,
+          removedParticipantIds:
+            nextRemoved && Object.keys(nextRemoved).length > 0 ? nextRemoved : undefined,
+          participants: bill.participants.map((p) => {
+            if (p.id !== participantId) return p;
+            return {
+              ...p,
+              userId: cleanUserId,
+              email: normEmail || p.email,
+              name: resolvedName,
+              avatarUrl: identity.avatarUrl || p.avatarUrl,
+              joinedAt: nowIso,
+            };
+          }),
+        };
+      }),
+    }));
+
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      get().enqueueBillSave(updated, participantId);
+    }
+    return { ok: true, participantId };
+  },
+
   removeParticipant: (billId, participantId) => {
+    const nowIso = new Date().toISOString();
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
+        const removedP = bill.participants.find((p) => p.id === participantId);
+        if (!removedP || isOrganizerParticipant(bill, removedP)) {
+          return bill;
+        }
         const updatedParticipants = bill.participants.filter((p) => p.id !== participantId);
-        const updatedIncluded = (bill.includedParticipantIds || []).filter((id) => id !== participantId);
+        const updatedIncluded = (
+          bill.includedParticipantIds !== undefined
+            ? bill.includedParticipantIds
+            : bill.participants.map((p) => p.id)
+        ).filter((id) => id !== participantId);
         const updatedItems = bill.items.map((item) => {
           if (item.isCoperto) {
             const nextQty = bill.isManual
@@ -986,7 +1189,9 @@ export const useBillStore = create<BillStoreState>()(
               assignedParticipantIds: updatedParticipants.map((p) => p.id),
             };
           }
-          const newAssigned = item.assignedParticipantIds.filter((id) => id !== participantId);
+          const newAssigned = (item.assignedParticipantIds || []).filter(
+            (id) => id !== participantId
+          );
           const newClaimed = { ...(item.claimedQuantities || {}) };
           delete newClaimed[participantId];
           return {
@@ -995,39 +1200,32 @@ export const useBillStore = create<BillStoreState>()(
             claimedQuantities: newClaimed,
           };
         });
-        let grandTotal = 0;
-        let copertoTotal = 0;
-        updatedItems.forEach((it) => {
-          grandTotal += it.totalPrice;
-          if (it.isCoperto) copertoTotal += it.totalPrice;
-        });
-        grandTotal = Math.round(grandTotal * 100) / 100;
-        copertoTotal = Math.round(copertoTotal * 100) / 100;
-        const copertoItem = updatedItems.find((it) => it.isCoperto);
-        const coversCount =
-          copertoItem && copertoItem.quantity > 0
-            ? Math.max(copertoItem.quantity, updatedParticipants.length)
-            : updatedParticipants.length;
-        const copertoPerPerson =
-          copertoItem && coversCount > 0
-            ? Math.round((copertoItem.totalPrice / coversCount) * 100) / 100
-            : 0;
-        return {
+
+        const totals =
+          updatedItems.length > 0
+            ? recalculateBillTotalsFromItems(bill, updatedItems, updatedParticipants.length)
+            : {
+                items: updatedItems,
+                copertoPerPerson: 0,
+                taxSummary: bill.taxSummary,
+              };
+
+        const nextDraft: BillSession = {
           ...bill,
           participants: updatedParticipants,
           includedParticipantIds: updatedIncluded,
-          items: updatedItems,
-          copertoPerPerson,
-          taxSummary: updatedItems.length > 0
-            ? {
-                ...bill.taxSummary,
-                copertoTotal,
-                grandTotal,
-                subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
-                totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
-              }
-            : bill.taxSummary,
+          removedParticipantIds: {
+            ...(bill.removedParticipantIds || {}),
+            [participantId]: nowIso,
+          },
+          ...totals,
         };
+
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'participant_removed',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       });
       return { bills };
     });
@@ -1037,7 +1235,96 @@ export const useBillStore = create<BillStoreState>()(
     }
   },
 
+  leaveTable: async (billId, participantId) => {
+    const targetBill = get().bills.find((b) => b.id === billId);
+    if (!targetBill) return;
+    const leavingP = targetBill.participants.find((p) => p.id === participantId);
+    if (!leavingP || isOrganizerParticipant(targetBill, leavingP)) return;
+
+    const nowIso = new Date().toISOString();
+    const updatedParticipants = targetBill.participants.filter((p) => p.id !== participantId);
+    const updatedIncluded = (
+      targetBill.includedParticipantIds !== undefined
+        ? targetBill.includedParticipantIds
+        : targetBill.participants.map((p) => p.id)
+    ).filter((id) => id !== participantId);
+    const updatedItems = targetBill.items.map((item) => {
+      if (item.isCoperto) {
+        const nextQty = targetBill.isManual
+          ? Math.max(updatedParticipants.length, 1)
+          : item.quantity;
+        const nextTotal = targetBill.isManual
+          ? Math.round(nextQty * item.unitPrice * 100) / 100
+          : item.totalPrice;
+        return {
+          ...item,
+          quantity: nextQty,
+          totalPrice: nextTotal,
+          assignedParticipantIds: updatedParticipants.map((p) => p.id),
+        };
+      }
+      const newAssigned = (item.assignedParticipantIds || []).filter((id) => id !== participantId);
+      const newClaimed = { ...(item.claimedQuantities || {}) };
+      delete newClaimed[participantId];
+      return {
+        ...item,
+        assignedParticipantIds: newAssigned,
+        claimedQuantities: newClaimed,
+      };
+    });
+
+    const totals =
+      updatedItems.length > 0
+        ? recalculateBillTotalsFromItems(targetBill, updatedItems, updatedParticipants.length)
+        : {
+            items: updatedItems,
+            copertoPerPerson: 0,
+            taxSummary: targetBill.taxSummary,
+          };
+
+    const nextDraft: SyncableBillSession = {
+      ...(targetBill as SyncableBillSession),
+      participants: updatedParticipants,
+      includedParticipantIds: updatedIncluded,
+      removedParticipantIds: {
+        ...(targetBill.removedParticipantIds || {}),
+        [participantId]: nowIso,
+      },
+      updatedAt: nowIso,
+      ...totals,
+    };
+
+    const { bill: updatedBill } = applySettlementInvalidation(targetBill, nextDraft, {
+      reason: 'participant_left',
+      nowIso,
+      markStructuralChange: true,
+    });
+
+    await BillSyncService.saveBillToCloud(updatedBill);
+
+    const currentUser = useAuthStore.getState().user;
+    if (currentUser?.id && !isBillHost(targetBill, currentUser, false)) {
+      set((state) => {
+        const remaining = state.bills.filter((b) => b.id !== billId);
+        return {
+          bills: remaining,
+          activeBillId: state.activeBillId === billId ? remaining[0]?.id || null : state.activeBillId,
+          pendingUpsertIds: state.pendingUpsertIds.filter((id) => id !== billId),
+          deletedBillIds: {
+            ...state.deletedBillIds,
+            [billId]: Date.now(),
+          },
+        };
+      });
+    } else {
+      set((state) => ({
+        bills: state.bills.map((b) => (b.id === billId ? updatedBill : b)),
+      }));
+    }
+  },
+
   setItems: (billId, items, copertoTotal, grandTotal) => {
+    const nowIso = new Date().toISOString();
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
@@ -1048,7 +1335,6 @@ export const useBillStore = create<BillStoreState>()(
             : Math.max(bill.participants.length, 1);
         const copertoPerPerson = Math.round((copertoTotal / coversCount) * 100) / 100;
 
-        // Auto-assign Coperto to ALL seated participants
         const normalizedItems = items.map((item) => {
           if (item.isCoperto) {
             return {
@@ -1059,7 +1345,7 @@ export const useBillStore = create<BillStoreState>()(
           return item;
         });
 
-        return {
+        const nextDraft: BillSession = {
           ...bill,
           status: 'itemizing' as const,
           splitMode: 'by_item' as const,
@@ -1075,6 +1361,11 @@ export const useBillStore = create<BillStoreState>()(
             totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
           },
         };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'items_replaced',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       });
       return { bills };
     });
@@ -1085,6 +1376,7 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   addItemToBill: (billId, itemData) => {
+    const nowIso = new Date().toISOString();
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
@@ -1109,35 +1401,16 @@ export const useBillStore = create<BillStoreState>()(
         };
 
         const updatedItems = [...bill.items, newItem];
-        let grandTotal = 0;
-        let copertoTotal = 0;
-        updatedItems.forEach((it) => {
-          grandTotal += it.totalPrice;
-          if (it.isCoperto) copertoTotal += it.totalPrice;
-        });
-        grandTotal = Math.round(grandTotal * 100) / 100;
-        copertoTotal = Math.round(copertoTotal * 100) / 100;
-
-        const copertoItem = updatedItems.find((it) => it.isCoperto);
-        const coversCount =
-          copertoItem && copertoItem.quantity > 0
-            ? copertoItem.quantity
-            : Math.max(bill.participants.length, 1);
-        const copertoPerPerson =
-          coversCount > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
-
-        return {
+        const totals = recalculateBillTotalsFromItems(bill, updatedItems);
+        const nextDraft: BillSession = {
           ...bill,
-          items: updatedItems,
-          copertoPerPerson,
-          taxSummary: {
-            ...bill.taxSummary,
-            copertoTotal,
-            grandTotal,
-            subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
-            totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
-          },
+          ...totals,
         };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: itemData.isCoperto ? 'coperto_changed' : 'item_added',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       });
       return { bills };
     });
@@ -1148,11 +1421,14 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   updateLineItem: (billId, itemId, updates) => {
+    const nowIso = new Date().toISOString();
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
+        let isCopertoEdit = false;
         const updatedItems = bill.items.map((item) => {
           if (item.id !== itemId) return item;
+          if (item.isCoperto) isCopertoEdit = true;
           const newName = updates.name !== undefined ? updates.name : item.name;
           const newQuantity = updates.quantity !== undefined ? updates.quantity : item.quantity;
           const newUnitPrice = updates.unitPrice !== undefined ? updates.unitPrice : item.unitPrice;
@@ -1170,35 +1446,16 @@ export const useBillStore = create<BillStoreState>()(
           };
         });
 
-        let grandTotal = 0;
-        let copertoTotal = 0;
-        updatedItems.forEach((it) => {
-          grandTotal += it.totalPrice;
-          if (it.isCoperto) copertoTotal += it.totalPrice;
-        });
-        grandTotal = Math.round(grandTotal * 100) / 100;
-        copertoTotal = Math.round(copertoTotal * 100) / 100;
-
-        const copertoItem = updatedItems.find((it) => it.isCoperto);
-        const coversCount =
-          copertoItem && copertoItem.quantity > 0
-            ? copertoItem.quantity
-            : Math.max(bill.participants.length, 1);
-        const copertoPerPerson =
-          coversCount > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
-
-        return {
+        const totals = recalculateBillTotalsFromItems(bill, updatedItems);
+        const nextDraft: BillSession = {
           ...bill,
-          items: updatedItems,
-          copertoPerPerson,
-          taxSummary: {
-            ...bill.taxSummary,
-            copertoTotal,
-            grandTotal,
-            subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
-            totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
-          },
+          ...totals,
         };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: isCopertoEdit ? 'coperto_changed' : 'item_updated',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       });
       return { bills };
     });
@@ -1209,40 +1466,22 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   deleteLineItem: (billId, itemId) => {
+    const nowIso = new Date().toISOString();
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
+        const target = bill.items.find((it) => it.id === itemId);
         const updatedItems = bill.items.filter((it) => it.id !== itemId);
-
-        let grandTotal = 0;
-        let copertoTotal = 0;
-        updatedItems.forEach((it) => {
-          grandTotal += it.totalPrice;
-          if (it.isCoperto) copertoTotal += it.totalPrice;
-        });
-        grandTotal = Math.round(grandTotal * 100) / 100;
-        copertoTotal = Math.round(copertoTotal * 100) / 100;
-
-        const copertoItem = updatedItems.find((it) => it.isCoperto);
-        const coversCount =
-          copertoItem && copertoItem.quantity > 0
-            ? copertoItem.quantity
-            : Math.max(bill.participants.length, 1);
-        const copertoPerPerson =
-          coversCount > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
-
-        return {
+        const totals = recalculateBillTotalsFromItems(bill, updatedItems);
+        const nextDraft: BillSession = {
           ...bill,
-          items: updatedItems,
-          copertoPerPerson,
-          taxSummary: {
-            ...bill.taxSummary,
-            copertoTotal,
-            grandTotal,
-            subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
-            totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
-          },
+          ...totals,
         };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: target?.isCoperto ? 'coperto_removed' : 'item_deleted',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       });
       return { bills };
     });
@@ -1295,12 +1534,19 @@ export const useBillStore = create<BillStoreState>()(
           };
         });
 
-        // Keep organizer paidAmount in sync with their claimed items so cloud & guest links always reflect it
+        // Only auto-sync organizer paidAmount when the organizer themselves edits their own items;
+        // if another diner joins a shared item with a settled organizer, let settlement invalidation flag it!
         const orgP = bill.participants.find(
           (p) => p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me'
         );
+        const actorIsOrganizer = Boolean(
+          orgP &&
+            (participantId === orgP.id ||
+              participantId === bill.organizerId ||
+              participantId === 'user_me')
+        );
         let updatedParticipants = bill.participants;
-        if (orgP && !bill.isManual) {
+        if (orgP && actorIsOrganizer && !bill.isManual) {
           let orgItemsShare = 0;
           let orgClaimedCount = 0;
           updatedItems.forEach((it) => {
@@ -1341,7 +1587,11 @@ export const useBillStore = create<BillStoreState>()(
           );
         }
 
-        return { ...bill, items: updatedItems, participants: updatedParticipants };
+        return applySettlementInvalidation(
+          bill,
+          { ...bill, items: updatedItems, participants: updatedParticipants },
+          { reason: 'item_reassigned', nowIso: new Date().toISOString() }
+        ).bill;
       });
       return { bills };
     });
@@ -1396,12 +1646,19 @@ export const useBillStore = create<BillStoreState>()(
           };
         });
 
-        // Keep organizer paidAmount in sync with their claimed items so cloud & guest links always reflect it
+        // Only auto-sync organizer paidAmount when the organizer themselves edits their own items;
+        // if another diner joins a shared item with a settled organizer, let settlement invalidation flag it!
         const orgP = bill.participants.find(
           (p) => p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me'
         );
+        const actorIsOrganizer = Boolean(
+          orgP &&
+            (participantId === orgP.id ||
+              participantId === bill.organizerId ||
+              participantId === 'user_me')
+        );
         let updatedParticipants = bill.participants;
-        if (orgP && !bill.isManual) {
+        if (orgP && actorIsOrganizer && !bill.isManual) {
           let orgItemsShare = 0;
           let orgClaimedCount = 0;
           updatedItems.forEach((it) => {
@@ -1442,7 +1699,11 @@ export const useBillStore = create<BillStoreState>()(
           );
         }
 
-        return { ...bill, items: updatedItems, participants: updatedParticipants };
+        return applySettlementInvalidation(
+          bill,
+          { ...bill, items: updatedItems, participants: updatedParticipants },
+          { reason: 'item_reassigned', nowIso: new Date().toISOString() }
+        ).bill;
       });
       return { bills };
     });
@@ -1453,37 +1714,59 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   setTipPercentage: (billId, tipPercentage) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
-      bills: state.bills.map((bill) =>
-        bill.id === billId ? { ...bill, tipPercentage, tipCustomAmount: undefined } : bill
-      ),
+      bills: state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const nextDraft: BillSession = {
+          ...bill,
+          tipPercentage,
+          tipCustomAmount: undefined,
+        };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'tip_changed',
+          nowIso,
+        }).bill;
+      }),
     }));
   },
 
   setTipCustomAmount: (billId, amount) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
-      bills: state.bills.map((bill) =>
-        bill.id === billId
-          ? { ...bill, tipPercentage: 0, tipCustomAmount: Math.max(0, amount) }
-          : bill
-      ),
+      bills: state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const nextDraft: BillSession = {
+          ...bill,
+          tipPercentage: 0,
+          tipCustomAmount: Math.max(0, amount),
+        };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'tip_changed',
+          nowIso,
+        }).bill;
+      }),
     }));
   },
 
   setTip: (billId, tipPercentage, tipCustomAmount) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
-      bills: state.bills.map((bill) =>
-        bill.id === billId
-          ? {
-              ...bill,
-              tipPercentage,
-              tipCustomAmount:
-                tipCustomAmount !== undefined && tipCustomAmount > 0
-                  ? tipCustomAmount
-                  : undefined,
-            }
-          : bill
-      ),
+      bills: state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const nextDraft: BillSession = {
+          ...bill,
+          tipPercentage,
+          tipCustomAmount:
+            tipCustomAmount !== undefined && tipCustomAmount > 0
+              ? tipCustomAmount
+              : undefined,
+        };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'tip_changed',
+          nowIso,
+        }).bill;
+      }),
     }));
   },
 
@@ -1498,14 +1781,16 @@ export const useBillStore = create<BillStoreState>()(
             status: 'paid' as const,
             paid: true,
             paidAmount: amount,
+            owedAmount: amount,
             paidAt: new Date().toISOString(),
             paymentMethod: method,
+            needsAdjustment: false,
+            adjustmentReason: undefined,
           };
         });
 
-        // Calculate total money covered/paid across all participants
         const totalPaidAmount = updatedParticipants.reduce((sum, p) => {
-          if (p.status === 'paid') {
+          if (isParticipantEffectivelySettled(p)) {
             return sum + (p.paidAmount || 0);
           }
           return sum;
@@ -1514,9 +1799,8 @@ export const useBillStore = create<BillStoreState>()(
         const grandTotal = bill.taxSummary.grandTotal;
         const allPaid =
           updatedParticipants.length > 0 &&
-          updatedParticipants.every((p) => p.status === 'paid');
+          updatedParticipants.every((p) => isParticipantEffectivelySettled(p));
 
-        // Do not change status to settled unless ALL the money has been covered
         const allMoneyCovered =
           grandTotal > 0 &&
           Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100);
@@ -1543,15 +1827,18 @@ export const useBillStore = create<BillStoreState>()(
         if (bill.id !== billId) return bill;
         const updatedParticipants = bill.participants.map((p) => {
           if (p.id !== participantId) return p;
-          if (p.status === 'paid') return p;
+          if (isParticipantEffectivelySettled(p)) return p;
           return {
             ...p,
             status: 'pending_confirmation' as const,
             paid: false,
             paidAmount: amount,
+            owedAmount: amount,
             paidAt: new Date().toISOString(),
             paymentMethod: methodUsed,
             paymentMethodUsed: methodUsed,
+            needsAdjustment: false,
+            adjustmentReason: undefined,
           };
         });
         return {
@@ -1586,13 +1873,16 @@ export const useBillStore = create<BillStoreState>()(
             status: 'paid' as const,
             paid: true,
             paidAmount: resolvedAmount,
+            owedAmount: resolvedAmount,
             paidAt: p.paidAt || new Date().toISOString(),
             paymentMethod: p.paymentMethodUsed || p.paymentMethod || 'sepa',
+            needsAdjustment: false,
+            adjustmentReason: undefined,
           };
         });
 
         const totalPaidAmount = updatedParticipants.reduce((sum, p) => {
-          if (p.status === 'paid') {
+          if (isParticipantEffectivelySettled(p)) {
             return sum + (p.paidAmount || 0);
           }
           return sum;
@@ -1601,7 +1891,7 @@ export const useBillStore = create<BillStoreState>()(
         const grandTotal = bill.taxSummary.grandTotal;
         const allPaid =
           updatedParticipants.length > 0 &&
-          updatedParticipants.every((p) => p.status === 'paid');
+          updatedParticipants.every((p) => isParticipantEffectivelySettled(p));
         const allMoneyCovered =
           grandTotal > 0 &&
           Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100);
@@ -1623,210 +1913,7 @@ export const useBillStore = create<BillStoreState>()(
 
   getBillShareBreakdown: (billId, participantId) => {
     const bill = get().bills.find((b) => b.id === billId);
-    if (!bill) {
-      return {
-        participantId,
-        itemsShare: 0,
-        copertoShare: 0,
-        vatShare: 0,
-        tipShare: 0,
-        totalDue: 0,
-        claimedItemCount: 0,
-      };
-    }
-
-    // --- Mode 1: Equal Split Mode (Split Evenly — for Manual Bills or itemless bills) ---
-    if (bill.splitMode === 'even' && (bill.isManual || bill.items.length === 0)) {
-      const allParticipantIds = bill.participants.map((p) => p.id);
-      const includedIds =
-        bill.includedParticipantIds && bill.includedParticipantIds.length > 0
-          ? bill.includedParticipantIds
-          : allParticipantIds;
-
-      const isIncluded = includedIds.includes(participantId);
-      if (!isIncluded) {
-        return {
-          participantId,
-          itemsShare: 0,
-          copertoShare: 0,
-          vatShare: 0,
-          tipShare: 0,
-          totalDue: 0,
-          claimedItemCount: 0,
-        };
-      }
-
-      const totalBillAmount =
-        bill.manualTotalAmount !== undefined && bill.manualTotalAmount > 0
-          ? bill.manualTotalAmount
-          : bill.taxSummary?.grandTotal || 0;
-
-      const totalCents = Math.round(totalBillAmount * 100);
-      const count = includedIds.length;
-      let shareCents = 0;
-
-      if (count > 0 && totalCents > 0) {
-        const baseCents = Math.floor(totalCents / count);
-        const remainderCents = totalCents % count;
-        const participantIndex = includedIds.indexOf(participantId);
-        shareCents = baseCents + (participantIndex < remainderCents ? 1 : 0);
-      }
-
-      const itemsShare = shareCents / 100;
-
-      const participant = bill.participants.find((p) => p.id === participantId);
-      const isOrganizer =
-        Boolean(participant?.isOrganizer) ||
-        participantId === bill.organizerId ||
-        participantId === 'user_me';
-
-      let tipShare = 0;
-      if (isOrganizer) {
-        if (bill.tipCustomAmount !== undefined && bill.tipCustomAmount > 0) {
-          tipShare = Math.round(bill.tipCustomAmount * 100) / 100;
-        } else if (bill.tipPercentage > 0) {
-          tipShare = Math.round((itemsShare * (bill.tipPercentage / 100)) * 100) / 100;
-        }
-      }
-
-      const vatShare = Math.round((itemsShare * 0.1) * 100) / 100;
-      const totalDue = Math.round((itemsShare + tipShare) * 100) / 100;
-
-      return {
-        participantId,
-        itemsShare: Math.round(itemsShare * 100) / 100,
-        copertoShare: 0,
-        vatShare,
-        tipShare,
-        totalDue,
-        claimedItemCount: 1,
-      };
-    }
-
-    // --- Mode 2: Itemized Mode (By Item) ---
-    let itemsShare = 0;
-    let claimedItemCount = 0;
-
-    const participant = bill.participants.find((p) => p.id === participantId);
-    const isOrganizer =
-      Boolean(participant?.isOrganizer) ||
-      participantId === bill.organizerId ||
-      participantId === 'user_me';
-
-    bill.items.forEach((item) => {
-      if (item.isCoperto) {
-        // Coperto tracked separately per seated diner if receipt has coperto item
-        return;
-      }
-
-      const assignedIds = item.assignedParticipantIds || [];
-      const isAssigned = isOrganizer
-        ? assignedIds.includes(participantId) ||
-          assignedIds.includes(bill.organizerId) ||
-          assignedIds.includes('user_me')
-        : assignedIds.includes(participantId);
-
-      const claimedMap = item.claimedQuantities || {};
-      const totalClaimedUnits = Object.values(claimedMap).reduce((sum, q) => sum + (q || 0), 0);
-      const myClaimedUnits = isOrganizer
-        ? (claimedMap[participantId] ??
-           claimedMap[bill.organizerId] ??
-           claimedMap['user_me'] ??
-           0)
-        : (claimedMap[participantId] || 0);
-
-      // 1. Explicit individual claiming (stepper in ItemizerScreen/GuestClaimScreen):
-      // Only valid when diner claimed positive units and total claimed units across table does not exceed item quantity
-      if (
-        totalClaimedUnits > 0 &&
-        totalClaimedUnits <= item.quantity &&
-        myClaimedUnits > 0
-      ) {
-        claimedItemCount += myClaimedUnits;
-        itemsShare += myClaimedUnits * item.unitPrice;
-      } else if (isAssigned && assignedIds.length > 0) {
-        // 2. Shared / Multi-assigned item (Splitwise/Tricount style & Manual Bill Builder):
-        // Sort participant IDs deterministically so all devices agree on remainder-cent assignment
-        claimedItemCount += 1;
-        const sortedAssignedIds = [...assignedIds].sort();
-        const totalCents = Math.round(item.totalPrice * 100);
-        const count = sortedAssignedIds.length;
-        const baseCents = Math.floor(totalCents / count);
-        const remainderCents = totalCents % count;
-        let idx = sortedAssignedIds.indexOf(participantId);
-        if (idx === -1 && isOrganizer) {
-          idx = sortedAssignedIds.indexOf(bill.organizerId);
-          if (idx === -1) idx = sortedAssignedIds.indexOf('user_me');
-        }
-        if (idx !== -1) {
-          const shareCents = baseCents + (idx < remainderCents ? 1 : 0);
-          itemsShare += shareCents / 100;
-        }
-      }
-    });
-
-    // Coperto is only applied if the bill has a genuine Coperto line item (e.g. Italian receipt OCR)
-    const copertoItem = bill.items.find((it) => it.isCoperto);
-    const hasClaimedItems = claimedItemCount > 0 || itemsShare > 0;
-    
-    // Calculate coperto share using deterministic cent-exact integer remainder distribution across participants
-    let copertoShare = 0;
-    if (copertoItem && hasClaimedItems && copertoItem.totalPrice > 0) {
-      const activeClaimersCount = bill.participants.filter((p) => {
-        const isThisOrg = Boolean(p.isOrganizer) || p.id === bill.organizerId || p.id === 'user_me';
-        return bill.items.some((it) => {
-          if (it.isCoperto) return false;
-          const cMap = it.claimedQuantities || {};
-          const myQ = isThisOrg
-            ? (cMap[p.id] ?? cMap[bill.organizerId] ?? cMap['user_me'] ?? 0)
-            : (cMap[p.id] || 0);
-          if (myQ > 0) return true;
-          const aIds = it.assignedParticipantIds || [];
-          return isThisOrg
-            ? aIds.includes(p.id) || aIds.includes(bill.organizerId) || aIds.includes('user_me')
-            : aIds.includes(p.id);
-        });
-      }).length;
-
-      const divisor = Math.max(
-        copertoItem.quantity || 1,
-        activeClaimersCount,
-        bill.participants.length
-      );
-      const copertoTotalCents = Math.round(copertoItem.totalPrice * 100);
-      const sortedParticipantIds = [...bill.participants.map((p) => p.id)].sort();
-      const myCopertoIdx = sortedParticipantIds.indexOf(participantId);
-      const baseCopertoCents = Math.floor(copertoTotalCents / divisor);
-      const remCopertoCents = copertoTotalCents % divisor;
-      const myCopertoCents =
-        baseCopertoCents + (myCopertoIdx !== -1 && myCopertoIdx < remCopertoCents ? 1 : 0);
-      copertoShare = myCopertoCents / 100;
-    }
-
-    const baseAmount = itemsShare + copertoShare;
-
-    // Tip is only for the organizer - guest diners do not pay tips
-    let tipShare = 0;
-    if (isOrganizer) {
-      if (bill.tipCustomAmount !== undefined && bill.tipCustomAmount > 0) {
-        tipShare = Math.round(bill.tipCustomAmount * 100) / 100;
-      } else if (bill.tipPercentage > 0) {
-        tipShare = Math.round((baseAmount * (bill.tipPercentage / 100)) * 100) / 100;
-      }
-    }
-
-    const vatShare = Math.round((baseAmount * 0.1) * 100) / 100; // Informational VAT component
-    const totalDue = Math.round((baseAmount + tipShare) * 100) / 100;
-
-    return {
-      participantId,
-      itemsShare: Math.round(itemsShare * 100) / 100,
-      copertoShare: Math.round(copertoShare * 100) / 100,
-      vatShare,
-      tipShare,
-      totalDue,
-      claimedItemCount,
-    };
+    return calculateParticipantShare(bill, participantId);
   },
 
   getActiveBill: () => {
@@ -1870,7 +1957,7 @@ export const useBillStore = create<BillStoreState>()(
           Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
         if (!isOrg) {
           const breakdown = get().getBillShareBreakdown(bill.id, p.id);
-          if (p.status === 'paid') {
+          if (isParticipantEffectivelySettled(p)) {
             friendsPaid += p.paidAmount || breakdown.totalDue;
           } else {
             friendsPending += breakdown.totalDue;

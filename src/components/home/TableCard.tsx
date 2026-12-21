@@ -2,8 +2,14 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Pressable, Platform } from 'react-native';
 import { ChevronRight, Users, UtensilsCrossed, Share2, QrCode, Trash2 } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useBillStore } from '../../store/useBillStore';
+import {
+  isBillHost,
+  isOrganizerAutoSettled,
+  isParticipantEffectivelySettled,
+} from '../../utils/settlementIntegrity';
 import { showAppAlert } from '../../store/useAlertStore';
 import { BillSession } from '../../types/bill';
 import { Avatar } from '../common/Avatar';
@@ -43,10 +49,12 @@ interface TableCardProps {
 
 export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress }) => {
   const { colors, isChristmasActive } = useThemeStore();
+  const { user } = useAuthStore();
   const { t } = useLanguageStore();
   const { getBillShareBreakdown, deleteBill } = useBillStore();
   const { lightImpact, mediumImpact, heavyImpact } = useHaptics();
   const { isWideWeb } = useResponsiveLayout();
+  const isHost = isBillHost(bill, user, false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isShareHovered, setIsShareHovered] = useState(false);
   const [isQrHovered, setIsQrHovered] = useState(false);
@@ -82,14 +90,19 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
   const grandTotal = bill.taxSummary.grandTotal;
   const totalPaidAmount = bill.participants.reduce((sum, p) => {
     const isOrg = Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-    if (isOrg || p.status === 'paid') {
+    const isSettled =
+      !p.needsAdjustment &&
+      (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p));
+    if (isSettled) {
       const due = getBillShareBreakdown(bill.id, p.id).totalDue;
       return sum + (isOrg ? (bill.isManual ? (due > 0 ? due : (p.paidAmount || 0)) : due) : (p.paidAmount || due));
     }
     return sum;
   }, 0);
   const paidCount = bill.participants.filter(
-    (p) => Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId || p.status === 'paid'
+    (p) =>
+      !p.needsAdjustment &&
+      (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p))
   ).length;
   const totalCount = bill.participants.length;
 
@@ -138,12 +151,12 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
     }
     heavyImpact();
     showAppAlert(
-      t('confirmDeleteTitle'),
-      t('confirmDeleteDesc'),
+      isHost ? t('confirmDeleteTitle') : t('leaveTableConfirmTitle'),
+      isHost ? t('confirmDeleteDesc') : t('leaveTableConfirmDesc'),
       [
         { text: t('cancel'), style: 'cancel' },
         {
-          text: t('confirmDelete'),
+          text: isHost ? t('confirmDelete') : t('leaveTableBtn'),
           onPress: () => {
             deleteBill(bill.id);
           },
