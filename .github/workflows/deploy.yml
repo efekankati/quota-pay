@@ -34,7 +34,7 @@ jobs:
 
       - name: Install Dependencies & Run TypeScript Validation
         run: |
-          npm install --legacy-peer-deps
+          npm ci
           node scripts/check-release.mjs
           npx tsc --noEmit
           npx tsc -p server/tsconfig.json --noEmit

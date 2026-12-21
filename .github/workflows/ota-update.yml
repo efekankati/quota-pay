@@ -29,7 +29,7 @@ jobs:
 
       - name: Install Dependencies & Validate TypeScript
         run: |
-          npm install --legacy-peer-deps
+          npm ci
           npx tsc --noEmit
 
       - name: Verify EXPO_TOKEN Secret
