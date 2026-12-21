@@ -39,6 +39,8 @@ import {
   setActiveStorageUserId,
 } from '../services/storage/persistentStorage';
 import { clearManualBillDraft } from '../services/storage/manualBillDraft';
+import { convertBillAmounts } from '../services/currency/ExchangeRateService';
+import { normalizeCurrencyCode } from '../utils/currencyDetection';
 
 /**
  * Pure helper that deterministically recomputes all derived manual bill values:
@@ -381,6 +383,7 @@ interface BillStoreState {
   selectAllParticipantsForSplit: (billId: string) => void;
   renameParticipant: (billId: string, participantId: string, newName: string) => void;
   setBillCurrency: (billId: string, currency: string) => void;
+  convertBillCurrency: (billId: string, targetCurrency: string, rate: number) => void;
   assignAllParticipantsToItem: (billId: string, itemId: string) => void;
   clearItemAssignments: (billId: string, itemId: string) => void;
   getActiveBill: () => BillSession | null;
@@ -960,10 +963,43 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   setBillCurrency: (billId, currency) => {
+    const normalized = normalizeCurrencyCode(currency) || currency.trim().toUpperCase();
+    const nowIso = new Date().toISOString();
     set((state) => ({
-      bills: state.bills.map((bill) =>
-        bill.id === billId ? { ...bill, currency } : bill
-      ),
+      bills: state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const resetConversion = !bill.originalCurrency || bill.originalCurrency === normalized;
+        return {
+          ...bill,
+          currency: normalized,
+          ...(resetConversion
+            ? { originalCurrency: undefined, exchangeRate: undefined, convertedAt: undefined }
+            : {}),
+          structuralUpdatedAt: nowIso,
+        };
+      }),
+    }));
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      get().enqueueBillSave(updated);
+    }
+  },
+
+  convertBillCurrency: (billId, targetCurrency, rate) => {
+    const nowIso = new Date().toISOString();
+    set((state) => ({
+      bills: state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const converted = convertBillAmounts(bill, targetCurrency, rate, nowIso);
+        const withMeta: BillSession = {
+          ...converted,
+          structuralUpdatedAt: nowIso,
+        };
+        return applySettlementInvalidation(bill, withMeta, {
+          reason: 'manual_total_changed',
+          nowIso,
+        }).bill;
+      }),
     }));
     const updated = get().bills.find((b) => b.id === billId);
     if (updated) {
@@ -1722,6 +1758,7 @@ export const useBillStore = create<BillStoreState>()(
           ...bill,
           tipPercentage,
           tipCustomAmount: undefined,
+          structuralUpdatedAt: nowIso,
         };
         return applySettlementInvalidation(bill, nextDraft, {
           reason: 'tip_changed',
@@ -1729,6 +1766,10 @@ export const useBillStore = create<BillStoreState>()(
         }).bill;
       }),
     }));
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      get().enqueueBillSave(updated);
+    }
   },
 
   setTipCustomAmount: (billId, amount) => {
@@ -1740,6 +1781,7 @@ export const useBillStore = create<BillStoreState>()(
           ...bill,
           tipPercentage: 0,
           tipCustomAmount: Math.max(0, amount),
+          structuralUpdatedAt: nowIso,
         };
         return applySettlementInvalidation(bill, nextDraft, {
           reason: 'tip_changed',
@@ -1747,6 +1789,10 @@ export const useBillStore = create<BillStoreState>()(
         }).bill;
       }),
     }));
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      get().enqueueBillSave(updated);
+    }
   },
 
   setTip: (billId, tipPercentage, tipCustomAmount) => {
@@ -1761,6 +1807,7 @@ export const useBillStore = create<BillStoreState>()(
             tipCustomAmount !== undefined && tipCustomAmount > 0
               ? tipCustomAmount
               : undefined,
+          structuralUpdatedAt: nowIso,
         };
         return applySettlementInvalidation(bill, nextDraft, {
           reason: 'tip_changed',
@@ -1768,6 +1815,10 @@ export const useBillStore = create<BillStoreState>()(
         }).bill;
       }),
     }));
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      get().enqueueBillSave(updated);
+    }
   },
 
   markParticipantPaid: (billId, participantId, method, amount) => {

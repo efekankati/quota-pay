@@ -30,6 +30,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { showAppAlert } from '../store/useAlertStore';
 import { useHaptics } from '../hooks/useHaptics';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
+import { normalizeCurrencyCode, detectCurrencyFromText } from '../utils/currencyDetection';
 import { ReceiptImageUploadService } from '../services/sync/ReceiptImageUploadService';
 import { SoundService } from '../services/audio/SoundService';
 import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
@@ -221,6 +222,12 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       setAnalyzingImageUri(cleanUri);
 
       const parsed = await GeminiReceiptService.parseReceipt(cleanBase64, 'image/jpeg');
+      const detectedCurrency =
+        normalizeCurrencyCode(parsed.currency) ||
+        detectCurrencyFromText(
+          [parsed.restaurantName, ...parsed.items.map((it) => it.name)].filter(Boolean).join(' ')
+        );
+      parsed.currency = detectedCurrency;
 
       // Convert items to strongly typed Quota LineItems
       const lineItems = GeminiReceiptService.toLineItems(parsed);
@@ -240,7 +247,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           status: 'pending',
         },
         {
-          currency: parsed.currency || 'EUR',
+          currency: detectedCurrency,
           initialAmount: parsed.total,
           initialItems: lineItems,
           copertoTotal: parsed.copertoTotal,
@@ -265,6 +272,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       updateBillMetadata(effectiveBillId, {
         restaurantName: parsed.restaurantName,
         title: `Bill: ${parsed.restaurantName}`,
+        currency: detectedCurrency,
         receiptImageUrl: managedBlobUrl || undefined,
         receiptImageWidth: processed.width,
         receiptImageHeight: processed.height,
@@ -295,7 +303,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       // Populate real parsed preview for the Live OCR Split reveal
       setAnalyzingParsedBill({
         restaurantName: parsed.restaurantName,
-        currency: parsed.currency || 'EUR',
+        currency: detectedCurrency,
         subtotal: parsed.subtotal,
         vatAmount: parsed.vatAmount,
         total: parsed.total,

@@ -25,6 +25,7 @@ export interface ParsedItemCandidate {
 export interface ParsedReceiptData {
   merchantName?: string;
   vatNumber?: string; // Partita IVA (11 digits in Italy)
+  currency: string; // 3-letter ISO 4217 code (e.g. "EUR", "TRY", "USD", "GBP", "CHF")
   date?: string;
   time?: string;
   items: ParsedItemCandidate[];

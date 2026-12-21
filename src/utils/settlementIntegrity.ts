@@ -141,8 +141,8 @@ export function calculateParticipantShare(
     };
   }
 
-  // --- Mode 1: Equal Split Mode (Split Evenly — only for Manual Bills) ---
-  if (bill.splitMode === 'even' && bill.isManual) {
+  // --- Mode 1: Equal Split Mode (Split Evenly — Manual & Scanned Bills) ---
+  if (bill.splitMode === 'even') {
     const allParticipantIds = bill.participants.map((p) => p.id);
     const includedIds =
       bill.includedParticipantIds !== undefined

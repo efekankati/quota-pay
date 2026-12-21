@@ -36,6 +36,66 @@ const LANGUAGE_NAMES: Record<string, string> = {
   fr: 'French',
 };
 
+const CURRENCY_ALIAS_MAP: Record<string, string> = {
+  EUR: 'EUR',
+  EURO: 'EUR',
+  '€': 'EUR',
+  TRY: 'TRY',
+  TL: 'TRY',
+  YTL: 'TRY',
+  '₺': 'TRY',
+  USD: 'USD',
+  'US$': 'USD',
+  '$': 'USD',
+  GBP: 'GBP',
+  '£': 'GBP',
+  CHF: 'CHF',
+  'FR.': 'CHF',
+  SFR: 'CHF',
+  PLN: 'PLN',
+  'ZŁ': 'PLN',
+  ZL: 'PLN',
+  CAD: 'CAD',
+  'CA$': 'CAD',
+  AUD: 'AUD',
+  'A$': 'AUD',
+  JPY: 'JPY',
+  '¥': 'JPY',
+};
+
+function normalizeServerCurrency(raw: unknown, fallbackText: string): string {
+  if (typeof raw === 'string' && raw.trim()) {
+    const trimmed = raw.trim();
+    const upper = trimmed.toUpperCase();
+    if (CURRENCY_ALIAS_MAP[upper]) return CURRENCY_ALIAS_MAP[upper];
+    const isoMatch = upper.match(/\b(EUR|TRY|USD|GBP|CHF|PLN|CAD|AUD|JPY|SEK|NOK|DKK)\b/);
+    if (isoMatch) return isoMatch[1];
+    if (trimmed.includes('₺') || /\bY?TL\b/i.test(trimmed)) return 'TRY';
+    if (trimmed.includes('€')) return 'EUR';
+    if (trimmed.includes('£')) return 'GBP';
+    if (/CA\$|C\$/i.test(trimmed)) return 'CAD';
+    if (/A\$|AU\$/i.test(trimmed)) return 'AUD';
+    if (trimmed.includes('$')) return 'USD';
+    if (trimmed.includes('¥')) return 'JPY';
+    if (/zł/i.test(trimmed)) return 'PLN';
+    if (/^[A-Z]{3}$/.test(upper)) return upper;
+  }
+
+  const text = (fallbackText || '').trim();
+  if (/₺|\b(?:TRY|Y?TL|KDV|TOPKDV|FİŞ|VERGİ|MERSİS|ADİSYON|KUVER|TOPLAM|İSTANBUL|ANKARA|İZMİR|TÜRKİYE)\b/i.test(text)) {
+    return 'TRY';
+  }
+  if (/€|\b(?:EUR|EURO|P\.?\s*IVA|IVA|SCONTRINO|COPERTO|COPERTI)\b/i.test(text)) return 'EUR';
+  if (/£|\b(?:GBP|LONDON|UNITED KINGDOM)\b/i.test(text)) return 'GBP';
+  if (/\b(?:CHF|ZÜRICH|ZURICH|GENEVA|GENÈVE|BASEL|BERN|SCHWEIZ|SUISSE|SVIZZERA)\b/i.test(text)) return 'CHF';
+  if (/zł|\b(?:PLN|NIP|PTU|PARAGON)\b/i.test(text)) return 'PLN';
+  if (/\b(?:CAD|CANADA|TORONTO|VANCOUVER)\b/i.test(text)) return 'CAD';
+  if (/\b(?:AUD|AUSTRALIA|SYDNEY|MELBOURNE)\b/i.test(text)) return 'AUD';
+  if (/¥|\bJPY\b/i.test(text)) return 'JPY';
+  if (/\bUSD\b|\$\s*\d/i.test(text)) return 'USD';
+  return 'EUR';
+}
+
 const GEMINI_VISION_TIMEOUT_MS = 25000;
 const GEMINI_TRANSLATE_TIMEOUT_MS = 8000;
 
@@ -78,7 +138,7 @@ Analyze the provided receipt photo or bill and extract ALL food, drinks, service
 Return a JSON object with this EXACT structure:
 {
   "restaurantName": "Name of the venue, restaurant, or title at top (or 'Ristorante')",
-  "currency": "EUR",
+  "currency": "ISO 4217 3-letter currency code (e.g. 'EUR', 'TRY', 'USD', 'GBP', 'CHF', 'PLN', 'CAD', 'AUD', 'JPY')",
   "items": [
     {
       "name": "Clean, clear item name (e.g. 'Pizza Margherita', 'Coperto', 'Acqua Naturale', or line description)",
@@ -96,13 +156,17 @@ Return a JSON object with this EXACT structure:
 }
 
 IMPORTANT EXTRACTION RULES:
-1. Cover charges (coperto, servizio, pane, cover charge) MUST have "isCoperto": true, and their total reflected in "copertoTotal".
-2. Extract all ordered line items with their quantity and price.
-3. If the receipt has itemized lines (dishes, drinks, portions, or participant shares), extract each of them into "items".
-4. If the document displays individual shares or item lines, extract them as items.
-5. If the document shows only a single overall charge or summary total without individual food items, extract that single charge into "items" with its total amount (e.g. "Conto Ristorante" or visible title) so the bill is not empty.
-6. "total" MUST be the final grand total shown on the bill/receipt.
-7. Every item must have positive numeric "quantity", "unitPrice", and "totalPrice". If quantity is not shown, use 1.
+1. CURRENCY DETECTION (CRITICAL): Always return the exact 3-letter ISO 4217 code in "currency". Do NOT blindly default to "EUR"!
+   - Explicit symbols/codes: "€"/"EUR" -> "EUR", "₺"/"TL"/"YTL"/"TRY" -> "TRY", "$"/"US$"/"USD" -> "USD", "£"/"GBP" -> "GBP", "CHF"/"Fr." -> "CHF", "zł"/"PLN" -> "PLN", "CA$"/"CAD" -> "CAD", "A$"/"AUD" -> "AUD", "¥"/"JPY" -> "JPY".
+   - Tax/VAT hints: "KDV", "TOPKDV", "FİŞ", "VKN", "MERSİS", "VERGİ DAİRESİ" -> "TRY"; "P.IVA", "IVA", "SCONTRINO", "COPERTO" -> "EUR"; "MwSt" -> "CHF" if Swiss address/canton/CH-postal code, else "EUR"; "TVA" -> "CHF" if Switzerland, else "EUR"; "NIP"/"PTU"/"PARAGON" -> "PLN".
+   - Also inspect the merchant address, country, city, phone prefix (+90 -> TRY, +39 -> EUR, +41 -> CHF, +44 -> GBP, +48 -> PLN, +1 -> USD/CAD), and receipt language.
+2. Cover charges (coperto, servizio, pane, cover charge, kuver, servis) MUST have "isCoperto": true, and their total reflected in "copertoTotal".
+3. Extract all ordered line items with their quantity and price.
+4. If the receipt has itemized lines (dishes, drinks, portions, or participant shares), extract each of them into "items".
+5. If the document displays individual shares or item lines, extract them as items.
+6. If the document shows only a single overall charge or summary total without individual food items, extract that single charge into "items" with its total amount (e.g. "Conto Ristorante" or visible title) so the bill is not empty.
+7. "total" MUST be the final grand total shown on the bill/receipt.
+8. Every item must have positive numeric "quantity", "unitPrice", and "totalPrice". If quantity is not shown, use 1.
 `;
 
     const modelsToTry: string[] = [];
@@ -317,10 +381,18 @@ IMPORTANT EXTRACTION RULES:
         );
       }
 
+      const currencyHintText = [
+        parsedJson.restaurantName,
+        ...items.map((it) => it.name),
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const normalizedCurrency = normalizeServerCurrency(parsedJson.currency, currencyHintText);
+
       return {
         result: {
           restaurantName: String(parsedJson.restaurantName || 'Ristorante').trim(),
-          currency: String(parsedJson.currency || 'EUR').trim(),
+          currency: normalizedCurrency,
           items,
           copertoTotal: Math.round(copertoTotal * 100) / 100,
           subtotal: Number(parsedJson.subtotal) || Math.round((finalTotal / 1.1) * 100) / 100,

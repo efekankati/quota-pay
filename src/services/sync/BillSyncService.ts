@@ -608,6 +608,14 @@ class BillSyncServiceImpl {
     const winningTaxSummary = structuralWinner.taxSummary || localBill.taxSummary || cloudBill.taxSummary;
     const winningManualTotal = structuralWinner.manualTotalAmount ?? localBill.manualTotalAmount ?? cloudBill.manualTotalAmount;
     const winningSplitMode = structuralWinner.splitMode ?? localBill.splitMode ?? cloudBill.splitMode;
+    const winningCurrency = structuralWinner.currency || localBill.currency || cloudBill.currency || 'EUR';
+    const winningOriginalCurrency = structuralWinner.originalCurrency;
+    const winningExchangeRate = structuralWinner.exchangeRate;
+    const winningConvertedAt = structuralWinner.convertedAt;
+    const winningTipPercentage = structuralWinner.tipPercentage ?? localBill.tipPercentage ?? cloudBill.tipPercentage ?? 0;
+    const winningTipCustomAmount = structuralWinner.tipCustomAmount;
+    const winningTitle = structuralWinner.title || localBill.title || cloudBill.title;
+    const winningRestaurantName = structuralWinner.restaurantName || localBill.restaurantName || cloudBill.restaurantName;
 
     // Recalculate copertoPerPerson based on covers or seated participants
     const copertoItem = mergedItems.find((it) => it.isCoperto);
@@ -650,6 +658,14 @@ class BillSyncServiceImpl {
       ...localBill,
       isManual:
         localBill.isManual !== undefined ? localBill.isManual : cloudBill.isManual,
+      title: winningTitle,
+      restaurantName: winningRestaurantName,
+      currency: winningCurrency,
+      originalCurrency: winningOriginalCurrency,
+      exchangeRate: winningExchangeRate,
+      convertedAt: winningConvertedAt,
+      tipPercentage: winningTipPercentage,
+      tipCustomAmount: winningTipCustomAmount,
       splitMode: winningSplitMode,
       manualTotalAmount: winningManualTotal,
       taxSummary: winningTaxSummary,

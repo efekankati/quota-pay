@@ -67,7 +67,10 @@ export interface BillSession {
   title: string; // e.g. "Osteria da Fortunata - Roma"
   restaurantName: string;
   createdAt: string;
-  currency: string; // "EUR", "USD", "GBP", "CHF", "TRY"
+  currency: string; // "EUR", "USD", "GBP", "CHF", "TRY", "PLN", "CAD", "AUD", "JPY"
+  originalCurrency?: string;
+  exchangeRate?: number;
+  convertedAt?: string;
   status: 'draft' | 'itemizing' | 'collecting' | 'settled';
   organizerId: string;
   groupId?: string;
