@@ -1,7 +1,9 @@
 import { supabase } from '../supabase/supabaseClient';
 import { AuthService } from '../auth/AuthService';
+import { appendAvatarCacheBuster } from '../../utils/avatarUtils';
 
 export const RECEIPT_IMAGES_BUCKET = 'receipt-images';
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 export interface UploadReceiptImageInput {
   billId: string;
@@ -18,6 +20,14 @@ export interface UploadedReceiptImage {
   width?: number;
   height?: number;
   aspectRatio?: number;
+}
+
+export interface AvatarUploadResult {
+  ok: boolean;
+  publicUrl?: string;
+  storagePath?: string;
+  updatedAt?: string;
+  error?: string;
 }
 
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -126,9 +136,86 @@ export class ReceiptImageUploadService {
   }
 
   /**
+   * Uploads a user avatar image to Supabase Storage under `<user_id>/avatar/<ts>.<ext>`
+   * with a cache-busting `?v=<ts>` query parameter, returning structured success/error state
+   * so callers can surface a retryable error instead of falling back to transient URIs.
+   */
+  public static async uploadAvatarImageWithResult(
+    userId: string,
+    base64: string,
+    mimeType: string = 'image/jpeg'
+  ): Promise<AvatarUploadResult> {
+    if (!supabase) {
+      return { ok: false, error: 'Cloud storage is not configured.' };
+    }
+    if (!userId || !base64) {
+      return { ok: false, error: 'Missing account or image data.' };
+    }
+    try {
+      const sessionRes = await AuthService.ensureActiveSupabaseSession(userId);
+      const authedUserId = sessionRes.session?.user?.id;
+      if (!authedUserId || authedUserId !== userId) {
+        return {
+          ok: false,
+          error: sessionRes.error || 'Session expired — please sign in again to update your photo.',
+        };
+      }
+
+      const bytes = base64ToUint8Array(base64);
+      if (bytes.byteLength === 0) {
+        return { ok: false, error: 'Selected image is empty or unreadable.' };
+      }
+      if (bytes.byteLength > MAX_UPLOAD_BYTES) {
+        return { ok: false, error: 'Selected image exceeds the 5 MB limit.' };
+      }
+
+      const lowerMime = (mimeType || '').toLowerCase();
+      const normalizedMime = lowerMime.includes('png')
+        ? 'image/png'
+        : lowerMime.includes('webp')
+          ? 'image/webp'
+          : 'image/jpeg';
+      const ext = normalizedMime === 'image/png' ? 'png' : normalizedMime === 'image/webp' ? 'webp' : 'jpg';
+      const ts = Date.now();
+      const storagePath = `${sanitizeSegment(userId)}/avatar/${ts}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from(RECEIPT_IMAGES_BUCKET)
+        .upload(storagePath, bytes, {
+          contentType: normalizedMime,
+          cacheControl: '31536000',
+          upsert: true,
+        });
+
+      if (uploadError) {
+        console.warn('[ReceiptImageUpload] Avatar upload failed:', uploadError.message);
+        return { ok: false, error: uploadError.message };
+      }
+
+      const { data: urlData } = supabase.storage
+        .from(RECEIPT_IMAGES_BUCKET)
+        .getPublicUrl(storagePath);
+
+      if (!urlData?.publicUrl) {
+        return { ok: false, error: 'Could not resolve uploaded photo URL.' };
+      }
+
+      return {
+        ok: true,
+        publicUrl: appendAvatarCacheBuster(urlData.publicUrl, ts),
+        storagePath,
+        updatedAt: new Date(ts).toISOString(),
+      };
+    } catch (err: any) {
+      console.warn('[ReceiptImageUpload] Avatar upload error:', err);
+      return { ok: false, error: err?.message || 'Avatar upload failed.' };
+    }
+  }
+
+  /**
    * Uploads a user avatar JPEG to Supabase Storage under `<user_id>/avatar/<ts>.jpg`
    * (reusing the existing `receipt-images` bucket with `<auth.uid()>` folder RLS)
-   * and returns a permanent public `https://` URL.
+   * and returns a permanent public `https://` URL with a cache-busting `?v=<ts>` parameter.
    *
    * Returns `null` (non-throwing) if offline, unauthenticated, or unavailable.
    */
@@ -137,42 +224,8 @@ export class ReceiptImageUploadService {
     base64: string,
     mimeType: string = 'image/jpeg'
   ): Promise<string | null> {
-    if (!userId || !base64 || !supabase) return null;
-    try {
-      const sessionRes = await AuthService.ensureActiveSupabaseSession(userId);
-      const authedUserId = sessionRes.session?.user?.id;
-      if (!authedUserId || authedUserId !== userId) {
-        return null;
-      }
-
-      const bytes = base64ToUint8Array(base64);
-      if (bytes.byteLength === 0) return null;
-
-      const ext = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
-      const storagePath = `${sanitizeSegment(userId)}/avatar/${Date.now()}.${ext}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from(RECEIPT_IMAGES_BUCKET)
-        .upload(storagePath, bytes, {
-          contentType: mimeType,
-          cacheControl: '31536000',
-          upsert: true,
-        });
-
-      if (uploadError) {
-        console.warn('[ReceiptImageUpload] Avatar upload skipped:', uploadError.message);
-        return null;
-      }
-
-      const { data: urlData } = supabase.storage
-        .from(RECEIPT_IMAGES_BUCKET)
-        .getPublicUrl(storagePath);
-
-      return urlData?.publicUrl || null;
-    } catch (err) {
-      console.warn('[ReceiptImageUpload] Avatar upload error:', err);
-      return null;
-    }
+    const res = await this.uploadAvatarImageWithResult(userId, base64, mimeType);
+    return res.ok ? res.publicUrl || null : null;
   }
 
   /**

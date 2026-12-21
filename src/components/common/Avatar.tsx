@@ -1,7 +1,10 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Image } from 'react-native';
 import { Check, Clock } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
+import { useLanguageStore } from '../../store/useLanguageStore';
+import { toLocaleInitials } from '../../utils/localeText';
+import { isTransientAvatarUri } from '../../utils/avatarUtils';
 import { ParticipantPaymentStatus } from '../../types/bill';
 
 interface AvatarProps {
@@ -20,24 +23,15 @@ export const Avatar: React.FC<AvatarProps> = ({
   isSelected = false,
 }) => {
   const { colors } = useThemeStore();
+  const { language } = useLanguageStore();
+  const [imageFailed, setImageFailed] = useState(false);
 
-  const getInitials = (fullName?: string | null) => {
-    if (!fullName || typeof fullName !== 'string') {
-      return 'QU';
-    }
-    const cleanName = fullName.replace(/\s*\(.*?\)\s*/g, '').trim();
-    const parts = cleanName.split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) {
-      return `${parts[0].charAt(0)}${parts[1].charAt(0)}`.toUpperCase();
-    }
-    if (parts.length === 1 && parts[0].length >= 2) {
-      return parts[0].slice(0, 2).toUpperCase();
-    }
-    if (parts.length === 1) {
-      return parts[0].toUpperCase();
-    }
-    return 'QU';
-  };
+  useEffect(() => {
+    setImageFailed(false);
+  }, [avatarUrl]);
+
+  const showImage = Boolean(avatarUrl && !imageFailed && !isTransientAvatarUri(avatarUrl));
+  const initials = toLocaleInitials(name, language);
 
   const badgeSize = Math.max(Math.round(size * 0.4), 16);
 
@@ -56,9 +50,11 @@ export const Avatar: React.FC<AvatarProps> = ({
           },
         ]}
       >
-        {avatarUrl ? (
+        {showImage ? (
           <Image
+            key={avatarUrl}
             source={{ uri: avatarUrl }}
+            onError={() => setImageFailed(true)}
             style={{ width: size, height: size, borderRadius: size / 2 }}
           />
         ) : (
@@ -71,7 +67,7 @@ export const Avatar: React.FC<AvatarProps> = ({
               },
             ]}
           >
-            {getInitials(name)}
+            {initials}
           </Text>
         )}
       </View>

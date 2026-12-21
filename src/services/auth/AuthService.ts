@@ -8,10 +8,16 @@ import { getSupabaseClient } from '../supabase/supabaseClient';
 import { PayoutSyncService } from '../sync/PayoutSyncService';
 import {
   getPersistentItemSync,
-  persistAvatarUriLocally,
   removePersistentItemSync,
   setPersistentItemSync,
 } from '../storage/persistentStorage';
+import {
+  isCustomUploadedAvatarUrl,
+  isPersistentRemoteAvatarUrl,
+  isTransientAvatarUri,
+  reconcileAvatarState,
+  sanitizePersistentAvatarUrl,
+} from '../../utils/avatarUtils';
 import {
   decryptSensitivePayload,
   encryptSensitivePayload,
@@ -204,6 +210,48 @@ export interface EncryptedAccountRecord {
   encryptedProfile: string; // Encrypt-then-MAC (`qenc_v1$<iv>$<ct>$<mac>`)
   provider: 'email' | 'apple' | 'google' | 'phone' | 'supabase';
   updatedAt: string;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+  avatarUpdatedAt?: string | null;
+}
+
+function extractCloudAvatarMeta(meta: Record<string, any>): {
+  cloudAvatarUrl?: string;
+  oauthFallbackAvatarUrl?: string;
+  cloudAvatarUpdatedAt?: string;
+  cloudExplicitlyRemoved: boolean;
+} {
+  const explicitlyRemoved = meta.avatar_removed === true || ('avatar_url' in meta && meta.avatar_url === null);
+  const customAvatar =
+    typeof meta.custom_avatar_url === 'string' && meta.custom_avatar_url.trim().length > 0
+      ? sanitizePersistentAvatarUrl(meta.custom_avatar_url)
+      : undefined;
+  const metaAvatarUrl =
+    typeof meta.avatar_url === 'string' && meta.avatar_url.trim().length > 0
+      ? sanitizePersistentAvatarUrl(meta.avatar_url)
+      : undefined;
+  const metaPicture =
+    typeof meta.picture === 'string' && meta.picture.trim().length > 0
+      ? sanitizePersistentAvatarUrl(meta.picture)
+      : undefined;
+  const avatarUpdatedAt =
+    typeof meta.avatar_updated_at === 'string' && meta.avatar_updated_at.trim().length > 0
+      ? meta.avatar_updated_at.trim()
+      : undefined;
+
+  // Prefer explicit custom uploaded avatar over Google OAuth's `picture` / `avatar_url`.
+  // If `avatar_url` is itself a Quota Storage URL, treat it as custom as well.
+  const cloudAvatarUrl =
+    customAvatar ||
+    (isCustomUploadedAvatarUrl(metaAvatarUrl) ? metaAvatarUrl : undefined);
+  const oauthFallbackAvatarUrl = metaAvatarUrl || metaPicture;
+
+  return {
+    cloudAvatarUrl,
+    oauthFallbackAvatarUrl,
+    cloudAvatarUpdatedAt: avatarUpdatedAt,
+    cloudExplicitlyRemoved: explicitlyRemoved && !customAvatar,
+  };
 }
 
 export function normalizeRevolutTag(raw?: string): string | undefined {
@@ -333,10 +381,18 @@ export function adaptUserProfileToCurrentSchema(
       typeof rawUser.phoneNumber === 'string' && rawUser.phoneNumber.trim().length > 0
         ? rawUser.phoneNumber.trim()
         : fallbackOverrides?.phoneNumber || '',
-    avatarUrl:
-      typeof rawUser.avatarUrl === 'string' && rawUser.avatarUrl.trim().length > 0
-        ? rawUser.avatarUrl
-        : fallbackOverrides?.avatarUrl,
+    avatarUrl: (() => {
+      const candidate =
+        typeof rawUser.avatarUrl === 'string' && rawUser.avatarUrl.trim().length > 0
+          ? rawUser.avatarUrl.trim()
+          : fallbackOverrides?.avatarUrl?.trim();
+      if (!candidate) return undefined;
+      return isTransientAvatarUri(candidate) ? undefined : candidate;
+    })(),
+    avatarUpdatedAt:
+      typeof rawUser.avatarUpdatedAt === 'string' && rawUser.avatarUpdatedAt.trim().length > 0
+        ? rawUser.avatarUpdatedAt.trim()
+        : fallbackOverrides?.avatarUpdatedAt,
     locale:
       rawUser.locale === 'it-IT' ||
       rawUser.locale === 'en-US' ||
@@ -369,7 +425,7 @@ function deriveProfileEnvelopeKey(normalizedIdentifier: string, passwordHash: st
 }
 
 function stripLargeAvatarForCloud(profile: UserProfile): UserProfile {
-  if (profile.avatarUrl && (profile.avatarUrl.startsWith('data:') || profile.avatarUrl.startsWith('file:'))) {
+  if (profile.avatarUrl && isTransientAvatarUri(profile.avatarUrl)) {
     return { ...profile, avatarUrl: undefined };
   }
   return profile;
@@ -617,8 +673,9 @@ export class AuthService {
     const normalized = identifier.trim().toLowerCase();
     const emailSha = sha256Hex(normalized);
     const keyMaterial = deriveProfileEnvelopeKey(normalized, passwordHash);
+    const safeProfile = stripLargeAvatarForCloud(profile);
     const encryptedProfile = encryptSensitivePayload(
-      JSON.stringify(stripLargeAvatarForCloud(profile)),
+      JSON.stringify(safeProfile),
       keyMaterial
     );
     return {
@@ -628,6 +685,9 @@ export class AuthService {
       encryptedProfile,
       provider,
       updatedAt: new Date().toISOString(),
+      displayName: safeProfile.fullName || null,
+      avatarUrl: safeProfile.avatarUrl ?? null,
+      avatarUpdatedAt: safeProfile.avatarUpdatedAt ?? null,
     };
   }
 
@@ -666,18 +726,35 @@ export class AuthService {
 
     if (this.quotaAccountsTableAvailable === true || this.quotaAccountsTableAvailable === null) {
       try {
-        const { error } = await supabase.from('quota_accounts').upsert(
-          {
-            email_sha256: record.emailSha256,
-            user_id: record.userId,
-            password_hash: record.passwordHash,
-            encrypted_profile: record.encryptedProfile,
-            provider: record.provider,
-            schema_version: AUTH_SCHEMA_VERSION,
-            updated_at: record.updatedAt,
-          },
-          { onConflict: 'email_sha256' }
-        );
+        const basePayload = {
+          email_sha256: record.emailSha256,
+          user_id: record.userId,
+          password_hash: record.passwordHash,
+          encrypted_profile: record.encryptedProfile,
+          provider: record.provider,
+          schema_version: AUTH_SCHEMA_VERSION,
+          updated_at: record.updatedAt,
+        };
+        const extendedPayload = {
+          ...basePayload,
+          ...(record.displayName !== undefined ? { display_name: record.displayName } : {}),
+          ...(record.avatarUrl !== undefined ? { avatar_url: record.avatarUrl } : {}),
+          ...(record.avatarUpdatedAt !== undefined
+            ? { avatar_updated_at: record.avatarUpdatedAt }
+            : {}),
+        };
+        let { error } = await supabase
+          .from('quota_accounts')
+          .upsert(extendedPayload, { onConflict: 'email_sha256' });
+
+        // Graceful fallback if optional avatar columns have not been migrated yet
+        if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+          const retry = await supabase
+            .from('quota_accounts')
+            .upsert(basePayload, { onConflict: 'email_sha256' });
+          error = retry.error;
+        }
+
         if (!error) {
           this.quotaAccountsTableAvailable = true;
           return true;
@@ -734,6 +811,10 @@ export class AuthService {
           encryptedProfile: row.encrypted_profile,
           provider: row.provider || 'email',
           updatedAt: row.updated_at || new Date().toISOString(),
+          displayName: typeof row.display_name === 'string' ? row.display_name : null,
+          avatarUrl: typeof row.avatar_url === 'string' ? row.avatar_url : null,
+          avatarUpdatedAt:
+            typeof row.avatar_updated_at === 'string' ? row.avatar_updated_at : null,
         };
         this.saveRecordToLocalVault(cloudRecord);
         return cloudRecord;
@@ -918,6 +999,16 @@ export class AuthService {
               }
             : undefined;
 
+        const signInAvatarMeta = extractCloudAvatarMeta(meta);
+        const reconciledSignInAvatar = reconcileAvatarState({
+          localAvatarUrl: existingProfile?.avatarUrl ?? existingRec?.avatarUrl,
+          localAvatarUpdatedAt: existingProfile?.avatarUpdatedAt ?? existingRec?.avatarUpdatedAt,
+          cloudAvatarUrl: signInAvatarMeta.cloudAvatarUrl,
+          cloudAvatarUpdatedAt: signInAvatarMeta.cloudAvatarUpdatedAt,
+          cloudExplicitlyRemoved: signInAvatarMeta.cloudExplicitlyRemoved,
+          oauthFallbackAvatarUrl: signInAvatarMeta.oauthFallbackAvatarUrl,
+        });
+
         const profile = adaptUserProfileToCurrentSchema(
           {
             ...(existingProfile || {}),
@@ -929,11 +1020,8 @@ export class AuthService {
               normalizedEmail.split('@')[0],
             email: sbUser.email || normalizedEmail,
             phoneNumber: sbUser.phone || meta.phone || existingProfile?.phoneNumber || '',
-            avatarUrl:
-              existingProfile?.avatarUrl ||
-              (typeof meta.avatar_url === 'string' && meta.avatar_url.trim().length > 0
-                ? meta.avatar_url.trim()
-                : undefined),
+            avatarUrl: reconciledSignInAvatar.avatarUrl,
+            avatarUpdatedAt: reconciledSignInAvatar.avatarUpdatedAt,
             bankAccount: existingProfile?.bankAccount || metaBank,
             paymentHandles: existingProfile?.paymentHandles || metaHandles,
             createdAt: sbUser.created_at || existingProfile?.createdAt || new Date().toISOString(),
@@ -1381,15 +1469,17 @@ export class AuthService {
       meta.name ||
       (normalizedEmail ? normalizedEmail.split('@')[0] : 'Google User');
 
-    const metaAvatarUrl =
-      typeof meta.avatar_url === 'string' && meta.avatar_url.trim().length > 0
-        ? meta.avatar_url.trim()
-        : typeof meta.picture === 'string' && meta.picture.trim().length > 0
-          ? meta.picture.trim()
-          : undefined;
-
-    const avatarUrl =
-      (preferMeta ? metaAvatarUrl : undefined) || existingProfile?.avatarUrl || metaAvatarUrl;
+    const avatarMeta = extractCloudAvatarMeta(meta);
+    const reconciledAvatar = reconcileAvatarState({
+      localAvatarUrl: existingProfile?.avatarUrl ?? existingRec?.avatarUrl,
+      localAvatarUpdatedAt: existingProfile?.avatarUpdatedAt ?? existingRec?.avatarUpdatedAt,
+      cloudAvatarUrl: avatarMeta.cloudAvatarUrl,
+      cloudAvatarUpdatedAt: avatarMeta.cloudAvatarUpdatedAt,
+      cloudExplicitlyRemoved: avatarMeta.cloudExplicitlyRemoved,
+      oauthFallbackAvatarUrl: avatarMeta.oauthFallbackAvatarUrl,
+    });
+    const avatarUrl = reconciledAvatar.avatarUrl;
+    const avatarUpdatedAt = reconciledAvatar.avatarUpdatedAt;
 
     const metaIbanHolder =
       typeof meta.iban_holder_name === 'string' && meta.iban_holder_name.trim().length > 0
@@ -1467,6 +1557,7 @@ export class AuthService {
           meta.phone ||
           '',
         avatarUrl,
+        avatarUpdatedAt,
         bankAccount: resolvedBank,
         paymentHandles: resolvedHandles,
         kycStatus: existingProfile?.kycStatus || (resolvedBank ? 'verified' : 'unverified'),
@@ -1482,6 +1573,8 @@ export class AuthService {
       !existingRec ||
       !existingProfile ||
       existingProfile.fullName !== googleUser.fullName ||
+      existingProfile.avatarUrl !== googleUser.avatarUrl ||
+      existingProfile.avatarUpdatedAt !== googleUser.avatarUpdatedAt ||
       existingProfile.bankAccount?.iban !== googleUser.bankAccount?.iban ||
       existingProfile.bankAccount?.ibanHolderName !== googleUser.bankAccount?.ibanHolderName ||
       existingProfile.bankAccount?.bankName !== googleUser.bankAccount?.bankName ||
@@ -1770,12 +1863,31 @@ export class AuthService {
       return { success: false, user: currentUser, error: 'Full name cannot be empty' };
     }
 
-    const permanentAvatarUrl =
-      'avatarUrl' in updates
-        ? updates.avatarUrl
-          ? persistAvatarUriLocally(updates.avatarUrl)
-          : undefined
-        : currentUser.avatarUrl;
+    const isAvatarMutation = 'avatarUrl' in updates;
+    const isExplicitAvatarRemoval = isAvatarMutation && !updates.avatarUrl;
+    const incomingAvatarUrl =
+      isAvatarMutation && typeof updates.avatarUrl === 'string'
+        ? updates.avatarUrl.trim()
+        : undefined;
+
+    // Never persist transient blob:/file:/content:/data: URIs as a synced profile picture.
+    if (isAvatarMutation && incomingAvatarUrl && isTransientAvatarUri(incomingAvatarUrl)) {
+      return {
+        success: false,
+        user: currentUser,
+        error: 'Profile picture could not be uploaded to cloud storage. Please try again.',
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextAvatarUrl = isAvatarMutation
+      ? isExplicitAvatarRemoval
+        ? undefined
+        : sanitizePersistentAvatarUrl(incomingAvatarUrl)
+      : sanitizePersistentAvatarUrl(currentUser.avatarUrl);
+    const nextAvatarUpdatedAt = isAvatarMutation
+      ? updates.avatarUpdatedAt || nowIso
+      : currentUser.avatarUpdatedAt;
 
     const mergedHandles =
       'paymentHandles' in updates
@@ -1796,38 +1908,24 @@ export class AuthService {
           updates.phoneNumber !== undefined
             ? updates.phoneNumber.trim()
             : currentUser.phoneNumber,
-        avatarUrl: permanentAvatarUrl,
+        avatarUrl: nextAvatarUrl,
+        avatarUpdatedAt: nextAvatarUpdatedAt,
         paymentHandles: mergedHandles,
       },
       currentUser
     );
-
-    if (updatedUser.email) {
-      const existingRec = await this.fetchEncryptedAccountFromDatabase(updatedUser.email);
-      if (existingRec) {
-        const updatedRec = this.buildEncryptedRecord(
-          updatedUser.email,
-          updatedUser,
-          existingRec.passwordHash,
-          existingRec.provider
-        );
-        await this.saveEncryptedAccountToDatabase(updatedRec);
-      }
-    }
 
     const existingSession = this.currentSession || this.readPersistedSessionBackup();
     const updatedSession: AuthSession = existingSession
       ? {
           ...existingSession,
           expiresAt: Date.now() + SLIDING_SESSION_TTL_MS,
-          lastRenewedAt: new Date().toISOString(),
+          lastRenewedAt: nowIso,
           appVersion: ENV.APP_VERSION || '1.0.0',
           schemaVersion: AUTH_SCHEMA_VERSION,
           user: updatedUser,
         }
       : this.createSession(updatedUser, 'email');
-
-    this.persistSessionCookieBackup(updatedSession);
 
     const supabase = getSupabaseClient();
     if (supabase) {
@@ -1835,22 +1933,28 @@ export class AuthService {
         const ensured = await this.ensureActiveSupabaseSession(updatedUser.id, updatedSession);
         if (ensured.session) {
           this.syncRealSupabaseTokensToBackup(ensured.session, updatedUser.id);
-          const isExplicitAvatarRemoval = 'avatarUrl' in updates && !updates.avatarUrl;
-          const remoteAvatar =
-            updatedUser.avatarUrl &&
-            !updatedUser.avatarUrl.startsWith('data:') &&
-            !updatedUser.avatarUrl.startsWith('file:') &&
-            !updatedUser.avatarUrl.startsWith('blob:')
-              ? updatedUser.avatarUrl
-              : null;
+          const remoteAvatar = isPersistentRemoteAvatarUrl(updatedUser.avatarUrl)
+            ? updatedUser.avatarUrl
+            : null;
           const { error: updateErr } = await supabase.auth.updateUser({
             data: {
               full_name: updatedUser.fullName,
               phone: updatedUser.phoneNumber,
               ...(isExplicitAvatarRemoval
-                ? { avatar_url: null, picture: null }
+                ? {
+                    avatar_url: null,
+                    custom_avatar_url: null,
+                    picture: null,
+                    avatar_removed: true,
+                    avatar_updated_at: nextAvatarUpdatedAt,
+                  }
                 : remoteAvatar
-                  ? { avatar_url: remoteAvatar }
+                  ? {
+                      avatar_url: remoteAvatar,
+                      custom_avatar_url: remoteAvatar,
+                      avatar_removed: false,
+                      avatar_updated_at: nextAvatarUpdatedAt || nowIso,
+                    }
                   : {}),
               iban: updatedUser.bankAccount?.iban || null,
               bank_name: updatedUser.bankAccount?.bankName || null,
@@ -1865,11 +1969,18 @@ export class AuthService {
               revolut_tag: updatedUser.paymentHandles?.revolutTag || null,
               paypal_username: updatedUser.paymentHandles?.paypalUsername || null,
               wise_tag: updatedUser.paymentHandles?.wiseTag || null,
-              profile_updated_at: new Date().toISOString(),
+              profile_updated_at: nowIso,
             },
           });
           if (updateErr) {
             console.warn('[Auth] Supabase updateUser failed:', updateErr.message);
+            if (isAvatarMutation) {
+              return {
+                success: false,
+                user: currentUser,
+                error: updateErr.message || 'Unable to save profile picture to your account.',
+              };
+            }
           }
 
           // Persist immediately to dedicated RLS-protected `user_payout_details` table
@@ -1890,12 +2001,41 @@ export class AuthService {
             `[Auth] updateUserProfile skipped cloud auth metadata sync (${ensured.status}):`,
             ensured.error || 'no active Supabase session.'
           );
+          if (isAvatarMutation) {
+            return {
+              success: false,
+              user: currentUser,
+              error: ensured.error || 'Session expired — please sign in again to update your photo.',
+            };
+          }
         }
-      } catch (err) {
+      } catch (err: any) {
         console.warn('[Auth] Supabase updateUser exception:', err);
+        if (isAvatarMutation) {
+          return {
+            success: false,
+            user: currentUser,
+            error: err?.message || 'Unable to save profile picture to your account.',
+          };
+        }
       }
     }
 
+    const vaultProvider = updatedSession.provider || 'email';
+    const vaultId = updatedUser.email || `oauth:${vaultProvider}:${updatedUser.id}`;
+    const existingRec = await this.fetchEncryptedAccountFromDatabase(vaultId);
+    const passwordHash =
+      existingRec?.passwordHash ||
+      hashPassword(`oauth:${vaultProvider}:${updatedUser.id}:${vaultId}`);
+    const updatedRec = this.buildEncryptedRecord(
+      vaultId,
+      updatedUser,
+      passwordHash,
+      existingRec?.provider || vaultProvider
+    );
+    await this.saveEncryptedAccountToDatabase(updatedRec);
+
+    this.persistSessionCookieBackup(updatedSession);
     return { success: true, user: updatedUser, session: updatedSession };
   }
 
@@ -1932,19 +2072,28 @@ export class AuthService {
 
       const synced = await this.syncSupabaseUserToQuotaAccount(userData.user, ensured.session);
       if (synced.success && synced.user) {
-        // Non-destructive avatar preservation: never wipe an existing local/remote avatar
-        // during refresh unless the server metadata explicitly cleared it (`avatar_url: null`).
-        const remoteMeta = (userData.user.user_metadata || {}) as Record<string, unknown>;
-        const explicitlyRemoved =
-          'avatar_url' in remoteMeta && remoteMeta.avatar_url === null;
-        const preservedAvatar = explicitlyRemoved
-          ? undefined
-          : synced.user.avatarUrl || currentUser.avatarUrl;
+        const remoteMeta = (userData.user.user_metadata || {}) as Record<string, any>;
+        const avatarMeta = extractCloudAvatarMeta(remoteMeta);
+        const reconciled = reconcileAvatarState({
+          localAvatarUrl: currentUser.avatarUrl,
+          localAvatarUpdatedAt: currentUser.avatarUpdatedAt,
+          cloudAvatarUrl: synced.user.avatarUrl,
+          cloudAvatarUpdatedAt: synced.user.avatarUpdatedAt || avatarMeta.cloudAvatarUpdatedAt,
+          cloudExplicitlyRemoved: avatarMeta.cloudExplicitlyRemoved,
+          oauthFallbackAvatarUrl: avatarMeta.oauthFallbackAvatarUrl,
+        });
         const mergedUser: UserProfile = {
           ...synced.user,
-          avatarUrl: preservedAvatar,
+          avatarUrl: reconciled.avatarUrl,
+          avatarUpdatedAt: reconciled.avatarUpdatedAt,
         };
-        return { user: mergedUser, session: synced.session };
+        const mergedSession = synced.session
+          ? { ...synced.session, user: mergedUser }
+          : undefined;
+        if (mergedSession) {
+          this.persistSessionCookieBackup(mergedSession);
+        }
+        return { user: mergedUser, session: mergedSession };
       }
     } catch (err) {
       console.warn('[Auth] fetchProfileFromCloud failed:', err);

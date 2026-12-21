@@ -183,6 +183,7 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
           >
             {user.avatarUrl ? (
               <Image
+                key={user.avatarUrl}
                 source={{ uri: user.avatarUrl }}
                 style={styles.avatarImage}
                 resizeMode="cover"

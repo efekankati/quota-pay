@@ -176,6 +176,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
           >
             {user?.avatarUrl ? (
               <Image
+                key={user.avatarUrl}
                 source={{ uri: user.avatarUrl }}
                 style={styles.avatarImg}
                 resizeMode="cover"
