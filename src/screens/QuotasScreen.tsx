@@ -21,6 +21,8 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { toLocaleUpper } from '../utils/localeText';
+import { formatCurrency } from '../utils/formatCurrency';
 import { showAppAlert } from '../store/useAlertStore';
 import { isBillOwnedByUser } from '../services/sync/BillSyncService';
 import { AccountSyncService } from '../services/sync/AccountSyncService';
@@ -238,7 +240,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
     lightImpact();
     setRefreshing(true);
     try {
-      await AccountSyncService.syncAllFromCloud({ force: true });
+      await AccountSyncService.syncBillsOnlyFromCloud({ force: true });
     } finally {
       setRefreshing(false);
     }
@@ -794,7 +796,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                     minimumFontScale={0.82}
                     style={[styles.groupSettlementKicker, { color: colors.accent }]}
                   >
-                    {t('groupNetSettlementTitle', 'GROUP NET SETTLEMENT')}
+                    {toLocaleUpper(t('groupNetSettlementTitle', 'GROUP NET SETTLEMENT'), language)}
                   </Text>
 
                   <ActionTooltip
@@ -878,7 +880,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                     {t('groupTotalSpendLabel', 'Total Spend')}
                     {' · '}
                     <Text style={[styles.groupSettlementSpendValue, { color: colors.textPrimary }]}>
-                      €{groupDebtSummary.totalSpend.toFixed(2)}
+                      {formatCurrency(groupDebtSummary.totalSpend, 'EUR')}
                     </Text>
                   </Text>
                 </View>
@@ -899,7 +901,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                           {tr.to}
                         </Text>
                         <Text style={[styles.transferAmount, { color: colors.accent }]}>
-                          €{tr.amount.toFixed(2)}
+                          {formatCurrency(tr.amount, 'EUR')}
                         </Text>
                       </View>
                     ))}
@@ -1336,7 +1338,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.65,
-    textTransform: 'uppercase',
     ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   groupSettlementInfo: {

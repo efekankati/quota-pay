@@ -68,20 +68,10 @@ interface ReviewLineItem extends ParsedOcrLinePreview {
   isNewlyAdded?: boolean;
 }
 
+import { formatCurrency } from '../../utils/formatCurrency';
+
 function formatCurrencyAmount(amount: number, currency = 'EUR'): string {
-  const safe = Number.isFinite(amount) ? amount : 0;
-  const code = (currency || 'EUR').toUpperCase();
-  const symbol =
-    code === 'EUR'
-      ? '€'
-      : code === 'USD'
-      ? '$'
-      : code === 'GBP'
-      ? '£'
-      : code === 'TRY'
-      ? '₺'
-      : `${code} `;
-  return `${symbol}${safe.toFixed(2)}`;
+  return formatCurrency(amount, currency);
 }
 
 const DashedDivider: React.FC<{ color: string }> = ({ color }) => {

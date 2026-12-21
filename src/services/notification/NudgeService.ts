@@ -3,6 +3,7 @@ import { DeepLinkService } from '../deepLink/DeepLinkService';
 
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { SupportedLanguage } from '../../i18n/translations';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 export interface NudgeParams {
   participantName: string;
@@ -24,7 +25,7 @@ export class NudgeService {
   public static generateMessageText(params: NudgeParams, lang?: SupportedLanguage): string {
     const payLink = DeepLinkService.getUniversalLink(params.billId, params.participantId);
     const activeLang = lang || useLanguageStore.getState().language;
-    const formattedAmount = `€${params.amountDue.toFixed(2)}`;
+    const formattedAmount = formatCurrency(params.amountDue, 'EUR');
 
     switch (activeLang) {
       case 'tr':

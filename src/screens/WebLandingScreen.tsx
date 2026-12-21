@@ -198,7 +198,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 >
                   <Sparkles size={13} color={colors.accent} aria-hidden={true} />
                   <Text style={[styles.heroPillText, { color: colors.accent }]}>
-                    AI Receipt OCR · Built for Group Dinners
+                    AI RECEIPT OCR · BUILT FOR GROUP DINNERS
                   </Text>
                 </View>
 
@@ -647,7 +647,6 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '500',
     letterSpacing: 0.6,
-    textTransform: 'uppercase',
   },
   heroHeadline: {
     fontFamily: FONT_FAMILIES.serif,

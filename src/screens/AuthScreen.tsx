@@ -27,6 +27,7 @@ import {
 import { useThemeStore, syncWebScrollbarVars } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { toLocaleUpper } from '../utils/localeText';
 import { Button } from '../components/common/Button';
 import { FlagIcon } from '../components/common/FlagIcon';
 import { LanguageSelectorModal } from '../components/common/LanguageSelectorModal';
@@ -64,7 +65,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       syncWebScrollbarVars(useThemeStore.getState().colors.accent);
     };
   }, [colors.accent]);
-  const { currentLanguageInfo, t } = useLanguageStore();
+  const { currentLanguageInfo, t, language } = useLanguageStore();
   const {
     signInWithEmail,
     signUpWithEmail,
@@ -576,7 +577,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <View style={styles.dividerRow}>
           <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
           <Text style={[styles.dividerText, { color: colors.textTertiary }]}>
-            {t('authOrEmailDivider', 'or continue with email')}
+            {toLocaleUpper(t('authOrEmailDivider', 'or continue with email'), language)}
           </Text>
           <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
         </View>
@@ -591,7 +592,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         >
           <View style={styles.inputGroup}>
             <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-              {t('emailLabel')}
+              {toLocaleUpper(t('emailLabel'), language)}
             </Text>
             <View
               style={[
@@ -623,7 +624,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <View style={styles.inputGroup}>
             <View style={styles.passwordHeaderRow}>
               <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                {t('passwordLabel')}
+                {toLocaleUpper(t('passwordLabel'), language)}
               </Text>
               {mode === 'signin' && (
                 <TouchableOpacity
@@ -831,7 +832,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
             <View style={styles.inputGroup}>
               <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                {t('emailLabel')}
+                {toLocaleUpper(t('emailLabel'), language)}
               </Text>
               <View
                 style={[
@@ -998,7 +999,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.5,
-    textTransform: 'uppercase',
     flexShrink: 1,
   },
   bannerText: {
@@ -1091,7 +1091,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.4,
-    textTransform: 'uppercase',
     marginBottom: 6,
     flexShrink: 1,
   },
@@ -1132,7 +1131,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.5,
-    textTransform: 'uppercase',
     flexShrink: 1,
   },
   socialContainer: {

@@ -19,6 +19,7 @@ import { BrightnessService } from '../../services/brightness/BrightnessService';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { BillSyncService } from '../../services/sync/BillSyncService';
 import { generateQrMatrix } from '../../utils/qrCodeGenerator';
+import { formatAmount } from '../../utils/formatCurrency';
 import { RADIUS, SPACING, SHADOWS } from '../../config/theme';
 import { BillSession } from '../../types/bill';
 
@@ -270,7 +271,7 @@ export const QrShareModal: React.FC<QrShareModalProps> = ({
               <View style={[styles.amountPill, { backgroundColor: colors.surfaceElevated }]}>
                 <Text style={[styles.amountLabel, { color: colors.textSecondary }]}>{t('totalLabel')}:</Text>
                 <Text style={[styles.amountValue, { color: colors.accent }]}>
-                  {targetCurrencySymbol}{targetAmount.toFixed(2)}
+                  {targetCurrencySymbol}{formatAmount(targetAmount)}
                 </Text>
               </View>
             )}

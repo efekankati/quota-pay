@@ -38,6 +38,12 @@ jobs:
       - name: Validate TypeScript
         run: npx tsc --noEmit
 
+      - name: Verify i18n Integrity & Locale Casing Lint
+        run: npx tsx scripts/syncTranslations.ts --check
+
+      - name: Run Locale, Currency & Payment Payload Safety Tests
+        run: npx tsx scripts/testLocaleAndCurrency.ts
+
       - name: Verify Android Metro Bundle & Asset Resolution
         env:
           EXPO_PUBLIC_APP_ENV: production
