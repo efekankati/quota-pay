@@ -6,8 +6,8 @@ FROM node:22-alpine AS builder
 WORKDIR /build
 
 # Install build dependencies
-COPY package.json package-lock.json* ./
-RUN npm install --legacy-peer-deps
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci
 
 # Copy project source and compile Expo Web Bundle + TypeScript Backend
 COPY . .

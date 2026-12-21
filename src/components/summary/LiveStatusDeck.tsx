@@ -92,13 +92,11 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
             .toUpperCase();
           const displayAmount = isOrg
             ? bill.isManual
-              ? participant.status === 'paid' && participant.paidAmount !== undefined
-                ? participant.paidAmount
-                : breakdown.totalDue > 0
+              ? breakdown.totalDue > 0
                 ? breakdown.totalDue
-                : participant.paidAmount || 0
+                : participant.owedAmount ?? participant.paidAmount ?? 0
               : breakdown.totalDue
-            : participant.status === 'paid' && participant.paidAmount !== undefined
+            : participant.status === 'paid' && participant.paidAmount !== undefined && !bill.isManual
             ? participant.paidAmount
             : breakdown.totalDue;
 
