@@ -61,6 +61,7 @@ import {
 import { LanguageSelectorModal } from '../components/common/LanguageSelectorModal';
 import { FlagIcon } from '../components/common/FlagIcon';
 import { ActionTooltip } from '../components/common/ActionTooltip';
+import { ReceiptImageUploadService } from '../services/sync/ReceiptImageUploadService';
 import { QuotaBrandIcon } from '../components/common/QuotaBrandIcon';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { OtaUpdateService } from '../services/updates/OtaUpdateService';
@@ -552,11 +553,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.85,
+        base64: true,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        const photoUri = result.assets[0].uri;
-        await updateProfile({ avatarUrl: photoUri });
+        const asset = result.assets[0];
+        let nextAvatarUrl: string = asset.uri;
+        if (user?.id && asset.base64) {
+          const uploadedUrl = await ReceiptImageUploadService.uploadAvatarImage(
+            user.id,
+            asset.base64,
+            asset.mimeType || 'image/jpeg'
+          );
+          if (uploadedUrl) {
+            nextAvatarUrl = uploadedUrl;
+          }
+        }
+        await updateProfile({ avatarUrl: nextAvatarUrl });
         successNotification();
         showAppAlert(
           t('photoUpdatedTitle'),
@@ -580,11 +593,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.85,
+        base64: true,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        const photoUri = result.assets[0].uri;
-        await updateProfile({ avatarUrl: photoUri });
+        const asset = result.assets[0];
+        let nextAvatarUrl: string = asset.uri;
+        if (user?.id && asset.base64) {
+          const uploadedUrl = await ReceiptImageUploadService.uploadAvatarImage(
+            user.id,
+            asset.base64,
+            asset.mimeType || 'image/jpeg'
+          );
+          if (uploadedUrl) {
+            nextAvatarUrl = uploadedUrl;
+          }
+        }
+        await updateProfile({ avatarUrl: nextAvatarUrl });
         successNotification();
         showAppAlert(
           t('photoUpdatedTitle'),
@@ -602,6 +627,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const handleRemovePhoto = async () => {
     lightImpact();
     setIsPhotoMenuOpen(false);
+    if (user?.avatarUrl) {
+      void ReceiptImageUploadService.deleteReceiptImageByUrl(user.avatarUrl);
+    }
     await updateProfile({ avatarUrl: undefined });
     successNotification();
   };

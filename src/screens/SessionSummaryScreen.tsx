@@ -4,12 +4,14 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   Pressable,
   Modal,
   TextInput,
   Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CheckCircle2,
   QrCode,
@@ -88,6 +90,26 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
+  const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefreshSession = async () => {
+    const targetId = billId || bill?.id;
+    if (!targetId) return;
+    lightImpact();
+    setRefreshing(true);
+    try {
+      const cloudBill = await BillSyncService.fetchBillFromCloud(targetId);
+      if (cloudBill) {
+        upsertBill(cloudBill);
+      }
+    } catch (err) {
+      console.warn('[SessionSummaryScreen] Refresh failed:', err);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const isGuestBrowser =
     Boolean(isGuest) ||
@@ -420,7 +442,16 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
             paddingTop: SPACING.xl,
             paddingBottom: 32,
           },
+          nativeBottomInset > 0 ? { paddingBottom: 40 + nativeBottomInset } : undefined,
         ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefreshSession}
+            tintColor={colors.accent}
+            colors={[colors.accent]}
+          />
+        }
         nestedScrollEnabled={true}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={true}
