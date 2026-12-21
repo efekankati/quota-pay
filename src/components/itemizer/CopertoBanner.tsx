@@ -77,12 +77,15 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 13,
+    lineHeight: 18,
     fontWeight: '700',
     letterSpacing: 0.2,
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : {}),
   },
   description: {
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 17,
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : {}),
   },
   boldText: {
     fontWeight: '700',

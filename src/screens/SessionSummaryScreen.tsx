@@ -294,9 +294,9 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
       : isOrg || p.status === 'paid';
     const settledVal = isOrg
       ? bill.isManual
-        ? p.status === 'paid' && p.paidAmount !== undefined
-          ? p.paidAmount
-          : 0
+        ? breakdown.totalDue > 0
+          ? breakdown.totalDue
+          : p.paidAmount || 0
         : breakdown.totalDue
       : p.paidAmount || breakdown.totalDue;
 
@@ -335,9 +335,9 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     ? getBillShareBreakdown(bill.id, organizer.id)
     : null;
   const organizerSettledAmount = bill.isManual
-    ? (organizer?.status === 'paid'
-        ? organizer.paidAmount || organizerBreakdown?.totalDue || 0
-        : organizerBreakdown?.totalDue || 0)
+    ? (organizerBreakdown?.totalDue && organizerBreakdown.totalDue > 0
+        ? organizerBreakdown.totalDue
+        : organizer?.paidAmount || 0)
     : (organizerBreakdown?.totalDue || 0);
   const isOrganizerShareSettled = Boolean(!bill.isManual || organizer?.status === 'paid');
 
