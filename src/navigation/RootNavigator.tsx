@@ -215,6 +215,7 @@ export const RootNavigator: React.FC = () => {
     tokenHash: string | null;
     type: string | null;
     confirmed: boolean;
+    pendingEmail?: string | null;
   }>(() => {
     if (
       Platform.OS === 'web' &&
@@ -1258,6 +1259,7 @@ export const RootNavigator: React.FC = () => {
             tokenHash={authConfirmParams.tokenHash}
             type={authConfirmParams.type}
             confirmedParam={authConfirmParams.confirmed}
+            pendingEmail={authConfirmParams.pendingEmail || null}
             onContinueToApp={() => {
               const targetScreen: ScreenType = Platform.OS === 'web' ? 'profile' : 'home';
               if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -1286,6 +1288,21 @@ export const RootNavigator: React.FC = () => {
             canGoBack={Platform.OS === 'web' || (isAuthenticated && history.length > 0)}
             onBack={goBack}
             onOpenLegal={openLegalPage}
+            onNeedsEmailConfirmation={(pendingEmail) => {
+              setAuthConfirmParams({
+                tokenHash: null,
+                type: 'signup',
+                confirmed: false,
+                pendingEmail,
+              });
+              if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                try {
+                  window.history.replaceState(null, '', '/auth/confirm');
+                } catch {}
+              }
+              setHistory([]);
+              setCurrentScreen('auth_confirm');
+            }}
             onSuccess={() => {
               const targetScreen: ScreenType =
                 Platform.OS === 'web'

@@ -23,7 +23,13 @@ import {
   ArrowLeft,
   Moon,
   Sun,
+  User,
 } from 'lucide-react-native';
+import {
+  evaluatePasswordStrength,
+  isGmailAddress,
+  validateRegistrationForm,
+} from '../utils/passwordStrength';
 import { useThemeStore, syncWebScrollbarVars } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
@@ -45,6 +51,7 @@ interface AuthScreenProps {
   canGoBack?: boolean;
   onBack: () => void;
   onSuccess: () => void;
+  onNeedsEmailConfirmation?: (email: string) => void;
   onOpenLegal?: (page: LegalPageTarget) => void;
 }
 
@@ -52,6 +59,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   canGoBack = false,
   onBack,
   onSuccess,
+  onNeedsEmailConfirmation,
   onOpenLegal,
 }) => {
   const { mode: themeMode, isChristmasActive, toggleTheme } = useThemeStore();
@@ -80,12 +88,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const isCompactHeader = viewportWidth < 640;
 
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [isLangModalVisible, setIsLangModalVisible] = useState(false);
+  const emailInputRef = useRef<any>(null);
   const passwordInputRef = useRef<any>(null);
+  const confirmPasswordInputRef = useRef<any>(null);
+
+  const passwordStrength = evaluatePasswordStrength(password);
+  const showGmailHint = mode === 'signup' && isGmailAddress(email);
+  const showConfirmMismatch =
+    mode === 'signup' && confirmPassword.length > 0 && confirmPassword !== password;
 
   // Forgot password modal
   const [isForgotPasswordVisible, setIsForgotPasswordVisible] = useState(false);
@@ -107,46 +125,47 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   const handleAuthSubmit = async () => {
     setFormError(null);
-    const cleanEmail = email.trim();
-
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setFormError(t('invalidEmailError'));
-      return;
-    }
-
-    if (!password || password.length < 6) {
-      setFormError(t('passwordTooShort'));
-      return;
-    }
+    const cleanEmail = email.trim().toLowerCase();
 
     if (mode === 'signup') {
-      if (Platform.OS === 'web' && !acceptedTerms) {
-        setFormError(
-          t(
-            'termsRequiredError',
-            'Please accept the Terms & Conditions and Privacy Policy to create an account.'
-          )
-        );
+      const validation = validateRegistrationForm({
+        email: cleanEmail,
+        password,
+        confirmPassword,
+        acceptedTerms,
+        requireTerms: Platform.OS === 'web',
+      });
+      if (!validation.valid) {
+        setFormError(t(validation.errorKey));
         return;
       }
 
-      const emailPrefix = cleanEmail.split('@')[0] || '';
-      const derivedName =
-        emailPrefix
-          .replace(/[._-]+/g, ' ')
-          .replace(/\b\w/g, (c) => c.toUpperCase())
-          .trim() || 'QuotaPay User';
-
       mediumImpact();
-      const res = await signUpWithEmail(cleanEmail, password, derivedName, '');
-      if (res.success) {
+      const res = await signUpWithEmail(validation.normalizedEmail, password, fullName.trim(), '');
+      if (res.success && res.needsEmailConfirmation) {
+        successNotification();
+        const targetEmail = res.pendingEmail || validation.normalizedEmail;
+        if (onNeedsEmailConfirmation) {
+          onNeedsEmailConfirmation(targetEmail);
+        } else {
+          onSuccess();
+        }
+      } else if (res.success) {
         setIsTransitioning(true);
         successNotification();
         onSuccess();
       } else {
-        setFormError(res.error || 'Errore durante la registrazione');
+        setFormError(res.error || t('signupGenericError', 'Unable to create account. Please try again.'));
       }
     } else {
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        setFormError(t('invalidEmailError'));
+        return;
+      }
+      if (!password || password.length < 6) {
+        setFormError(t('passwordTooShort'));
+        return;
+      }
       // Sign In
       mediumImpact();
       const res = await signInWithEmail(cleanEmail, password);
@@ -590,6 +609,36 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             !isWideWeb && { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
           ]}
         >
+          {mode === 'signup' && (
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+                {toLocaleUpper(t('fullNameOptionalLabel', 'Display Name (Optional)'), language)}
+              </Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                ]}
+              >
+                <User size={18} color={colors.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  testID="auth-fullname-input"
+                  accessibilityLabel={t('fullNameOptionalLabel', 'Display Name (Optional)')}
+                  value={fullName}
+                  onChangeText={setFullName}
+                  placeholder={t('fullNameOptionalPlaceholder', 'e.g. Marco Rossi')}
+                  placeholderTextColor={colors.textTertiary}
+                  autoCapitalize="words"
+                  textContentType="name"
+                  returnKeyType="next"
+                  onSubmitEditing={() => emailInputRef.current?.focus()}
+                  autoComplete="name"
+                  style={[styles.inputField, { color: colors.textPrimary }]}
+                />
+              </View>
+            </View>
+          )}
+
           <View style={styles.inputGroup}>
             <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
               {toLocaleUpper(t('emailLabel'), language)}
@@ -602,6 +651,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             >
               <Mail size={18} color={colors.textSecondary} style={styles.inputIcon} />
               <TextInput
+                ref={emailInputRef}
                 testID="auth-email-input"
                 accessibilityLabel={t('emailLabel')}
                 {...(Platform.OS === 'web' && formError ? ({ 'aria-describedby': 'auth-form-error' } as any) : {})}
@@ -619,6 +669,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 style={[styles.inputField, { color: colors.textPrimary }]}
               />
             </View>
+            {showGmailHint && (
+              <View
+                testID="auth-gmail-hint"
+                style={[
+                  styles.helperNoteRow,
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                ]}
+              >
+                <Info size={14} color={colors.accent} aria-hidden={true} />
+                <Text style={[styles.helperNoteText, { color: colors.textSecondary }]}>
+                  {t('gmailSignInHint', 'Using Gmail? You can also continue with Google above in one tap.')}
+                </Text>
+              </View>
+            )}
           </View>
 
           <View style={styles.inputGroup}>
@@ -659,8 +723,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 textContentType={mode === 'signup' ? 'newPassword' : 'password'}
-                returnKeyType="done"
-                onSubmitEditing={handleAuthSubmit}
+                returnKeyType={mode === 'signup' ? 'next' : 'done'}
+                onSubmitEditing={() => {
+                  if (mode === 'signup') {
+                    confirmPasswordInputRef.current?.focus();
+                  } else {
+                    void handleAuthSubmit();
+                  }
+                }}
                 autoComplete={mode === 'signup' ? 'new-password' : 'password'}
                 style={[styles.inputField, { color: colors.textPrimary }]}
               />
@@ -681,7 +751,143 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 )}
               </TouchableOpacity>
             </View>
+
+            {mode === 'signup' && password.length > 0 && (
+              <View testID="auth-password-strength" style={styles.strengthContainer}>
+                <View style={styles.strengthBarsRow}>
+                  {[1, 2, 3, 4].map((idx) => {
+                    const active = passwordStrength.score >= idx;
+                    const barColor =
+                      passwordStrength.level === 'strong'
+                        ? colors.success
+                        : passwordStrength.level === 'good'
+                          ? colors.accent
+                          : passwordStrength.level === 'fair'
+                            ? colors.amber
+                            : colors.crimson;
+                    return (
+                      <View
+                        key={idx}
+                        style={[
+                          styles.strengthBarSegment,
+                          {
+                            backgroundColor: active ? barColor : colors.border,
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                </View>
+                <View style={styles.strengthMetaRow}>
+                  <Text style={[styles.strengthLabel, { color: colors.textSecondary }]}>
+                    {t(
+                      `passwordStrength_${passwordStrength.level}`,
+                      passwordStrength.level === 'strong'
+                        ? 'Strong password'
+                        : passwordStrength.level === 'good'
+                          ? 'Good password'
+                          : passwordStrength.level === 'fair'
+                            ? 'Fair password'
+                            : 'Weak password'
+                    )}
+                  </Text>
+                </View>
+                <View style={styles.criteriaWrap}>
+                  <Text
+                    style={[
+                      styles.criteriaItem,
+                      { color: passwordStrength.criteria.minLength8 ? colors.success : colors.textTertiary },
+                    ]}
+                  >
+                    {passwordStrength.criteria.minLength8 ? '✓' : '•'} {t('passwordRuleLength', '8+ chars')}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.criteriaItem,
+                      { color: passwordStrength.criteria.hasUpperAndLower ? colors.success : colors.textTertiary },
+                    ]}
+                  >
+                    {passwordStrength.criteria.hasUpperAndLower ? '✓' : '•'} {t('passwordRuleCase', 'Upper & lower')}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.criteriaItem,
+                      { color: passwordStrength.criteria.hasNumber ? colors.success : colors.textTertiary },
+                    ]}
+                  >
+                    {passwordStrength.criteria.hasNumber ? '✓' : '•'} {t('passwordRuleNumber', 'Number')}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.criteriaItem,
+                      { color: passwordStrength.criteria.hasSymbol ? colors.success : colors.textTertiary },
+                    ]}
+                  >
+                    {passwordStrength.criteria.hasSymbol ? '✓' : '•'} {t('passwordRuleSymbol', 'Symbol')}
+                  </Text>
+                </View>
+              </View>
+            )}
           </View>
+
+          {mode === 'signup' && (
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+                {toLocaleUpper(t('confirmPasswordLabel', 'Confirm Password'), language)}
+              </Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: showConfirmMismatch ? colors.crimson : colors.border,
+                  },
+                ]}
+              >
+                <Lock size={18} color={colors.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  ref={confirmPasswordInputRef}
+                  testID="auth-confirm-password-input"
+                  accessibilityLabel={t('confirmPasswordLabel', 'Confirm Password')}
+                  value={confirmPassword}
+                  onChangeText={setConfirmPassword}
+                  placeholder={t('confirmPasswordPlaceholder', 'Re-enter your password')}
+                  placeholderTextColor={colors.textTertiary}
+                  secureTextEntry={!showConfirmPassword}
+                  autoCapitalize="none"
+                  textContentType="newPassword"
+                  returnKeyType="done"
+                  onSubmitEditing={handleAuthSubmit}
+                  autoComplete="new-password"
+                  style={[styles.inputField, { color: colors.textPrimary }]}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showConfirmPassword
+                      ? t('hidePassword', 'Hide password')
+                      : t('showPassword', 'Show password')
+                  }
+                  style={styles.eyeBtn}
+                >
+                  {showConfirmPassword ? (
+                    <EyeOff size={18} color={colors.textSecondary} />
+                  ) : (
+                    <Eye size={18} color={colors.textSecondary} />
+                  )}
+                </TouchableOpacity>
+              </View>
+              {showConfirmMismatch && (
+                <Text
+                  testID="auth-confirm-password-mismatch"
+                  style={[styles.fieldErrorText, { color: colors.crimson }]}
+                >
+                  {t('passwordsDoNotMatch', 'Passwords do not match')}
+                </Text>
+              )}
+            </View>
+          )}
 
           {Platform.OS === 'web' && mode === 'signup' && (
             <View style={styles.consentCheckboxRow}>
@@ -1115,6 +1321,57 @@ const styles = StyleSheet.create({
   },
   eyeBtn: {
     padding: 6,
+  },
+  helperNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  helperNoteText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  strengthContainer: {
+    marginTop: 8,
+    gap: 6,
+  },
+  strengthBarsRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  strengthBarSegment: {
+    flex: 1,
+    height: 4,
+    borderRadius: 2,
+  },
+  strengthMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  strengthLabel: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  criteriaWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  criteriaItem: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  fieldErrorText: {
+    marginTop: 6,
+    fontSize: 12,
+    fontWeight: '600',
   },
   dividerRow: {
     flexDirection: 'row',
