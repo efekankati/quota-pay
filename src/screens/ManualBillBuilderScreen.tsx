@@ -12,6 +12,7 @@ import {
   KeyboardAvoidingView,
   AppState,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import {
   Users,
@@ -86,6 +87,8 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   useAuthStore();
   const { lightImpact, mediumImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
+  const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
 
   const {
     bills,
@@ -687,6 +690,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         contentContainerStyle={[
           styles.scrollContent,
           isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
+          nativeBottomInset > 0 ? { paddingBottom: SPACING.xxxl * 2 + 60 + nativeBottomInset } : undefined,
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"

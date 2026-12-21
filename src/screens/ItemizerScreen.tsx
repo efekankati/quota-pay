@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowRight,
   UserPlus,
@@ -67,6 +68,8 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
+  const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
 
@@ -512,6 +515,9 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             { borderColor: colors.border },
           ],
           { backgroundColor: colors.surface, borderTopColor: colors.border },
+          nativeBottomInset > 0
+            ? { paddingBottom: SPACING.sm + nativeBottomInset, minHeight: 80 + nativeBottomInset }
+            : undefined,
         ]}
       >
         <View style={styles.bottomInfo}>

@@ -240,7 +240,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
     lightImpact();
     setRefreshing(true);
     try {
-      await AccountSyncService.syncAllFromCloud({ force: true });
+      await AccountSyncService.syncBillsOnlyFromCloud({ force: true });
     } finally {
       setRefreshing(false);
     }

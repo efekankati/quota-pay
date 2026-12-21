@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image as ImageIcon, Zap, ZapOff } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { SHADOWS, SPACING } from '../../config/theme';
@@ -22,9 +23,18 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
 }) => {
   const { colors, shadows } = useThemeStore();
   const { lightImpact } = useHaptics();
+  const insets = useSafeAreaInsets();
 
   return (
-    <View pointerEvents="box-none" style={styles.controlsContainer}>
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.controlsContainer,
+        Platform.OS !== 'web' && insets.bottom > 0
+          ? { paddingBottom: SPACING.xxl + 8 + insets.bottom }
+          : undefined,
+      ]}
+    >
       <View pointerEvents="box-none" style={styles.bottomBar}>
         {/* Pick from Gallery Button */}
         <TouchableOpacity
