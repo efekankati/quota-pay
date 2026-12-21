@@ -22,6 +22,7 @@ interface TipControlsCardProps {
   tipCustomAmount?: number;
   onChangeTipPercentage: (pct: number) => void;
   onChangeTipCustomAmount: (amount: number) => void;
+  compact?: boolean;
 }
 
 export const TipControlsCard: React.FC<TipControlsCardProps> = ({
@@ -31,6 +32,7 @@ export const TipControlsCard: React.FC<TipControlsCardProps> = ({
   tipCustomAmount,
   onChangeTipPercentage,
   onChangeTipCustomAmount,
+  compact = false,
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
@@ -85,6 +87,7 @@ export const TipControlsCard: React.FC<TipControlsCardProps> = ({
       testID="tip-controls-card"
       style={[
         styles.card,
+        compact && styles.cardCompact,
         { backgroundColor: colors.surface, borderColor: colors.border },
       ]}
     >
@@ -118,6 +121,7 @@ export const TipControlsCard: React.FC<TipControlsCardProps> = ({
               }}
               style={[
                 styles.presetPill,
+                compact && styles.presetPillCompact,
                 {
                   backgroundColor: isActive ? colors.accent : colors.surfaceElevated,
                   borderColor: isActive ? colors.accent : colors.borderSubtle,
@@ -153,6 +157,7 @@ export const TipControlsCard: React.FC<TipControlsCardProps> = ({
             }}
             style={[
               styles.modeBtn,
+              compact && styles.modeBtnCompact,
               customMode === 'percent' && { backgroundColor: colors.accent },
             ]}
           >
@@ -173,6 +178,7 @@ export const TipControlsCard: React.FC<TipControlsCardProps> = ({
             }}
             style={[
               styles.modeBtn,
+              compact && styles.modeBtnCompact,
               customMode === 'amount' && { backgroundColor: colors.accent },
             ]}
           >
@@ -191,6 +197,7 @@ export const TipControlsCard: React.FC<TipControlsCardProps> = ({
           testID="tip-custom-input"
           style={[
             styles.customInput,
+            compact && styles.customInputCompact,
             {
               backgroundColor: colors.surfaceElevated,
               borderColor: colors.borderSubtle,
@@ -219,6 +226,12 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     gap: 10,
     marginBottom: SPACING.sm,
+  },
+  cardCompact: {
+    borderRadius: RADIUS.md,
+    padding: 8,
+    gap: 6,
+    marginBottom: 6,
   },
   headerRow: {
     flexDirection: 'row',
@@ -251,6 +264,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  presetPillCompact: {
+    height: 28,
+    borderRadius: RADIUS.sm,
+  },
   presetText: {
     fontSize: 12,
     fontWeight: '700',
@@ -274,6 +291,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  modeBtnCompact: {
+    minWidth: 28,
+    height: 26,
+    paddingHorizontal: 6,
+  },
   modeBtnText: {
     fontSize: 12,
     fontWeight: '700',
@@ -286,5 +308,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     fontSize: 13,
     fontWeight: '600',
+  },
+  customInputCompact: {
+    height: 30,
+    paddingHorizontal: 8,
+    fontSize: 12,
   },
 });

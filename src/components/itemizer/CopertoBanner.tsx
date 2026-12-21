@@ -59,12 +59,13 @@ const styles = StyleSheet.create({
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: SPACING.md,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.md,
-    gap: SPACING.sm + 2,
+    marginBottom: 6,
+    gap: 8,
   },
   iconSlot: {
     padding: SPACING.xs,
