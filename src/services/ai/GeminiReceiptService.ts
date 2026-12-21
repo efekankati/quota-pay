@@ -2,6 +2,8 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { LineItem } from '../../types/bill';
 import { ENV } from '../../config/env';
+import { getCurrencySymbol } from '../../utils/formatCurrency';
+import { detectCurrencyFromText, normalizeCurrencyCode } from '../../utils/currencyDetection';
 
 export interface GeminiParsedItem {
   name: string;
@@ -289,6 +291,17 @@ export class GeminiReceiptService {
           throw new Error('Nessuna voce rilevata nello scontrino.');
         }
 
+        const hintText = [
+          parsed.restaurantName,
+          ...parsed.items.map((it) => it.name),
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const normalizedCurrency =
+          normalizeCurrencyCode(parsed.currency) ||
+          detectCurrencyFromText(hintText);
+        parsed.currency = normalizedCurrency;
+
         this.fastestProxyBaseUrl = baseUrl;
         const telemetry: LastAiParseTelemetry = {
           proxyBaseUrl: baseUrl,
@@ -300,7 +313,7 @@ export class GeminiReceiptService {
           copertoTotal: parsed.copertoTotal,
           total: parsed.total,
           restaurantName: parsed.restaurantName,
-          currency: parsed.currency || 'EUR',
+          currency: normalizedCurrency,
           usage: data?.usage || null,
           timestamp: new Date().toISOString(),
         };
@@ -327,10 +340,11 @@ export class GeminiReceiptService {
    * Converts Gemini parsed items into strongly typed Quota LineItem[]
    */
   public static toLineItems(parsed: GeminiReceiptResult): LineItem[] {
+    const symbol = getCurrencySymbol(normalizeCurrencyCode(parsed.currency) || 'EUR');
     return parsed.items.map((item, idx) => ({
       id: `item_${Date.now()}_${idx}`,
       name: item.name,
-      rawText: `${item.quantity > 1 ? `${item.quantity}x ` : ''}${item.name} €${item.totalPrice.toFixed(2)}`,
+      rawText: `${item.quantity > 1 ? `${item.quantity}x ` : ''}${item.name} ${symbol}${item.totalPrice.toFixed(2)}`,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       totalPrice: item.totalPrice,

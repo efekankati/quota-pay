@@ -33,6 +33,7 @@ import {
   X,
   UtensilsCrossed,
   Sparkles,
+  ChevronDown,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
@@ -41,6 +42,9 @@ import { useLanguageStore } from '../store/useLanguageStore';
 import { toLocaleUpper } from '../utils/localeText';
 import { formatCurrency } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
+import { CurrencySwitcherModal } from '../components/common/CurrencySwitcherModal';
+import { CurrencyConversionBanner } from '../components/common/CurrencyConversionBanner';
+import { TipControlsCard } from '../components/bill/TipControlsCard';
 import { showAppAlert } from '../store/useAlertStore';
 import {
   getAffectedSettledParticipants,
@@ -65,7 +69,16 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   const { colors } = useThemeStore();
   const { user } = useAuthStore();
   const { t, language } = useLanguageStore();
-  const { bills, addItemToBill, updateLineItem, deleteLineItem } = useBillStore();
+  const {
+    bills,
+    addItemToBill,
+    updateLineItem,
+    deleteLineItem,
+    setBillCurrency,
+    convertBillCurrency,
+    setTipPercentage,
+    setTipCustomAmount,
+  } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
   const { width, isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
   const insets = useSafeAreaInsets();
@@ -118,6 +131,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<LineItem | null>(null);
+  const [isCurrencyModalOpen, setIsCurrencyModalOpen] = useState(false);
 
   // New item form
   const [newItemName, setNewItemName] = useState('');
@@ -159,6 +173,8 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     );
   }
 
+  const billCurrency = bill.currency || 'EUR';
+
   const confirmVerificationEdit = (
     draftItems: LineItem[],
     applyMutation: () => void
@@ -169,7 +185,10 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
       return;
     }
     const summaryNames = affected
-      .map((a) => `${a.name} (€${a.previousPaidAmount.toFixed(2)} → €${a.newTotalDue.toFixed(2)})`)
+      .map(
+        (a) =>
+          `${a.name} (${formatCurrency(a.previousPaidAmount, billCurrency)} → ${formatCurrency(a.newTotalDue, billCurrency)})`
+      )
       .join(', ');
     showAppAlert(
       t('recalcConfirmTitle'),
@@ -283,7 +302,10 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     const draftItems = bill.items.filter((it) => it.id !== item.id);
     const affected = getAffectedSettledParticipants(bill, { ...bill, items: draftItems });
     const summaryNames = affected
-      .map((a) => `${a.name} (€${a.previousPaidAmount.toFixed(2)} → €${a.newTotalDue.toFixed(2)})`)
+      .map(
+        (a) =>
+          `${a.name} (${formatCurrency(a.previousPaidAmount, billCurrency)} → ${formatCurrency(a.newTotalDue, billCurrency)})`
+      )
       .join(', ');
     showAppAlert(
       affected.length > 0 ? t('recalcConfirmTitle') : t('deleteItemConfirmTitle'),
@@ -375,6 +397,14 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
               </View>
             </View>
 
+            {/* Currency Conversion Info Banner */}
+            <CurrencyConversionBanner
+              originalCurrency={bill.originalCurrency}
+              currency={billCurrency}
+              exchangeRate={bill.exchangeRate}
+              convertedAt={bill.convertedAt}
+            />
+
             {/* Live Calculation Overview Card */}
             <View
               style={[
@@ -389,15 +419,39 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                     {t('verifiedTotals')}
                   </Text>
                   <Text testID="verification-grand-total" style={[styles.overviewGrandTotal, { color: colors.accent }]}>
-                    {formatCurrency(bill.taxSummary.grandTotal, 'EUR')}
+                    {formatCurrency(bill.taxSummary.grandTotal, billCurrency)}
                   </Text>
                 </View>
 
-                <View style={[styles.badgePill, { backgroundColor: colors.accentLight }]}>
-                  <Sparkles size={14} color={colors.accent} />
-                  <Text style={[styles.badgePillText, { color: colors.accent }]}>
-                    {t('itemsCount', { count: bill.items.length })}
-                  </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <TouchableOpacity
+                    testID="verification-currency-btn"
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      lightImpact();
+                      setIsCurrencyModalOpen(true);
+                    }}
+                    style={[
+                      styles.badgePill,
+                      {
+                        backgroundColor: colors.surfaceElevated,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.badgePillText, { color: colors.accent }]}>
+                      {billCurrency}
+                    </Text>
+                    <ChevronDown size={13} color={colors.accent} />
+                  </TouchableOpacity>
+
+                  <View style={[styles.badgePill, { backgroundColor: colors.accentLight }]}>
+                    <Sparkles size={14} color={colors.accent} />
+                    <Text style={[styles.badgePillText, { color: colors.accent }]}>
+                      {t('itemsCount', { count: bill.items.length })}
+                    </Text>
+                  </View>
                 </View>
               </View>
 
@@ -406,25 +460,35 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                 <View style={styles.metricItem}>
                   <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>{toLocaleUpper(t('subtotal'), language)}</Text>
                   <Text style={[styles.metricVal, { color: colors.textPrimary }]} numberOfLines={1}>
-                    {formatCurrency(bill.taxSummary.subtotal, 'EUR')}
+                    {formatCurrency(bill.taxSummary.subtotal, billCurrency)}
                   </Text>
                 </View>
 
                 <View style={styles.metricItem}>
                   <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>{toLocaleUpper(t('coperto'), language)}</Text>
                   <Text style={[styles.metricVal, { color: colors.textPrimary }]} numberOfLines={1}>
-                    {formatCurrency(bill.taxSummary.copertoTotal, 'EUR')}
+                    {formatCurrency(bill.taxSummary.copertoTotal, billCurrency)}
                   </Text>
                 </View>
 
                 <View style={styles.metricItem}>
                   <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>{t('vat')}</Text>
                   <Text style={[styles.metricVal, { color: colors.textPrimary }]} numberOfLines={1}>
-                    {formatCurrency(bill.taxSummary.totalVat, 'EUR')}
+                    {formatCurrency(bill.taxSummary.totalVat, billCurrency)}
                   </Text>
                 </View>
               </View>
             </View>
+
+            {/* Tip Controls Parity Card */}
+            <TipControlsCard
+              currency={billCurrency}
+              baseAmount={bill.taxSummary.grandTotal}
+              tipPercentage={bill.tipPercentage || 0}
+              tipCustomAmount={bill.tipCustomAmount}
+              onChangeTipPercentage={(pct) => setTipPercentage(bill.id, pct)}
+              onChangeTipCustomAmount={(amt) => setTipCustomAmount(bill.id, amt)}
+            />
 
             {/* Section Heading & Add Button */}
             <View style={styles.sectionHeaderRow}>
@@ -503,14 +567,14 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
               </View>
 
               <Text style={[styles.itemSubText, { color: colors.textTertiary }]} numberOfLines={1}>
-                {item.quantity}x • {formatCurrency(item.unitPrice, 'EUR')} {t('eachUnit')}
+                {item.quantity}x • {formatCurrency(item.unitPrice, billCurrency)} {t('eachUnit')}
               </Text>
             </View>
 
             {/* Quantity Stepper & Price */}
             <View style={styles.itemActionCol}>
               <Text style={[styles.itemTotalPriceText, { color: colors.textPrimary }]} numberOfLines={1}>
-                {formatCurrency(item.totalPrice, 'EUR')}
+                {formatCurrency(item.totalPrice, billCurrency)}
               </Text>
 
               <View style={styles.itemControlsRow}>
@@ -634,7 +698,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
               {t('verifiedTotals')}
             </Text>
             <Text testID="verification-bottom-total" style={[styles.bottomGrandTotal, { color: colors.accent }]} numberOfLines={1}>
-              {formatCurrency(bill.taxSummary.grandTotal, 'EUR')}
+              {formatCurrency(bill.taxSummary.grandTotal, billCurrency)}
             </Text>
           </View>
 
@@ -930,6 +994,19 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <CurrencySwitcherModal
+        visible={isCurrencyModalOpen}
+        currentCurrency={billCurrency}
+        previewTotal={bill.taxSummary.grandTotal}
+        onClose={() => setIsCurrencyModalOpen(false)}
+        onChangeCurrencyOnly={(target) => {
+          setBillCurrency(bill.id, target);
+        }}
+        onConvertCurrency={(target, rate) => {
+          convertBillCurrency(bill.id, target, rate);
+        }}
+      />
     </Animated.View>
   );
 };

@@ -36,6 +36,7 @@ import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { QrShareModal } from '../components/common/QrShareModal';
 import { ActionTooltip } from '../components/common/ActionTooltip';
+import { CurrencyConversionBanner } from '../components/common/CurrencyConversionBanner';
 import { ReceiptPhotoViewerModal } from '../components/scanner/ReceiptPhotoViewerModal';
 import { LiveStatusDeck } from '../components/summary/LiveStatusDeck';
 import { NudgeDrawer } from '../components/summary/NudgeDrawer';
@@ -491,6 +492,15 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
           <View style={[isDesktopWeb && styles.desktopSummaryGrid]}>
             {/* LEFT COLUMN: Hero Settlement Card */}
             <View style={[isDesktopWeb && styles.desktopSummaryLeftCol]}>
+              <View style={isWideWeb ? undefined : { marginHorizontal: SPACING.lg }}>
+                <CurrencyConversionBanner
+                  originalCurrency={bill.originalCurrency}
+                  currency={bill.currency || 'EUR'}
+                  exchangeRate={bill.exchangeRate}
+                  convertedAt={bill.convertedAt}
+                  compact
+                />
+              </View>
               <View
                 style={[
                   styles.heroCard,
@@ -593,9 +603,9 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                     adjustsFontSizeToFit
                     minimumFontScale={0.68}
                   >
-                    {formatCurrency(collectedAmount, 'EUR')}{' '}
+                    {formatCurrency(collectedAmount, bill.currency || 'EUR')}{' '}
                     <Text style={[styles.heroTotal, { color: colors.textSecondary }]}>
-                      / {formatCurrency(grandTotal, 'EUR')}
+                      / {formatCurrency(grandTotal, bill.currency || 'EUR')}
                     </Text>
                   </Text>
 
@@ -635,7 +645,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   >
                     <View
                       style={styles.splitSubcol}
-                      accessibilityLabel={`${t('myConsumedShareFull', 'My Consumed Share')}: ${formatCurrency(organizerSettledAmount, 'EUR')}`}
+                      accessibilityLabel={`${t('myConsumedShareFull', 'My Consumed Share')}: ${formatCurrency(organizerSettledAmount, bill.currency || 'EUR')}`}
                       {...(Platform.OS === 'web' ? ({ title: t('myConsumedShareFull', 'My Consumed Share') } as any) : {})}
                     >
                       <View style={styles.inlineBadge}>
@@ -665,7 +675,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         ]}
                         numberOfLines={1}
                       >
-                        {formatCurrency(organizerSettledAmount, 'EUR')}
+                        {formatCurrency(organizerSettledAmount, bill.currency || 'EUR')}
                       </Text>
                     </View>
 
@@ -679,7 +689,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         isFullySettled || friendsRemainingTotal <= 0
                           ? t('settled')
                           : t('remainingToCollectFull', 'Remaining to Collect')
-                      }: ${formatCurrency(friendsRemainingTotal, 'EUR')}`}
+                      }: ${formatCurrency(friendsRemainingTotal, bill.currency || 'EUR')}`}
                       {...(Platform.OS === 'web'
                         ? ({
                             title:
@@ -719,7 +729,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         ]}
                         numberOfLines={1}
                       >
-                        {formatCurrency(friendsRemainingTotal, 'EUR')}
+                        {formatCurrency(friendsRemainingTotal, bill.currency || 'EUR')}
                       </Text>
                     </View>
                   </View>
@@ -1140,7 +1150,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       numberOfLines={1}
                       style={[styles.confirmShareBtnText, { color: colors.success }]}
                     >
-                      {t('confirmMySharePaidCta')} ({formatCurrency(organizerSettledAmount, 'EUR')})
+                      {t('confirmMySharePaidCta')} ({formatCurrency(organizerSettledAmount, bill.currency || 'EUR')})
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -1189,7 +1199,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                             style={[styles.verifyParticipantName, { color: colors.textPrimary }]}
                             numberOfLines={1}
                           >
-                            {p.name} · {formatCurrency(pAmount, 'EUR')} ({methodLabel})
+                            {p.name} · {formatCurrency(pAmount, bill.currency || 'EUR')} ({methodLabel})
                           </Text>
                         </View>
                         <TouchableOpacity

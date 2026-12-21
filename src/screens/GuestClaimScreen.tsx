@@ -39,6 +39,7 @@ import { Avatar } from '../components/common/Avatar';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { ReceiptPhotoViewerModal } from '../components/scanner/ReceiptPhotoViewerModal';
+import { CurrencyConversionBanner } from '../components/common/CurrencyConversionBanner';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { showAppAlert } from '../store/useAlertStore';
@@ -772,6 +773,15 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
           </View>
         )}
 
+        {/* Currency Conversion Info Banner */}
+        <CurrencyConversionBanner
+          originalCurrency={bill.originalCurrency}
+          currency={bill.currency || 'EUR'}
+          exchangeRate={bill.exchangeRate}
+          convertedAt={bill.convertedAt}
+          compact
+        />
+
         {/* Organizer Settled Protection Banner — only shown once organizer actually settled */}
         {isOrganizerSettled && (
         <View
@@ -784,7 +794,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
             <View style={styles.settledBadge}>
               <CheckCircle2 size={16} color={colors.accent} />
               <Text style={[styles.settledBadgeText, { color: colors.accent }]}>
-                {t('guestOrganizerPaidBanner', { amount: formatCurrency(organizerPaidAmount, 'EUR') })}
+                {t('guestOrganizerPaidBanner', { amount: formatCurrency(organizerPaidAmount, bill.currency || 'EUR') })}
               </Text>
             </View>
             <View style={[styles.lockBadge, { backgroundColor: colors.accentSoft }]}>
@@ -825,7 +835,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 minimumFontScale={0.8}
                 style={[styles.metricValue, { color: colors.textPrimary }]}
               >
-                {formatCurrency(grandTotal, 'EUR')}
+                {formatCurrency(grandTotal, bill.currency || 'EUR')}
               </Text>
             </View>
             {Boolean(bill.receiptImageUrl) && (
@@ -875,7 +885,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 minimumFontScale={0.8}
                 style={[styles.metricValue, { color: colors.accent }]}
               >
-                {formatCurrency(remainingForFriends, 'EUR')}
+                {formatCurrency(remainingForFriends, bill.currency || 'EUR')}
               </Text>
             </View>
           </View>
@@ -938,7 +948,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                         </Text>
                         {slotShare > 0 && (
                           <Text style={{ fontSize: 11, color: colors.accent, fontWeight: '600' }}>
-                            €{slotShare.toFixed(2)}
+                            {formatCurrency(slotShare, bill.currency || 'EUR')}
                           </Text>
                         )}
                       </View>
@@ -1182,7 +1192,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                       {t('yourCalculatedShareLabel')}
                     </Text>
                     <Text style={[styles.equalSplitAmountNumber, { color: colors.accent }]}>
-                      {formatCurrency(shareBreakdown.totalDue, 'EUR')}
+                      {formatCurrency(shareBreakdown.totalDue, bill.currency || 'EUR')}
                     </Text>
                     <Text style={[styles.equalSplitDetailText, { color: colors.textTertiary }]}>
                       {t('totalTableBillMeta', {
@@ -1251,12 +1261,12 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                       </Text>
                       <Text style={[styles.copertoNoticeSubtitle, { color: colors.textSecondary }]}>
                         {t('guestCopertoIncludedNote', {
-                          coperto: formatCurrency(bill.copertoPerPerson, 'EUR'),
+                          coperto: formatCurrency(bill.copertoPerPerson, bill.currency || 'EUR'),
                         })}
                       </Text>
                     </View>
                     <Text testID="guest-coperto-amount" style={[styles.copertoPricePill, { color: colors.accent }]}>
-                      {formatCurrency(bill.copertoPerPerson, 'EUR')}
+                      {formatCurrency(bill.copertoPerPerson, bill.currency || 'EUR')}
                     </Text>
                   </View>
                 </View>
@@ -1445,7 +1455,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                             { color: colors.textTertiary, textDecorationLine: 'none' },
                           ]}
                         >
-                          {formatCurrency(item.totalPrice, 'EUR')}
+                          {formatCurrency(item.totalPrice, bill.currency || 'EUR')}
                         </Text>
                       </View>
                     </View>
@@ -1549,7 +1559,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                               </View>
                               <Text style={{ fontSize: 10.5, fontWeight: '600', color: colors.textSecondary }}>
                                 {allClaimants.length > 1
-                                  ? `${formatCurrency(item.totalPrice, 'EUR')} ÷ ${allClaimants.length} = ${formatCurrency(perPerson, 'EUR')}`
+                                  ? `${formatCurrency(item.totalPrice, bill.currency || 'EUR')} ÷ ${allClaimants.length} = ${formatCurrency(perPerson, bill.currency || 'EUR')}`
                                   : !isClaimedByMe
                                   ? t('claimedByTapToJoin', { count: allClaimants.length })
                                   : ''}
@@ -1755,14 +1765,14 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       >
       <View style={styles.bottomInfo}>
         <Text testID="guest-share-total-text" style={[styles.bottomLabel, { color: colors.textSecondary }]} numberOfLines={1}>
-          {t('guestYourShareBreakdown', { total: formatCurrency(shareBreakdown.totalDue, 'EUR') })}
+          {t('guestYourShareBreakdown', { total: formatCurrency(shareBreakdown.totalDue, bill.currency || 'EUR') })}
         </Text>
         <Text testID="guest-share-breakdown-text" style={[styles.bottomSubtext, { color: colors.textTertiary }]} numberOfLines={1}>
           {bill.splitMode === 'even'
             ? t('dividedEvenlySubtext')
             : t('itemizerBreakdownSubtitle', {
-                items: formatCurrency(shareBreakdown.itemsShare, 'EUR'),
-                coperto: formatCurrency(shareBreakdown.copertoShare, 'EUR'),
+                items: formatCurrency(shareBreakdown.itemsShare, bill.currency || 'EUR'),
+                coperto: formatCurrency(shareBreakdown.copertoShare, bill.currency || 'EUR'),
               })}
         </Text>
       </View>
@@ -1830,7 +1840,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 numberOfLines={1}
               >
                 {shareBreakdown.totalDue > 0
-                  ? t('guestClaimCta', { amount: formatCurrency(shareBreakdown.totalDue, 'EUR') })
+                  ? t('guestClaimCta', { amount: formatCurrency(shareBreakdown.totalDue, bill.currency || 'EUR') })
                   : t('guestChoosePromptCta')}
               </Text>
               <ArrowRight

@@ -10,7 +10,7 @@ import {
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { toLocaleUpper } from '../../utils/localeText';
-import { formatCurrency } from '../../utils/formatCurrency';
+import { formatCurrency, getCurrencySymbol } from '../../utils/formatCurrency';
 import { UserShareBreakdown } from '../../types/bill';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
@@ -20,6 +20,7 @@ interface SplitCalculationSummaryProps {
   share: UserShareBreakdown;
   tipPercentage: number;
   tipCustomAmount?: number;
+  currency?: string;
   onSelectTip: (tip: number) => void;
   onSelectCustomTip?: (amount: number) => void;
   participantName: string;
@@ -31,12 +32,14 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
   share,
   tipPercentage,
   tipCustomAmount,
+  currency = 'EUR',
   onSelectTip,
   onSelectCustomTip,
   participantName,
   isOrganizer = false,
   noHorizontalMargin = false,
 }) => {
+  const currencySymbol = getCurrencySymbol(currency).trim();
   const { colors } = useThemeStore();
   const { t, language } = useLanguageStore();
   const { selectionChanged, lightImpact } = useHaptics();
@@ -126,7 +129,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
             {t('claimedItemsRow', { count: share.claimedItemCount })}
           </Text>
           <Text style={[styles.rowValue, { color: colors.textPrimary }]}>
-            {formatCurrency(share.itemsShare, 'EUR')}
+            {formatCurrency(share.itemsShare, currency)}
           </Text>
         </View>
 
@@ -159,7 +162,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
               { color: share.copertoShare > 0 ? colors.accent : colors.textPrimary },
             ]}
           >
-            {formatCurrency(share.copertoShare, 'EUR')}
+            {formatCurrency(share.copertoShare, currency)}
           </Text>
         </View>
 
@@ -168,7 +171,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
             {t('vatIncludedNote')}
           </Text>
           <Text style={[styles.rowValue, { color: colors.textTertiary }]}>
-            ({formatCurrency(share.vatShare, 'EUR')})
+            ({formatCurrency(share.vatShare, currency)})
           </Text>
         </View>
 
@@ -180,7 +183,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
                 {t('tipSectionLabel')}
               </Text>
               <Text style={[styles.rowValue, { color: colors.accent }]}>
-                {formatCurrency(share.tipShare, 'EUR')}
+                {formatCurrency(share.tipShare, currency)}
               </Text>
             </View>
 
@@ -252,7 +255,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
                 ]}
               >
                 <View style={styles.customInputRow}>
-                  <Text style={[styles.customCurrencyPrefix, { color: colors.accent }]}>€</Text>
+                  <Text style={[styles.customCurrencyPrefix, { color: colors.accent }]}>{currencySymbol}</Text>
                   <TextInput
                     style={[
                       styles.customTextInput,
@@ -292,7 +295,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
                       ]}
                     >
                       <Text style={[styles.presetChipText, { color: colors.textSecondary }]}>
-                        +{amt}€
+                        +{amt}{currencySymbol}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -322,7 +325,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
           adjustsFontSizeToFit
           minimumFontScale={0.8}
         >
-          {formatCurrency(share.totalDue, 'EUR')}
+          {formatCurrency(share.totalDue, currency)}
         </Text>
       </View>
     </View>

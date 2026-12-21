@@ -32,6 +32,7 @@ import { Header } from '../components/common/Header';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { SplitCalculationSummary } from '../components/payment/SplitCalculationSummary';
+import { CurrencyConversionBanner } from '../components/common/CurrencyConversionBanner';
 import { useHaptics } from '../hooks/useHaptics';
 import { showAppAlert, useAlertStore } from '../store/useAlertStore';
 import { BillSyncService } from '../services/sync/BillSyncService';
@@ -225,7 +226,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
     setSelectedMethodUsed('sepa');
     await Clipboard.setStringAsync(`${organizerHolderName}\n${organizerIban}\nEUR ${share.totalDue.toFixed(2)}`);
     setIbanCopied(true);
-    showToast(`IBAN copied — Transfer ${formatCurrency(share.totalDue, 'EUR')}`);
+    showToast(`IBAN copied — Transfer ${formatCurrency(share.totalDue, activeCurrency)}`);
     if (ibanCopyTimerRef.current) {
       clearTimeout(ibanCopyTimerRef.current);
     }
@@ -320,10 +321,18 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
           <View style={[isDesktopWeb && styles.desktopCheckoutGrid]}>
             {/* LEFT COLUMN: Bill Calculation & Tip Summary */}
             <View style={[isDesktopWeb && styles.desktopSummaryCol]}>
+              <CurrencyConversionBanner
+                originalCurrency={bill?.originalCurrency}
+                currency={activeCurrency}
+                exchangeRate={bill?.exchangeRate}
+                convertedAt={bill?.convertedAt}
+                compact
+              />
               <SplitCalculationSummary
                 share={share}
                 tipPercentage={bill?.tipPercentage || 0}
                 tipCustomAmount={bill?.tipCustomAmount}
+                currency={activeCurrency}
                 onSelectTip={(tip) => setTipPercentage(billId, tip)}
                 onSelectCustomTip={(amount) => setTipCustomAmount(billId, amount)}
                 participantName={participant?.name || 'Guest'}
@@ -349,12 +358,12 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.copertoNoticeTitle, { color: colors.accent }]}>
-                        {t('checkoutCopertoTitle', { amount: formatCurrency(share.copertoShare, 'EUR') })}
+                        {t('checkoutCopertoTitle', { amount: formatCurrency(share.copertoShare, activeCurrency) })}
                       </Text>
                       <Text style={[styles.copertoNoticeDesc, { color: colors.textPrimary }]}>
                         {t('checkoutCopertoDesc', {
-                          amount: formatCurrency(share.copertoShare, 'EUR'),
-                          total: formatCurrency(bill.taxSummary.copertoTotal, 'EUR'),
+                          amount: formatCurrency(share.copertoShare, activeCurrency),
+                          total: formatCurrency(bill.taxSummary.copertoTotal, activeCurrency),
                         })}
                       </Text>
                     </View>
@@ -446,7 +455,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                     </Text>
                   </View>
                   <Text style={[styles.sepaPayAmount, { color: '#0075EB' }]}>
-                    {formatCurrency(share.totalDue, 'EUR')}
+                    {formatCurrency(share.totalDue, activeCurrency)}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -482,7 +491,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                     </Text>
                   </View>
                   <Text style={[styles.sepaPayAmount, { color: '#0070BA' }]}>
-                    {formatCurrency(share.totalDue, 'EUR')}
+                    {formatCurrency(share.totalDue, activeCurrency)}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -518,7 +527,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                     </Text>
                   </View>
                   <Text style={[styles.sepaPayAmount, { color: colors.accent }]}>
-                    {formatCurrency(share.totalDue, 'EUR')}
+                    {formatCurrency(share.totalDue, activeCurrency)}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -663,7 +672,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                 >
                   <CheckCircle2 size={20} color="#FFFFFF" strokeWidth={2.4} />
                   <Text style={styles.iveSentBtnText}>
-                    {t('iveSentPaymentCta', { amount: formatCurrency(share.totalDue, 'EUR') })}
+                    {t('iveSentPaymentCta', { amount: formatCurrency(share.totalDue, activeCurrency) })}
                   </Text>
                 </TouchableOpacity>
               )}
