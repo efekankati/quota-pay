@@ -3,7 +3,8 @@ import * as Print from 'expo-print';
 import { BillSession } from '../types/bill';
 import { SupportedLanguage, TRANSLATIONS, TranslationKey } from '../i18n/translations';
 import { useLanguageStore } from '../store/useLanguageStore';
-import { formatAmount } from './formatCurrency';
+import { formatAmount, getCurrencySymbol as resolveCurrencySymbol } from './formatCurrency';
+import { formatExchangeRate } from '../services/currency/ExchangeRateService';
 
 export type PdfTranslateFn = (
   key: TranslationKey,
@@ -37,12 +38,7 @@ function escapeHtml(value: string | number | undefined | null): string {
 }
 
 function getCurrencySymbol(currency?: string): string {
-  const code = (currency || 'EUR').toUpperCase();
-  if (code === 'EUR') return '€';
-  if (code === 'USD') return '$';
-  if (code === 'GBP') return '£';
-  if (code === 'TRY') return '₺';
-  return `${code} `;
+  return resolveCurrencySymbol(currency);
 }
 
 function createFallbackTranslator(lang: SupportedLanguage): PdfTranslateFn {
@@ -211,6 +207,21 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
   const vat = bill.taxSummary?.totalVat ?? 0;
   const grandTotal = bill.taxSummary?.grandTotal ?? bill.manualTotalAmount ?? 0;
 
+  const fxNoteHtml =
+    bill.originalCurrency &&
+    bill.exchangeRate &&
+    Number.isFinite(bill.exchangeRate) &&
+    bill.exchangeRate > 0 &&
+    bill.originalCurrency.toUpperCase() !== (bill.currency || 'EUR').toUpperCase()
+      ? `<div style="margin:12px 0 0;padding:8px 12px;border-radius:8px;background:#FFF4EE;border:1px solid #FF5A1F33;font-size:12px;color:#4A3F3A;font-weight:600;">${escapeHtml(
+          t('fxConvertedBanner', {
+            from: bill.originalCurrency.toUpperCase(),
+            to: (bill.currency || 'EUR').toUpperCase(),
+            rate: formatExchangeRate(bill.exchangeRate),
+          })
+        )}${bill.convertedAt ? ` (${escapeHtml(bill.convertedAt.slice(0, 10))})` : ''}</div>`
+      : '';
+
   return `<!doctype html>
 <html lang="${escapeHtml(lang)}">
 <head>
@@ -350,6 +361,7 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
     </div>
     <div class="brand">${escapeHtml(t('pdfReceiptBadge', 'QUOTAPAY RECEIPT'))}</div>
   </div>
+  ${fxNoteHtml}
 
   <h2>${escapeHtml(t('pdfSectionItems', 'Itemized Breakdown'))}</h2>
   <table>

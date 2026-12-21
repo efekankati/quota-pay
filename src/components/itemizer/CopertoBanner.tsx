@@ -10,12 +10,14 @@ interface CopertoBannerProps {
   totalCoperto: number;
   dinerCount: number;
   copertoPerPerson: number;
+  currency?: string;
 }
 
 export const CopertoBanner: React.FC<CopertoBannerProps> = ({
   totalCoperto,
   dinerCount,
   copertoPerPerson,
+  currency = 'EUR',
 }) => {
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
@@ -39,12 +41,12 @@ export const CopertoBanner: React.FC<CopertoBannerProps> = ({
       <View style={styles.textContainer}>
         <View style={styles.titleRow}>
           <Text style={[styles.title, { color: colors.accent }]}>
-            {t('copertoDetectedTitle', { total: formatCurrency(totalCoperto, 'EUR') })}
+            {t('copertoDetectedTitle', { total: formatCurrency(totalCoperto, currency) })}
           </Text>
         </View>
         <Text style={[styles.description, { color: colors.textPrimary }]}>
           {t('copertoDetectedDesc', {
-            perPerson: formatCurrency(copertoPerPerson, 'EUR'),
+            perPerson: formatCurrency(copertoPerPerson, currency),
             diners: dinerCount,
           })}
         </Text>

@@ -13,6 +13,7 @@ interface LineItemRowProps {
   item: LineItem;
   participants: Participant[];
   selectedParticipantId: string;
+  currency?: string;
   onToggleAssign: () => void;
   onChangeQuantity?: (newQuantity: number) => void;
   rowTestID?: string;
@@ -24,6 +25,7 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
   item,
   participants,
   selectedParticipantId,
+  currency = 'EUR',
   onToggleAssign,
   onChangeQuantity,
   rowTestID,
@@ -293,27 +295,27 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
         {isMultiple && myClaimedCount > 0 ? (
           <>
             <Text style={[styles.itemTotal, { color: colors.accent }]} numberOfLines={1}>
-              {formatCurrency(myClaimedCount * item.unitPrice, 'EUR')}
+              {formatCurrency(myClaimedCount * item.unitPrice, currency)}
             </Text>
             <Text style={[styles.splitShareText, { color: colors.textSecondary }]} numberOfLines={1}>
-              {myClaimedCount}x {formatCurrency(item.unitPrice, 'EUR')}
+              {myClaimedCount}x {formatCurrency(item.unitPrice, currency)}
             </Text>
           </>
         ) : (
           <>
             <Text style={[styles.itemTotal, { color: colors.textPrimary }]} numberOfLines={1}>
-              {formatCurrency(item.totalPrice, 'EUR')}
+              {formatCurrency(item.totalPrice, currency)}
             </Text>
             {item.quantity > 1 ? (
               <Text style={[styles.unitPriceText, { color: colors.textTertiary }]}>
-                {formatCurrency(item.unitPrice, 'EUR')} {t('eachUnit')}
+                {formatCurrency(item.unitPrice, currency)} {t('eachUnit')}
               </Text>
             ) : item.assignedParticipantIds.length > 1 ? (
               <Text style={[styles.splitShareText, { color: colors.accent }]}>
                 (1/{item.assignedParticipantIds.length}:{' '}
                 {formatCurrency(
                   item.totalPrice / Math.max(item.assignedParticipantIds.length, 1),
-                  'EUR'
+                  currency
                 )}
                 )
               </Text>

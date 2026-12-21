@@ -16,12 +16,20 @@ import {
   X,
   Share2,
   Utensils,
+  ChevronDown,
+  Pencil,
+  Check,
+  Users,
+  Receipt,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { formatAmount, formatCurrency } from '../utils/formatCurrency';
+import { CurrencySwitcherModal } from '../components/common/CurrencySwitcherModal';
+import { CurrencyConversionBanner } from '../components/common/CurrencyConversionBanner';
+import { TipControlsCard } from '../components/bill/TipControlsCard';
 import { showAppAlert } from '../store/useAlertStore';
 import {
   findMatchingUserParticipant,
@@ -75,6 +83,13 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     removeParticipant,
     getBillShareBreakdown,
     markParticipantPaid,
+    setBillCurrency,
+    convertBillCurrency,
+    setSplitMode,
+    toggleIncludedParticipant,
+    setTipPercentage,
+    setTipCustomAmount,
+    updateBillMetadata,
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
@@ -107,6 +122,9 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   const [isAddDinerModalOpen, setIsAddDinerModalOpen] = useState(false);
   const [newDinerName, setNewDinerName] = useState('');
   const [newDinerPhone, setNewDinerPhone] = useState('');
+  const [isCurrencyModalOpen, setIsCurrencyModalOpen] = useState(false);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [titleInput, setTitleInput] = useState('');
 
   if (!bill) {
     return (
@@ -154,13 +172,21 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     (sum, it) => (it.isCoperto ? sum : sum + it.totalPrice),
     0
   );
+  const billCurrency = bill.currency || 'EUR';
+  const splitMode = bill.splitMode || 'by_item';
+  const includedIds =
+    bill.includedParticipantIds && bill.includedParticipantIds.length > 0
+      ? bill.includedParticipantIds
+      : bill.participants.map((p) => p.id);
+
   const displayedCopertoShare =
-    isProportionalFees && totalNonCopertoSubtotal > 0 && extraFeesTotal > 0
+    splitMode === 'by_item' && isProportionalFees && totalNonCopertoSubtotal > 0 && extraFeesTotal > 0
       ? Math.round(extraFeesTotal * (shareBreakdown.itemsShare / totalNonCopertoSubtotal) * 100) / 100
       : shareBreakdown.copertoShare;
-  const displayedTotalDue = isProportionalFees
-    ? Math.round((shareBreakdown.itemsShare + displayedCopertoShare) * 100) / 100
-    : shareBreakdown.totalDue;
+  const displayedTotalDue =
+    splitMode === 'by_item' && isProportionalFees
+      ? Math.round((shareBreakdown.itemsShare + displayedCopertoShare + shareBreakdown.tipShare) * 100) / 100
+      : shareBreakdown.totalDue;
 
   // Organizer consumed share vs remaining to collect from table
   const organizerParticipant =
@@ -199,7 +225,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     const summaryNames = affected
       .map(
         (a) =>
-          `${a.name} (€${a.previousPaidAmount.toFixed(2)} → €${a.newTotalDue.toFixed(2)})`
+          `${a.name} (${formatCurrency(a.previousPaidAmount, billCurrency)} → ${formatCurrency(a.newTotalDue, billCurrency)})`
       )
       .join(', ');
     showAppAlert(
@@ -432,18 +458,221 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
         onRemoveParticipant={isHost ? handleRemoveDiner : undefined}
       />
 
+      {/* Currency Conversion Info Banner */}
+      <View style={{ marginHorizontal: SPACING.lg }}>
+        <CurrencyConversionBanner
+          originalCurrency={bill.originalCurrency}
+          currency={billCurrency}
+          exchangeRate={bill.exchangeRate}
+          convertedAt={bill.convertedAt}
+          compact
+        />
+      </View>
+
+      {/* Receipt Controls Parity Bar: Title Edit + Currency Switcher + Split Mode */}
+      {isHost && (
+        <View style={{ marginHorizontal: SPACING.lg, gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TouchableOpacity
+              testID="itemizer-edit-title-btn"
+              activeOpacity={0.8}
+              onPress={() => {
+                lightImpact();
+                setTitleInput(bill.restaurantName || bill.title || '');
+                setIsEditingTitle((prev) => !prev);
+              }}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderRadius: RADIUS.md,
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+            >
+              <Pencil size={13} color={colors.accent} />
+              <Text
+                style={{ flex: 1, fontSize: 13, fontWeight: '600', color: colors.textPrimary }}
+                numberOfLines={1}
+              >
+                {bill.restaurantName || bill.title}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="itemizer-currency-btn"
+              activeOpacity={0.8}
+              onPress={() => {
+                lightImpact();
+                setIsCurrencyModalOpen(true);
+              }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderRadius: RADIUS.md,
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.accent }}>
+                {billCurrency}
+              </Text>
+              <ChevronDown size={14} color={colors.accent} />
+            </TouchableOpacity>
+          </View>
+
+          {isEditingTitle && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TextInput
+                value={titleInput}
+                onChangeText={setTitleInput}
+                placeholder={t('untitledQuota')}
+                placeholderTextColor={colors.textTertiary}
+                style={{
+                  flex: 1,
+                  height: 38,
+                  paddingHorizontal: 12,
+                  borderRadius: RADIUS.md,
+                  backgroundColor: colors.surfaceElevated,
+                  borderWidth: 1,
+                  borderColor: colors.accent,
+                  color: colors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: '600',
+                }}
+              />
+              <TouchableOpacity
+                onPress={() => {
+                  const clean = titleInput.trim();
+                  if (clean) {
+                    updateBillMetadata(bill.id, { restaurantName: clean, title: clean });
+                  }
+                  setIsEditingTitle(false);
+                }}
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: RADIUS.md,
+                  backgroundColor: colors.accent,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Check size={16} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Split Mode Selector: Itemized Split vs Split Evenly */}
+          <View
+            style={{
+              flexDirection: 'row',
+              borderRadius: RADIUS.md,
+              backgroundColor: colors.surfaceElevated,
+              borderWidth: 1,
+              borderColor: colors.borderSubtle,
+              padding: 3,
+              gap: 4,
+            }}
+          >
+            <TouchableOpacity
+              testID="itemizer-split-by-item-btn"
+              activeOpacity={0.8}
+              onPress={() => {
+                lightImpact();
+                setSplitMode(bill.id, 'by_item');
+              }}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                height: 34,
+                borderRadius: RADIUS.sm,
+                backgroundColor: splitMode === 'by_item' ? colors.accent : 'transparent',
+              }}
+            >
+              <Receipt size={14} color={splitMode === 'by_item' ? '#FFFFFF' : colors.textSecondary} />
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '700',
+                  color: splitMode === 'by_item' ? '#FFFFFF' : colors.textSecondary,
+                }}
+              >
+                {t('splitByItemMode')}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="itemizer-split-even-btn"
+              activeOpacity={0.8}
+              onPress={() => {
+                lightImpact();
+                setSplitMode(bill.id, 'even');
+              }}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                height: 34,
+                borderRadius: RADIUS.sm,
+                backgroundColor: splitMode === 'even' ? colors.accent : 'transparent',
+              }}
+            >
+              <Users size={14} color={splitMode === 'even' ? '#FFFFFF' : colors.textSecondary} />
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '700',
+                  color: splitMode === 'even' ? '#FFFFFF' : colors.textSecondary,
+                }}
+              >
+                {t('splitEvenlyMode')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
       {/* Automatic Coperto Rule Banner */}
       <CopertoBanner
         totalCoperto={bill.taxSummary.copertoTotal}
         dinerCount={bill.participants.length}
         copertoPerPerson={bill.copertoPerPerson}
+        currency={billCurrency}
       />
 
+      {/* Tip Controls Card (Host parity with manual builder) */}
+      {isHost && (
+        <View style={{ marginHorizontal: SPACING.lg }}>
+          <TipControlsCard
+            currency={billCurrency}
+            baseAmount={grandTotal}
+            tipPercentage={bill.tipPercentage || 0}
+            tipCustomAmount={bill.tipCustomAmount}
+            onChangeTipPercentage={(pct) => setTipPercentage(bill.id, pct)}
+            onChangeTipCustomAmount={(amt) => setTipCustomAmount(bill.id, amt)}
+          />
+        </View>
+      )}
+
       {/* Proportional vs Equal Fee Split Toggle */}
-      {extraFeesTotal > 0 && (
+      {splitMode === 'by_item' && extraFeesTotal > 0 && (
         <View style={[styles.feeToggleRow, { borderBottomColor: colors.borderSubtle }]}>
           <Text style={[styles.feeToggleLabel, { color: colors.textSecondary }]}>
-            Coperto &amp; fees ({formatCurrency(extraFeesTotal, 'EUR')})
+            Coperto &amp; fees ({formatCurrency(extraFeesTotal, billCurrency)})
           </Text>
           <TouchableOpacity
             testID="itemizer-proportional-fees-toggle"
@@ -549,7 +778,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
 
       {/* Virtualized Line Items List */}
       <FlatList
-        data={filteredItems}
+        data={splitMode === 'even' ? [] : filteredItems}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.itemsScroll}
         initialNumToRender={12}
@@ -557,9 +786,84 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
         windowSize={5}
         removeClippedSubviews={Platform.OS !== 'web'}
         ListHeaderComponent={
-          <Text style={[styles.listHeader, { color: colors.textSecondary }]}>
-            {t('tapToAssignPrompt', { name: selectedDiner?.name.split(' ')[0] || '' })}
-          </Text>
+          splitMode === 'even' ? (
+            <View
+              testID="itemizer-even-split-panel"
+              style={{
+                marginHorizontal: SPACING.lg,
+                marginBottom: SPACING.md,
+                padding: SPACING.md,
+                borderRadius: RADIUS.lg,
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.border,
+                gap: 8,
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textPrimary }}>
+                {t('evenSplitParticipantsTitle')}
+              </Text>
+              {bill.participants.map((p) => {
+                const isInc = includedIds.includes(p.id);
+                const pShare = getBillShareBreakdown(bill.id, p.id);
+                return (
+                  <TouchableOpacity
+                    key={p.id}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      if (!isHost) return;
+                      lightImpact();
+                      toggleIncludedParticipant(bill.id, p.id);
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingVertical: 10,
+                      paddingHorizontal: 12,
+                      borderRadius: RADIUS.md,
+                      backgroundColor: isInc ? colors.accentLight : colors.surfaceElevated,
+                      borderWidth: 1,
+                      borderColor: isInc ? colors.accent : colors.borderSubtle,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <View
+                        style={{
+                          width: 20,
+                          height: 20,
+                          borderRadius: 6,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: isInc ? colors.accent : 'transparent',
+                          borderWidth: 1.5,
+                          borderColor: isInc ? colors.accent : colors.textTertiary,
+                        }}
+                      >
+                        {isInc && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+                      </View>
+                      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textPrimary }}>
+                        {p.name}
+                      </Text>
+                    </View>
+                    <Text
+                      style={{
+                        fontSize: 14,
+                        fontWeight: '700',
+                        color: isInc ? colors.accent : colors.textTertiary,
+                      }}
+                    >
+                      {formatCurrency(pShare.totalDue, billCurrency)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ) : (
+            <Text style={[styles.listHeader, { color: colors.textSecondary }]}>
+              {t('tapToAssignPrompt', { name: selectedDiner?.name.split(' ')[0] || '' })}
+            </Text>
+          )
         }
         renderItem={({ item }) => {
           const nonCopertoIdx = item.isCoperto ? undefined : nonCopertoIndexById.get(item.id);
@@ -568,6 +872,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
               item={item}
               participants={bill.participants}
               selectedParticipantId={selectedParticipantId}
+              currency={billCurrency}
               rowTestID={
                 item.isCoperto
                   ? 'itemizer-coperto-row'
@@ -690,18 +995,18 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             adjustsFontSizeToFit
             minimumFontScale={0.8}
           >
-            {formatCurrency(displayedTotalDue, 'EUR')}
+            {formatCurrency(displayedTotalDue, billCurrency)}
           </Text>
           {displayedCopertoShare > 0 ? (
             <Text style={[styles.bottomSubtext, { color: colors.accent }]} numberOfLines={1}>
               {t('itemizerBreakdownSubtitle', {
-                items: formatCurrency(shareBreakdown.itemsShare, 'EUR'),
-                coperto: formatCurrency(displayedCopertoShare, 'EUR'),
+                items: formatCurrency(shareBreakdown.itemsShare, billCurrency),
+                coperto: formatCurrency(displayedCopertoShare, billCurrency),
               })}
             </Text>
           ) : isOrganizerSelected ? (
             <Text style={[styles.bottomSubtext, { color: colors.textTertiary }]} numberOfLines={1}>
-              {t('remainingToCollect')}: {formatCurrency(remainingToCollectFromFriends, 'EUR')}
+              {t('remainingToCollect')}: {formatCurrency(remainingToCollectFromFriends, billCurrency)}
             </Text>
           ) : null}
         </View>
@@ -860,6 +1165,19 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
           />
         </ScrollView>
       </FloatingBottomModal>
+
+      <CurrencySwitcherModal
+        visible={isCurrencyModalOpen}
+        currentCurrency={billCurrency}
+        previewTotal={grandTotal}
+        onClose={() => setIsCurrencyModalOpen(false)}
+        onChangeCurrencyOnly={(target) => {
+          setBillCurrency(bill.id, target);
+        }}
+        onConvertCurrency={(target, rate) => {
+          convertBillCurrency(bill.id, target, rate);
+        }}
+      />
     </View>
   );
 };
