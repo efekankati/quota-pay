@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
   },
   bannerCompact: {
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 4,
     marginBottom: 6,
   },
   text: {

@@ -66,7 +66,7 @@ export const ParticipantSelector: React.FC<ParticipantSelectorProps> = ({
             >
               <Avatar
                 name={p.name}
-                size={34}
+                size={28}
                 isSelected={isSelected}
                 status={p.status}
               />
@@ -133,25 +133,25 @@ export const ParticipantSelector: React.FC<ParticipantSelectorProps> = ({
 
 const styles = StyleSheet.create({
   wrapper: {
-    marginBottom: SPACING.md,
+    marginBottom: 6,
   },
   sectionTitle: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
     letterSpacing: 0.6,
     marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.sm,
+    marginBottom: 4,
   },
   scrollContent: {
     paddingHorizontal: SPACING.lg,
-    gap: SPACING.sm,
+    gap: 6,
   },
   participantTab: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
-    paddingVertical: SPACING.xs + 2,
-    paddingHorizontal: SPACING.md,
+    gap: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
     borderRadius: RADIUS.full,
     borderWidth: 1.5,
   },
@@ -159,25 +159,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   participantName: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
   organizerLabel: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '500',
   },
   addTab: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: SPACING.xs + 2,
-    paddingHorizontal: SPACING.md,
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
     borderRadius: RADIUS.full,
     borderWidth: 1,
     borderStyle: 'dashed',
   },
   addText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '600',
   },
   removeBtn: {
