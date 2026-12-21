@@ -1,6 +1,11 @@
 import { BillGroup, BillSession, LineItem, Participant } from '../../types/bill';
 import { getSupabaseClient } from '../supabase/supabaseClient';
 import { sanitizeReceiptUrlForPersistence } from '../../utils/imageMemoryManager';
+import {
+  calculateParticipantShare,
+  clearRejoinRemovalFlags,
+  isParticipantEffectivelySettled,
+} from '../../utils/settlementIntegrity';
 
 export type SyncableBillSession = BillSession & {
   updatedAt?: string;
@@ -155,8 +160,7 @@ class BillSyncServiceImpl {
       search.includes('bill=') ||
       search.includes('claim=') ||
       search.includes('split=') ||
-      path.includes('/pay/') ||
-      path.includes('/bill/')
+      path.includes('/pay/')
     );
   }
 
@@ -211,11 +215,14 @@ class BillSyncServiceImpl {
   }
 
   /**
-   * Conflict-free multi-guest bill merger (CRDT-style union for 10+ concurrent diners).
-   * Ensures that when multiple guests join or claim items sequentially or concurrently:
-   * 1. No previously joined guest is ever dropped from `participants`.
-   * 2. Once a participant is marked `status === 'paid'`, their payment is never reverted.
-   * 3. Claims from newly added participants in `cloudBill` are preserved alongside `localBill` updates.
+   * Conflict-free multi-guest bill merger for concurrent diners + host edits.
+   * Ensures that:
+   * 1. Explicitly removed participants (`removedParticipantIds`) are not resurrected
+   *    unless they rejoin with a newer `joinedAt` timestamp.
+   * 2. Payment statuses are preserved unless a newer structural edit
+   *    (`structuralUpdatedAt`) invalidated a stale settlement (`needsAdjustment`).
+   * 3. Explicit manual-mode `includedParticipantIds` exclusions are honored.
+   * 4. Claims from concurrent participants are preserved alongside local updates.
    */
   public mergeBillSessions(
     cloudBill: BillSession | null,
@@ -226,19 +233,82 @@ class BillSyncServiceImpl {
       return localBill;
     }
 
-    // 1. Merge participants (preserve all joined guests + preserve any 'paid' status)
+    const cloudStructTs = cloudBill.structuralUpdatedAt
+      ? Date.parse(cloudBill.structuralUpdatedAt)
+      : 0;
+    const localStructTs = localBill.structuralUpdatedAt
+      ? Date.parse(localBill.structuralUpdatedAt)
+      : 0;
+    const cloudUpdatedTs = (cloudBill as SyncableBillSession).updatedAt
+      ? Date.parse((cloudBill as SyncableBillSession).updatedAt!)
+      : 0;
+    const localUpdatedTs = (localBill as SyncableBillSession).updatedAt
+      ? Date.parse((localBill as SyncableBillSession).updatedAt!)
+      : 0;
+    const winningStructTs = Math.max(cloudStructTs, localStructTs);
+    const localHasNewerStruct = localStructTs > cloudStructTs;
+    const cloudHasNewerStruct = cloudStructTs > localStructTs;
+    const structuralWinner =
+      localHasNewerStruct
+        ? localBill
+        : cloudHasNewerStruct
+        ? cloudBill
+        : localUpdatedTs >= cloudUpdatedTs
+        ? localBill
+        : cloudBill;
+
+    // 0. Merge explicit participant removals (`removedParticipantIds`: id -> ISO timestamp)
+    const mergedRemoved: Record<string, string> = {};
+    for (const src of [cloudBill.removedParticipantIds, localBill.removedParticipantIds]) {
+      if (!src) continue;
+      for (const [pId, iso] of Object.entries(src)) {
+        const prevIso = mergedRemoved[pId];
+        if (!prevIso || Date.parse(iso) > Date.parse(prevIso)) {
+          mergedRemoved[pId] = iso;
+        }
+      }
+    }
+
+    const isRemovedByTombstone = (p: Participant): boolean => {
+      const removedIso = mergedRemoved[p.id];
+      if (!removedIso) return false;
+      const removedMs = Date.parse(removedIso);
+      const joinedMs = p.joinedAt ? Date.parse(p.joinedAt) : 0;
+      if (joinedMs > removedMs) {
+        delete mergedRemoved[p.id];
+        return false;
+      }
+      return true;
+    };
+
+    const paidAfterStructuralEdit = (p: Participant): boolean => {
+      const isPaidLike =
+        !p.needsAdjustment &&
+        (p.status === 'paid' || p.status === 'pending_confirmation' || p.paid === true);
+      if (!isPaidLike) return false;
+      if (winningStructTs <= 0) return true;
+      const paidMs = p.paidAt ? Date.parse(p.paidAt) : 0;
+      return paidMs > winningStructTs;
+    };
+
+    // 1. Merge participants (respect removals, preserve slot identity claims, respect structural invalidation)
     const mergedParticipantsMap = new Map<string, Participant>();
 
     for (const p of cloudBill.participants || []) {
+      if (isRemovedByTombstone(p)) continue;
       mergedParticipantsMap.set(p.id, { ...p });
     }
 
     for (const localP of localBill.participants || []) {
-      // Check if same ID or same guest name already exists in cloudBill
+      if (isRemovedByTombstone(localP)) continue;
+
       let existingKey = mergedParticipantsMap.has(localP.id) ? localP.id : null;
       if (!existingKey && !localP.isOrganizer) {
         for (const [k, v] of mergedParticipantsMap.entries()) {
-          if (!v.isOrganizer && v.name.trim().toLowerCase() === localP.name.trim().toLowerCase()) {
+          if (v.isOrganizer) continue;
+          // Never merge two distinct signed-in accounts that happen to share a first name
+          if (v.userId && localP.userId && v.userId !== localP.userId) continue;
+          if (v.name.trim().toLowerCase() === localP.name.trim().toLowerCase()) {
             existingKey = k;
             break;
           }
@@ -248,38 +318,125 @@ class BillSyncServiceImpl {
       if (existingKey) {
         const cloudP = mergedParticipantsMap.get(existingKey)!;
         const isOrg = Boolean(localP.isOrganizer || cloudP.isOrganizer || existingKey === 'user_me');
-        const isCloudPaid = cloudP.status === 'paid' || cloudP.paid === true;
-        const isLocalPaid = localP.status === 'paid' || localP.paid === true;
-        const isPaid = isOrg
-          ? Boolean(
-              isLocalPaid ||
-                isCloudPaid ||
-                (localP.paidAmount || 0) > 0 ||
-                (cloudP.paidAmount || 0) > 0
-            )
-          : Boolean(isCloudPaid || isLocalPaid);
-        const isPendingConfirmation =
-          !isPaid &&
-          (cloudP.status === 'pending_confirmation' || localP.status === 'pending_confirmation');
-        const resolvedStatus = isPaid
-          ? ('paid' as const)
-          : isPendingConfirmation
-          ? ('pending_confirmation' as const)
-          : localP.status;
+
+        // Determine authoritative identity binding (first non-empty userId claim wins on conflict)
+        const resolvedUserId =
+          cloudP.userId && localP.userId && cloudP.userId !== localP.userId
+            ? cloudP.userId
+            : localP.userId || cloudP.userId;
+        const resolvedEmail =
+          cloudP.userId && localP.userId && cloudP.userId !== localP.userId
+            ? cloudP.email
+            : localP.email || cloudP.email;
+        const resolvedAvatarUrl =
+          cloudP.userId && localP.userId && cloudP.userId !== localP.userId
+            ? cloudP.avatarUrl
+            : localP.avatarUrl || cloudP.avatarUrl;
+        const resolvedName =
+          cloudP.userId && localP.userId && cloudP.userId !== localP.userId
+            ? cloudP.name
+            : localP.userId && !cloudP.userId
+            ? localP.name
+            : localUpdatedTs >= cloudUpdatedTs
+            ? localP.name
+            : cloudP.name;
+
+        const cloudValidPaid = paidAfterStructuralEdit(cloudP);
+        const localValidPaid = paidAfterStructuralEdit(localP);
+
+        let resolvedStatus = localP.status;
+        let resolvedPaid = localP.paid;
+        let resolvedPaidAmount = localP.paidAmount;
+        let resolvedPaidAt = localP.paidAt || cloudP.paidAt;
+        let resolvedNeedsAdjustment = localP.needsAdjustment;
+        let resolvedPreviouslyPaidAmount = localP.previouslyPaidAmount;
+        let resolvedPreviousPaymentMethod =
+          localP.previousPaymentMethod || cloudP.previousPaymentMethod;
+        let resolvedAdjustmentReason = localP.adjustmentReason || cloudP.adjustmentReason;
+        let resolvedOwedAmount = localP.owedAmount ?? cloudP.owedAmount;
+
+        if (localHasNewerStruct && !cloudValidPaid) {
+          resolvedStatus = localP.status;
+          resolvedPaid = localP.paid;
+          resolvedPaidAmount = localP.paidAmount;
+          resolvedNeedsAdjustment = localP.needsAdjustment;
+          resolvedPreviouslyPaidAmount =
+            localP.previouslyPaidAmount ?? cloudP.previouslyPaidAmount;
+          resolvedOwedAmount = localP.owedAmount;
+          resolvedAdjustmentReason = localP.adjustmentReason;
+          if (localP.needsAdjustment) {
+            resolvedPaidAt = localP.paidAt;
+          }
+        } else if (cloudHasNewerStruct && !localValidPaid) {
+          resolvedStatus = cloudP.status;
+          resolvedPaid = cloudP.paid;
+          resolvedPaidAmount = cloudP.paidAmount;
+          resolvedNeedsAdjustment = cloudP.needsAdjustment;
+          resolvedPreviouslyPaidAmount =
+            cloudP.previouslyPaidAmount ?? localP.previouslyPaidAmount;
+          resolvedOwedAmount = cloudP.owedAmount;
+          resolvedAdjustmentReason = cloudP.adjustmentReason;
+          if (cloudP.needsAdjustment) {
+            resolvedPaidAt = cloudP.paidAt;
+          }
+        } else {
+          const isCloudPaid =
+            !cloudP.needsAdjustment && (cloudP.status === 'paid' || cloudP.paid === true);
+          const isLocalPaid =
+            !localP.needsAdjustment && (localP.status === 'paid' || localP.paid === true);
+          const isPaid = isOrg
+            ? Boolean(
+                isLocalPaid ||
+                  isCloudPaid ||
+                  (!localP.needsAdjustment && (localP.paidAmount || 0) > 0) ||
+                  (!cloudP.needsAdjustment && (cloudP.paidAmount || 0) > 0)
+              )
+            : Boolean(isCloudPaid || isLocalPaid);
+          const isPendingConfirmation =
+            !isPaid &&
+            !localP.needsAdjustment &&
+            !cloudP.needsAdjustment &&
+            (cloudP.status === 'pending_confirmation' || localP.status === 'pending_confirmation');
+          resolvedStatus = isPaid
+            ? ('paid' as const)
+            : isPendingConfirmation
+            ? ('pending_confirmation' as const)
+            : localP.needsAdjustment || cloudP.needsAdjustment
+            ? ('pending' as const)
+            : localP.status;
+          resolvedPaid = isPaid ? true : false;
+          resolvedPaidAmount = isOrg
+            ? (localP.paidAmount && localP.paidAmount > 0
+                ? localP.paidAmount
+                : cloudP.paidAmount || localP.paidAmount || 0)
+            : isPaid || isPendingConfirmation
+            ? Math.max(cloudP.paidAmount || 0, localP.paidAmount || 0)
+            : localP.paidAmount;
+          resolvedNeedsAdjustment = isPaid
+            ? false
+            : Boolean(localP.needsAdjustment || cloudP.needsAdjustment);
+          resolvedPreviouslyPaidAmount =
+            localP.previouslyPaidAmount ?? cloudP.previouslyPaidAmount;
+        }
+
         mergedParticipantsMap.set(existingKey, {
           ...cloudP,
           ...localP,
           id: existingKey,
+          name: resolvedName,
+          userId: resolvedUserId,
+          email: resolvedEmail,
+          avatarUrl: resolvedAvatarUrl,
+          joinedAt: localP.joinedAt || cloudP.joinedAt,
           status: resolvedStatus,
-          paid: isPaid ? true : localP.paid,
-          paidAmount: isOrg
-            ? (localP.paidAmount && localP.paidAmount > 0
-                ? localP.paidAmount
-                : cloudP.paidAmount || localP.paidAmount || 0)
-            : (isPaid || isPendingConfirmation
-                ? Math.max(cloudP.paidAmount || 0, localP.paidAmount || 0)
-                : localP.paidAmount),
-          paidAt: cloudP.paidAt || localP.paidAt,
+          paid: resolvedPaid,
+          paidAmount: resolvedPaidAmount,
+          paidAt: resolvedPaidAt,
+          owedAmount: resolvedOwedAmount,
+          needsAdjustment: resolvedNeedsAdjustment,
+          previouslyPaidAmount: resolvedPreviouslyPaidAmount,
+          previousPaymentMethod: resolvedPreviousPaymentMethod,
+          adjustmentReason: resolvedAdjustmentReason,
           paymentMethod: localP.paymentMethod || cloudP.paymentMethod,
           paymentMethodUsed: localP.paymentMethodUsed || cloudP.paymentMethodUsed,
         });
@@ -289,79 +446,116 @@ class BillSyncServiceImpl {
     }
 
     const mergedParticipants = Array.from(mergedParticipantsMap.values());
+    const mergedParticipantIds = new Set(mergedParticipants.map((p) => p.id));
 
-    // 2. Merge includedParticipantIds
-    const includedSet = new Set<string>([
-      ...(cloudBill.includedParticipantIds || []),
-      ...(localBill.includedParticipantIds || []),
-      ...mergedParticipants.map((p) => p.id),
-    ]);
+    // 2. Merge includedParticipantIds — honor explicit exclusions from the structurally newer snapshot
+    const otherSnapshot = structuralWinner === localBill ? cloudBill : localBill;
+    const winnerKnownParticipantIds = new Set(
+      (structuralWinner.participants || []).map((p) => p.id)
+    );
+    const baseIncluded =
+      structuralWinner.includedParticipantIds !== undefined
+        ? structuralWinner.includedParticipantIds
+        : mergedParticipants.map((p) => p.id);
+    const includedSet = new Set<string>(
+      baseIncluded.filter((id) => mergedParticipantIds.has(id))
+    );
+    for (const otherP of otherSnapshot.participants || []) {
+      if (
+        mergedParticipantIds.has(otherP.id) &&
+        !winnerKnownParticipantIds.has(otherP.id) &&
+        (otherSnapshot.includedParticipantIds === undefined ||
+          otherSnapshot.includedParticipantIds.includes(otherP.id))
+      ) {
+        includedSet.add(otherP.id);
+      }
+    }
 
     // 3. Merge Line Items & Participant Claims
     const cloudPaidGuestIds = new Set(
       (cloudBill.participants || [])
-        .filter((p) => !p.isOrganizer && p.id !== 'user_me' && p.status === 'paid')
+        .filter((p) => !p.isOrganizer && p.id !== 'user_me' && paidAfterStructuralEdit(p) && p.status === 'paid')
         .map((p) => p.id)
     );
     const paidGuestIds = new Set(
       mergedParticipants
-        .filter((p) => !p.isOrganizer && p.id !== 'user_me' && p.status === 'paid')
+        .filter((p) => !p.isOrganizer && p.id !== 'user_me' && paidAfterStructuralEdit(p) && p.status === 'paid')
         .map((p) => p.id)
     );
-    const baseItems =
-      localBill.items && localBill.items.length > 0
-        ? localBill.items
-        : cloudBill.items || [];
 
-    const cloudItemsById = new Map<string, LineItem>();
-    for (const cItem of cloudBill.items || []) {
-      cloudItemsById.set(cItem.id, cItem);
+    const useCloudItemsAsBase =
+      cloudHasNewerStruct && Boolean(actorParticipantId) && (cloudBill.items || []).length > 0;
+    const baseItems = useCloudItemsAsBase
+      ? cloudBill.items || []
+      : localHasNewerStruct
+      ? localBill.items || []
+      : localBill.items && localBill.items.length > 0
+      ? localBill.items
+      : cloudBill.items || [];
+
+    const secondaryItemsById = new Map<string, LineItem>();
+    for (const sItem of (useCloudItemsAsBase ? localBill.items : cloudBill.items) || []) {
+      secondaryItemsById.set(sItem.id, sItem);
     }
 
-    const mergedItems: LineItem[] = baseItems.map((localItem) => {
-      if (localItem.isCoperto) {
+    const mergedItems: LineItem[] = baseItems.map((baseItem) => {
+      if (baseItem.isCoperto) {
         return {
-          ...localItem,
+          ...baseItem,
           assignedParticipantIds: mergedParticipants.map((p) => p.id),
         };
       }
 
-      const cloudItem = cloudItemsById.get(localItem.id);
-      if (!cloudItem) return localItem;
+      const otherItem = secondaryItemsById.get(baseItem.id);
+      if (!otherItem) {
+        const cleanedClaimed: Record<string, number> = {};
+        for (const [pId, qty] of Object.entries(baseItem.claimedQuantities || {})) {
+          if (mergedParticipantIds.has(pId) && qty > 0) cleanedClaimed[pId] = qty;
+        }
+        return {
+          ...baseItem,
+          claimedQuantities: cleanedClaimed,
+          assignedParticipantIds: (baseItem.assignedParticipantIds || []).filter((id) =>
+            mergedParticipantIds.has(id)
+          ),
+        };
+      }
 
-      // Start with all cloud claims, then overlay local claims.
-      // If actorParticipantId is specified, only actorParticipantId can reduce/remove their own claim;
-      // all other participants' claims in cloudItem are preserved so concurrent tabs never wipe each other!
+      const cloudItem = useCloudItemsAsBase ? baseItem : otherItem;
+      const localItem = useCloudItemsAsBase ? otherItem : baseItem;
+
       const mergedClaimed: Record<string, number> = {};
 
       if (actorParticipantId) {
         for (const [pId, qty] of Object.entries(cloudItem.claimedQuantities || {})) {
-          if (pId !== actorParticipantId && qty > 0) {
+          if (pId !== actorParticipantId && mergedParticipantIds.has(pId) && qty > 0) {
             mergedClaimed[pId] = qty;
           }
         }
         const othersTotal = Object.values(mergedClaimed).reduce((sum, q) => sum + (q || 0), 0);
-        if (cloudPaidGuestIds.has(actorParticipantId)) {
-          const frozenQty = cloudItem.claimedQuantities?.[actorParticipantId] || 0;
-          if (frozenQty > 0) {
-            mergedClaimed[actorParticipantId] = frozenQty;
-          }
-        } else {
-          const desiredActorQty = localItem.claimedQuantities?.[actorParticipantId] || 0;
-          const maxAllowed = Math.max(0, (localItem.quantity || 1) - othersTotal);
-          const boundedActorQty = Math.min(desiredActorQty, maxAllowed);
-          if (boundedActorQty > 0) {
-            mergedClaimed[actorParticipantId] = boundedActorQty;
+        if (mergedParticipantIds.has(actorParticipantId)) {
+          if (cloudPaidGuestIds.has(actorParticipantId)) {
+            const frozenQty = cloudItem.claimedQuantities?.[actorParticipantId] || 0;
+            if (frozenQty > 0) {
+              mergedClaimed[actorParticipantId] = frozenQty;
+            }
+          } else {
+            const desiredActorQty = localItem.claimedQuantities?.[actorParticipantId] || 0;
+            const maxAllowed = Math.max(0, (baseItem.quantity || 1) - othersTotal);
+            const boundedActorQty = Math.min(desiredActorQty, maxAllowed);
+            if (boundedActorQty > 0) {
+              mergedClaimed[actorParticipantId] = boundedActorQty;
+            }
           }
         }
       } else {
-        for (const [pId, qty] of Object.entries(localItem.claimedQuantities || {})) {
-          if (qty > 0) {
+        for (const [pId, qty] of Object.entries(baseItem.claimedQuantities || {})) {
+          if (mergedParticipantIds.has(pId) && qty > 0) {
             mergedClaimed[pId] = qty;
           }
         }
-        for (const [pId, qty] of Object.entries(cloudItem.claimedQuantities || {})) {
-          if (paidGuestIds.has(pId) && qty > 0) {
+        for (const [pId, qty] of Object.entries(otherItem.claimedQuantities || {})) {
+          if (paidGuestIds.has(pId) && mergedParticipantIds.has(pId) && qty > 0) {
             mergedClaimed[pId] = qty;
           }
         }
@@ -370,41 +564,49 @@ class BillSyncServiceImpl {
       const assignedSet = new Set<string>();
       if (actorParticipantId) {
         for (const pId of cloudItem.assignedParticipantIds || []) {
-          if (pId !== actorParticipantId) {
+          if (pId !== actorParticipantId && mergedParticipantIds.has(pId)) {
             assignedSet.add(pId);
           }
         }
-        if (cloudPaidGuestIds.has(actorParticipantId)) {
-          if ((cloudItem.assignedParticipantIds || []).includes(actorParticipantId)) {
-            assignedSet.add(actorParticipantId);
-          }
-        } else if ((localItem.assignedParticipantIds || []).includes(actorParticipantId)) {
-          const hasQtyClaims =
-            Object.keys(mergedClaimed).length > 0 || (localItem.quantity || 1) > 1;
-          if (!hasQtyClaims || (mergedClaimed[actorParticipantId] || 0) > 0) {
-            assignedSet.add(actorParticipantId);
+        if (mergedParticipantIds.has(actorParticipantId)) {
+          if (cloudPaidGuestIds.has(actorParticipantId)) {
+            if ((cloudItem.assignedParticipantIds || []).includes(actorParticipantId)) {
+              assignedSet.add(actorParticipantId);
+            }
+          } else if ((localItem.assignedParticipantIds || []).includes(actorParticipantId)) {
+            const hasQtyClaims =
+              Object.keys(mergedClaimed).length > 0 || (baseItem.quantity || 1) > 1;
+            if (!hasQtyClaims || (mergedClaimed[actorParticipantId] || 0) > 0) {
+              assignedSet.add(actorParticipantId);
+            }
           }
         }
       } else {
-        for (const pId of localItem.assignedParticipantIds || []) {
-          assignedSet.add(pId);
+        for (const pId of baseItem.assignedParticipantIds || []) {
+          if (mergedParticipantIds.has(pId)) {
+            assignedSet.add(pId);
+          }
         }
-        for (const pId of cloudItem.assignedParticipantIds || []) {
-          if (paidGuestIds.has(pId)) {
+        for (const pId of otherItem.assignedParticipantIds || []) {
+          if (paidGuestIds.has(pId) && mergedParticipantIds.has(pId)) {
             assignedSet.add(pId);
           }
         }
       }
       for (const [pId, qty] of Object.entries(mergedClaimed)) {
-        if (qty > 0) assignedSet.add(pId);
+        if (qty > 0 && mergedParticipantIds.has(pId)) assignedSet.add(pId);
       }
 
       return {
-        ...localItem,
+        ...baseItem,
         claimedQuantities: mergedClaimed,
         assignedParticipantIds: Array.from(assignedSet).sort(),
       };
     });
+
+    const winningTaxSummary = structuralWinner.taxSummary || localBill.taxSummary || cloudBill.taxSummary;
+    const winningManualTotal = structuralWinner.manualTotalAmount ?? localBill.manualTotalAmount ?? cloudBill.manualTotalAmount;
+    const winningSplitMode = structuralWinner.splitMode ?? localBill.splitMode ?? cloudBill.splitMode;
 
     // Recalculate copertoPerPerson based on covers or seated participants
     const copertoItem = mergedItems.find((it) => it.isCoperto);
@@ -413,24 +615,19 @@ class BillSyncServiceImpl {
         ? copertoItem.quantity
         : Math.max(mergedParticipants.length, 1);
     const copertoTotal =
-      localBill.taxSummary?.copertoTotal ??
-      cloudBill.taxSummary?.copertoTotal ??
-      (copertoItem ? copertoItem.totalPrice : 0);
+      winningTaxSummary?.copertoTotal ?? (copertoItem ? copertoItem.totalPrice : 0);
     const copertoPerPerson =
       copertoTotal > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
 
     // Recalculate whether the bill is fully settled across all merged participants
-    const grandTotal =
-      localBill.taxSummary?.grandTotal ||
-      cloudBill.taxSummary?.grandTotal ||
-      localBill.manualTotalAmount ||
-      0;
+    const grandTotal = winningTaxSummary?.grandTotal || winningManualTotal || 0;
     const totalPaidAmount = mergedParticipants.reduce(
-      (sum, p) => (p.status === 'paid' ? sum + (p.paidAmount || 0) : sum),
+      (sum, p) => (isParticipantEffectivelySettled(p) ? sum + (p.paidAmount || 0) : sum),
       0
     );
     const allPaid =
-      mergedParticipants.length > 0 && mergedParticipants.every((p) => p.status === 'paid');
+      mergedParticipants.length > 0 &&
+      mergedParticipants.every((p) => isParticipantEffectivelySettled(p));
     const allMoneyCovered =
       grandTotal > 0 && Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100);
     const mergedStatus =
@@ -438,7 +635,7 @@ class BillSyncServiceImpl {
         ? ('settled' as const)
         : localBill.status === 'settled' || cloudBill.status === 'settled'
         ? ('collecting' as const)
-        : localBill.status;
+        : structuralWinner.status;
 
     const cleanReceiptUrl =
       localBill.receiptImageUrl?.startsWith('blob:')
@@ -450,6 +647,15 @@ class BillSyncServiceImpl {
     return {
       ...cloudBill,
       ...localBill,
+      isManual:
+        localBill.isManual !== undefined ? localBill.isManual : cloudBill.isManual,
+      splitMode: winningSplitMode,
+      manualTotalAmount: winningManualTotal,
+      taxSummary: winningTaxSummary,
+      structuralUpdatedAt:
+        winningStructTs > 0 ? new Date(winningStructTs).toISOString() : undefined,
+      removedParticipantIds:
+        Object.keys(mergedRemoved).length > 0 ? mergedRemoved : undefined,
       groupId: localBill.groupId ?? cloudBill.groupId,
       groupName: localBill.groupName ?? cloudBill.groupName,
       organizerIban: localBill.organizerIban || cloudBill.organizerIban,
@@ -731,7 +937,10 @@ class BillSyncServiceImpl {
         if (existingTitle) {
           try {
             const parsedExisting = JSON.parse(existingTitle);
-            if (parsedExisting?.bill) {
+            const existingIsDeleted = Boolean(
+              parsedExisting?.deletedAt || parsedExisting?.bill?.deletedAt
+            );
+            if (parsedExisting?.bill && !existingIsDeleted) {
               mergedBill = this.mergeBillSessions(
                 parsedExisting.bill as BillSession,
                 bill,
@@ -864,34 +1073,30 @@ class BillSyncServiceImpl {
 
       // 2. Persist Participant Rows in `bill_splits`
       try {
+        const removedIds = Object.keys(cloudSafeBill.removedParticipantIds || {});
+        if (removedIds.length > 0) {
+          const { error: deleteSplitsErr } = await supabase
+            .from('bill_splits')
+            .delete()
+            .eq('bill_id', cloudSafeBill.id)
+            .in('participant_id', removedIds);
+          if (deleteSplitsErr) {
+            console.warn('[BillSync] bill_splits cleanup notice:', deleteSplitsErr.message);
+          }
+        }
+
         const splitsRows = cloudSafeBill.participants.map((p) => {
           const splitId =
             p.splitId ||
             `split_${cloudSafeBill.id.replace(/^bill_/, '')}_${p.id.replace(/^part_/, '')}`;
-
-          let owedAmount = p.paidAmount || 0;
-          if (cloudSafeBill.splitMode === 'even') {
-            const included =
-              cloudSafeBill.includedParticipantIds ||
-              cloudSafeBill.participants.map((pt) => pt.id);
-            if (included.includes(p.id)) {
-              const count = included.length || 1;
-              const totalCents = Math.round(grandTotal * 100);
-              const base = Math.floor(totalCents / count);
-              const rem = totalCents % count;
-              const idx = included.indexOf(p.id);
-              owedAmount = (base + (idx < rem ? 1 : 0)) / 100;
-            } else {
-              owedAmount = 0;
-            }
-          }
-
+          const isSettled = isParticipantEffectivelySettled(p);
+          const computedShare = calculateParticipantShare(cloudSafeBill, p.id).totalDue;
           const resolvedOwedAmount =
-            p.status === 'paid' && p.paidAmount !== undefined
+            isSettled && p.paidAmount !== undefined
               ? p.paidAmount
               : p.owedAmount !== undefined
               ? p.owedAmount
-              : owedAmount;
+              : computedShare;
 
           return {
             id: splitId,
@@ -899,9 +1104,9 @@ class BillSyncServiceImpl {
             participant_id: p.id,
             participant_name: p.name,
             owed_amount: resolvedOwedAmount,
-            status: p.status === 'paid' ? 'paid' : 'unpaid',
-            payment_method: p.paymentMethod || null,
-            paid_at: p.paidAt || null,
+            status: isSettled ? 'paid' : 'unpaid',
+            payment_method: isSettled ? p.paymentMethod || null : null,
+            paid_at: isSettled ? p.paidAt || null : null,
           };
         });
 
@@ -991,18 +1196,40 @@ class BillSyncServiceImpl {
       if (!rows || rows.length === 0) return true;
 
       const deletedAt = new Date().toISOString();
-      const tombstoneStr = JSON.stringify({
-        q_id: billId,
-        deletedAt,
-        bill: {
-          id: billId,
-          organizerId: userId || sessionData.session.user.id,
-          ...(userEmail ? { organizerEmail: userEmail.trim().toLowerCase() } : {}),
-          deletedAt,
-        },
-      });
 
       for (const row of rows) {
+        let existingBill: SyncableBillSession | null = null;
+        try {
+          const parsed = typeof row.title === 'string' ? JSON.parse(row.title) : null;
+          if (parsed?.bill) {
+            existingBill = parsed.bill as SyncableBillSession;
+          }
+        } catch {}
+
+        // Never let a non-host participant soft-delete/destroy the shared bill row remotely
+        const callerId = userId || sessionData.session.user.id;
+        const callerEmail = userEmail || sessionData.session.user.email;
+        if (existingBill && !isBillOrganizedByUser(existingBill, callerId, callerEmail)) {
+          console.warn('[BillSync] Refused remote delete for non-host on bill:', billId);
+          return true;
+        }
+
+        // Preserve full bill snapshot inside the soft-delete tombstone so explicit link/QR rejoin can restore it losslessly
+        const preservedBill: SyncableBillSession = {
+          ...(existingBill || ({} as SyncableBillSession)),
+          id: billId,
+          organizerId: existingBill?.organizerId || callerId,
+          ...(existingBill?.organizerEmail || callerEmail
+            ? { organizerEmail: (existingBill?.organizerEmail || callerEmail)!.trim().toLowerCase() }
+            : {}),
+          deletedAt,
+        };
+        const tombstoneStr = JSON.stringify({
+          q_id: billId,
+          deletedAt,
+          bill: preservedBill,
+        });
+
         const { data: updatedRows, error: updErr } = await supabase
           .from('bills')
           .update({ title: tombstoneStr, status: 'completed' })
@@ -1295,12 +1522,19 @@ class BillSyncServiceImpl {
   /**
    * Fetches the latest bill session snapshot from the cloud.
    * Deduplicates concurrent in-flight requests for the same billId.
+   * By default skips soft-deleted tombstones unless `includeDeleted: true` is passed
+   * (used strictly for explicit link/QR rejoin flows).
    */
-  public async fetchBillFromCloud(billId: string): Promise<BillSession | null> {
+  public async fetchBillFromCloud(
+    billId: string,
+    options?: { includeDeleted?: boolean }
+  ): Promise<BillSession | null> {
     const supabase = getSupabaseClient();
     if (!supabase || !billId || !(await this.canAccessBillsRest(true))) return null;
 
-    const existingPromise = this.inFlightFetches.get(billId);
+    const includeDeleted = Boolean(options?.includeDeleted);
+    const cacheKey = includeDeleted ? `${billId}::withDeleted` : billId;
+    const existingPromise = this.inFlightFetches.get(cacheKey);
     if (existingPromise) {
       return existingPromise;
     }
@@ -1318,7 +1552,12 @@ class BillSyncServiceImpl {
 
         const parsed = JSON.parse(data[0].title);
         if (parsed?.bill) {
-          const bill = parsed.bill as BillSession;
+          const bill = parsed.bill as SyncableBillSession;
+          const deletedAt = parsed.deletedAt || bill.deletedAt;
+          if (deletedAt) {
+            if (!includeDeleted) return null;
+            bill.deletedAt = deletedAt;
+          }
           bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
           return bill;
         }
@@ -1326,12 +1565,115 @@ class BillSyncServiceImpl {
       } catch {
         return null;
       } finally {
-        this.inFlightFetches.delete(billId);
+        this.inFlightFetches.delete(cacheKey);
       }
     })();
 
-    this.inFlightFetches.set(billId, fetchPromise);
+    this.inFlightFetches.set(cacheKey, fetchPromise);
     return fetchPromise;
+  }
+
+  /**
+   * Restores a soft-deleted bill in Supabase (or retrieves it live) when a user explicitly
+   * reopens a share link or scans the bill's QR code. Clears `deletedAt` and removes any
+   * removal tombstone entry matching the rejoining user.
+   */
+  public async restoreDeletedBillInCloud(
+    billId: string,
+    userId?: string | null,
+    userEmail?: string | null,
+    fallbackBill?: BillSession | null
+  ): Promise<BillSession | null> {
+    const supabase = getSupabaseClient();
+    if (!billId) return null;
+    if (!supabase || !(await this.canAccessBillsRest(true))) {
+      return fallbackBill ? clearRejoinRemovalFlags(fallbackBill) : null;
+    }
+
+    try {
+      const { data: rows, error } = await supabase
+        .from('bills')
+        .select('id, title')
+        .ilike('title', `%${billId}%`)
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+      if (error) {
+        console.warn('[BillSync] restoreDeletedBillInCloud select error:', error.message);
+        return fallbackBill ? clearRejoinRemovalFlags(fallbackBill) : null;
+      }
+
+      if (!rows || rows.length === 0) {
+        if (!fallbackBill) return null;
+        const cleanFallback: SyncableBillSession = {
+          ...clearRejoinRemovalFlags(fallbackBill),
+          updatedAt: new Date().toISOString(),
+        };
+        await this.saveBillToCloud(cleanFallback);
+        return cleanFallback;
+      }
+
+      const row = rows[0];
+      const parsed = JSON.parse(row.title);
+      const rawBill = (parsed?.bill || null) as SyncableBillSession | null;
+      const isDeleted = Boolean(parsed?.deletedAt || rawBill?.deletedAt);
+      const hasFullSnapshot = Boolean(
+        rawBill &&
+          (rawBill.restaurantName ||
+            rawBill.title ||
+            (Array.isArray(rawBill.items) && rawBill.items.length > 0) ||
+            (Array.isArray(rawBill.participants) && rawBill.participants.length > 0))
+      );
+
+      const baseBill: SyncableBillSession | null = hasFullSnapshot
+        ? rawBill
+        : fallbackBill
+        ? (fallbackBill as SyncableBillSession)
+        : rawBill;
+      if (!baseBill) return null;
+
+      const normEmail = userEmail?.trim().toLowerCase();
+      const rejoiningIds = (baseBill.participants || [])
+        .filter(
+          (p) =>
+            (userId && (p.id === userId || p.userId === userId)) ||
+            (normEmail && p.email?.trim().toLowerCase() === normEmail)
+        )
+        .map((p) => p.id);
+      if (userId) rejoiningIds.push(userId);
+
+      const restoredBill: SyncableBillSession = {
+        ...clearRejoinRemovalFlags(baseBill, rejoiningIds),
+        id: billId,
+        receiptImageUrl: sanitizeReceiptUrlForPersistence(baseBill.receiptImageUrl),
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (isDeleted) {
+        const payloadStr = JSON.stringify({ q_id: billId, bill: restoredBill });
+        const grandTotal =
+          restoredBill.taxSummary?.grandTotal || restoredBill.manualTotalAmount || 0;
+        const status = restoredBill.status === 'settled' ? 'completed' : 'pending';
+        this.recordWrittenPayload(billId, payloadStr);
+        const { error: updErr } = await supabase
+          .from('bills')
+          .update({
+            title: payloadStr,
+            total_amount: grandTotal,
+            status,
+            currency: restoredBill.currency || 'EUR',
+          })
+          .eq('id', row.id);
+        if (updErr) {
+          console.warn('[BillSync] restoreDeletedBillInCloud update error:', updErr.message);
+        }
+      }
+
+      return restoredBill;
+    } catch (err) {
+      console.warn('[BillSync] restoreDeletedBillInCloud failed:', err);
+      return fallbackBill ? clearRejoinRemovalFlags(fallbackBill) : null;
+    }
   }
 
   /**
