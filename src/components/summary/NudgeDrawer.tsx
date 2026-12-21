@@ -14,6 +14,7 @@ import { Participant } from '../../types/bill';
 import { NudgeService } from '../../services/notification/NudgeService';
 import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 interface NudgeDrawerProps {
   visible: boolean;
@@ -91,7 +92,7 @@ export const NudgeDrawer: React.FC<NudgeDrawerProps> = ({
                 {t('nudgeDrawerTitle', { name: participant.name.split(' ')[0] })}
               </Text>
               <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-                {t('nudgeDrawerSubtitle', { amount: `€${amountDue.toFixed(2)}`, restaurant: restaurantName })}
+                {t('nudgeDrawerSubtitle', { amount: formatCurrency(amountDue, 'EUR'), restaurant: restaurantName })}
               </Text>
             </View>
 

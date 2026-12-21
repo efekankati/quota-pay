@@ -77,6 +77,46 @@ function collectUsedStaticKeys(): Map<string, string[]> {
   return used;
 }
 
+const FORBIDDEN_CHARS_BY_LOCALE: Record<SupportedLanguage, RegExp> = {
+  en: /[À-ÖØ-öø-ÿİıĞğŞş]/,
+  it: /[İıĞğŞşßñÑ¿¡çÇäÄöÖüÜ]/,
+  tr: /[ßñÑ¿¡éÉèÈêÊàÀìÌòÒùÙ]/,
+  es: /[İıĞğŞşßçÇäÄöÖüÜ]/,
+  de: /[İıĞğŞşñÑ¿¡çÇéÉèÈêÊàÀìÌòÒùÙ]/,
+  fr: /[İıĞğŞşßñÑ¿¡äÄöÖ]/,
+};
+
+const NON_LATIN_ANOMALY_RE =
+  /[^\x00-\x7F\u00A0-\u024F\u2000-\u206F\u20A0-\u20CF\u2190-\u21FF\u2600-\u27BF\uFE00-\uFE0F\u{1F000}-\u{1FAFF}]/u;
+
+function runLocaleCasingLint(): string[] {
+  const errors: string[] = [];
+  const files = walkSourceFiles(SRC_DIR);
+  const textTransformRe = /textTransform\s*:\s*['"](?:uppercase|lowercase|capitalize)['"]/;
+  const rawTranslatedCaseRe = /\bt\([^)]*\)\s*\.\s*(?:toUpperCase|toLowerCase)\s*\(/;
+
+  for (const file of files) {
+    const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+    const lines = fs.readFileSync(file, 'utf-8').split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*')) return;
+      if (textTransformRe.test(line)) {
+        errors.push(
+          `[lint] Forbidden textTransform casing at ${rel}:${idx + 1}: "${trimmed}" (use src/utils/localeText.ts instead)`
+        );
+      }
+      if (rawTranslatedCaseRe.test(line)) {
+        errors.push(
+          `[lint] Raw .toUpperCase()/.toLowerCase() on t() at ${rel}:${idx + 1}: "${trimmed}" (use toLocaleUpper/toLocaleLower instead)`
+        );
+      }
+    });
+  }
+
+  return errors;
+}
+
 function runParityCheck(): { errors: string[]; summary: string } {
   const errors: string[] = [];
   const enDict = TRANSLATIONS[CANONICAL_LANG] as Record<string, string>;
@@ -139,6 +179,22 @@ function runParityCheck(): { errors: string[]; summary: string } {
         );
       }
     }
+
+    // 2b. Script / diacritic anomaly detection per locale
+    const forbiddenRe = FORBIDDEN_CHARS_BY_LOCALE[lang];
+    const scriptHits: string[] = [];
+    for (const k of enKeys) {
+      const val = dict[k];
+      if (typeof val !== 'string') continue;
+      if (forbiddenRe.test(val) || NON_LATIN_ANOMALY_RE.test(val)) {
+        scriptHits.push(k);
+      }
+    }
+    if (scriptHits.length > 0) {
+      errors.push(
+        `[${lang}] Unexpected foreign/script characters detected (${scriptHits.length}): ${scriptHits.slice(0, 15).join(', ')}${scriptHits.length > 15 ? ' ...' : ''}`
+      );
+    }
   }
 
   // 3. Ensure every static t('...') key referenced in src/ exists in canonical `en`
@@ -155,7 +211,11 @@ function runParityCheck(): { errors: string[]; summary: string } {
     );
   }
 
-  const summary = `Checked ${SUPPORTED_LANGS.length} locales (${enKeys.length} canonical en keys) and ${usedKeys.size} static t() keys in src/.`;
+  // 4. Lint src/ for forbidden textTransform / raw casing on translated strings
+  const lintErrors = runLocaleCasingLint();
+  errors.push(...lintErrors);
+
+  const summary = `Checked ${SUPPORTED_LANGS.length} locales (${enKeys.length} canonical en keys), ${usedKeys.size} static t() keys, script/diacritic parity, and locale casing lint in src/.`;
   return { errors, summary };
 }
 

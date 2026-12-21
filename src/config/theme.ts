@@ -587,7 +587,6 @@ export const TYPOGRAPHY = {
     lineHeight: 16,
     fontWeight: '600' as const,
     letterSpacing: 0.4,
-    textTransform: 'uppercase' as const,
   },
   displayLarge: {
     fontFamily: FONT_FAMILIES.sans,

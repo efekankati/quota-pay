@@ -11,6 +11,7 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { RADIUS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useLanguageStore } from '../../store/useLanguageStore';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 interface SatispayButtonProps {
   amount: number;
@@ -52,7 +53,7 @@ export const SatispayButton: React.FC<SatispayButtonProps> = ({
         { backgroundColor: colors.satispayRed },
         disabled && styles.disabled,
       ]}
-      accessibilityLabel={`${t('payWithSatispay')} €${amount.toFixed(2)}`}
+      accessibilityLabel={`${t('payWithSatispay')} ${formatCurrency(amount, 'EUR')}`}
     >
       {isLoading ? (
         <ActivityIndicator color="#FFFFFF" size="small" />
@@ -62,7 +63,7 @@ export const SatispayButton: React.FC<SatispayButtonProps> = ({
           <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.brandText}>
             {t('payWithSatispay')}
           </Text>
-          <Text style={styles.amountText}> • €{amount.toFixed(2)}</Text>
+          <Text style={styles.amountText}> • {formatCurrency(amount, 'EUR')}</Text>
         </View>
       )}
     </TouchableOpacity>

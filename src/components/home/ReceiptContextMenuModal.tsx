@@ -25,6 +25,8 @@ import { FloatingBottomModal } from '../common/FloatingBottomModal';
 import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useReceiptBlobUrl } from '../../utils/imageMemoryManager';
+import { toLocaleUpper } from '../../utils/localeText';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 interface ReceiptContextMenuModalProps {
   visible: boolean;
@@ -46,7 +48,7 @@ export const ReceiptContextMenuModal: React.FC<ReceiptContextMenuModalProps> = (
   onDeleteBill,
 }) => {
   const { colors } = useThemeStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
   const { lightImpact, mediumImpact, heavyImpact } = useHaptics();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const receiptBlobUrl = useReceiptBlobUrl(bill?.receiptImageUrl);
@@ -155,13 +157,13 @@ export const ReceiptContextMenuModal: React.FC<ReceiptContextMenuModalProps> = (
                     <Text
                       style={[styles.amountLabel, { color: colors.textSecondary }]}
                     >
-                      {t('totalLabel').toUpperCase()}
+                      {toLocaleUpper(t('totalLabel'), language)}
                     </Text>
                     <Text
                       style={[styles.amountValue, { color: colors.accent }]}
                       numberOfLines={1}
                     >
-                      €{bill.taxSummary.grandTotal.toFixed(2)}
+                      {formatCurrency(bill.taxSummary.grandTotal, 'EUR')}
                     </Text>
                   </View>
 
@@ -514,7 +516,6 @@ const styles = StyleSheet.create({
   amountLabel: {
     fontSize: 12,
     fontWeight: '600',
-    textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
   amountValue: {

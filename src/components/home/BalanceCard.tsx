@@ -5,6 +5,7 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useBillStore } from '../../store/useBillStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
+import { formatCurrency } from '../../utils/formatCurrency';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
 interface BalanceCardProps {
@@ -45,7 +46,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
             minimumFontScale={0.8}
             style={[styles.mainTotal, { color: colors.textPrimary }]}
           >
-            €{toCollect.toFixed(2)}
+            {formatCurrency(toCollect, 'EUR')}
           </Text>
         </View>
 
@@ -88,7 +89,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
             minimumFontScale={0.8}
             style={[styles.metricAmount, { color: colors.amber }]}
           >
-            €{toCollect.toFixed(2)}
+            {formatCurrency(toCollect, 'EUR')}
           </Text>
         </View>
 
@@ -113,7 +114,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
             minimumFontScale={0.8}
             style={[styles.metricAmount, { color: colors.accent }]}
           >
-            €{settled.toFixed(2)}
+            {formatCurrency(settled, 'EUR')}
           </Text>
         </View>
       </View>

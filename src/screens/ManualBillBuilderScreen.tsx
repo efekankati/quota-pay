@@ -36,6 +36,7 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { formatAmount } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { Avatar } from '../components/common/Avatar';
 import { Button } from '../components/common/Button';
@@ -1176,7 +1177,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       ]}
                     >
                       {currentCurrency.symbol}
-                      {participant.share.toFixed(2)}
+                      {formatAmount(participant.share)}
                     </Text>
                     <Text style={[styles.shareBadgeLabel, { color: colors.textTertiary }]}>
                       {t('perPersonLabel')}
@@ -1216,7 +1217,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   </Text>
                   <Text style={[styles.itemPriceDetail, { color: colors.textSecondary }]}>
                     {copertoEnabled && copertoItem
-                      ? `${dinerCount}x ${currentCurrency.symbol}${copertoItem.unitPrice.toFixed(2)} = ${currentCurrency.symbol}${copertoItem.totalPrice.toFixed(2)}`
+                      ? `${dinerCount}x ${currentCurrency.symbol}${formatAmount(copertoItem.unitPrice)} = ${currentCurrency.symbol}${formatAmount(copertoItem.totalPrice)}`
                       : t('seatedCount', { count: dinerCount })}
                   </Text>
                 </View>
@@ -1307,7 +1308,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                     minimumFontScale={0.75}
                     style={[styles.copertoTotalText, { color: colors.accent }]}
                   >
-                    {currentCurrency.symbol}{copertoItem.totalPrice.toFixed(2)}
+                    {currentCurrency.symbol}{formatAmount(copertoItem.totalPrice)}
                   </Text>
                 </View>
               )}
@@ -1319,7 +1320,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   {t('lineItemsHeader', { count: nonCopertoItems.length })}
                 </Text>
                 <Text style={[styles.subSectionSubtitle, { color: colors.textSecondary }]}>
-                  {t('totalLabel')}: {currentCurrency.symbol}{totalAmount.toFixed(2)}
+                  {t('totalLabel')}: {currentCurrency.symbol}{formatAmount(totalAmount)}
                 </Text>
               </View>
 
@@ -1363,7 +1364,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 {nonCopertoItems.map((item, itemIdx) => {
                   const assignedCount = item.assignedParticipantIds?.length || 0;
                   const itemSharePerPerson =
-                    assignedCount > 0 ? (item.totalPrice / assignedCount).toFixed(2) : '0.00';
+                    assignedCount > 0 ? formatAmount(item.totalPrice / assignedCount) : '0.00';
 
                   return (
                     <View
@@ -1380,9 +1381,9 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                             {item.name}
                           </Text>
                           <Text style={[styles.itemPriceDetail, { color: colors.textSecondary }]}>
-                            {item.quantity}x {currentCurrency.symbol}{item.unitPrice.toFixed(2)} ={' '}
+                            {item.quantity}x {currentCurrency.symbol}{formatAmount(item.unitPrice)} ={' '}
                             <Text style={{ color: colors.accent, fontWeight: '700' }}>
-                              {currentCurrency.symbol}{item.totalPrice.toFixed(2)}
+                              {currentCurrency.symbol}{formatAmount(item.totalPrice)}
                             </Text>
                           </Text>
                         </View>
@@ -1602,7 +1603,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       )}
                     </View>
                     <Text style={[styles.rosterSub, { color: colors.textTertiary }]}>
-                      {t('shareDueAmount', { amount: `${currentCurrency.symbol}${participant.share.toFixed(2)}` })}
+                      {t('shareDueAmount', { amount: `${currentCurrency.symbol}${formatAmount(participant.share)}` })}
                     </Text>
                   </View>
                 </View>
@@ -1662,7 +1663,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               minimumFontScale={0.8}
               style={[styles.footerGrandTotal, { color: colors.textPrimary }]}
             >
-              {currentCurrency.symbol}{totalAmount.toFixed(2)}
+              {currentCurrency.symbol}{formatAmount(totalAmount)}
             </Text>
           </View>
 
@@ -1684,7 +1685,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               minimumFontScale={0.8}
               style={[styles.footerShareVal, { color: colors.accent }]}
             >
-              {currentCurrency.symbol}{organizerShare.toFixed(2)}
+              {currentCurrency.symbol}{formatAmount(organizerShare)}
             </Text>
           </View>
 
@@ -1705,7 +1706,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               minimumFontScale={0.8}
               style={[styles.footerShareVal, { color: colors.textPrimary }]}
             >
-              {currentCurrency.symbol}{friendsShare.toFixed(2)}
+              {currentCurrency.symbol}{formatAmount(friendsShare)}
             </Text>
           </View>
         </View>

@@ -28,6 +28,8 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import { toLocaleUpper } from '../utils/localeText';
+import { formatCurrency } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { QrShareModal } from '../components/common/QrShareModal';
@@ -453,7 +455,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                     numberOfLines={1}
                     ellipsizeMode="tail"
                   >
-                    {t('collectedOfTotal')}
+                    {toLocaleUpper(t('collectedOfTotal'), language)}
                   </Text>
 
                   <View style={styles.heroTopRightCluster}>
@@ -539,9 +541,9 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                     adjustsFontSizeToFit
                     minimumFontScale={0.68}
                   >
-                    €{collectedAmount.toFixed(2)}{' '}
+                    {formatCurrency(collectedAmount, 'EUR')}{' '}
                     <Text style={[styles.heroTotal, { color: colors.textSecondary }]}>
-                      / €{grandTotal.toFixed(2)}
+                      / {formatCurrency(grandTotal, 'EUR')}
                     </Text>
                   </Text>
 
@@ -581,7 +583,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   >
                     <View
                       style={styles.splitSubcol}
-                      accessibilityLabel={`${t('myConsumedShareFull', 'My Consumed Share')}: €${organizerSettledAmount.toFixed(2)}`}
+                      accessibilityLabel={`${t('myConsumedShareFull', 'My Consumed Share')}: ${formatCurrency(organizerSettledAmount, 'EUR')}`}
                       {...(Platform.OS === 'web' ? ({ title: t('myConsumedShareFull', 'My Consumed Share') } as any) : {})}
                     >
                       <View style={styles.inlineBadge}>
@@ -611,7 +613,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         ]}
                         numberOfLines={1}
                       >
-                        €{organizerSettledAmount.toFixed(2)}
+                        {formatCurrency(organizerSettledAmount, 'EUR')}
                       </Text>
                     </View>
 
@@ -625,7 +627,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         isFullySettled || friendsRemainingTotal <= 0
                           ? t('settled')
                           : t('remainingToCollectFull', 'Remaining to Collect')
-                      }: €${friendsRemainingTotal.toFixed(2)}`}
+                      }: ${formatCurrency(friendsRemainingTotal, 'EUR')}`}
                       {...(Platform.OS === 'web'
                         ? ({
                             title:
@@ -665,7 +667,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         ]}
                         numberOfLines={1}
                       >
-                        €{friendsRemainingTotal.toFixed(2)}
+                        {formatCurrency(friendsRemainingTotal, 'EUR')}
                       </Text>
                     </View>
                   </View>
@@ -1009,7 +1011,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       numberOfLines={1}
                       style={[styles.confirmShareBtnText, { color: colors.success }]}
                     >
-                      {t('confirmMySharePaidCta')} (€{organizerSettledAmount.toFixed(2)})
+                      {t('confirmMySharePaidCta')} ({formatCurrency(organizerSettledAmount, 'EUR')})
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -1031,9 +1033,10 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       p.paidAmount && p.paidAmount > 0
                         ? p.paidAmount
                         : getBillShareBreakdown(bill.id, p.id).totalDue;
-                    const methodLabel = (p.paymentMethodUsed || p.paymentMethod || 'p2p')
-                      .toString()
-                      .toUpperCase();
+                    const methodLabel = toLocaleUpper(
+                      (p.paymentMethodUsed || p.paymentMethod || 'p2p').toString(),
+                      language
+                    );
                     return (
                       <View
                         key={`verify_${p.id}`}
@@ -1059,7 +1062,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                             style={[styles.verifyParticipantName, { color: colors.textPrimary }]}
                             numberOfLines={1}
                           >
-                            {p.name} · €{pAmount.toFixed(2)} ({methodLabel})
+                            {p.name} · {formatCurrency(pAmount, 'EUR')} ({methodLabel})
                           </Text>
                         </View>
                         <TouchableOpacity
@@ -1315,7 +1318,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.7,
-    textTransform: 'uppercase',
   },
   heroAmount: {
     flexShrink: 1,

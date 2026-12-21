@@ -63,3 +63,11 @@ Run `npx @expo/agent-cli skills:sync` after changing dependencies to refresh thi
 
 Commands end with a `Suggested next:` section — suggested follow-up commands, not required steps. Run one only when it serves your current goal.
 <!-- END EXPO AGENT CLI MANAGED BLOCK -->
+
+## Quota Pay Engineering Standards
+
+1. **Locale-Aware Casing Only**: Never use raw `textTransform: 'uppercase'` / `'lowercase'` / `'capitalize'` or raw `.toUpperCase()` / `.toLowerCase()` on user-facing translated UI text, badges, headers, or initials. Always use `src/utils/localeText.ts` (`toLocaleUpper`, `toLocaleLower`, `toLocaleInitials`) driven by the reactive `language` from `src/store/useLanguageStore.ts` so the app's selected language (not the device OS locale) governs letter casing across Android and Web.
+2. **Display Currency vs. Payment Payloads**:
+   - All displayed monetary amounts MUST use `formatCurrency` / `formatAmount` from `src/utils/formatCurrency.ts` (`>= 1000` formatted with comma thousands separators and dot decimals, e.g., `1,000.00`, `80,000.00`, `1,234,567.89`).
+   - All payment provider URLs, deep links, QR payloads, SDK payloads (Revolut, Wise, PayPal, Satispay, SEPA/EPC QR, Stripe), and numeric inputs MUST always use raw unformatted numbers (`toDecimalUnits` / `formatRawDecimal`) or integer minor units (`toMinorUnits` / `amountInCents`)—never comma-formatted strings.
+3. **Automated i18n Integrity Check**: All translation and UI casing edits must pass `npx tsx scripts/syncTranslations.ts --check` (enforcing key parity, placeholder parity, cross-locale diacritic/script anomaly detection, and forbidden `textTransform` / raw `t(...).toUpperCase()` usage).

@@ -9,6 +9,8 @@ import {
 } from 'react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
+import { toLocaleUpper } from '../../utils/localeText';
+import { formatCurrency } from '../../utils/formatCurrency';
 import { UserShareBreakdown } from '../../types/bill';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
@@ -36,7 +38,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
   noHorizontalMargin = false,
 }) => {
   const { colors } = useThemeStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
   const { selectionChanged, lightImpact } = useHaptics();
 
   const tipOptions = [0, 5, 10, 15];
@@ -114,7 +116,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
       ]}
     >
       <Text style={[styles.cardTitle, { color: colors.textSecondary }]}>
-        {t('paymentDetailsTitle', { name: participantName.toUpperCase() })}
+        {t('paymentDetailsTitle', { name: toLocaleUpper(participantName, language) })}
       </Text>
 
       {/* Item rows breakdown */}
@@ -124,7 +126,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
             {t('claimedItemsRow', { count: share.claimedItemCount })}
           </Text>
           <Text style={[styles.rowValue, { color: colors.textPrimary }]}>
-            €{share.itemsShare.toFixed(2)}
+            {formatCurrency(share.itemsShare, 'EUR')}
           </Text>
         </View>
 
@@ -157,7 +159,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
               { color: share.copertoShare > 0 ? colors.accent : colors.textPrimary },
             ]}
           >
-            €{share.copertoShare.toFixed(2)}
+            {formatCurrency(share.copertoShare, 'EUR')}
           </Text>
         </View>
 
@@ -166,7 +168,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
             {t('vatIncludedNote')}
           </Text>
           <Text style={[styles.rowValue, { color: colors.textTertiary }]}>
-            (€{share.vatShare.toFixed(2)})
+            ({formatCurrency(share.vatShare, 'EUR')})
           </Text>
         </View>
 
@@ -178,7 +180,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
                 {t('tipSectionLabel')}
               </Text>
               <Text style={[styles.rowValue, { color: colors.accent }]}>
-                €{share.tipShare.toFixed(2)}
+                {formatCurrency(share.tipShare, 'EUR')}
               </Text>
             </View>
 
@@ -320,7 +322,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
           adjustsFontSizeToFit
           minimumFontScale={0.8}
         >
-          €{share.totalDue.toFixed(2)}
+          {formatCurrency(share.totalDue, 'EUR')}
         </Text>
       </View>
     </View>

@@ -23,6 +23,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { BillSession } from '../../types/bill';
+import { formatCurrency } from '../../utils/formatCurrency';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { ShareService } from '../../services/share/ShareService';
 import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
@@ -76,7 +77,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
 
   const handleShareWhatsApp = async () => {
     lightImpact();
-    const msg = `Ciao! Ecco il conto per ${bill.restaurantName} (€${grandTotal.toFixed(2)} totali, restante da dividere €${remainingForFriends.toFixed(2)}): ${devUrl}`;
+    const msg = `Ciao! Ecco il conto per ${bill.restaurantName} (${formatCurrency(grandTotal, 'EUR')} totali, restante da dividere ${formatCurrency(remainingForFriends, 'EUR')}): ${devUrl}`;
     const url = `whatsapp://send?text=${encodeURIComponent(msg)}`;
     try {
       await Linking.openURL(url);
@@ -148,7 +149,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                 TOTAL RESTAURANT RECEIPT
               </Text>
               <Text style={[styles.receiptTotalValue, { color: colors.textPrimary }]}>
-                €{grandTotal.toFixed(2)}
+                {formatCurrency(grandTotal, 'EUR')}
               </Text>
 
               {/* Organizer Covered Badge */}
@@ -159,7 +160,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                     Covered by {organizer.name}
                   </Text>
                   <Text style={[styles.organizerCoveredDesc, { color: colors.textSecondary }]}>
-                    Consumed items already paid at restaurant: €{organizerPaidAmount.toFixed(2)}
+                    Consumed items already paid at restaurant: {formatCurrency(organizerPaidAmount, 'EUR')}
                   </Text>
                 </View>
               </View>
@@ -170,7 +171,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                   REMAINING TO COLLECT FROM FRIENDS
                 </Text>
                 <Text style={[styles.remainingAmount, { color: colors.accent }]}>
-                  €{remainingForFriends.toFixed(2)}
+                  {formatCurrency(remainingForFriends, 'EUR')}
                 </Text>
               </View>
             </View>
@@ -235,7 +236,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                     </View>
 
                     <Text style={[styles.itemMockPrice, { color: colors.textPrimary }]}>
-                      €{item.totalPrice.toFixed(2)}
+                      {formatCurrency(item.totalPrice, 'EUR')}
                     </Text>
                   </View>
                 );

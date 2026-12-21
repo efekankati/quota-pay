@@ -15,6 +15,7 @@ import { useHaptics } from '../../hooks/useHaptics';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { ShareService } from '../../services/share/ShareService';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 function normalizeLabel(value?: string): string {
   if (!value) return '';
@@ -191,7 +192,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
             adjustsFontSizeToFit
             minimumFontScale={0.8}
           >
-            €{bill.taxSummary.grandTotal.toFixed(2)}
+            {formatCurrency(bill.taxSummary.grandTotal, 'EUR')}
           </Text>
           <Badge
             label={isSettled ? t('statusSettled') : t('statusInCourse')}
@@ -221,7 +222,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
           >
             {isSettled
               ? `${paidCount} of ${totalCount} settled · 100%`
-              : `${Math.round(progressRatio * 100)}% collected · €${totalPaidAmount.toFixed(2)} / €${grandTotal.toFixed(2)}`}
+              : `${Math.round(progressRatio * 100)}% collected · ${formatCurrency(totalPaidAmount, 'EUR')} / ${formatCurrency(grandTotal, 'EUR')}`}
           </Text>
         </View>
       </View>

@@ -55,14 +55,12 @@ const MIN_SCAN_FLOOR_MS = 450;
 const REVEAL_SWEEP_MS = 920;
 const COMPLETION_HOLD_MS = 620;
 const BEAM_OVERHANG = 16;
+import { formatCurrency } from '../../utils/formatCurrency';
+
 const TRAIL_WIDTH = 38;
 
 function formatCurrencyAmount(amount: number, currency = 'EUR'): string {
-  const safe = Number.isFinite(amount) ? amount : 0;
-  const code = (currency || 'EUR').toUpperCase();
-  const symbol =
-    code === 'EUR' ? '€' : code === 'USD' ? '$' : code === 'GBP' ? '£' : code === 'TRY' ? '₺' : `${code} `;
-  return `${symbol}${safe.toFixed(2)}`;
+  return formatCurrency(amount, currency);
 }
 
 /**
