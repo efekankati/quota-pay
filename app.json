@@ -32,7 +32,7 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#140C08"
       },
-      "package": "eu.quotapay.app",
+      "package": "me.quotapay.app",
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.INTERNET",
