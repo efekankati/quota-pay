@@ -21,6 +21,7 @@ export interface UserProfile {
   phoneNumber: string;
   email?: string;
   avatarUrl?: string;
+  avatarUpdatedAt?: string;
   locale: 'it-IT' | 'en-US' | 'de-DE' | 'fr-FR';
   currency: 'EUR';
   stripeAccountId?: string;

@@ -158,6 +158,7 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
           >
             {user?.avatarUrl ? (
               <Image
+                key={user.avatarUrl}
                 source={{ uri: user.avatarUrl }}
                 style={{ width: 26, height: 26, borderRadius: 13 }}
                 resizeMode="cover"

@@ -17,6 +17,7 @@ import {
   persistentStateStorage,
   setActiveStorageUserId,
 } from '../services/storage/persistentStorage';
+import { reconcileAvatarState } from '../utils/avatarUtils';
 
 let authSwitchEpoch = 0;
 let isAuthSwitchInFlight = false;
@@ -897,10 +898,42 @@ export const useAuthStore = create<AuthStoreState>()(
                   synced.success &&
                   synced.user
                 ) {
+                  const latestCurrent = get();
+                  const meta = (sbSession.user.user_metadata || {}) as Record<string, any>;
+                  const explicitlyRemoved =
+                    meta.avatar_removed === true ||
+                    ('avatar_url' in meta && meta.avatar_url === null && !meta.custom_avatar_url);
+                  const reconciledUser =
+                    !isDifferentUser && latestCurrent.user?.id === synced.user.id
+                      ? (() => {
+                          const reconciledAvatar = reconcileAvatarState({
+                            localAvatarUrl: latestCurrent.user.avatarUrl,
+                            localAvatarUpdatedAt: latestCurrent.user.avatarUpdatedAt,
+                            cloudAvatarUrl: synced.user.avatarUrl,
+                            cloudAvatarUpdatedAt:
+                              synced.user.avatarUpdatedAt ||
+                              (typeof meta.avatar_updated_at === 'string'
+                                ? meta.avatar_updated_at
+                                : undefined),
+                            cloudExplicitlyRemoved: explicitlyRemoved,
+                          });
+                          return {
+                            ...synced.user,
+                            avatarUrl: reconciledAvatar.avatarUrl,
+                            avatarUpdatedAt: reconciledAvatar.avatarUpdatedAt,
+                          };
+                        })()
+                      : synced.user;
+                  const nextSession = synced.session
+                    ? { ...synced.session, user: reconciledUser }
+                    : latestCurrent.session;
+                  if (nextSession) {
+                    AuthService.persistSessionCookieBackup(nextSession);
+                  }
                   set({
                     isAuthenticated: true,
-                    user: synced.user,
-                    session: synced.session || get().session,
+                    user: reconciledUser,
+                    session: nextSession,
                     schemaVersion: AUTH_SCHEMA_VERSION,
                     isLoading: false,
                     isResolvingSession: false,
@@ -908,7 +941,7 @@ export const useAuthStore = create<AuthStoreState>()(
                     error: null,
                   });
                   if (!current.isAuthenticated || isDifferentUser) {
-                    syncUserScopedStores(synced.user.id);
+                    syncUserScopedStores(reconciledUser.id);
                   } else if (wasNeedingReauth) {
                     try {
                       // eslint-disable-next-line @typescript-eslint/no-var-requires

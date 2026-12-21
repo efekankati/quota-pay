@@ -25,7 +25,6 @@ import {
   Globe,
   Moon,
   Phone,
-  RefreshCw,
   RotateCcw,
   Scale,
   SlidersHorizontal,
@@ -49,8 +48,15 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
-import { toLocaleUpper } from '../utils/localeText';
+import { toLocaleInitials, toLocaleUpper } from '../utils/localeText';
 import { formatCurrency } from '../utils/formatCurrency';
+import { normalizeAvatarImage } from '../utils/avatarImageProcessor';
+import {
+  captureImageFromCamera,
+  pickImageFromGallery,
+  PickedImageAsset,
+} from '../utils/imagePicker';
+import { isTransientAvatarUri } from '../utils/avatarUtils';
 import { useConsentStore } from '../store/useConsentStore';
 import { Header } from '../components/common/Header';
 import { NotificationBell } from '../components/common/NotificationBell';
@@ -298,45 +304,6 @@ const CollapsibleSettingsCard: React.FC<CollapsibleSettingsCardProps> = ({
   );
 };
 
-const SpinningSyncIcon: React.FC<{ syncing: boolean; color: string }> = ({
-  syncing,
-  color,
-}) => {
-  const spin = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!syncing) {
-      spin.stopAnimation();
-      spin.setValue(0);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.timing(spin, {
-        toValue: 1,
-        duration: 900,
-        easing: Easing.linear,
-        useNativeDriver: Platform.OS !== 'web',
-      })
-    );
-    loop.start();
-    return () => {
-      loop.stop();
-      spin.setValue(0);
-    };
-  }, [syncing, spin]);
-
-  const rotate = spin.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
-
-  return (
-    <Animated.View style={{ transform: [{ rotate }] }}>
-      <RefreshCw size={12} color={color} strokeWidth={2.5} />
-    </Animated.View>
-  );
-};
-
 interface ProfileScreenProps {
   onBack?: () => void;
   onOpenAuth?: () => void;
@@ -396,14 +363,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setSyncDiag(nextDiag);
     });
   }, []);
-
-  const handleManualSync = async () => {
-    if (syncDiag.isSyncing) return;
-    lightImpact();
-    await AccountSyncService.syncAllFromCloud({ force: true });
-    setSyncDiag(AccountSyncService.getDiagnostics());
-    successNotification();
-  };
   const [isPaletteDropdownOpen, setIsPaletteDropdownOpen] = useState(false);
   const [dropdownRect, setDropdownRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const paletteTriggerRef = useRef<any>(null);
@@ -532,6 +491,86 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   // Photo picker state & handlers
   const [isPhotoMenuOpen, setIsPhotoMenuOpen] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [user?.avatarUrl]);
+
+  const showRetryableAvatarError = (picked: PickedImageAsset, message?: string) => {
+    showAppAlert(
+      t('photoUploadFailedTitle', 'Upload Failed'),
+      message || t('photoUploadFailedDesc', 'Could not save your profile photo. Please try again.'),
+      [
+        { text: t('cancel', 'Cancel'), style: 'cancel' },
+        {
+          text: t('retryBtn', 'Retry'),
+          onPress: () => {
+            void uploadAndSaveAvatar(picked);
+          },
+        },
+      ],
+      'warning'
+    );
+  };
+
+  const uploadAndSaveAvatar = async (picked: PickedImageAsset) => {
+    if (!user?.id) {
+      showAppAlert(t('appName'), t('photoUploadFailedDesc', 'Could not save your profile photo. Please try again.'), [{ text: 'OK' }], 'warning');
+      return;
+    }
+    if (isUploadingAvatar) return;
+
+    setIsUploadingAvatar(true);
+    try {
+      const normalized = await normalizeAvatarImage(picked, {
+        maxDimension: 512,
+        quality: 0.85,
+      });
+
+      const uploadRes = await ReceiptImageUploadService.uploadAvatarImageWithResult(
+        user.id,
+        normalized.base64,
+        normalized.mimeType
+      );
+
+      if (!uploadRes.ok || !uploadRes.publicUrl) {
+        showRetryableAvatarError(picked, uploadRes.error);
+        return;
+      }
+
+      const previousAvatarUrl = user.avatarUrl;
+      const updateRes = await updateProfile({
+        avatarUrl: uploadRes.publicUrl,
+        avatarUpdatedAt: uploadRes.updatedAt,
+      });
+
+      if (!updateRes.success) {
+        void ReceiptImageUploadService.deleteReceiptImageByUrl(uploadRes.publicUrl);
+        showRetryableAvatarError(picked, updateRes.error);
+        return;
+      }
+
+      if (previousAvatarUrl && previousAvatarUrl !== uploadRes.publicUrl) {
+        void ReceiptImageUploadService.deleteReceiptImageByUrl(previousAvatarUrl);
+      }
+
+      setAvatarLoadFailed(false);
+      successNotification();
+      showAppAlert(
+        t('photoUpdatedTitle'),
+        t('photoUpdatedDesc'),
+        [{ text: 'OK' }],
+        'success'
+      );
+    } catch (err: any) {
+      console.warn('Avatar upload error:', err);
+      showRetryableAvatarError(picked, err?.message);
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
 
   const handleTakeSelfie = async () => {
     lightImpact();
@@ -550,35 +589,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         }
       }
 
-      const result = await ImagePicker.launchCameraAsync({
-        cameraType: ImagePicker.CameraType?.front || 'front',
+      const result = await captureImageFromCamera({
+        cameraType: 'front',
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.85,
         base64: true,
       });
 
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        let nextAvatarUrl: string = asset.uri;
-        if (user?.id && asset.base64) {
-          const uploadedUrl = await ReceiptImageUploadService.uploadAvatarImage(
-            user.id,
-            asset.base64,
-            asset.mimeType || 'image/jpeg'
-          );
-          if (uploadedUrl) {
-            nextAvatarUrl = uploadedUrl;
-          }
-        }
-        await updateProfile({ avatarUrl: nextAvatarUrl });
-        successNotification();
-        showAppAlert(
-          t('photoUpdatedTitle'),
-          t('photoUpdatedDesc'),
-          [{ text: 'OK' }],
-          'success'
-        );
+      if (!result.canceled && result.asset) {
+        await uploadAndSaveAvatar(result.asset);
       }
     } catch (err: any) {
       console.warn('Camera error:', err);
@@ -590,35 +610,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     lightImpact();
     setIsPhotoMenuOpen(false);
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
+      const result = await pickImageFromGallery({
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.85,
         base64: true,
       });
 
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        let nextAvatarUrl: string = asset.uri;
-        if (user?.id && asset.base64) {
-          const uploadedUrl = await ReceiptImageUploadService.uploadAvatarImage(
-            user.id,
-            asset.base64,
-            asset.mimeType || 'image/jpeg'
-          );
-          if (uploadedUrl) {
-            nextAvatarUrl = uploadedUrl;
-          }
-        }
-        await updateProfile({ avatarUrl: nextAvatarUrl });
-        successNotification();
-        showAppAlert(
-          t('photoUpdatedTitle'),
-          t('photoUpdatedDesc'),
-          [{ text: 'OK' }],
-          'success'
-        );
+      if (!result.canceled && result.asset) {
+        await uploadAndSaveAvatar(result.asset);
       }
     } catch (err: any) {
       console.warn('Gallery error:', err);
@@ -1385,29 +1385,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             >
               {syncDiag.lastSyncError ? t('syncErrorShort', 'Sync error') : lastSyncedFormatted}
             </Text>
-            <TouchableOpacity
-              onPress={handleManualSync}
-              disabled={syncDiag.isSyncing}
-              activeOpacity={0.8}
-              style={[
-                styles.syncNowBtn,
-                isDesktopCard && styles.syncNowBtnDesktop,
-                WEB_CONTROL_TRANSITION,
-                {
-                  backgroundColor: colors.accentLight,
-                  borderColor: colors.accent,
-                  opacity: syncDiag.isSyncing ? 0.65 : 1,
-                },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={t('syncNow', 'Sync Now')}
-              {...(Platform.OS === 'web' ? ({ title: t('syncNow', 'Sync Now') } as any) : {})}
-            >
-              <SpinningSyncIcon syncing={syncDiag.isSyncing} color={colors.accent} />
-              <Text style={[styles.syncNowBtnText, { color: colors.accent }]} numberOfLines={1}>
-                {syncDiag.isSyncing ? t('syncingLabel', 'Syncing...') : t('syncNow', 'Sync Now')}
-              </Text>
-            </TouchableOpacity>
           </View>
         </View>
 
@@ -1576,15 +1553,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     { backgroundColor: colors.accentLight, borderColor: colors.accent },
                   ]}
                 >
-                  {user?.avatarUrl ? (
+                  {user?.avatarUrl && !avatarLoadFailed && !isTransientAvatarUri(user.avatarUrl) ? (
                     <Image
+                      key={user.avatarUrl}
                       source={{ uri: user.avatarUrl }}
+                      onError={() => setAvatarLoadFailed(true)}
                       style={styles.avatarImage}
                       resizeMode="cover"
                     />
                   ) : (
                     <Text style={[styles.avatarInitials, { color: colors.accent }]}>
-                      {user?.fullName?.slice(0, 2).toUpperCase() || 'QU'}
+                      {toLocaleInitials(user?.fullName, language)}
                     </Text>
                   )}
                 </View>
@@ -2600,28 +2579,6 @@ const styles = StyleSheet.create({
     minWidth: 0,
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
-  },
-  syncNowBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    minHeight: 30,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
-    flexShrink: 0,
-  },
-  syncNowBtnDesktop: {
-    minHeight: 26,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-  },
-  syncNowBtnText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   diagSyncErrorText: {
     fontSize: 11.5,

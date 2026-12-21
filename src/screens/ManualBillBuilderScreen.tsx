@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import { captureImageFromCamera, pickImageFromGallery } from '../utils/imagePicker';
 import {
   Users,
   Receipt,
@@ -631,18 +632,18 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   const handlePickBillPhoto = async () => {
     lightImpact();
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
+      const result = await pickImageFromGallery({
         allowsEditing: false,
         base64: true,
         quality: 0.9,
       });
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
+      if (!result.canceled && result.asset) {
+        const asset = result.asset;
         const processed = await processReceiptImage(
           {
             uri: asset.uri,
             base64: asset.base64,
+            file: asset.file,
             width: asset.width,
             height: asset.height,
             mimeType: asset.mimeType,
@@ -685,23 +686,25 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   const handleTakeBillPhoto = async () => {
     lightImpact();
     try {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        handlePickBillPhoto();
-        return;
+      if (Platform.OS !== 'web') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          handlePickBillPhoto();
+          return;
+        }
       }
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images'],
+      const result = await captureImageFromCamera({
         allowsEditing: false,
         base64: true,
         quality: 0.9,
       });
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
+      if (!result.canceled && result.asset) {
+        const asset = result.asset;
         const processed = await processReceiptImage(
           {
             uri: asset.uri,
             base64: asset.base64,
+            file: asset.file,
             width: asset.width,
             height: asset.height,
             mimeType: asset.mimeType,

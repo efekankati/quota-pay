@@ -168,8 +168,8 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   onOpenIbanSetup,
 }) => {
   const { colors, isChristmasActive } = useThemeStore();
-  const { bills, groups, setActiveBill, deleteBill, getBillShareBreakdown, createGroup, deleteGroup, syncFromCloud } = useBillStore();
-  const { user, refreshProfileFromCloud } = useAuthStore();
+  const { bills, groups, setActiveBill, deleteBill, getBillShareBreakdown, createGroup, deleteGroup } = useBillStore();
+  const { user } = useAuthStore();
   const { t, language } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();

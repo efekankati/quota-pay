@@ -11,7 +11,7 @@ import {
   TextInput,
   Platform,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
+import { pickImageFromGallery } from '../utils/imagePicker';
 import {
   Plus,
   Sparkles,
@@ -269,9 +269,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setItems,
     addItemToBill,
     deleteBill,
-    syncFromCloud,
   } = useBillStore();
-  const { user, refreshProfileFromCloud } = useAuthStore();
+  const { user } = useAuthStore();
   const { t } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
@@ -514,15 +513,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const handlePickFromGallery = async () => {
     lightImpact();
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
+      const result = await pickImageFromGallery({
         allowsEditing: false,
         base64: true,
         quality: 0.85,
       });
 
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
+      if (!result.canceled && result.asset) {
+        const asset = result.asset;
         if (!asset.base64) {
           showAppAlert(
             t('aiErrorTitle'),
