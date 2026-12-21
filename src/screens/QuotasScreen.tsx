@@ -23,6 +23,10 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { showAppAlert } from '../store/useAlertStore';
 import { isBillOwnedByUser } from '../services/sync/BillSyncService';
+import {
+  isOrganizerAutoSettled,
+  isParticipantEffectivelySettled,
+} from '../utils/settlementIntegrity';
 import { AccountSyncService } from '../services/sync/AccountSyncService';
 import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
@@ -265,14 +269,19 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       const grandTotal = bill.taxSummary.grandTotal;
       const totalPaidAmount = bill.participants.reduce((sum, p) => {
         const isOrg = Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-        if (isOrg || p.status === 'paid') {
+        const isSettled =
+          !p.needsAdjustment &&
+          (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p));
+        if (isSettled) {
           const due = getBillShareBreakdown(bill.id, p.id).totalDue;
           return sum + (isOrg ? (bill.isManual ? (due > 0 ? due : (p.paidAmount || 0)) : due) : (p.paidAmount || due));
         }
         return sum;
       }, 0);
       const paidCount = bill.participants.filter(
-        (p) => Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId || p.status === 'paid'
+        (p) =>
+          !p.needsAdjustment &&
+          (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p))
       ).length;
       const totalCount = bill.participants.length;
 
@@ -391,14 +400,19 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       const grandTotal = bill.taxSummary.grandTotal;
       const totalPaidAmount = bill.participants.reduce((sum, p) => {
         const isOrg = Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-        if (isOrg || p.status === 'paid') {
+        const isSettled =
+          !p.needsAdjustment &&
+          (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p));
+        if (isSettled) {
           const due = getBillShareBreakdown(bill.id, p.id).totalDue;
           return sum + (isOrg ? (bill.isManual ? (due > 0 ? due : (p.paidAmount || 0)) : due) : (p.paidAmount || due));
         }
         return sum;
       }, 0);
       const paidCount = bill.participants.filter(
-        (p) => Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId || p.status === 'paid'
+        (p) =>
+          !p.needsAdjustment &&
+          (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p))
       ).length;
       const totalCount = bill.participants.length;
       const isSettled =

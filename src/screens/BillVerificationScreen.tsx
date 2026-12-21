@@ -35,9 +35,14 @@ import {
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
+import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { Header } from '../components/common/Header';
 import { showAppAlert } from '../store/useAlertStore';
+import {
+  getAffectedSettledParticipants,
+  isBillHost,
+} from '../utils/settlementIntegrity';
 import { LineItem } from '../types/bill';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
@@ -55,6 +60,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   onAcceptAndProceedToItemizer,
 }) => {
   const { colors } = useThemeStore();
+  const { user } = useAuthStore();
   const { t } = useLanguageStore();
   const { bills, addItemToBill, updateLineItem, deleteLineItem } = useBillStore();
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
@@ -102,6 +108,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   }, [enterOpacity, enterTranslateY]);
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
+  const isHost = isBillHost(bill, user, false);
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -129,6 +136,54 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     );
   }
 
+  if (!isHost) {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <Header
+          title={t('verificationTitle')}
+          subtitle={bill.restaurantName}
+          showBack
+          onBack={onBack}
+        />
+        <View style={[styles.emptyContainer, { padding: SPACING.xl }]}>
+          <Text style={{ color: colors.textPrimary, fontSize: 16, fontWeight: '700', textAlign: 'center' }}>
+            {t('hostOnlyEditNotice')}
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  const confirmVerificationEdit = (
+    draftItems: LineItem[],
+    applyMutation: () => void
+  ) => {
+    const affected = getAffectedSettledParticipants(bill, { ...bill, items: draftItems });
+    if (affected.length === 0) {
+      applyMutation();
+      return;
+    }
+    const summaryNames = affected
+      .map((a) => `${a.name} (€${a.previousPaidAmount.toFixed(2)} → €${a.newTotalDue.toFixed(2)})`)
+      .join(', ');
+    showAppAlert(
+      t('recalcConfirmTitle'),
+      t('recalcConfirmDesc', { names: summaryNames }),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('recalcConfirmAction'),
+          style: 'destructive',
+          onPress: () => {
+            applyMutation();
+            successNotification();
+          },
+        },
+      ],
+      'warning'
+    );
+  };
+
   // Open Edit Modal for an item
   const handleOpenEdit = (item: LineItem) => {
     lightImpact();
@@ -154,14 +209,21 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
 
     lightImpact();
     const unitPrice = Math.round((parsedPrice / Math.max(editQuantity, 1)) * 100) / 100;
-    updateLineItem(bill.id, editingItem.id, {
-      name: editName.trim(),
-      quantity: editQuantity,
-      unitPrice,
-      totalPrice: parsedPrice,
+    const draftItems = bill.items.map((it) =>
+      it.id === editingItem.id
+        ? { ...it, name: editName.trim(), quantity: editQuantity, unitPrice, totalPrice: parsedPrice }
+        : it
+    );
+    confirmVerificationEdit(draftItems, () => {
+      updateLineItem(bill.id, editingItem.id, {
+        name: editName.trim(),
+        quantity: editQuantity,
+        unitPrice,
+        totalPrice: parsedPrice,
+      });
+      successNotification();
+      setEditingItem(null);
     });
-    successNotification();
-    setEditingItem(null);
   };
 
   // Add Item to Bill
@@ -179,28 +241,50 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
 
     lightImpact();
     const unitPrice = Math.round((parsedPrice / Math.max(newItemQuantity, 1)) * 100) / 100;
-    addItemToBill(bill.id, {
-      name: newItemName.trim(),
-      quantity: newItemQuantity,
-      unitPrice,
-      isCoperto: newItemIsCoperto,
-    });
-    successNotification();
+    const draftItems: LineItem[] = [
+      ...bill.items,
+      {
+        id: `draft_${Date.now()}`,
+        name: newItemName.trim(),
+        rawText: newItemName.trim(),
+        quantity: newItemQuantity,
+        unitPrice,
+        totalPrice: parsedPrice,
+        vatRate: 10,
+        isCoperto: newItemIsCoperto,
+        assignedParticipantIds: newItemIsCoperto ? bill.participants.map((p) => p.id) : [],
+      },
+    ];
+    confirmVerificationEdit(draftItems, () => {
+      addItemToBill(bill.id, {
+        name: newItemName.trim(),
+        quantity: newItemQuantity,
+        unitPrice,
+        isCoperto: newItemIsCoperto,
+      });
+      successNotification();
 
-    // Reset form
-    setNewItemName('');
-    setNewItemQuantity(1);
-    setNewItemPrice('');
-    setNewItemIsCoperto(false);
-    setIsAddModalOpen(false);
+      setNewItemName('');
+      setNewItemQuantity(1);
+      setNewItemPrice('');
+      setNewItemIsCoperto(false);
+      setIsAddModalOpen(false);
+    });
   };
 
-  // Delete Item Confirmation
+  // Delete Item Confirmation (mentions affected settled participants if any)
   const handleDeleteItem = (item: LineItem) => {
     heavyImpact();
+    const draftItems = bill.items.filter((it) => it.id !== item.id);
+    const affected = getAffectedSettledParticipants(bill, { ...bill, items: draftItems });
+    const summaryNames = affected
+      .map((a) => `${a.name} (€${a.previousPaidAmount.toFixed(2)} → €${a.newTotalDue.toFixed(2)})`)
+      .join(', ');
     showAppAlert(
-      t('deleteItemConfirmTitle'),
-      t('deleteItemConfirmDesc', { name: item.name }),
+      affected.length > 0 ? t('recalcConfirmTitle') : t('deleteItemConfirmTitle'),
+      affected.length > 0
+        ? t('recalcConfirmDesc', { names: summaryNames })
+        : t('deleteItemConfirmDesc', { name: item.name }),
       [
         { text: t('cancel'), style: 'cancel' },
         {
@@ -431,9 +515,16 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                     onPress={() => {
                       if (item.quantity > 1) {
                         lightImpact();
-                        updateLineItem(bill.id, item.id, {
-                          quantity: item.quantity - 1,
-                          totalPrice: Math.round((item.quantity - 1) * item.unitPrice * 100) / 100,
+                        const nextQty = item.quantity - 1;
+                        const nextTotal = Math.round(nextQty * item.unitPrice * 100) / 100;
+                        const draftItems = bill.items.map((it) =>
+                          it.id === item.id ? { ...it, quantity: nextQty, totalPrice: nextTotal } : it
+                        );
+                        confirmVerificationEdit(draftItems, () => {
+                          updateLineItem(bill.id, item.id, {
+                            quantity: nextQty,
+                            totalPrice: nextTotal,
+                          });
                         });
                       }
                     }}
@@ -457,9 +548,16 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                   <TouchableOpacity
                     onPress={() => {
                       lightImpact();
-                      updateLineItem(bill.id, item.id, {
-                        quantity: item.quantity + 1,
-                        totalPrice: Math.round((item.quantity + 1) * item.unitPrice * 100) / 100,
+                      const nextQty = item.quantity + 1;
+                      const nextTotal = Math.round(nextQty * item.unitPrice * 100) / 100;
+                      const draftItems = bill.items.map((it) =>
+                        it.id === item.id ? { ...it, quantity: nextQty, totalPrice: nextTotal } : it
+                      );
+                      confirmVerificationEdit(draftItems, () => {
+                        updateLineItem(bill.id, item.id, {
+                          quantity: nextQty,
+                          totalPrice: nextTotal,
+                        });
                       });
                     }}
                     style={[

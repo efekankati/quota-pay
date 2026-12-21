@@ -13,6 +13,7 @@ import { useLanguageStore } from '../store/useLanguageStore';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { BillSyncService } from '../services/sync/BillSyncService';
+import { isBillHost } from '../utils/settlementIntegrity';
 import { subscribeToNotificationResponses } from '../services/notifications';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -158,7 +159,7 @@ const SCREEN_TO_WEB_TITLE: Partial<Record<ScreenType, string>> = {
 };
 
 export const RootNavigator: React.FC = () => {
-  const { isAuthenticated, isResolvingSession } = useAuthStore();
+  const { isAuthenticated, isResolvingSession, user } = useAuthStore();
   const { colors } = useThemeStore();
   const { isWideWeb, isDesktopWeb } = useResponsiveLayout();
   const { setActiveBill, bills, upsertBill, ensureBillExists } = useBillStore();
@@ -185,10 +186,16 @@ export const RootNavigator: React.FC = () => {
     } else if (initialUrlInfo.isGuest || initialUrlInfo.billId || initialUrlInfo.claimId) {
       useLanguageStore.getState().syncWithSystemLanguage();
     }
-    if (initialUrlInfo.billData) {
+    const targetInitialId = initialUrlInfo.billId || initialUrlInfo.billData?.id;
+    if (targetInitialId) {
+      // Explicit share link / QR open clears any local deletion tombstone and restores soft-deleted bills
+      void useBillStore.getState().rejoinBill(targetInitialId, {
+        fallbackBill: initialUrlInfo.billData || null,
+      });
+    } else if (initialUrlInfo.billData) {
       const existing = useBillStore
         .getState()
-        .bills.find((b) => b.id === (initialUrlInfo.billId || initialUrlInfo.billData?.id));
+        .bills.find((b) => b.id === initialUrlInfo.billData?.id);
       if (!existing) {
         useBillStore.getState().upsertBill(initialUrlInfo.billData);
       }
@@ -387,17 +394,24 @@ export const RootNavigator: React.FC = () => {
     let isMounted = true;
 
     if (targetBillId) {
-      BillSyncService.fetchBillFromCloud(targetBillId)
-        .then((cloudBill) => {
-          if (cloudBill && isMounted) {
-            useBillStore.getState().upsertBill(cloudBill);
-          }
-        })
-        .catch(() => { });
+      if (initialUrlInfo?.billId === targetBillId) {
+        void useBillStore.getState().rejoinBill(targetBillId, {
+          fallbackBill: initialUrlInfo.billData || null,
+        });
+      } else {
+        BillSyncService.fetchBillFromCloud(targetBillId)
+          .then((cloudBill) => {
+            if (cloudBill && isMounted) {
+              useBillStore.getState().upsertBill(cloudBill);
+            }
+          })
+          .catch(() => {});
+      }
     } else if (initialUrlInfo?.claimId) {
       BillSyncService.fetchBillBySplitId(initialUrlInfo.claimId)
         .then(({ bill, participantId }) => {
           if (bill && isMounted) {
+            useBillStore.getState().clearBillDeletionTombstone(bill.id);
             useBillStore.getState().upsertBill(bill);
             setActiveBillId(bill.id);
             if (participantId) {
@@ -405,7 +419,7 @@ export const RootNavigator: React.FC = () => {
             }
           }
         })
-        .catch(() => { });
+        .catch(() => {});
     }
 
     const unsubscribeRealtime = BillSyncService.subscribeToBillUpdates((cloudBill) => {
@@ -813,24 +827,16 @@ export const RootNavigator: React.FC = () => {
         useLanguageStore.getState().setLanguage(lang);
       }
       const targetId = billId || billData?.id;
-      if (billData) {
-        const existing = useBillStore.getState().bills.find((b) => b.id === targetId);
-        if (!existing) {
-          upsertBill(billData);
-        }
-      }
       if (targetId) {
-        BillSyncService.fetchBillFromCloud(targetId)
-          .then((cloudBill) => {
-            if (cloudBill) {
-              upsertBill(cloudBill);
-            }
-          })
-          .catch(() => {});
+        // Explicit link / QR open clears any local deletion tombstone and restores remote soft-deleted visibility
+        void useBillStore.getState().rejoinBill(targetId, {
+          fallbackBill: billData || null,
+        });
       } else if (claimId) {
         BillSyncService.fetchBillBySplitId(claimId)
           .then(({ bill, participantId }) => {
             if (bill) {
+              useBillStore.getState().clearBillDeletionTombstone(bill.id);
               upsertBill(bill);
               setActiveBillId(bill.id);
               setActiveBill(bill.id);
@@ -986,13 +992,37 @@ export const RootNavigator: React.FC = () => {
               navigateTo('summary', id);
             }}
             onOpenItemizer={(id) => {
+              const target = useBillStore.getState().bills.find((b) => b.id === id);
+              if (target && !isBillHost(target, user, false)) {
+                setActiveBillId(id);
+                setActiveBill(id);
+                setIsGuestSession(true);
+                navigateTo('guest_claim', id);
+                return;
+              }
               openItemizerDirectly(id);
             }}
             onOpenManualBuilder={(id) => {
+              const target = useBillStore.getState().bills.find((b) => b.id === id);
+              if (target && !isBillHost(target, user, false)) {
+                setActiveBillId(id);
+                setActiveBill(id);
+                setIsGuestSession(true);
+                navigateTo('guest_claim', id);
+                return;
+              }
               setActiveBillId(id);
               navigateTo('manual_builder');
             }}
             onOpenVerification={(id) => {
+              const target = useBillStore.getState().bills.find((b) => b.id === id);
+              if (target && !isBillHost(target, user, false)) {
+                setActiveBillId(id);
+                setActiveBill(id);
+                setIsGuestSession(true);
+                navigateTo('guest_claim', id);
+                return;
+              }
               // Bypass BillVerificationScreen: gallery-upload SPLIT lands on ItemizerScreen.
               openItemizerDirectly(id);
             }}
@@ -1013,13 +1043,37 @@ export const RootNavigator: React.FC = () => {
             }}
             onOpenScanner={() => navigateTo('scanner')}
             onOpenItemizer={(id) => {
+              const target = useBillStore.getState().bills.find((b) => b.id === id);
+              if (target && !isBillHost(target, user, false)) {
+                setActiveBillId(id);
+                setActiveBill(id);
+                setIsGuestSession(true);
+                navigateTo('guest_claim', id);
+                return;
+              }
               openItemizerDirectly(id);
             }}
             onOpenManualBuilder={(id) => {
+              const target = useBillStore.getState().bills.find((b) => b.id === id);
+              if (target && !isBillHost(target, user, false)) {
+                setActiveBillId(id);
+                setActiveBill(id);
+                setIsGuestSession(true);
+                navigateTo('guest_claim', id);
+                return;
+              }
               setActiveBillId(id);
               navigateTo('manual_builder');
             }}
             onOpenVerification={(id) => {
+              const target = useBillStore.getState().bills.find((b) => b.id === id);
+              if (target && !isBillHost(target, user, false)) {
+                setActiveBillId(id);
+                setActiveBill(id);
+                setIsGuestSession(true);
+                navigateTo('guest_claim', id);
+                return;
+              }
               // Bypass BillVerificationScreen: route directly to ItemizerScreen.
               openItemizerDirectly(id);
             }}
@@ -1131,15 +1185,18 @@ export const RootNavigator: React.FC = () => {
             onNavigateToProfile={isAuthenticated ? exitGuestToProfile : undefined}
             onNavigateToHome={isAuthenticated ? exitGuestToHome : undefined}
             onItemizeAgain={(targetBillId) => {
-              if (isGuestSession) {
-                DeepLinkService.saveGuestTabSession(targetBillId || activeBillId, {
+              const resolvedId = targetBillId || activeBillId;
+              const currentBill = bills.find((b) => b.id === resolvedId);
+              const hostAllowed = isBillHost(currentBill, user, isGuestSession);
+              if (!hostAllowed) {
+                DeepLinkService.saveGuestTabSession(resolvedId, {
                   screen: 'guest_claim',
                 });
+                setIsGuestSession(true);
                 setHistory([]);
                 setCurrentScreen('guest_claim');
                 return;
               }
-              const currentBill = bills.find((b) => b.id === (targetBillId || activeBillId));
               const isManualBill =
                 Boolean(currentBill?.isManual) ||
                 (!currentBill?.items || currentBill.items.length === 0);

@@ -35,6 +35,13 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
+import {
+  getAffectedSettledParticipants,
+  isBillHost,
+  isOrganizerParticipant,
+  isParticipantEffectivelySettled,
+} from '../utils/settlementIntegrity';
+import { BillSession } from '../types/bill';
 import { Header } from '../components/common/Header';
 import { Avatar } from '../components/common/Avatar';
 import { Button } from '../components/common/Button';
@@ -76,7 +83,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
 }) => {
   const { colors, shadows } = useThemeStore();
   const { t } = useLanguageStore();
-  useAuthStore();
+  const { user } = useAuthStore();
   const { lightImpact, mediumImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
 
@@ -153,7 +160,92 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
 
   const currentCurrency = CURRENCIES.find((c) => c.code === (bill.currency || 'EUR')) || CURRENCIES[0];
   const splitMode = bill.splitMode || 'even';
-  const includedParticipants = bill.includedParticipantIds || bill.participants.map((p) => p.id);
+  const includedParticipants =
+    bill.includedParticipantIds !== undefined
+      ? bill.includedParticipantIds
+      : bill.participants.map((p) => p.id);
+  const isHost = isBillHost(bill, user, false);
+  const hasSettledParticipants = bill.participants.some(
+    (p) => isParticipantEffectivelySettled(p) || p.status === 'pending_confirmation'
+  );
+
+  const confirmLiveBillEdit = (
+    draftBill: BillSession,
+    applyMutation: () => void,
+    removedIds?: string[]
+  ) => {
+    const affected = getAffectedSettledParticipants(bill, draftBill, {
+      removedParticipantIds: removedIds,
+    });
+    if (affected.length === 0) {
+      applyMutation();
+      return;
+    }
+    const summaryNames = affected
+      .map(
+        (a) =>
+          `${a.name} (${currentCurrency.symbol}${a.previousPaidAmount.toFixed(2)} → ${currentCurrency.symbol}${a.newTotalDue.toFixed(2)})`
+      )
+      .join(', ');
+    showAppAlert(
+      t('recalcConfirmTitle'),
+      t('recalcConfirmDesc', { names: summaryNames }),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('recalcConfirmAction'),
+          style: 'destructive',
+          onPress: () => {
+            applyMutation();
+            successNotification();
+          },
+        },
+      ],
+      'warning'
+    );
+  };
+
+  if (!isHost) {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <Header
+          title={bill.title || bill.restaurantName || 'Quota'}
+          subtitle={t('quotaBuilderSubtitle')}
+          showBack
+          onBack={onBack}
+          onNavigateToHome={onBack}
+        />
+        <View
+          testID="manual-non-host-restricted"
+          style={[styles.emptyContainer, { padding: SPACING.xl, gap: SPACING.md }]}
+        >
+          <Text
+            style={{
+              color: colors.textPrimary,
+              fontSize: 16,
+              fontWeight: '700',
+              textAlign: 'center',
+            }}
+          >
+            {t('hostOnlyEditNotice')}
+          </Text>
+          <TouchableOpacity
+            onPress={() => onProceedToSummary(bill.id)}
+            style={{
+              backgroundColor: colors.accent,
+              paddingHorizontal: 20,
+              paddingVertical: 12,
+              borderRadius: RADIUS.lg,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>
+              {t('viewTableSummaryCta')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
 
   // Compute live breakdown for all participants
   const participantsBreakdown = useMemo(() => {
@@ -200,25 +292,40 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
 
   // Switch Split Mode
   const handleSelectSplitMode = (mode: 'even' | 'by_item') => {
+    if (mode === splitMode) return;
     mediumImpact();
-    if (mode === 'even' && splitMode === 'by_item') {
-      const currentItemsTotal = Math.round(bill.items.reduce((s, it) => s + it.totalPrice, 0) * 100) / 100;
-      if (currentItemsTotal > 0) {
+    const currentItemsTotal = Math.round(bill.items.reduce((s, it) => s + it.totalPrice, 0) * 100) / 100;
+    const parsedInput = parseFloat(manualAmountInput.replace(',', '.'));
+    const nextManual =
+      mode === 'even' && currentItemsTotal > 0
+        ? currentItemsTotal
+        : !isNaN(parsedInput) && parsedInput > 0
+        ? parsedInput
+        : bill.manualTotalAmount;
+    const draftBill: BillSession = {
+      ...bill,
+      splitMode: mode,
+      manualTotalAmount: nextManual,
+      taxSummary: {
+        ...bill.taxSummary,
+        grandTotal: mode === 'by_item' ? currentItemsTotal : nextManual || bill.taxSummary.grandTotal,
+      },
+    };
+    confirmLiveBillEdit(draftBill, () => {
+      if (mode === 'even' && splitMode === 'by_item' && currentItemsTotal > 0) {
         setManualAmountInput(currentItemsTotal.toFixed(2));
         setManualTotalAmount(bill.id, currentItemsTotal);
+      } else if (mode === 'by_item' && splitMode === 'even' && !isNaN(parsedInput) && parsedInput > 0) {
+        setManualTotalAmount(bill.id, parsedInput);
       }
-    } else if (mode === 'by_item' && splitMode === 'even') {
-      const parsed = parseFloat(manualAmountInput.replace(',', '.'));
-      if (!isNaN(parsed) && parsed > 0) {
-        setManualTotalAmount(bill.id, parsed);
-      }
-    }
-    setSplitMode(bill.id, mode);
+      setSplitMode(bill.id, mode);
+    });
   };
 
-  // Change Equal Total Amount
+  // Change Equal Total Amount (buffer on live bills with settled participants so alerts don't fire per keystroke)
   const handleAmountChange = (text: string) => {
     setManualAmountInput(text);
+    if (hasSettledParticipants) return;
     const parsed = parseFloat(text.replace(',', '.'));
     if (!isNaN(parsed) && parsed >= 0) {
       setManualTotalAmount(bill.id, parsed);
@@ -227,13 +334,33 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     }
   };
 
+  const handleApplyBufferedAmount = () => {
+    const parsed = parseFloat(manualAmountInput.replace(',', '.'));
+    const valid = isNaN(parsed) ? 0 : Math.max(0, Math.round(parsed * 100) / 100);
+    const draftBill: BillSession = {
+      ...bill,
+      manualTotalAmount: valid,
+      taxSummary: { ...bill.taxSummary, grandTotal: valid },
+    };
+    confirmLiveBillEdit(draftBill, () => {
+      setManualTotalAmount(bill.id, valid);
+    });
+  };
+
   // Quick Amount Increment
   const handleAddQuickAmount = (increment: number) => {
     lightImpact();
     const current = parseFloat(manualAmountInput.replace(',', '.')) || 0;
-    const next = current + increment;
-    setManualAmountInput(next.toFixed(2));
-    setManualTotalAmount(bill.id, next);
+    const next = Math.round((current + increment) * 100) / 100;
+    const draftBill: BillSession = {
+      ...bill,
+      manualTotalAmount: next,
+      taxSummary: { ...bill.taxSummary, grandTotal: next },
+    };
+    confirmLiveBillEdit(draftBill, () => {
+      setManualAmountInput(next.toFixed(2));
+      setManualTotalAmount(bill.id, next);
+    });
   };
 
   // Add Custom Guest Name
@@ -241,7 +368,6 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     const targetName = (nameToAdd || guestNameInput).trim();
     if (!targetName) return;
 
-    // Check duplicate name
     const exists = bill.participants.some(
       (p) => p.name.toLowerCase() === targetName.toLowerCase()
     );
@@ -251,12 +377,36 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     }
 
     lightImpact();
-    addParticipant(bill.id, {
-      name: targetName,
-      isOrganizer: false,
+    const tempId = `draft_part_${Date.now()}`;
+    const draftParticipants = [
+      ...bill.participants,
+      { id: tempId, name: targetName, isOrganizer: false, status: 'pending' as const },
+    ];
+    const draftBill: BillSession = {
+      ...bill,
+      participants: draftParticipants,
+      includedParticipantIds: [...includedParticipants, tempId],
+      items: bill.items.map((it) =>
+        it.isCoperto && bill.isManual
+          ? {
+              ...it,
+              quantity: draftParticipants.length,
+              totalPrice: Math.round(draftParticipants.length * it.unitPrice * 100) / 100,
+              assignedParticipantIds: draftParticipants.map((p) => p.id),
+            }
+          : bill.isManual && it.assignedParticipantIds.length === bill.participants.length
+          ? { ...it, assignedParticipantIds: draftParticipants.map((p) => p.id) }
+          : it
+      ),
+    };
+    confirmLiveBillEdit(draftBill, () => {
+      addParticipant(bill.id, {
+        name: targetName,
+        isOrganizer: false,
+      });
+      setGuestNameInput('');
+      successNotification();
     });
-    setGuestNameInput('');
-    successNotification();
   };
 
   // Add Item in By-Item Mode
@@ -269,18 +419,43 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     }
 
     lightImpact();
-    addItemToBill(bill.id, {
-      name: trimmedName,
-      quantity: Math.max(1, newItemQty),
-      unitPrice: priceNum,
-      assignedParticipantIds: bill.participants.map((p) => p.id),
-    });
+    const qty = Math.max(1, newItemQty);
+    const total = Math.round(qty * priceNum * 100) / 100;
+    const draftBill: BillSession = {
+      ...bill,
+      items: [
+        ...bill.items,
+        {
+          id: `draft_item_${Date.now()}`,
+          name: trimmedName,
+          rawText: trimmedName,
+          quantity: qty,
+          unitPrice: priceNum,
+          totalPrice: total,
+          vatRate: 10,
+          isCoperto: false,
+          assignedParticipantIds: bill.participants.map((p) => p.id),
+        },
+      ],
+      taxSummary: {
+        ...bill.taxSummary,
+        grandTotal: Math.round((bill.taxSummary.grandTotal + total) * 100) / 100,
+      },
+    };
+    confirmLiveBillEdit(draftBill, () => {
+      addItemToBill(bill.id, {
+        name: trimmedName,
+        quantity: qty,
+        unitPrice: priceNum,
+        assignedParticipantIds: bill.participants.map((p) => p.id),
+      });
 
-    setNewItemName('');
-    setNewItemPrice('');
-    setNewItemQty(1);
-    setIsAddItemModalOpen(false);
-    successNotification();
+      setNewItemName('');
+      setNewItemPrice('');
+      setNewItemQty(1);
+      setIsAddItemModalOpen(false);
+      successNotification();
+    });
   };
 
   // Save Renamed Guest
@@ -471,40 +646,96 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
       return;
     }
 
-    mediumImpact();
+    const commitAndProceed = async () => {
+      mediumImpact();
 
-    // 1. Ensure latest metadata is stored
-    const cleanTitle = quotaTitle.trim() || bill.title || 'Quota';
-    updateBillMetadata(bill.id, {
-      restaurantName: cleanTitle,
-      title: cleanTitle,
-      manualTotalAmount: totalAmount,
-      currency: bill.currency || 'EUR',
-      splitMode,
-    });
+      // 1. Ensure latest metadata is stored
+      const cleanTitle = quotaTitle.trim() || bill.title || 'Quota';
+      updateBillMetadata(bill.id, {
+        restaurantName: cleanTitle,
+        title: cleanTitle,
+        manualTotalAmount: totalAmount,
+        currency: bill.currency || 'EUR',
+        splitMode,
+      });
 
+      if (splitMode === 'even') {
+        setManualTotalAmount(bill.id, totalAmount);
+      }
+
+      // Apply any buffered coperto per-person edit
+      const copertoItem = bill.items.find((it) => it.isCoperto);
+      if (splitMode === 'by_item' && copertoItem) {
+        const parsedCoperto = parseFloat(copertoPerPersonInput.replace(',', '.'));
+        if (!isNaN(parsedCoperto) && parsedCoperto > 0) {
+          const unitPrice = Math.round(parsedCoperto * 100) / 100;
+          if (Math.abs(unitPrice - copertoItem.unitPrice) >= 0.01) {
+            const dinerCount = Math.max(bill.participants.length, 1);
+            updateLineItem(bill.id, copertoItem.id, {
+              quantity: dinerCount,
+              unitPrice,
+              totalPrice: Math.round(dinerCount * unitPrice * 100) / 100,
+            });
+          }
+        }
+      }
+
+      // 2. Persist bill to Supabase with bill_splits and bill_items
+      const freshBill = useBillStore.getState().bills.find((b) => b.id === bill.id) || bill;
+      try {
+        await BillSyncService.saveBillToCloud(freshBill);
+      } catch (err) {
+        console.warn('[ManualBuilder] Sync notice:', err);
+      }
+
+      // 3. Generate Public Link & Clipboard
+      const publicUrl = DeepLinkService.getUniversalLink(freshBill);
+      try {
+        await Clipboard.setStringAsync(publicUrl);
+      } catch {}
+
+      successNotification();
+
+      // 4. Transition to SessionSummaryScreen
+      onProceedToSummary(bill.id);
+    };
+
+    // Require explicit confirmation if uncommitted amount or coperto changes affect settled participants
+    let draftBill: BillSession = bill;
     if (splitMode === 'even') {
-      setManualTotalAmount(bill.id, totalAmount);
+      draftBill = {
+        ...bill,
+        manualTotalAmount: totalAmount,
+        taxSummary: { ...bill.taxSummary, grandTotal: totalAmount },
+      };
+    } else {
+      const copertoItem = bill.items.find((it) => it.isCoperto);
+      const parsedCoperto = parseFloat(copertoPerPersonInput.replace(',', '.'));
+      if (copertoItem && !isNaN(parsedCoperto) && parsedCoperto > 0) {
+        const unitPrice = Math.round(parsedCoperto * 100) / 100;
+        if (Math.abs(unitPrice - copertoItem.unitPrice) >= 0.01) {
+          const dinerCount = Math.max(bill.participants.length, 1);
+          draftBill = {
+            ...bill,
+            items: bill.items.map((it) =>
+              it.id === copertoItem.id
+                ? { ...it, quantity: dinerCount, unitPrice, totalPrice: Math.round(dinerCount * unitPrice * 100) / 100 }
+                : it
+            ),
+          };
+        }
+      }
     }
 
-    // 2. Persist bill to Supabase with bill_splits and bill_items (organizer stays pending until end-of-meal settlement)
-    const freshBill = useBillStore.getState().bills.find((b) => b.id === bill.id) || bill;
-    try {
-      await BillSyncService.saveBillToCloud(freshBill);
-    } catch (err) {
-      console.warn('[ManualBuilder] Sync notice:', err);
+    const affected = getAffectedSettledParticipants(bill, draftBill);
+    if (affected.length > 0) {
+      confirmLiveBillEdit(draftBill, () => {
+        void commitAndProceed();
+      });
+      return;
     }
 
-    // 3. Generate Public Link & Clipboard
-    const publicUrl = DeepLinkService.getUniversalLink(freshBill);
-    try {
-      await Clipboard.setStringAsync(publicUrl);
-    } catch {}
-
-    successNotification();
-
-    // 4. Transition to SessionSummaryScreen
-    onProceedToSummary(bill.id);
+    await commitAndProceed();
   };
 
   return (
@@ -891,6 +1122,24 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 />
               </View>
 
+              {/* Apply button when editing amount on a live bill with settled participants */}
+              {hasSettledParticipants &&
+                Math.abs((parseFloat(manualAmountInput.replace(',', '.')) || 0) - (bill.manualTotalAmount || 0)) >= 0.01 && (
+                  <TouchableOpacity
+                    testID="manual-apply-amount-btn"
+                    onPress={handleApplyBufferedAmount}
+                    style={[
+                      styles.saveVenueBtn,
+                      { backgroundColor: colors.accent, marginTop: SPACING.sm, alignSelf: 'flex-start', paddingHorizontal: SPACING.lg },
+                    ]}
+                  >
+                    <Check size={15} color="#FFFFFF" strokeWidth={3} />
+                    <Text numberOfLines={1} style={styles.saveVenueBtnText}>
+                      {t('applyChangesBtn')}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
               {/* Quick increment pills */}
               <View style={styles.quickPillsRow}>
                 <TouchableOpacity
@@ -931,7 +1180,11 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               <TouchableOpacity
                 onPress={() => {
                   lightImpact();
-                  selectAllParticipantsForSplit(bill.id);
+                  const allIds = bill.participants.map((p) => p.id);
+                  const nextIds = includedParticipants.length === allIds.length ? [] : allIds;
+                  confirmLiveBillEdit({ ...bill, includedParticipantIds: nextIds }, () => {
+                    selectAllParticipantsForSplit(bill.id);
+                  });
                 }}
                 style={[styles.toggleAllBtn, { borderColor: colors.border }]}
               >
@@ -950,7 +1203,13 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   activeOpacity={0.8}
                   onPress={() => {
                     lightImpact();
-                    toggleIncludedParticipant(bill.id, participant.id);
+                    const exists = includedParticipants.includes(participant.id);
+                    const nextIncluded = exists
+                      ? includedParticipants.filter((id) => id !== participant.id)
+                      : [...includedParticipants, participant.id];
+                    confirmLiveBillEdit({ ...bill, includedParticipantIds: nextIncluded }, () => {
+                      toggleIncludedParticipant(bill.id, participant.id);
+                    });
                   }}
                   style={[
                     styles.participantEqualRow,
@@ -1053,16 +1312,32 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   onPress={() => {
                     lightImpact();
                     if (copertoItem) {
-                      deleteLineItem(bill.id, copertoItem.id);
+                      const draftItems = bill.items.filter((it) => it.id !== copertoItem.id);
+                      confirmLiveBillEdit({ ...bill, items: draftItems, copertoPerPerson: 0 }, () => {
+                        deleteLineItem(bill.id, copertoItem.id);
+                      });
                     } else {
                       const parsed = parseFloat(copertoPerPersonInput.replace(',', '.'));
                       const unitPrice = !isNaN(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : 2.5;
-                      addItemToBill(bill.id, {
+                      const draftItem = {
+                        id: `draft_coperto_${Date.now()}`,
                         name: 'Coperto',
+                        rawText: 'Coperto',
                         quantity: dinerCount,
                         unitPrice,
+                        totalPrice: Math.round(dinerCount * unitPrice * 100) / 100,
+                        vatRate: 10,
                         isCoperto: true,
                         assignedParticipantIds: bill.participants.map((p) => p.id),
+                      };
+                      confirmLiveBillEdit({ ...bill, items: [...bill.items, draftItem] }, () => {
+                        addItemToBill(bill.id, {
+                          name: 'Coperto',
+                          quantity: dinerCount,
+                          unitPrice,
+                          isCoperto: true,
+                          assignedParticipantIds: bill.participants.map((p) => p.id),
+                        });
                       });
                     }
                   }}
@@ -1100,6 +1375,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                     value={copertoPerPersonInput}
                     onChangeText={(txt) => {
                       setCopertoPerPersonInput(txt);
+                      if (hasSettledParticipants) return;
                       const parsed = parseFloat(txt.replace(',', '.'));
                       if (!isNaN(parsed) && parsed > 0) {
                         const unitPrice = Math.round(parsed * 100) / 100;
@@ -1125,9 +1401,44 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       },
                     ]}
                   />
-                  <Text testID="manual-coperto-total-text" style={[styles.itemName, { color: colors.accent }]}>
-                    {currentCurrency.symbol}{copertoItem.totalPrice.toFixed(2)}
-                  </Text>
+                  {hasSettledParticipants &&
+                  Math.abs((parseFloat(copertoPerPersonInput.replace(',', '.')) || 0) - copertoItem.unitPrice) >= 0.01 ? (
+                    <TouchableOpacity
+                      testID="manual-apply-coperto-btn"
+                      onPress={() => {
+                        const parsed = parseFloat(copertoPerPersonInput.replace(',', '.'));
+                        if (isNaN(parsed) || parsed <= 0) return;
+                        const unitPrice = Math.round(parsed * 100) / 100;
+                        const nextTotal = Math.round(dinerCount * unitPrice * 100) / 100;
+                        const draftItems = bill.items.map((it) =>
+                          it.id === copertoItem.id
+                            ? { ...it, quantity: dinerCount, unitPrice, totalPrice: nextTotal }
+                            : it
+                        );
+                        confirmLiveBillEdit({ ...bill, items: draftItems }, () => {
+                          updateLineItem(bill.id, copertoItem.id, {
+                            quantity: dinerCount,
+                            unitPrice,
+                            totalPrice: nextTotal,
+                          });
+                        });
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: RADIUS.md,
+                        backgroundColor: colors.accent,
+                      }}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                        {t('applyChangesBtn')}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <Text testID="manual-coperto-total-text" style={[styles.itemName, { color: colors.accent }]}>
+                      {currentCurrency.symbol}{copertoItem.totalPrice.toFixed(2)}
+                    </Text>
+                  )}
                 </View>
               )}
             </View>
@@ -1211,7 +1522,17 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                             testID={`manual-item-toggle-all-${itemIdx}`}
                             onPress={() => {
                               lightImpact();
-                              assignAllParticipantsToItem(bill.id, item.id);
+                              const allIds = bill.participants.map((p) => p.id);
+                              const nextAssigned =
+                                item.assignedParticipantIds.length === allIds.length ? [] : allIds;
+                              const draftItems = bill.items.map((it) =>
+                                it.id === item.id
+                                  ? { ...it, assignedParticipantIds: nextAssigned, claimedQuantities: {} }
+                                  : it
+                              );
+                              confirmLiveBillEdit({ ...bill, items: draftItems }, () => {
+                                assignAllParticipantsToItem(bill.id, item.id);
+                              });
                             }}
                             style={[
                               styles.allAssignPill,
@@ -1246,7 +1567,10 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                             testID={`manual-item-delete-${itemIdx}`}
                             onPress={() => {
                               lightImpact();
-                              deleteLineItem(bill.id, item.id);
+                              const draftItems = bill.items.filter((it) => it.id !== item.id);
+                              confirmLiveBillEdit({ ...bill, items: draftItems }, () => {
+                                deleteLineItem(bill.id, item.id);
+                              });
                             }}
                             style={[styles.deleteItemBtn, { backgroundColor: colors.surfaceElevated }]}
                           >
@@ -1265,7 +1589,19 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                               testID={`manual-item-chip-${itemIdx}-${pIdx}`}
                               onPress={() => {
                                 lightImpact();
-                                toggleItemAssignment(bill.id, item.id, participant.id);
+                                const draftItems = bill.items.map((it) => {
+                                  if (it.id !== item.id) return it;
+                                  const exists = it.assignedParticipantIds.includes(participant.id);
+                                  const claimed = { ...(it.claimedQuantities || {}) };
+                                  const nextAssigned = exists
+                                    ? it.assignedParticipantIds.filter((id) => id !== participant.id)
+                                    : [...it.assignedParticipantIds, participant.id];
+                                  if (exists) delete claimed[participant.id];
+                                  return { ...it, assignedParticipantIds: nextAssigned, claimedQuantities: claimed };
+                                });
+                                confirmLiveBillEdit({ ...bill, items: draftItems }, () => {
+                                  toggleItemAssignment(bill.id, item.id, participant.id);
+                                });
                               }}
                               style={[
                                 styles.participantChip,
@@ -1436,11 +1772,39 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   </TouchableOpacity>
 
                   {/* Remove Guest Button (Cannot remove the organizer) */}
-                  {!participant.isOrganizer && participant.id !== 'user_me' && (
+                  {!isOrganizerParticipant(bill, participant) && (
                     <TouchableOpacity
+                      testID={`manual-remove-participant-${participant.id}`}
                       onPress={() => {
                         lightImpact();
-                        removeParticipant(bill.id, participant.id);
+                        const isSettledOrPending =
+                          isParticipantEffectivelySettled(participant) ||
+                          participant.status === 'pending_confirmation';
+                        const settledAmt =
+                          participant.paidAmount && participant.paidAmount > 0
+                            ? participant.paidAmount
+                            : participant.share;
+                        showAppAlert(
+                          t('removeParticipantConfirmTitle', { name: participant.name }),
+                          isSettledOrPending
+                            ? t('removeParticipantSettledWarning', {
+                                name: participant.name,
+                                amount: settledAmt.toFixed(2),
+                              })
+                            : t('removeParticipantConfirmDesc', { name: participant.name }),
+                          [
+                            { text: t('cancel'), style: 'cancel' },
+                            {
+                              text: t('confirmDelete'),
+                              style: 'destructive',
+                              onPress: () => {
+                                removeParticipant(bill.id, participant.id);
+                                successNotification();
+                              },
+                            },
+                          ],
+                          'warning'
+                        );
                       }}
                       style={[styles.smallIconBtn, { backgroundColor: colors.surfaceElevated }]}
                     >
