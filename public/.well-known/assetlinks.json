@@ -3,7 +3,7 @@
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "eu.quotapay.app",
+      "package_name": "me.quotapay.app",
       "sha256_cert_fingerprints": [
         "61:38:71:0A:B5:94:2A:06:4F:21:E9:5A:A5:D5:7B:8C:24:92:37:3D:C1:BC:FF:95:76:5C:FC:2C:4D:DC:75:DC"
       ]

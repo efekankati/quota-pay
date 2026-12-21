@@ -713,7 +713,7 @@ export class DeepLinkService {
     }
     const qs = params.toString();
     const fallbackUrl = encodeURIComponent(`https://quotapay.me/auth/confirm${qs ? `?${qs}` : ''}`);
-    return `intent://auth/confirm${qs ? `?${qs}` : ''}#Intent;scheme=quota;package=eu.quotapay.app;S.browser_fallback_url=${fallbackUrl};end`;
+    return `intent://auth/confirm${qs ? `?${qs}` : ''}#Intent;scheme=quota;package=me.quotapay.app;S.browser_fallback_url=${fallbackUrl};end`;
   }
 
   /**
