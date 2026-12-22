@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Platform,
   View,
   Text,
   StyleSheet,
@@ -302,16 +303,21 @@ const styles = StyleSheet.create({
   },
   customInput: {
     flex: 1,
-    height: 36,
+    height: 38,
     borderRadius: RADIUS.sm,
     borderWidth: 1,
     paddingHorizontal: 10,
+    paddingVertical: 0,
     fontSize: 13,
     fontWeight: '600',
+    ...(Platform.OS === 'android'
+      ? { textAlignVertical: 'center', includeFontPadding: false }
+      : {}),
   },
   customInputCompact: {
-    height: 30,
-    paddingHorizontal: 8,
-    fontSize: 12,
+    height: 34,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    fontSize: 12.5,
   },
 });
