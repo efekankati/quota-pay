@@ -919,7 +919,8 @@ export class AuthService {
       try {
         const basePayload = {
           email_sha256: record.emailSha256,
-          user_id: record.userId,
+          // Always bind writes to the active authenticated Supabase user so strict RLS passes
+          user_id: activeSession.user.id,
           password_hash: record.passwordHash,
           encrypted_profile: record.encryptedProfile,
           provider: record.provider,

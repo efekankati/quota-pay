@@ -26,6 +26,7 @@ import {
   recalculateBillTotalsFromItems,
 } from '../utils/settlementIntegrity';
 import { useAuthStore } from './useAuthStore';
+import { generateBillId } from '../utils/billId';
 import {
   base64ToBlobUrl,
   revokeBlobUrl,
@@ -451,7 +452,7 @@ export const useBillStore = create<BillStoreState>()(
   setActiveBill: (billId) => set({ activeBillId: billId }),
 
   createBill: (title, restaurantName, organizer, options) => {
-    const newId = `bill_${Date.now()}`;
+    const newId = generateBillId();
     const organizerSplitId = organizer.splitId || `split_${newId}_${organizer.id}`;
     const initialItems = options?.initialItems || [];
     const isScannedReceipt = initialItems.length > 0;

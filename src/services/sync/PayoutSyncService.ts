@@ -214,8 +214,10 @@ class PayoutSyncServiceImpl {
   }
 
   /**
-   * Calls table-scoped SECURITY DEFINER RPC `get_organizer_payout_details(p_bill_id)`.
-   * Returns organizer payout details ONLY if the caller is the organizer or a joined participant.
+   * Invokes the `get-payout-details` Edge Function (server-side service_role lookup)
+   * instead of exposing a public/authenticated SECURITY DEFINER RPC.
+   * Works for both authenticated participants and unauthenticated guests on a valid
+   * shared bill link (`quotapay.me/?bill=...`).
    */
   public async fetchOrganizerPayoutDetailsForBill(
     billId: string
@@ -225,17 +227,13 @@ class PayoutSyncServiceImpl {
     if (!supabase) return null;
 
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (!sessionData?.session?.user?.id) {
-        return null;
-      }
-
-      const { data, error } = await supabase.rpc('get_organizer_payout_details', {
-        p_bill_id: billId,
+      const { data, error } = await supabase.functions.invoke('get-payout-details', {
+        body: { billId: billId.trim() },
       });
 
       if (error) {
-        if (this.isMissingResourceError(error)) {
+        const msg = String(error.message || '').toLowerCase();
+        if (msg.includes('not found') || msg.includes('404')) {
           this.rpcUnavailableUntilMs = Date.now() + MISSING_RESOURCE_RETRY_COOLDOWN_MS;
         } else {
           console.warn('[PayoutSync] fetchOrganizerPayoutDetailsForBill error:', error.message);
@@ -244,8 +242,8 @@ class PayoutSyncServiceImpl {
       }
 
       this.rpcUnavailableUntilMs = 0;
-      const row = Array.isArray(data) ? data[0] : data;
-      return this.normalizeRow(row);
+      const payload = (data && typeof data === 'object' ? (data as any).payout : null) ?? data;
+      return this.normalizeRow(payload);
     } catch (err) {
       console.warn('[PayoutSync] fetchOrganizerPayoutDetailsForBill exception:', err);
       return null;
