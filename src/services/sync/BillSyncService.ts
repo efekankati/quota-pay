@@ -892,25 +892,78 @@ class BillSyncServiceImpl {
       return false;
     }
 
-    // Guard upward syncs: never write a bill under an authenticated user's session if it belongs to another user
+    // Guard upward syncs: resolve active auth user; route unauthenticated or non-owner
+    // guest claims through the validated `guest-bill-sync` Edge Function.
+    let activeAuthUserId: string | undefined;
     let activeAuthEmail: string | undefined;
-    if (!this.isGuestRouteActive()) {
-      try {
-        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-        if (sessionErr) {
-          console.warn('[BillSync] getSession error during saveBillToCloud:', sessionErr.message);
-        }
-        const activeAuthUserId = sessionData?.session?.user?.id;
-        activeAuthEmail = sessionData?.session?.user?.email?.trim().toLowerCase();
-        if (activeAuthUserId && !isBillOwnedByUser(bill, activeAuthUserId, activeAuthEmail)) {
-          console.warn('[BillSync] Blocked cross-account upward sync for bill:', bill.id);
-          this.inFlightActors.delete(bill.id);
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      if (sessionErr) {
+        console.warn('[BillSync] getSession error during saveBillToCloud:', sessionErr.message);
+      }
+      activeAuthUserId = sessionData?.session?.user?.id;
+      activeAuthEmail = sessionData?.session?.user?.email?.trim().toLowerCase();
+    } catch (err) {
+      console.warn('[BillSync] Session check failed during saveBillToCloud:', err);
+    }
+
+    const isOwner = Boolean(
+      activeAuthUserId && isBillOrganizedByUser(bill, activeAuthUserId, activeAuthEmail)
+    );
+
+    if (!isOwner) {
+      if (this.isGuestRouteActive() || Boolean(actorParticipantId)) {
+        try {
+          const { data: fnData, error: fnErr } = await supabase.functions.invoke('guest-bill-sync', {
+            body: {
+              action: 'claim_or_update',
+              billId: bill.id,
+              actorParticipantId,
+              bill: {
+                ...bill,
+                receiptImageUrl: sanitizeReceiptUrlForPersistence(bill.receiptImageUrl),
+              },
+            },
+          });
+          if (fnErr || !fnData?.ok) {
+            console.warn(
+              '[BillSync] guest-bill-sync claim_or_update failed:',
+              fnErr?.message || fnData?.error
+            );
+            this.updateSyncStatus(null, fnErr?.message || 'Guest sync failed');
+            return false;
+          }
+          const syncedBill = (fnData.bill || bill) as BillSession;
+          if (actorParticipantId) {
+            this.inFlightActors.delete(bill.id);
+          }
+          this.notifyListeners(syncedBill);
+          if (this.channel && this.isChannelReady) {
+            try {
+              await this.channel.send({
+                type: 'broadcast',
+                event: 'bill_updated',
+                payload: { bill: syncedBill },
+              });
+            } catch {}
+          }
+          this.updateSyncStatus(new Date().toISOString(), null);
+          return true;
+        } catch (err) {
+          console.warn('[BillSync] guest-bill-sync exception:', err);
+          this.updateSyncStatus(null, err instanceof Error ? err.message : 'Guest sync failed');
           return false;
         }
-      } catch (err) {
-        console.warn('[BillSync] Session check failed during saveBillToCloud:', err);
+      }
+
+      if (activeAuthUserId && !isBillOwnedByUser(bill, activeAuthUserId, activeAuthEmail)) {
+        console.warn('[BillSync] Blocked cross-account upward sync for bill:', bill.id);
+        this.inFlightActors.delete(bill.id);
+        return false;
       }
     }
+
+    const resolvedOrganizerId = activeAuthUserId || bill.organizerId || null;
 
     try {
       const { data: initialRows, error: initialSelectError } = await supabase
@@ -999,6 +1052,9 @@ class BillSyncServiceImpl {
               total_amount: grandTotal,
               status,
               currency: cloudSafeBill.currency || 'EUR',
+              updated_at: new Date().toISOString(),
+              ...(resolvedOrganizerId ? { organizer_id: resolvedOrganizerId } : {}),
+              ...(activeAuthEmail ? { organizer_email: activeAuthEmail } : {}),
             })
             .eq('id', rowId);
           if (existingTitle !== null) {
@@ -1039,6 +1095,9 @@ class BillSyncServiceImpl {
               total_amount: grandTotal,
               status,
               currency: cloudSafeBill.currency || 'EUR',
+              updated_at: new Date().toISOString(),
+              ...(resolvedOrganizerId ? { organizer_id: resolvedOrganizerId } : {}),
+              ...(activeAuthEmail ? { organizer_email: activeAuthEmail } : {}),
             })
             .select('id')
             .limit(1);
@@ -1202,6 +1261,7 @@ class BillSyncServiceImpl {
           return {
             id: splitId,
             bill_id: cloudSafeBill.id,
+            ...(resolvedOrganizerId ? { organizer_id: resolvedOrganizerId } : {}),
             participant_id: p.id,
             participant_name: p.name,
             owed_amount: resolvedOwedAmount,
@@ -1423,7 +1483,12 @@ class BillSyncServiceImpl {
       if (existingRows && existingRows.length > 0) {
         const { data: updatedRows, error: updErr } = await supabase
           .from('bills')
-          .update({ title: payloadStr })
+          .update({
+            title: payloadStr,
+            updated_at: new Date().toISOString(),
+            organizer_id: sessionData.session.user.id,
+            ...(userEmail ? { organizer_email: userEmail.trim().toLowerCase() } : {}),
+          })
           .eq('id', existingRows[0].id)
           .select('id');
         if (updErr) {
@@ -1444,6 +1509,9 @@ class BillSyncServiceImpl {
             total_amount: 0,
             status: 'completed',
             currency: 'EUR',
+            updated_at: new Date().toISOString(),
+            organizer_id: sessionData.session.user.id,
+            ...(userEmail ? { organizer_email: userEmail.trim().toLowerCase() } : {}),
           })
           .select('id');
         if (insErr) {
@@ -1642,23 +1710,39 @@ class BillSyncServiceImpl {
 
     const fetchPromise = (async (): Promise<BillSession | null> => {
       try {
-        const { data, error } = await supabase
-          .from('bills')
-          .select('title')
-          .ilike('title', `%${billId}%`)
-          .order('created_at', { ascending: false })
-          .limit(1);
+        const { data: sessionData } = await supabase.auth.getSession();
+        const hasSession = Boolean(sessionData?.session?.user?.id);
 
-        if (error || !data || data.length === 0) return null;
+        if (hasSession) {
+          const { data, error } = await supabase
+            .from('bills')
+            .select('title')
+            .ilike('title', `%${billId}%`)
+            .order('created_at', { ascending: false })
+            .limit(1);
 
-        const parsed = JSON.parse(data[0].title);
-        if (parsed?.bill) {
-          const bill = parsed.bill as SyncableBillSession;
-          const deletedAt = parsed.deletedAt || bill.deletedAt;
-          if (deletedAt) {
-            if (!includeDeleted) return null;
-            bill.deletedAt = deletedAt;
+          if (!error && data && data.length > 0) {
+            const parsed = JSON.parse(data[0].title);
+            if (parsed?.bill) {
+              const bill = parsed.bill as SyncableBillSession;
+              const deletedAt = parsed.deletedAt || bill.deletedAt;
+              if (deletedAt) {
+                if (!includeDeleted) return null;
+                bill.deletedAt = deletedAt;
+              }
+              bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
+              return bill;
+            }
           }
+        }
+
+        // Guest / non-owner fallback via narrow server-validated Edge Function
+        const { data: fnData, error: fnErr } = await supabase.functions.invoke('guest-bill-sync', {
+          body: { action: 'fetch_bill', billId },
+        });
+        if (!fnErr && fnData?.bill) {
+          const bill = fnData.bill as SyncableBillSession;
+          if (bill.deletedAt && !includeDeleted) return null;
           bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
           return bill;
         }
@@ -1789,15 +1873,28 @@ class BillSyncServiceImpl {
     }
 
     try {
-      const { data, error } = await supabase
-        .from('bill_splits')
-        .select('bill_id, participant_id')
-        .eq('id', splitId)
-        .limit(1);
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData?.session?.user?.id) {
+        const { data, error } = await supabase
+          .from('bill_splits')
+          .select('bill_id, participant_id')
+          .eq('id', splitId)
+          .limit(1);
 
-      if (!error && data && data.length > 0) {
-        const bill = await this.fetchBillFromCloud(data[0].bill_id);
-        return { bill, participantId: data[0].participant_id };
+        if (!error && data && data.length > 0) {
+          const bill = await this.fetchBillFromCloud(data[0].bill_id);
+          return { bill, participantId: data[0].participant_id };
+        }
+      }
+
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke('guest-bill-sync', {
+        body: { action: 'fetch_bill_by_split', splitId },
+      });
+      if (!fnErr && fnData?.bill) {
+        return {
+          bill: fnData.bill as BillSession,
+          participantId: (fnData.participantId as string) || null,
+        };
       }
     } catch (err) {
       console.warn('[BillSync] fetchBillBySplitId notice:', err);
@@ -1822,15 +1919,34 @@ class BillSyncServiceImpl {
 
     if (supabase && (await this.canAccessBillsRest(true))) {
       try {
-        await supabase
-          .from('bill_splits')
-          .update({
-            status: 'paid',
-            owed_amount: paidAmount,
-            payment_method: paymentMethod,
-            paid_at: paidAt,
-          })
-          .or(`id.eq.${splitId},and(bill_id.eq.${billId},participant_id.eq.${participantId})`);
+        const { data: sessionData } = await supabase.auth.getSession();
+        const hasSession = Boolean(sessionData?.session?.user?.id);
+        if (hasSession) {
+          const { data: updated, error } = await supabase
+            .from('bill_splits')
+            .update({
+              status: 'paid',
+              owed_amount: paidAmount,
+              payment_method: paymentMethod,
+              paid_at: paidAt,
+            })
+            .or(`id.eq.${splitId},and(bill_id.eq.${billId},participant_id.eq.${participantId})`)
+            .select('id');
+          if (!error && updated && updated.length > 0) {
+            return;
+          }
+        }
+
+        await supabase.functions.invoke('guest-bill-sync', {
+          body: {
+            action: 'mark_split_paid',
+            billId,
+            participantId,
+            splitId,
+            paidAmount,
+            paymentMethod,
+          },
+        });
       } catch (err) {
         console.warn('[BillSync] markSplitPaidInCloud table update notice:', err);
       }
