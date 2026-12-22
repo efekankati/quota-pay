@@ -168,10 +168,15 @@ FROM public.bills b
 WHERE (bs.organizer_id IS NULL OR TRIM(bs.organizer_id) = '')
   AND b.organizer_id IS NOT NULL
   AND TRIM(b.organizer_id) <> ''
-  AND b.title LIKE '{%'
   AND (
-    b.title::jsonb ->> 'q_id' = bs.bill_id
-    OR b.title::jsonb -> 'bill' ->> 'id' = bs.bill_id
+    b.id::text = bs.bill_id::text
+    OR (
+      b.title LIKE '{%'
+      AND (
+        (b.title::jsonb ->> 'q_id') = bs.bill_id::text
+        OR (b.title::jsonb -> 'bill' ->> 'id') = bs.bill_id::text
+      )
+    )
   );
 
 CREATE INDEX IF NOT EXISTS idx_bill_splits_organizer_id
@@ -234,14 +239,37 @@ DROP POLICY IF EXISTS "Owners can insert bill splits" ON public.bill_splits;
 DROP POLICY IF EXISTS "Owners can update bill splits" ON public.bill_splits;
 DROP POLICY IF EXISTS "Owners can delete bill splits" ON public.bill_splits;
 
-CREATE POLICY "Owners or participants can select bill splits"
-  ON public.bill_splits
-  FOR SELECT
-  TO authenticated
-  USING (
-    organizer_id = (select auth.uid())::text
-    OR participant_id = (select auth.uid())::text
-  );
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'bill_splits'
+      AND column_name = 'participant_id'
+  ) THEN
+    EXECUTE $policy$
+      CREATE POLICY "Owners or participants can select bill splits"
+        ON public.bill_splits
+        FOR SELECT
+        TO authenticated
+        USING (
+          organizer_id = (select auth.uid())::text
+          OR participant_id::text = (select auth.uid())::text
+        )
+    $policy$;
+  ELSE
+    EXECUTE $policy$
+      CREATE POLICY "Owners or participants can select bill splits"
+        ON public.bill_splits
+        FOR SELECT
+        TO authenticated
+        USING (
+          organizer_id = (select auth.uid())::text
+        )
+    $policy$;
+  END IF;
+END $$;
 
 CREATE POLICY "Owners can insert bill splits"
   ON public.bill_splits
