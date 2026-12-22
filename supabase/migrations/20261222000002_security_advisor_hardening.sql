@@ -168,10 +168,15 @@ FROM public.bills b
 WHERE (bs.organizer_id IS NULL OR TRIM(bs.organizer_id) = '')
   AND b.organizer_id IS NOT NULL
   AND TRIM(b.organizer_id) <> ''
-  AND b.title LIKE '{%'
   AND (
-    b.title::jsonb ->> 'q_id' = bs.bill_id
-    OR b.title::jsonb -> 'bill' ->> 'id' = bs.bill_id
+    b.id::text = bs.bill_id::text
+    OR (
+      b.title LIKE '{%'
+      AND (
+        (b.title::jsonb ->> 'q_id') = bs.bill_id::text
+        OR (b.title::jsonb -> 'bill' ->> 'id') = bs.bill_id::text
+      )
+    )
   );
 
 CREATE INDEX IF NOT EXISTS idx_bill_splits_organizer_id
@@ -240,7 +245,7 @@ CREATE POLICY "Owners or participants can select bill splits"
   TO authenticated
   USING (
     organizer_id = (select auth.uid())::text
-    OR participant_id = (select auth.uid())::text
+    OR participant_id::text = (select auth.uid())::text
   );
 
 CREATE POLICY "Owners can insert bill splits"
