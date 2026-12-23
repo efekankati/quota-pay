@@ -22,6 +22,7 @@
     "test:auth": "tsc scripts/testAuthPersistenceAndOta.ts --types node --ignoreConfig --outDir .dist_test --module commonjs --target es2020 --moduleResolution bundler --esModuleInterop --skipLibCheck && node .dist_test/scripts/testAuthPersistenceAndOta.js",
     "test:table": "tsc scripts/testTableJoinSettlementAndRejoin.ts --types node --ignoreConfig --outDir .dist_test --module commonjs --target es2020 --moduleResolution bundler --esModuleInterop --skipLibCheck && node .dist_test/scripts/testTableJoinSettlementAndRejoin.js",
     "test:i18n-currency": "npx tsx scripts/testLocaleAndCurrency.ts",
+    "test:payments": "tsc scripts/testPaymentAndCurrency.ts --types node --ignoreConfig --outDir .dist_test --module commonjs --target es2020 --moduleResolution bundler --esModuleInterop --skipLibCheck && node .dist_test/scripts/testPaymentAndCurrency.js",
     "i18n:sync": "tsc scripts/syncTranslations.ts --types node --ignoreConfig --ignoreDeprecations 6.0 --outDir .dist_test --module commonjs --target es2020 --moduleResolution node --esModuleInterop && node .dist_test/scripts/syncTranslations.js"
   },
   "dependencies": {
