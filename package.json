@@ -18,6 +18,7 @@
     "ota:preview": "npx eas-cli@latest update --channel preview-cloud --environment preview-cloud --auto --non-interactive",
     "ota:preview-proxmox": "npx eas-cli@latest update --channel preview-proxmox --environment preview-proxmox --auto --non-interactive",
     "ota:production": "npx eas-cli@latest update --channel production --environment production --auto --non-interactive",
+    "test:fx": "tsc scripts/testExchangeRateSelection.ts --types node --ignoreConfig --outDir .dist_test --module commonjs --target es2020 --moduleResolution bundler --esModuleInterop --skipLibCheck && node .dist_test/scripts/testExchangeRateSelection.js",
     "test:ocr": "tsc scripts/testReceiptParser.ts --ignoreConfig --ignoreDeprecations 6.0 --outDir .dist_test --module commonjs --target es2020 --moduleResolution node --esModuleInterop && node .dist_test/scripts/testReceiptParser.js",
     "test:auth": "tsc scripts/testAuthPersistenceAndOta.ts --types node --ignoreConfig --outDir .dist_test --module commonjs --target es2020 --moduleResolution bundler --esModuleInterop --skipLibCheck && node .dist_test/scripts/testAuthPersistenceAndOta.js",
     "test:table": "tsc scripts/testTableJoinSettlementAndRejoin.ts --types node --ignoreConfig --outDir .dist_test --module commonjs --target es2020 --moduleResolution bundler --esModuleInterop --skipLibCheck && node .dist_test/scripts/testTableJoinSettlementAndRejoin.js",

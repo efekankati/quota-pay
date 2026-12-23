@@ -38,6 +38,9 @@ jobs:
       - name: Validate TypeScript
         run: npx tsc --noEmit
 
+      - name: Check exchange-rate selection and cancellation
+        run: npm run test:fx
+
       - name: Verify i18n Integrity & Locale Casing Lint
         run: npx tsx scripts/syncTranslations.ts --check
 
