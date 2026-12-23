@@ -384,7 +384,7 @@ interface BillStoreState {
   selectAllParticipantsForSplit: (billId: string) => void;
   renameParticipant: (billId: string, participantId: string, newName: string) => void;
   setBillCurrency: (billId: string, currency: string) => void;
-  convertBillCurrency: (billId: string, targetCurrency: string, rate: number) => void;
+  convertBillCurrency: (billId: string, targetCurrency: string, rate: number, from: string) => boolean;
   assignAllParticipantsToItem: (billId: string, itemId: string) => void;
   clearItemAssignments: (billId: string, itemId: string) => void;
   getActiveBill: () => BillSession | null;
@@ -986,7 +986,13 @@ export const useBillStore = create<BillStoreState>()(
     }
   },
 
-  convertBillCurrency: (billId, targetCurrency, rate) => {
+  convertBillCurrency: (billId, targetCurrency, rate, from) => {
+    const current = get().bills.find((bill) => bill.id === billId);
+    if (
+      !current || normalizeCurrencyCode(current.currency) !== from ||
+      normalizeCurrencyCode(targetCurrency) !== targetCurrency || targetCurrency === from ||
+      !Number.isFinite(rate) || rate <= 0
+    ) return false;
     const nowIso = new Date().toISOString();
     set((state) => ({
       bills: state.bills.map((bill) => {
@@ -1006,6 +1012,7 @@ export const useBillStore = create<BillStoreState>()(
     if (updated) {
       get().enqueueBillSave(updated);
     }
+    return Boolean(updated);
   },
 
   assignAllParticipantsToItem: (billId, itemId) => {
