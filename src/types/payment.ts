@@ -40,7 +40,8 @@ export interface GooglePayConfig {
 
 export interface SatispayDeepLinkOptions {
   amountInCents: number;
-  recipientBusinessId?: string;
+  currency: 'EUR';
+  recipientBusinessId: string;
   recipientPhone?: string;
   description: string;
   callbackUrl?: string;

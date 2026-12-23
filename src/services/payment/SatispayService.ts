@@ -14,9 +14,15 @@ export class SatispayService {
    */
   public static buildDeepLink(options: SatispayDeepLinkOptions): string {
     const encodedDescription = encodeURIComponent(options.description);
-    const amountInCents = Math.round(options.amountInCents);
+    const { amountInCents } = options;
+    if (!Number.isSafeInteger(amountInCents) || amountInCents <= 0) {
+      throw new Error('Satispay requires a positive whole number of cents.');
+    }
 
-    const recipient = options.recipientBusinessId || ENV.SATISPAY_BUSINESS_ID;
+    const recipient = options.recipientBusinessId?.trim();
+    if (options.currency !== 'EUR' || !recipient) {
+      throw new Error('Satispay requires an explicit organizer business ID and EUR.');
+    }
 
     return `${ENV.SATISPAY_SCHEME}pay?amount=${amountInCents}&recipient=${encodeURIComponent(
       recipient
@@ -48,7 +54,7 @@ export class SatispayService {
       return { openedNative: true };
     } else {
       // Fallback to Satispay web payment bridge
-      const webFallback = `https://tag.satispay.com/${options.recipientBusinessId || ENV.SATISPAY_BUSINESS_ID}?amount=${(
+      const webFallback = `https://tag.satispay.com/${encodeURIComponent(options.recipientBusinessId.trim())}?amount=${(
         options.amountInCents / 100
       ).toFixed(2)}&description=${encodeURIComponent(options.description)}`;
       await Linking.openURL(webFallback);

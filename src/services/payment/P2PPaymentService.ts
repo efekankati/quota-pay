@@ -6,11 +6,13 @@ import {
   normalizeWiseTag,
 } from '../auth/AuthService';
 import { generateQrMatrix } from '../../utils/qrCodeGenerator';
+import { organizerIban } from './SepaPayoutService';
 
 export interface SepaEpcQrParams {
   beneficiaryName: string;
   iban: string;
   amount: number;
+  currency: string;
   reference?: string;
 }
 
@@ -70,21 +72,6 @@ function normalizeCurrency(currency = 'EUR'): string {
   return clean.length === 3 ? clean : 'EUR';
 }
 
-function getCurrencySymbol(currency: string): string {
-  switch (currency) {
-    case 'EUR':
-      return '€';
-    case 'USD':
-      return '$';
-    case 'GBP':
-      return '£';
-    case 'TRY':
-      return '₺';
-    default:
-      return `${currency} `;
-  }
-}
-
 /**
  * Formats an amount in minor units (cents) for APIs like Revolut.me:
  * - Zero-decimal currencies (JPY, HUF, TWD, KRW): integer string (e.g. "2790")
@@ -111,6 +98,33 @@ export function toDecimalUnits(amount: number, currency = 'EUR'): string {
     return String(Math.max(1, Math.round(safeAmount)));
   }
   return Math.max(0.01, safeAmount).toFixed(2);
+}
+
+/** Never round a different payable amount into a checkout instruction. */
+export function isExactPaymentAmount(amount: number, currency: string): boolean {
+  if (!Number.isFinite(amount) || amount <= 0 || !/^[A-Z]{3}$/.test(currency)) return false;
+  const minor = Number(toMinorUnits(amount, currency));
+  const scale = ZERO_DECIMAL_CURRENCIES.has(currency) ? 1 : 100;
+  return Number.isSafeInteger(minor) && minor / scale === amount &&
+    Number(toDecimalUnits(amount, currency)) === amount;
+}
+
+/** Copy and EPC both use the same validated, unformatted transfer fields. */
+export function sepaInstructions(params: SepaEpcQrParams) {
+  const iban = organizerIban(params.iban);
+  const beneficiaryName = params.beneficiaryName?.replace(/[\r\n]+/g, ' ').trim();
+  if (
+    params.currency !== 'EUR' || !isExactPaymentAmount(params.amount, params.currency) ||
+    !iban || !beneficiaryName || beneficiaryName.length > 70
+  ) return null;
+  const decimal = toDecimalUnits(params.amount, params.currency);
+  return {
+    ...params,
+    iban,
+    beneficiaryName,
+    decimal,
+    clipboard: `${beneficiaryName}\n${iban}\n${params.currency} ${decimal}`,
+  };
 }
 
 /**
@@ -168,11 +182,13 @@ export class P2PPaymentService {
     const decimalAmount = toDecimalUnits(amount, cleanCurrency);
 
     if (/^https?:\/\/(www\.)?wise\.com\/pay\//i.test(normalized)) {
-      const separator = normalized.includes('?') ? '&' : '?';
-      return {
-        url: `${normalized}${separator}amount=${decimalAmount}&currency=${cleanCurrency}&description=${encodeURIComponent(cleanNote)}`,
-        isFullOpenLink: true,
-      };
+      // Replace any amount embedded in a saved business link. Appending would
+      // leave two amounts, or put the new one behind a fragment.
+      const link = new URL(normalized);
+      link.searchParams.set('amount', decimalAmount);
+      link.searchParams.set('currency', cleanCurrency);
+      link.searchParams.set('description', cleanNote);
+      return { url: link.toString(), isFullOpenLink: true };
     }
 
     return {
@@ -186,13 +202,9 @@ export class P2PPaymentService {
    * LF-separated (`\n`), no trailing newline, max 331 bytes, Error Correction Level M.
    * Line 8 strictly uses `EUR{toDecimalUnits(amount, 'EUR')}`.
    */
-  public static buildSepaEpcQrPayload(params: SepaEpcQrParams): string {
-    const cleanIban = (params.iban || '').replace(/\s+/g, '').toUpperCase();
-    const safeAmount = toDecimalUnits(params.amount || 0.01, 'EUR');
-    const cleanName = (params.beneficiaryName || 'Organizer')
-      .replace(/[\r\n]+/g, ' ')
-      .trim()
-      .slice(0, 70);
+  public static buildSepaEpcQrPayload(params: SepaEpcQrParams): string | null {
+    const transfer = sepaInstructions(params);
+    if (!transfer) return null;
     const rawRef = (params.reference || 'Quota Bill')
       .replace(/[\r\n]+/g, ' ')
       .trim()
@@ -204,9 +216,9 @@ export class P2PPaymentService {
       '1',
       'SCT',
       '',
-      cleanName,
-      cleanIban,
-      `EUR${safeAmount}`,
+      transfer.beneficiaryName,
+      transfer.iban,
+      `${transfer.currency}${transfer.decimal}`,
       '',
       '',
     ];
@@ -223,7 +235,7 @@ export class P2PPaymentService {
    */
   public static buildSepaEpcQrMatrix(params: SepaEpcQrParams): boolean[][] {
     const payload = this.buildSepaEpcQrPayload(params);
-    return generateQrMatrix(payload, 'M');
+    return payload ? generateQrMatrix(payload, 'M') : [];
   }
 
   /**
@@ -248,18 +260,20 @@ export class P2PPaymentService {
     tag: string,
     amount: number,
     note: string,
-    onAmountCopied?: (message: string) => void,
-    currency = 'EUR'
+    onAmountCopied?: () => void,
+    currency = 'EUR',
+    signal?: AbortSignal
   ): Promise<boolean> {
     const cleanCurrency = normalizeCurrency(currency);
     const url = this.buildRevolutMeUrl(tag, amount, note, cleanCurrency);
-    if (!url) return false;
+    if (!url || signal?.aborted) return false;
     try {
-      await Clipboard.setStringAsync(toDecimalUnits(amount, cleanCurrency));
-      onAmountCopied?.('Amount copied in case Revolut asks for it');
+      const copied = await Clipboard.setStringAsync(toDecimalUnits(amount, cleanCurrency));
+      if (copied && !signal?.aborted) onAmountCopied?.();
     } catch {
       // Ignore clipboard failures on restricted contexts
     }
+    if (signal?.aborted) return false;
     await Linking.openURL(url);
     return true;
   }
@@ -271,22 +285,25 @@ export class P2PPaymentService {
     wiseTagOrLink: string,
     amount: number,
     note: string,
-    onAmountCopied?: (message: string) => void,
-    currency = 'EUR'
+    onAmountCopied?: () => void,
+    currency = 'EUR',
+    signal?: AbortSignal
   ): Promise<boolean> {
     const cleanCurrency = normalizeCurrency(currency);
     const built = this.buildWiseUrl(wiseTagOrLink, amount, note, cleanCurrency);
-    if (!built) return false;
+    if (!built || signal?.aborted) return false;
     if (!built.isFullOpenLink) {
       const decimalAmount = toDecimalUnits(amount, cleanCurrency);
-      const symbol = getCurrencySymbol(cleanCurrency);
       try {
-        await Clipboard.setStringAsync(decimalAmount);
-        onAmountCopied?.(`${symbol}${decimalAmount} copied — paste it in Wise`);
+        // A personal link has no amount. Never invite pasting a previous payment.
+        const copied = await Clipboard.setStringAsync(decimalAmount);
+        if (!copied || signal?.aborted) return false;
+        onAmountCopied?.();
       } catch {
-        // Ignore clipboard failures
+        return false;
       }
     }
+    if (signal?.aborted) return false;
     await Linking.openURL(built.url);
     return true;
   }

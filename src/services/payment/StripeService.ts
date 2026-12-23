@@ -125,6 +125,9 @@ export class StripeService {
   public static async createPaymentIntent(
     params: PaymentIntentInitRequest
   ): Promise<PaymentIntentInitResponse> {
+    if (params.currency !== 'EUR' || !Number.isSafeInteger(params.amountInCents) || params.amountInCents <= 0) {
+      throw new Error('Expected an exact payment amount in EUR cents.');
+    }
     try {
       await new Promise((resolve) => setTimeout(resolve, 60));
       return {
@@ -188,6 +191,15 @@ export class StripeService {
     applePayConfig: ApplePayConfig,
     preferredMethod: 'apple_pay' | 'google_pay' = 'apple_pay'
   ): Promise<PaymentSheetResult> {
+    const amount = Number(applePayConfig.summaryItems[0]?.amount);
+    const totalAmount = Math.round(amount * 100);
+    if (applePayConfig.currencyCode !== 'EUR' || !Number.isSafeInteger(totalAmount) ||
+        totalAmount <= 0 || totalAmount / 100 !== amount) {
+      return {
+        success: false,
+        error: { code: 'invalid_payment_amount', message: 'Expected an exact payment amount in EUR.' },
+      };
+    }
     const isTestMode = usePaymentStore.getState().isTestMode;
 
     // IF NOT IN REAL TEST MODE: Return simulated instant checkout
@@ -207,11 +219,6 @@ export class StripeService {
         if (!stripe) {
           throw new Error('Stripe.js failed to load. Please check your internet connection.');
         }
-
-        const totalAmount = Math.max(
-          50,
-          Math.round(parseFloat(applePayConfig.summaryItems[0]?.amount || '1') * 100)
-        );
 
         const pr = stripe.paymentRequest({
           country: 'IT',

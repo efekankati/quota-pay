@@ -1,29 +1,37 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { StripeService } from '../services/payment/StripeService';
-import { SatispayService } from '../services/payment/SatispayService';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { useBillStore } from '../store/useBillStore';
+import { useLanguageStore } from '../store/useLanguageStore';
+import { useCheckout } from './useCheckout';
 import { useHaptics } from './useHaptics';
 
 export function usePaymentSheet(billId: string, participantId: string) {
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const { markParticipantPaid, getBillShareBreakdown, getActiveBill, bills } = useBillStore();
+  const { markParticipantPaid, getBillShareBreakdown, bills } = useBillStore();
+  const { t } = useLanguageStore();
   const { successNotification, errorNotification, heavyImpact } = useHaptics();
 
-  const bill = bills.find((b) => b.id === billId) || getActiveBill();
+  const bill = bills.find((b) => b.id === billId);
   const share = getBillShareBreakdown(billId, participantId);
 
-  const organizerParticipant = bill?.participants.find(
-    (p) => Boolean(p.isOrganizer) || p.id === bill?.organizerId || p.id === 'user_me'
-  );
-  const recipientName =
-    bill?.organizerAccountHolder ||
-    organizerParticipant?.name?.replace(/\s*\(Organizer\)/i, '') ||
-    'Organizer';
-  const recipientBank = bill?.organizerBankName || 'Intesa Sanpaolo S.p.A.';
-  const recipientIban = bill?.organizerIban || 'IT60X0542811101000000123456';
+  const checkout = useCheckout(bill, participantId, share.totalDue);
+  const current = useRef<typeof checkout | null>(null);
+  useLayoutEffect(() => {
+    current.current = checkout;
+    setIsProcessing(false);
+    setErrorMessage(null);
+    return () => { current.current = null; };
+  }, [checkout]);
+
+  const requireTransfer = () => {
+    if (checkout !== current.current || !checkout.transfer) {
+      throw new Error(t(checkout.notice || 'paymentRecipientUnavailable', { currency: checkout.currency }));
+    }
+    return checkout.transfer;
+  };
 
   /**
    * Triggers Apple Pay Direct Transfer to Organizer's Bank / IBAN
@@ -34,7 +42,9 @@ export function usePaymentSheet(billId: string, participantId: string) {
     heavyImpact();
 
     try {
+      const { beneficiaryName: recipientName } = requireTransfer();
       await StripeService.initialize();
+      requireTransfer();
       const idempotencyKey = StripeService.generateIdempotencyKey(billId, participantId);
       const amountInCents = Math.round(share.totalDue * 100);
 
@@ -48,16 +58,18 @@ export function usePaymentSheet(billId: string, participantId: string) {
       });
 
       const applePayConfig = StripeService.getApplePayConfig(
-        `${recipientName} (${recipientBank})`,
+        [recipientName, checkout.bankName].filter(Boolean).join(' • '),
         share.totalDue
       );
 
+      requireTransfer();
       const sheetResult = await StripeService.presentPaymentSheet(
         intent.clientSecret,
         applePayConfig,
         'apple_pay'
       );
 
+      if (current.current !== checkout) return false;
       if (sheetResult.success) {
         const participant = bill?.participants.find((p) => p.id === participantId);
         DeepLinkService.saveGuestTabSession(billId, {
@@ -78,11 +90,12 @@ export function usePaymentSheet(billId: string, participantId: string) {
         throw new Error(sheetResult.error?.message || 'Apple Pay payment cancelled.');
       }
     } catch (error: any) {
+      if (current.current !== checkout) return false;
       errorNotification();
       setErrorMessage(error.message || 'Error during Apple Pay transaction.');
       return false;
     } finally {
-      setIsProcessing(false);
+      if (current.current === checkout) setIsProcessing(false);
     }
   };
 
@@ -95,7 +108,9 @@ export function usePaymentSheet(billId: string, participantId: string) {
     heavyImpact();
 
     try {
+      const { beneficiaryName: recipientName } = requireTransfer();
       await StripeService.initialize();
+      requireTransfer();
       const idempotencyKey = StripeService.generateIdempotencyKey(billId, participantId);
       const amountInCents = Math.round(share.totalDue * 100);
 
@@ -109,16 +124,18 @@ export function usePaymentSheet(billId: string, participantId: string) {
       });
 
       const applePayConfig = StripeService.getApplePayConfig(
-        `${recipientName} (${recipientBank})`,
+        [recipientName, checkout.bankName].filter(Boolean).join(' • '),
         share.totalDue
       );
 
+      requireTransfer();
       const sheetResult = await StripeService.presentPaymentSheet(
         intent.clientSecret,
         applePayConfig,
         'google_pay'
       );
 
+      if (current.current !== checkout) return false;
       if (sheetResult.success) {
         const participant = bill?.participants.find((p) => p.id === participantId);
         DeepLinkService.saveGuestTabSession(billId, {
@@ -139,53 +156,19 @@ export function usePaymentSheet(billId: string, participantId: string) {
         throw new Error(sheetResult.error?.message || 'Google Pay payment cancelled.');
       }
     } catch (error: any) {
+      if (current.current !== checkout) return false;
       errorNotification();
       setErrorMessage(error.message || 'Error during Google Pay transaction.');
       return false;
     } finally {
-      setIsProcessing(false);
+      if (current.current === checkout) setIsProcessing(false);
     }
   };
 
-  /**
-   * Triggers Italian Satispay direct transfer to Organizer
-   */
+  // Bills have no organizer Satispay business ID. A beneficiary name is not that ID.
   const payWithSatispay = async (): Promise<boolean> => {
-    setIsProcessing(true);
-    setErrorMessage(null);
-    heavyImpact();
-
-    try {
-      const amountInCents = Math.round(share.totalDue * 100);
-      await SatispayService.openSatispayPayment({
-        amountInCents,
-        recipientBusinessId: recipientName,
-        description: `${recipientName} (${recipientIban}) - ${bill?.restaurantName || 'Restaurant'}`,
-      });
-
-      // Mark as paid directly to organizer
-      const participant = bill?.participants.find((p) => p.id === participantId);
-      DeepLinkService.saveGuestTabSession(billId, {
-        participantId,
-        screen: 'summary',
-      });
-      markParticipantPaid(billId, participantId, 'satispay', share.totalDue);
-      BillSyncService.markSplitPaidInCloud(
-        billId,
-        participantId,
-        participant?.splitId || '',
-        share.totalDue,
-        'satispay'
-      ).catch(() => {});
-      successNotification();
-      return true;
-    } catch (error: any) {
-      errorNotification();
-      setErrorMessage(error.message || 'Unable to launch Satispay payment.');
-      return false;
-    } finally {
-      setIsProcessing(false);
-    }
+    setErrorMessage(t('paymentRecipientUnavailable'));
+    return false;
   };
 
   /**
@@ -197,7 +180,9 @@ export function usePaymentSheet(billId: string, participantId: string) {
     heavyImpact();
 
     try {
+      requireTransfer();
       await new Promise((resolve) => setTimeout(resolve, 150));
+      requireTransfer();
       const participant = bill?.participants.find((p) => p.id === participantId);
       DeepLinkService.saveGuestTabSession(billId, {
         participantId,
@@ -214,11 +199,12 @@ export function usePaymentSheet(billId: string, participantId: string) {
       successNotification();
       return true;
     } catch (error: any) {
+      if (current.current !== checkout) return false;
       errorNotification();
       setErrorMessage(error.message || 'Unable to execute SEPA instant transfer.');
       return false;
     } finally {
-      setIsProcessing(false);
+      if (current.current === checkout) setIsProcessing(false);
     }
   };
 

@@ -22,13 +22,11 @@ const MISSING_RESOURCE_RETRY_COOLDOWN_MS = 30_000;
 
 class PayoutSyncServiceImpl {
   private tableUnavailableUntilMs = 0;
-  private rpcUnavailableUntilMs = 0;
   private lastPullStatus: PayoutPullStatus = 'empty';
   private lastSyncError: string | null = null;
 
   public resetAvailability(): void {
     this.tableUnavailableUntilMs = 0;
-    this.rpcUnavailableUntilMs = 0;
     this.lastSyncError = null;
   }
 
@@ -80,7 +78,10 @@ class PayoutSyncServiceImpl {
     const updatedAt =
       typeof row.updated_at === 'string' && row.updated_at.trim() ? row.updated_at.trim() : undefined;
 
-    if (!iban && !ibanHolderName && !bankName && !revtag && !paypalUsername && !wiseTag) {
+    // A row with all columns cleared is an explicit removal, not a missing row
+    // to backfill from an older local profile.
+    if (!['iban', 'iban_holder_name', 'bank_name', 'revtag', 'paypal_username', 'wisetag']
+      .some((key) => key in row)) {
       return null;
     }
     return { iban, ibanHolderName, bankName, revtag, paypalUsername, wiseTag, updatedAt };
@@ -213,37 +214,47 @@ class PayoutSyncServiceImpl {
     }
   }
 
-  /**
-   * Invokes the `get-payout-details` Edge Function (server-side service_role lookup)
-   * instead of exposing a public/authenticated SECURITY DEFINER RPC.
-   * Works for both authenticated participants and unauthenticated guests on a valid
-   * shared bill link (`quotapay.me/?bill=...`).
-   */
+  /** Dispose this lookup when the bill, organizer or viewer changes. */
+  public requestOrganizerPayout(
+    billId: string,
+    organizerId: string,
+    viewerId: string | undefined,
+    publish: (result: PayoutDetailsRecord | null) => void
+  ): () => void {
+    let active = true;
+    void this.fetchOrganizerPayoutDetailsForBill(billId, organizerId, viewerId).then(
+      (record) => { if (active) publish(record); },
+      () => { if (active) publish(null); }
+    );
+    return () => { active = false; };
+  }
+
+  /** Authenticated and guest checkouts both resolve the organizer through the bill. */
   public async fetchOrganizerPayoutDetailsForBill(
-    billId: string
+    billId: string,
+    organizerId: string,
+    viewerId?: string
   ): Promise<PayoutDetailsRecord | null> {
-    if (!billId || Date.now() < this.rpcUnavailableUntilMs) return null;
+    if (!billId?.trim() || !organizerId?.trim() || organizerId === 'user_me') return null;
     const supabase = getSupabaseClient();
     if (!supabase) return null;
 
     try {
+      if (viewerId) {
+        const { data: sessionData, error } = await supabase.auth.getSession();
+        if (error || sessionData?.session?.user?.id !== viewerId) return null;
+      }
+
       const { data, error } = await supabase.functions.invoke('get-payout-details', {
-        body: { billId: billId.trim() },
+        body: { billId: billId.trim(), expectedOrganizerId: organizerId },
       });
 
       if (error) {
-        const msg = String(error.message || '').toLowerCase();
-        if (msg.includes('not found') || msg.includes('404')) {
-          this.rpcUnavailableUntilMs = Date.now() + MISSING_RESOURCE_RETRY_COOLDOWN_MS;
-        } else {
-          console.warn('[PayoutSync] fetchOrganizerPayoutDetailsForBill error:', error.message);
-        }
+        console.warn('[PayoutSync] fetchOrganizerPayoutDetailsForBill error:', error.message);
         return null;
       }
 
-      this.rpcUnavailableUntilMs = 0;
-      const payload = (data && typeof data === 'object' ? (data as any).payout : null) ?? data;
-      return this.normalizeRow(payload);
+      return this.normalizeRow(data?.payout);
     } catch (err) {
       console.warn('[PayoutSync] fetchOrganizerPayoutDetailsForBill exception:', err);
       return null;
