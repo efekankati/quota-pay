@@ -92,6 +92,7 @@ export interface BillSession {
   removedParticipantIds?: Record<string, string>;
   structuralUpdatedAt?: string;
   isManual?: boolean;
+  organizerPayoutUpdatedAt?: string;
   organizerIban?: string;
   organizerBankName?: string;
   organizerAccountHolder?: string;

@@ -1,5 +1,15 @@
 import { SepaPayoutResult } from '../../types/payment';
 
+// Older builds wrote this example into actual bills. It passes the IBAN checksum.
+const LEGACY_EXAMPLE_IBAN = 'IT60X0542811101000000123456';
+
+export function organizerIban(value?: string): string | undefined {
+  const iban = typeof value === 'string' ? value.replace(/\s+/g, '').toUpperCase() : '';
+  return iban && iban !== LEGACY_EXAMPLE_IBAN && SepaPayoutService.validateSepaIban(iban)
+    ? iban
+    : undefined;
+}
+
 /**
  * SEPA Instant Payout Service for Table Organizers.
  * Integrates with Stripe Connect Custom/Express accounts to disburse collected bill funds
@@ -48,15 +58,19 @@ export class SepaPayoutService {
    */
   public static async executeInstantPayout(
     organizerStripeAccountId: string,
-    destinationIban: string,
-    amountInCents: number
+    rawIban: string,
+    amountInCents: number,
+    currency: string
   ): Promise<SepaPayoutResult> {
-    const isIbanValid = this.validateItalianIban(destinationIban);
-    if (!isIbanValid) {
+    if (currency !== 'EUR' || !organizerStripeAccountId?.trim()) {
+      throw new Error('SEPA requires an organizer account and EUR.');
+    }
+    const destinationIban = organizerIban(rawIban);
+    if (!destinationIban || !this.validateItalianIban(destinationIban)) {
       throw new Error('IBAN non valido. Inserisci un IBAN italiano o europeo corretto.');
     }
 
-    if (amountInCents < 100) {
+    if (!Number.isSafeInteger(amountInCents) || amountInCents < 100) {
       throw new Error('Importo minimo per il bonifico istantaneo SEPA: €1,00.');
     }
 
@@ -66,7 +80,7 @@ export class SepaPayoutService {
     return {
       payoutId: `po_sepa_${Date.now()}`,
       amountInCents,
-      currency: 'EUR',
+      currency,
       destinationIban,
       status: 'paid',
       arrivalDate: new Date().toISOString(),

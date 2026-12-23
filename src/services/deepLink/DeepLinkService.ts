@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import { ENV } from '../../config/env';
 import { BillSession, Participant, LineItem } from '../../types/bill';
 import { SupportedLanguage } from '../../i18n/translations';
+import { billPayout, organizerPayoutFields } from '../payment/organizerPayout';
 
 /**
  * Universal Links, Web Sharing & App Links Service for Quota.
@@ -164,11 +165,12 @@ export class DeepLinkService {
         bill.receiptImageUrl &&
         (bill.receiptImageUrl.startsWith('http://') || bill.receiptImageUrl.startsWith('https://'));
 
+      const payout = organizerPayoutFields(billPayout(bill));
       const compact = {
         v: 2,
         id: bill.id.replace(/^bill_/, ''),
         r: bill.restaurantName,
-        cur: bill.currency || 'EUR',
+        cur: bill.currency,
         sm: bill.splitMode === 'even' ? 'e' : 'i',
         ...(bill.isManual ? { mn: 1 } : {}),
         ...(bill.organizerId && bill.organizerId !== 'user_me' ? { oid: bill.organizerId } : {}),
@@ -177,9 +179,9 @@ export class DeepLinkService {
         tp: bill.tipPercentage || 0,
         ...(bill.tipCustomAmount && bill.tipCustomAmount > 0 ? { tc: bill.tipCustomAmount } : {}),
         ...(isRemoteImg ? { img: bill.receiptImageUrl } : {}),
-        ...(bill.organizerIban ? { ib: bill.organizerIban } : {}),
-        ...(bill.organizerBankName ? { bn: bill.organizerBankName } : {}),
-        ...(bill.organizerAccountHolder ? { ah: bill.organizerAccountHolder } : {}),
+        ...(bill.currency === 'EUR' && payout.organizerIban && payout.organizerAccountHolder
+          ? { ib: payout.organizerIban, bn: payout.organizerBankName, ah: payout.organizerAccountHolder }
+          : {}),
         p: bill.participants.map((p) => {
           const isOrg = Boolean(p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me');
           let orgShare = p.paidAmount || 0;
@@ -374,7 +376,7 @@ export class DeepLinkService {
           title: `${raw.r || 'Restaurant'}`,
           restaurantName: raw.r || 'Restaurant',
           createdAt: new Date().toISOString(),
-          currency: raw.cur || 'EUR',
+          currency: typeof raw.cur === 'string' ? raw.cur : '',
           status: 'collecting',
           organizerId: raw.oid ? String(raw.oid) : 'user_me',
           isManual: raw.mn !== undefined ? Boolean(raw.mn) : undefined,
@@ -389,9 +391,9 @@ export class DeepLinkService {
           tipPercentage: raw.tp || 0,
           tipCustomAmount: raw.tc || undefined,
           receiptImageUrl: raw.img,
-          organizerIban: raw.ib || undefined,
-          organizerBankName: raw.bn || undefined,
-          organizerAccountHolder: raw.ah || undefined,
+          ...organizerPayoutFields(rawId && raw.oid && raw.oid !== 'user_me' && raw.cur === 'EUR'
+            ? { iban: raw.ib, bankName: raw.bn, ibanHolderName: raw.ah }
+            : {}),
           participants,
           items,
           taxSummary: {
@@ -798,15 +800,11 @@ export class DeepLinkService {
 
       // Check both compact &d= and legacy &data=
       const dataParam = parsed.searchParams.get('d') || parsed.searchParams.get('data');
-      const billData = dataParam ? DeepLinkService.decodeBillData(dataParam) : null;
-
-      if (billData) {
-        if (billId) {
-          billData.id = billId;
-        } else {
-          billId = billData.id;
-        }
-      }
+      const snapshot = dataParam ? DeepLinkService.decodeBillData(dataParam) : null;
+      // An embedded snapshot belongs to its original bill. Never relabel another
+      // organizer's payment details with the ID from the address bar.
+      const billData = billId && snapshot?.id !== billId ? null : snapshot;
+      if (!billId && billData) billId = billData.id;
 
       const rawLang = parsed.searchParams.get('lang');
       const lang =

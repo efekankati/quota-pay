@@ -41,6 +41,7 @@ import {
 } from '../services/storage/persistentStorage';
 import { clearManualBillDraft } from '../services/storage/manualBillDraft';
 import { convertBillAmounts } from '../services/currency/ExchangeRateService';
+import { organizerPayoutFields, payoutOrganizerId } from '../services/payment/organizerPayout';
 import { normalizeCurrencyCode } from '../utils/currencyDetection';
 
 /**
@@ -494,7 +495,7 @@ export const useBillStore = create<BillStoreState>()(
     });
 
     const allParticipants = [organizerParticipant, ...extraParticipants];
-    const currentUser = useAuthStore.getState().user;
+    const { user: currentUser, isAuthenticated } = useAuthStore.getState();
 
     const copertoTotal = options?.copertoTotal || 0;
     const grandTotal =
@@ -524,7 +525,10 @@ export const useBillStore = create<BillStoreState>()(
     });
 
     const nowIso = new Date().toISOString();
-    const canonicalOrgId = currentUser?.id || organizer.id;
+    const canonicalOrgId = organizer.userId || organizer.id;
+    const owner = isAuthenticated && currentUser?.id === canonicalOrgId && canonicalOrgId !== 'user_me'
+      ? currentUser
+      : undefined;
     const newBill: SyncableBillSession = {
       id: newId,
       title,
@@ -534,7 +538,7 @@ export const useBillStore = create<BillStoreState>()(
       currency: options?.currency || 'EUR',
       status: isScannedReceipt ? 'itemizing' : 'draft',
       organizerId: canonicalOrgId,
-      ...(currentUser?.email ? { organizerEmail: currentUser.email.trim().toLowerCase() } : {}),
+      ...(owner?.email ? { organizerEmail: owner.email.trim().toLowerCase() } : {}),
       participants: allParticipants,
       items: normalizedItems,
       copertoPerPerson,
@@ -551,13 +555,15 @@ export const useBillStore = create<BillStoreState>()(
       manualTotalAmount: isScannedReceipt ? undefined : grandTotal,
       includedParticipantIds: allParticipants.map((p) => p.id),
       isManual: !isScannedReceipt,
-      organizerIban: currentUser?.bankAccount?.iban || 'IT60X0542811101000000123456',
-      organizerBankName: currentUser?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.',
-      organizerAccountHolder:
-        currentUser?.bankAccount?.accountHolder || currentUser?.fullName || organizer.name,
-      organizerRevolutTag: currentUser?.paymentHandles?.revolutTag,
-      organizerPaypalUsername: currentUser?.paymentHandles?.paypalUsername,
-      organizerWiseTag: currentUser?.paymentHandles?.wiseTag,
+      organizerPayoutUpdatedAt: owner ? nowIso : undefined,
+      ...organizerPayoutFields({
+        iban: owner?.bankAccount?.iban,
+        ibanHolderName: owner?.bankAccount?.ibanHolderName || owner?.bankAccount?.accountHolder,
+        bankName: owner?.bankAccount?.bankName,
+        revtag: owner?.paymentHandles?.revolutTag,
+        paypalUsername: owner?.paymentHandles?.paypalUsername,
+        wiseTag: owner?.paymentHandles?.wiseTag,
+      }),
     };
 
     set((state) => ({
@@ -2092,8 +2098,6 @@ export const useBillStore = create<BillStoreState>()(
     const existing = get().bills.find((b) => b.id === billId);
     if (existing) return existing;
 
-    const currentUser = useAuthStore.getState().user;
-
     // Auto-create a realistic active dining session for this billId so guest diner links work instantly
     const fallbackBill: BillSession = {
       id: billId,
@@ -2105,17 +2109,10 @@ export const useBillStore = create<BillStoreState>()(
       organizerId: 'user_me',
       copertoPerPerson: 2.5,
       tipPercentage: 0,
-      organizerIban: currentUser?.bankAccount?.iban || 'IT60X0542811101000000123456',
-      organizerBankName: currentUser?.bankAccount?.bankName || 'Intesa Sanpaolo S.p.A.',
-      organizerAccountHolder:
-        currentUser?.bankAccount?.accountHolder || currentUser?.fullName || 'Quota Organizer',
-      organizerRevolutTag: currentUser?.paymentHandles?.revolutTag,
-      organizerPaypalUsername: currentUser?.paymentHandles?.paypalUsername,
-      organizerWiseTag: currentUser?.paymentHandles?.wiseTag,
       participants: [
         {
-          id: currentUser?.id || 'user_me',
-          name: `${currentUser?.fullName || 'Quota Organizer'} (Organizer)`,
+          id: 'user_me',
+          name: 'Quota Organizer',
           isOrganizer: true,
           status: 'paid',
           paidAmount: 22.5,
@@ -2419,26 +2416,37 @@ export const useBillStore = create<BillStoreState>()(
     accountHolder: string,
     paymentHandles?: PaymentHandles
   ) => {
-    const nowIso = new Date().toISOString();
-    set((state) => ({
-      bills: state.bills.map((bill) => ({
-        ...bill,
-        updatedAt: nowIso,
-        organizerIban: iban,
-        organizerBankName: bankName,
-        organizerAccountHolder: accountHolder,
-        ...(paymentHandles !== undefined
-          ? {
-              organizerRevolutTag: paymentHandles.revolutTag,
-              organizerPaypalUsername: paymentHandles.paypalUsername,
-              organizerWiseTag: paymentHandles.wiseTag,
-            }
-          : {}),
-      })),
-    }));
-    get().bills.forEach((bill) => {
-      get().enqueueBillSave(bill);
+    const { user, isAuthenticated } = useAuthStore.getState();
+    const { ownerUserId, bills } = get();
+    if (!isAuthenticated || !user?.id || (ownerUserId && ownerUserId !== user.id)) return;
+
+    const changed: BillSession[] = [];
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    const nextBills = bills.map((bill) => {
+      if (payoutOrganizerId(bill) !== user.id) return bill;
+      const fields = organizerPayoutFields({
+        iban,
+        bankName,
+        ibanHolderName: accountHolder,
+        revtag: paymentHandles ? paymentHandles.revolutTag : bill.organizerRevolutTag,
+        paypalUsername: paymentHandles ? paymentHandles.paypalUsername : bill.organizerPaypalUsername,
+        wiseTag: paymentHandles ? paymentHandles.wiseTag : bill.organizerWiseTag,
+      });
+      const keys = Object.keys(fields) as (keyof typeof fields)[];
+      if (keys.every((key) => fields[key] === bill[key])) return bill;
+      // Advance the last observed payout revision even if the previous edit
+      // happened in this millisecond or on a device with a faster clock.
+      const previous = Date.parse(bill.organizerPayoutUpdatedAt || '');
+      const organizerPayoutUpdatedAt = previous >= now ? new Date(previous + 1).toISOString() : nowIso;
+      const updated = { ...bill, ...fields, organizerPayoutUpdatedAt, updatedAt: nowIso };
+      changed.push(updated);
+      return updated;
     });
+
+    if (changed.length === 0) return;
+    set({ bills: nextBills });
+    changed.forEach((bill) => get().enqueueBillSave(bill));
   },
 
   resetStore: () => {
@@ -2792,36 +2800,15 @@ export const useBillStore = create<BillStoreState>()(
             },
       onRehydrateStorage: () => (state) => {
         if (!state?.bills) return;
-        const activeUserName = useAuthStore.getState().user?.fullName || 'Organizer';
         state.bills = state.bills.slice(0, 25).map((bill) => {
-          let updatedHolder = bill.organizerAccountHolder;
-          if (!updatedHolder || updatedHolder === 'Lorenzo De Angelis') {
-            updatedHolder = activeUserName;
-          }
           const isScannedReceipt =
             !bill.isManual && Array.isArray(bill.items) && bill.items.length > 0;
 
-          const updatedParticipants = bill.participants.map((p) => {
-            if (p.id === 'user_me' || p.isOrganizer) {
-              let updatedName = p.name;
-              if (
-                p.name.includes('Lorenzo') ||
-                p.name === 'Marco (Organizer)' ||
-                p.name === 'You (Organizer)'
-              ) {
-                updatedName = `${activeUserName} (Organizer)`;
-              }
-              return { ...p, name: updatedName };
-            }
-            return p;
-          });
           return {
             ...bill,
             receiptImageUrl: sanitizeReceiptUrlForPersistence(bill.receiptImageUrl),
             splitMode: isScannedReceipt ? 'by_item' : bill.splitMode,
             manualTotalAmount: isScannedReceipt ? undefined : bill.manualTotalAmount,
-            organizerAccountHolder: updatedHolder,
-            participants: updatedParticipants,
           };
         });
       },
