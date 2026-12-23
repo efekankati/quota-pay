@@ -237,13 +237,6 @@ export const DEFAULT_USER: UserProfile = {
   stripeAccountId: 'acct_1StripeOrganizerEU992',
   kycStatus: 'verified',
   isOrganizerEligible: true,
-  bankAccount: {
-    iban: 'IT60X0542811101000000123456',
-    bic: 'BCITITMM',
-    accountHolder: 'Ilaria di Piu Bella in Mondo',
-    bankName: 'Intesa Sanpaolo S.p.A.',
-    isSepaInstantSupported: true,
-  },
   createdAt: '2026-01-15T10:00:00.000Z',
 };
 
@@ -976,6 +969,7 @@ export const useAuthStore = create<AuthStoreState>()(
 
       linkOrganizerIban: async (account: BankAccount, paymentHandles?: PaymentHandles) => {
         const currentUser = get().user;
+        const epoch = authSwitchEpoch;
         if (!currentUser) {
           return false;
         }
@@ -986,6 +980,7 @@ export const useAuthStore = create<AuthStoreState>()(
           isOrganizerEligible: true,
           kycStatus: 'verified',
         });
+        if (epoch !== authSwitchEpoch || get().user?.id !== currentUser.id) return false;
         set({
           user: result.user,
           session: result.session || get().session,
@@ -999,6 +994,7 @@ export const useAuthStore = create<AuthStoreState>()(
         paymentHandles: PaymentHandles
       ) => {
         const currentUser = get().user;
+        const epoch = authSwitchEpoch;
         if (!currentUser) {
           return false;
         }
@@ -1010,6 +1006,7 @@ export const useAuthStore = create<AuthStoreState>()(
           isOrganizerEligible: true,
           kycStatus: 'verified',
         });
+        if (epoch !== authSwitchEpoch || get().user?.id !== currentUser.id) return false;
         set({
           user: result.user,
           session: result.session || get().session,
@@ -1022,35 +1019,26 @@ export const useAuthStore = create<AuthStoreState>()(
         const currentUser = get().user;
         if (!currentUser || !get().isAuthenticated) return;
 
-        const mergedIban = details.iban || currentUser.bankAccount?.iban;
-        const mergedBankName =
-          details.bankName || currentUser.bankAccount?.bankName || 'SEPA Bank';
-        const mergedHolder =
-          details.ibanHolderName ||
-          currentUser.bankAccount?.ibanHolderName ||
-          currentUser.bankAccount?.accountHolder ||
-          currentUser.fullName;
-
-        const nextBankAccount: BankAccount | undefined = mergedIban
+        const nextBankAccount: BankAccount | undefined = details.iban
           ? {
-              ...(currentUser.bankAccount || {}),
-              iban: mergedIban.replace(/\s+/g, '').toUpperCase(),
-              bankName: mergedBankName,
-              accountHolder: mergedHolder,
-              ibanHolderName: mergedHolder,
+              iban: details.iban.replace(/\s+/g, '').toUpperCase(),
+              bankName: details.bankName || '',
+              accountHolder: details.ibanHolderName || '',
+              ibanHolderName: details.ibanHolderName,
               isSepaInstantSupported: currentUser.bankAccount?.isSepaInstantSupported ?? true,
             }
-          : currentUser.bankAccount;
+          : undefined;
 
         const nextHandles = normalizePaymentHandles({
-          revolutTag: details.revtag ?? currentUser.paymentHandles?.revolutTag,
-          paypalUsername: details.paypalUsername ?? currentUser.paymentHandles?.paypalUsername,
-          wiseTag: details.wiseTag ?? currentUser.paymentHandles?.wiseTag,
+          revolutTag: details.revtag,
+          paypalUsername: details.paypalUsername,
+          wiseTag: details.wiseTag,
         });
 
         const unchanged =
           currentUser.bankAccount?.iban === nextBankAccount?.iban &&
           currentUser.bankAccount?.bankName === nextBankAccount?.bankName &&
+          currentUser.bankAccount?.accountHolder === nextBankAccount?.accountHolder &&
           currentUser.bankAccount?.ibanHolderName === nextBankAccount?.ibanHolderName &&
           currentUser.paymentHandles?.revolutTag === nextHandles?.revolutTag &&
           currentUser.paymentHandles?.paypalUsername === nextHandles?.paypalUsername &&
