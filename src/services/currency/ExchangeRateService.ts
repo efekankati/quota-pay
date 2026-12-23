@@ -19,6 +19,7 @@ interface CacheEntry {
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const FETCH_TIMEOUT_MS = 6000;
 const rateCache = new Map<string, CacheEntry>();
+const latestFetch = new Map<string, AbortController>();
 
 function round2(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -34,6 +35,7 @@ export function formatExchangeRate(rate: number): string {
 
 export function clearExchangeRateCache(): void {
   rateCache.clear();
+  latestFetch.clear();
 }
 
 /**
@@ -44,8 +46,10 @@ export function clearExchangeRateCache(): void {
  */
 export async function fetchExchangeRate(
   rawFrom: string,
-  rawTo: string
+  rawTo: string,
+  signal?: AbortSignal
 ): Promise<ExchangeRateResult> {
+  if (signal?.aborted) throw new Error('Exchange rate request cancelled.');
   const from = normalizeCurrencyCode(rawFrom) || rawFrom.trim().toUpperCase();
   const to = normalizeCurrencyCode(rawTo) || rawTo.trim().toUpperCase();
 
@@ -69,6 +73,9 @@ export async function fetchExchangeRate(
   }
 
   const controller = new AbortController();
+  latestFetch.set(cacheKey, controller);
+  const cancel = () => controller.abort();
+  signal?.addEventListener('abort', cancel);
   const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
   try {
@@ -78,15 +85,21 @@ export async function fetchExchangeRate(
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
-    clearTimeout(timeoutId);
-
     if (!response.ok) {
       throw new Error(`Exchange rate unavailable (HTTP ${response.status}).`);
     }
 
     const data: any = await response.json();
+    if (controller.signal.aborted) throw new Error('Exchange rate request cancelled.');
+    // Validate the provider's pair before attaching the requested codes or caching a rate.
+    const base = data?.base ?? data?.from;
+    const quote = data?.quote ?? data?.to;
+    const hasTargetRate = typeof data?.rates?.[to] === 'number';
+    if (base !== from || (quote !== to && !(quote == null && hasTargetRate))) {
+      throw new Error('Exchange rate currency pair does not match the request.');
+    }
     let parsedRate: number | undefined;
-    if (typeof data?.rate === 'number' && Number.isFinite(data.rate) && data.rate > 0) {
+    if (quote === to && typeof data?.rate === 'number' && Number.isFinite(data.rate) && data.rate > 0) {
       parsedRate = data.rate;
     } else if (
       data?.rates &&
@@ -102,11 +115,9 @@ export async function fetchExchangeRate(
     }
 
     const date = typeof data?.date === 'string' ? data.date : undefined;
-    rateCache.set(cacheKey, {
-      rate: parsedRate,
-      date,
-      fetchedAt: Date.now(),
-    });
+    if (latestFetch.get(cacheKey) === controller) {
+      rateCache.set(cacheKey, { rate: parsedRate, date, fetchedAt: Date.now() });
+    }
 
     return {
       from,
@@ -116,11 +127,14 @@ export async function fetchExchangeRate(
       source: 'live',
     };
   } catch (err: any) {
-    clearTimeout(timeoutId);
     if (err?.name === 'AbortError') {
       throw new Error('Exchange rate request timed out.');
     }
     throw err instanceof Error ? err : new Error('Failed to fetch exchange rate.');
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', cancel);
+    if (latestFetch.get(cacheKey) === controller) latestFetch.delete(cacheKey);
   }
 }
 
