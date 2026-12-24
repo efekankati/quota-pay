@@ -2213,19 +2213,21 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
 
       {/* Currency Switcher with Live FX Conversion */}
       <CurrencySwitcherModal
-        visible={isCurrencyModalOpen}
+        billId={billId}
+        visible={isCurrencyModalOpen && bill.id === billId}
         currentCurrency={bill.currency || 'EUR'}
         previewTotal={totalAmount}
         onClose={() => setIsCurrencyModalOpen(false)}
         onChangeCurrencyOnly={(target) => {
-          setBillCurrency(bill.id, target);
+          setBillCurrency(billId, target);
         }}
-        onConvertCurrency={(target, rate) => {
-          convertBillCurrency(bill.id, target, rate);
+        onConvertCurrency={(target, rate, from) => {
+          if (!convertBillCurrency(billId, target, rate, from)) return false;
           if (splitMode === 'even') {
             const convertedTotal = Math.round(totalAmount * rate * 100) / 100;
             setManualAmountInput(convertedTotal > 0 ? convertedTotal.toFixed(2) : '');
           }
+          return true;
         }}
       />
 

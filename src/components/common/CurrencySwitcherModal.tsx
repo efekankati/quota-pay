@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -16,24 +16,24 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { SUPPORTED_CURRENCIES } from '../../utils/currencyDetection';
 import { formatAmount, getCurrencySymbol } from '../../utils/formatCurrency';
-import {
-  fetchExchangeRate,
-  formatExchangeRate,
-} from '../../services/currency/ExchangeRateService';
+import { formatExchangeRate } from '../../services/currency/ExchangeRateService';
+import { ConversionQuote, ConversionSelection } from '../../services/currency/ConversionSelection';
 import { RADIUS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
 interface CurrencySwitcherModalProps {
   visible: boolean;
+  billId: string;
   currentCurrency: string;
   previewTotal?: number;
   onClose: () => void;
   onChangeCurrencyOnly: (targetCurrency: string) => void;
-  onConvertCurrency: (targetCurrency: string, rate: number) => void;
+  onConvertCurrency: (targetCurrency: string, rate: number, from: string) => boolean;
 }
 
 export const CurrencySwitcherModal: React.FC<CurrencySwitcherModalProps> = ({
   visible,
+  billId,
   currentCurrency,
   previewTotal = 0,
   onClose,
@@ -47,96 +47,87 @@ export const CurrencySwitcherModal: React.FC<CurrencySwitcherModalProps> = ({
   const bottomInset = Platform.OS === 'web' ? 0 : Math.max(insets.bottom, 12);
 
   const normalizedCurrent = (currentCurrency || 'EUR').toUpperCase();
-  const [selectedTarget, setSelectedTarget] = useState<string | null>(null);
-  const [loadingRate, setLoadingRate] = useState(false);
-  const [rateError, setRateError] = useState<string | null>(null);
-  const [liveRate, setLiveRate] = useState<number | null>(null);
-  const [rateDate, setRateDate] = useState<string | undefined>(undefined);
-  const [manualRateInput, setManualRateInput] = useState('');
-  const [showManualRate, setShowManualRate] = useState(false);
+  const [selection] = useState(() => new ConversionSelection());
+  const [quote, setQuote] = useState<ConversionQuote | null>(null);
+  const [manualInput, setManualInput] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!visible) {
-      setSelectedTarget(null);
-      setLoadingRate(false);
-      setRateError(null);
-      setLiveRate(null);
-      setRateDate(undefined);
-      setManualRateInput('');
-      setShowManualRate(false);
-    }
-  }, [visible]);
+  useLayoutEffect(() => {
+    setQuote(null);
+    setManualInput(null);
+    return () => selection.clear();
+  }, [selection, visible, billId, normalizedCurrent]);
 
-  const loadRate = async (target: string) => {
-    setLoadingRate(true);
-    setRateError(null);
-    setLiveRate(null);
-    setRateDate(undefined);
-    try {
-      const res = await fetchExchangeRate(normalizedCurrent, target);
-      setLiveRate(res.rate);
-      setRateDate(res.date);
-      setManualRateInput(formatExchangeRate(res.rate));
-      setShowManualRate(false);
-    } catch (err: any) {
-      setRateError(err?.message || t('fxRateUnavailable'));
-      setShowManualRate(true);
-    } finally {
-      setLoadingRate(false);
-    }
+  const reset = () => {
+    selection.clear();
+    setQuote(null);
+    setManualInput(null);
+  };
+  const close = () => {
+    reset();
+    onClose();
   };
 
   const handlePickCurrency = (code: string) => {
     lightImpact();
     if (code === normalizedCurrent) {
-      onClose();
+      close();
       return;
     }
-    setSelectedTarget(code);
-    void loadRate(code);
+    setManualInput(null);
+    void selection.select(normalizedCurrent, code, setQuote);
+  };
+
+  const selectedTarget = quote?.to;
+  const loadingRate = quote?.status === 'loading';
+  const liveRate = quote?.status === 'ready' ? quote.result.rate : null;
+  const rateDate = quote?.status === 'ready' ? quote.result.date : undefined;
+  const rateError = manualInput === null && quote?.status === 'failed'
+    ? t('fxRateUnavailable')
+    : null;
+
+  const getRate = () => {
+    if (!visible || !quote) return null;
+    const rate = selection.rateFor(quote, normalizedCurrent, manualInput);
+    return rate !== null && Number.isFinite(previewTotal * rate) ? rate : null;
+  };
+  const activeRate = getRate();
+  const convertedPreview = activeRate !== null ? previewTotal * activeRate : null;
+
+  const editRate = (input: string) => {
+    if (visible && quote && quote.status !== 'loading' && selection.isCurrent(quote, normalizedCurrent)) {
+      setManualInput(input);
+    }
   };
 
   const handleChangeOnly = () => {
-    if (!selectedTarget) return;
+    if (!visible || !quote || !selection.isCurrent(quote, normalizedCurrent)) return;
+    reset();
     successNotification();
-    onChangeCurrencyOnly(selectedTarget);
+    onChangeCurrencyOnly(quote.to);
     onClose();
   };
 
   const handleConvert = () => {
-    if (!selectedTarget) return;
-    const rawRate = showManualRate
-      ? parseFloat(manualRateInput.replace(',', '.'))
-      : liveRate ?? parseFloat(manualRateInput.replace(',', '.'));
-    if (!rawRate || !Number.isFinite(rawRate) || rawRate <= 0) {
-      setRateError(t('fxInvalidRateError'));
-      return;
-    }
+    const rate = getRate();
+    if (!quote || rate === null) return;
+    reset();
+    if (!onConvertCurrency(quote.to, rate, quote.from)) return;
     successNotification();
-    onConvertCurrency(selectedTarget, rawRate);
     onClose();
   };
-
-  const activeRate = showManualRate
-    ? parseFloat(manualRateInput.replace(',', '.'))
-    : liveRate;
-  const convertedPreview =
-    activeRate && Number.isFinite(activeRate) && activeRate > 0
-      ? previewTotal * activeRate
-      : null;
 
   return (
     <Modal
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onClose}
+      onRequestClose={close}
     >
       <View style={styles.backdrop}>
         <TouchableOpacity
           style={StyleSheet.absoluteFill}
           activeOpacity={1}
-          onPress={onClose}
+          onPress={close}
         />
         <View
           style={[
@@ -153,9 +144,10 @@ export const CurrencySwitcherModal: React.FC<CurrencySwitcherModalProps> = ({
             <View style={styles.headerTitleWrap}>
               {selectedTarget ? (
                 <TouchableOpacity
+                  testID="currency-back-btn"
                   onPress={() => {
                     lightImpact();
-                    setSelectedTarget(null);
+                    reset();
                   }}
                   style={[styles.iconBtn, { backgroundColor: colors.surfaceElevated }]}
                 >
@@ -172,7 +164,7 @@ export const CurrencySwitcherModal: React.FC<CurrencySwitcherModalProps> = ({
               </Text>
             </View>
             <TouchableOpacity
-              onPress={onClose}
+              onPress={close}
               style={[styles.iconBtn, { backgroundColor: colors.surfaceElevated }]}
             >
               <X size={18} color={colors.textSecondary} />
@@ -292,7 +284,7 @@ export const CurrencySwitcherModal: React.FC<CurrencySwitcherModalProps> = ({
                   </View>
                 ) : (
                   <View style={styles.rateBox}>
-                    {liveRate && !showManualRate ? (
+                    {liveRate && manualInput === null ? (
                       <View style={styles.rateRowBetween}>
                         <View style={{ flex: 1 }}>
                           <Text style={[styles.rateText, { color: colors.textPrimary }]}>
@@ -305,7 +297,7 @@ export const CurrencySwitcherModal: React.FC<CurrencySwitcherModalProps> = ({
                           ) : null}
                         </View>
                         <TouchableOpacity
-                          onPress={() => setShowManualRate(true)}
+                          onPress={() => editRate(String(liveRate))}
                           style={styles.inlineLinkBtn}
                         >
                           <Text style={[styles.inlineLinkText, { color: colors.accent }]}>
@@ -315,9 +307,9 @@ export const CurrencySwitcherModal: React.FC<CurrencySwitcherModalProps> = ({
                       </View>
                     ) : (
                       <View style={styles.manualRateWrap}>
-                        {rateError ? (
+                        {rateError || (manualInput !== null && activeRate === null) ? (
                           <Text style={[styles.rateErrorText, { color: colors.danger }]}>
-                            {rateError}
+                            {rateError || t('fxInvalidRateError')}
                           </Text>
                         ) : null}
                         <Text style={[styles.manualRateLabel, { color: colors.textSecondary }]}>
@@ -334,17 +326,15 @@ export const CurrencySwitcherModal: React.FC<CurrencySwitcherModalProps> = ({
                                 color: colors.textPrimary,
                               },
                             ]}
-                            value={manualRateInput}
-                            onChangeText={(txt) => {
-                              setManualRateInput(txt);
-                              setRateError(null);
-                            }}
+                            value={manualInput ?? ''}
+                            onChangeText={editRate}
                             keyboardType="decimal-pad"
                             placeholder="0.027"
                             placeholderTextColor={colors.textTertiary}
                           />
                           <TouchableOpacity
-                            onPress={() => void loadRate(selectedTarget)}
+                            testID="currency-retry-btn"
+                            onPress={() => handlePickCurrency(selectedTarget)}
                             style={[
                               styles.retryBtn,
                               { backgroundColor: colors.surface, borderColor: colors.border },
@@ -367,12 +357,12 @@ export const CurrencySwitcherModal: React.FC<CurrencySwitcherModalProps> = ({
                 <TouchableOpacity
                   testID="currency-convert-confirm-btn"
                   activeOpacity={0.85}
-                  disabled={loadingRate}
+                  disabled={activeRate === null}
                   onPress={handleConvert}
                   style={[
                     styles.convertBtn,
                     {
-                      backgroundColor: loadingRate ? colors.border : colors.accent,
+                      backgroundColor: activeRate === null ? colors.border : colors.accent,
                     },
                   ]}
                 >

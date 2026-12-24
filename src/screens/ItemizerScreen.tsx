@@ -1171,16 +1171,15 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       </FloatingBottomModal>
 
       <CurrencySwitcherModal
-        visible={isCurrencyModalOpen}
+        billId={billId}
+        visible={isCurrencyModalOpen && bill.id === billId}
         currentCurrency={billCurrency}
         previewTotal={grandTotal}
         onClose={() => setIsCurrencyModalOpen(false)}
         onChangeCurrencyOnly={(target) => {
-          setBillCurrency(bill.id, target);
+          setBillCurrency(billId, target);
         }}
-        onConvertCurrency={(target, rate) => {
-          convertBillCurrency(bill.id, target, rate);
-        }}
+        onConvertCurrency={(target, rate, from) => convertBillCurrency(billId, target, rate, from)}
       />
     </View>
   );
