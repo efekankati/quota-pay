@@ -47,6 +47,9 @@ jobs:
       - name: Run Locale, Currency & Payment Payload Safety Tests
         run: npx tsx scripts/testLocaleAndCurrency.ts
 
+      - name: Check organizer payouts and currency-specific instructions
+        run: npm run test:payments
+
       - name: Verify Android Metro Bundle & Asset Resolution
         env:
           EXPO_PUBLIC_APP_ENV: production

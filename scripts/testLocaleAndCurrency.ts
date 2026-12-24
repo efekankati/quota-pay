@@ -175,16 +175,19 @@ async function runTests() {
 
       const sepaPayload = P2PPaymentService.buildSepaEpcQrPayload({
         beneficiaryName: 'Mario Rossi',
-        iban: 'IT60X0542811101000000123456',
+        iban: 'DE09000000000000000001',
+        currency: 'EUR',
         amount,
         reference: 'Quota Dinner',
       });
+      assert.ok(sepaPayload, 'Valid EUR transfer must produce a QR payload');
       const lines = sepaPayload.split('\n');
       assert.equal(lines[7], `EUR${expectedRaw}`);
       assert.equal(lines[7].includes(','), false, 'SEPA EPC QR amount must never contain commas');
 
       const satispayLink = SatispayService.buildDeepLink({
         amountInCents: Math.round(amount * 100),
+        currency: 'EUR',
         recipientBusinessId: 'quotapay',
         description: 'Dinner',
       });

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -37,8 +37,9 @@ import { useHaptics } from '../hooks/useHaptics';
 import { showAppAlert, useAlertStore } from '../store/useAlertStore';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { P2PPaymentService } from '../services/payment/P2PPaymentService';
-import { PayoutDetailsRecord, PayoutSyncService } from '../services/sync/PayoutSyncService';
-import { P2PPaymentMethod } from '../types/bill';
+import { useCheckout } from '../hooks/useCheckout';
+import { payoutOrganizerId } from '../services/payment/organizerPayout';
+import { BillSession, P2PPaymentMethod } from '../types/bill';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
@@ -51,7 +52,21 @@ interface SplitPaymentScreenProps {
   onOpenLegal?: (page: LegalPageTarget) => void;
 }
 
-export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
+export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = (props) => {
+  const bill = useBillStore((s) => s.bills.find((b) => b.id === props.billId));
+  const viewerId = useAuthStore((s) => s.user?.id);
+  const organizerId = payoutOrganizerId(bill);
+  // Remount before the next bill can render a previous lookup, open QR or copied state.
+  const scope = JSON.stringify([props.billId, props.participantId, organizerId, viewerId]);
+  return <BillPayment key={scope} {...props} bill={bill} organizerId={organizerId} />;
+};
+
+const BillPayment: React.FC<SplitPaymentScreenProps & {
+  bill?: BillSession;
+  organizerId?: string;
+}> = ({
+  bill,
+  organizerId,
   billId,
   participantId,
   isGuest = false,
@@ -62,14 +77,13 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
   const { colors } = useThemeStore();
   const { t, language } = useLanguageStore();
   const {
-    bills,
     setTipPercentage,
     setTipCustomAmount,
     upsertBill,
     getBillShareBreakdown,
     markParticipantPendingConfirmation,
   } = useBillStore();
-  const { user, isAuthenticated } = useAuthStore();
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const { isVisible: isAlertVisible } = useAlertStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceGutter } = useResponsiveLayout();
@@ -78,7 +92,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
   const [ibanCopied, setIbanCopied] = useState(false);
   const [showSepaQrModal, setShowSepaQrModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [selectedMethodUsed, setSelectedMethodUsed] = useState<P2PPaymentMethod>('sepa');
+  const [selectedMethodUsed, setSelectedMethodUsed] = useState<P2PPaymentMethod | null>(null);
   const [isSubmittingSent, setIsSubmittingSent] = useState(false);
   const ibanCopyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -113,7 +127,6 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
           window.location?.pathname?.includes('/pay/')
       ));
 
-  const bill = bills.find((b) => b.id === billId) || bills[0];
   const participant = bill?.participants.find((p) => p.id === participantId);
 
   // Pull live bill on mount & subscribe to real-time updates
@@ -122,7 +135,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
     let isMounted = true;
     BillSyncService.fetchBillFromCloud(billId)
       .then((cloudBill) => {
-        if (cloudBill && isMounted) {
+        if (cloudBill?.id === billId && isMounted) {
           upsertBill(cloudBill);
         }
       })
@@ -148,128 +161,95 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
       return () => clearTimeout(timer);
     }
   }, [participant?.status, isSubmittingSent, isAlertVisible, billId, onPaymentSuccess]);
-  const organizerParticipant = bill?.participants.find(
-    (p) => Boolean(p.isOrganizer) || p.id === bill?.organizerId || p.id === 'user_me'
-  );
-  const isOrganizer =
-    Boolean(participant?.isOrganizer) ||
-    participantId === bill?.organizerId ||
-    participantId === 'user_me';
+  const organizerParticipant = organizerId ? (
+    bill?.participants.find((p) => p.id === organizerId || p.userId === organizerId) ||
+    bill?.participants.find((p) => p.isOrganizer)
+  ) : undefined;
+  const isOrganizer = Boolean(participant?.isOrganizer) || participantId === bill?.organizerId;
 
-  const [rpcPayout, setRpcPayout] = useState<PayoutDetailsRecord | null>(null);
+  const checkout = useCheckout(bill, participantId, share.totalDue);
+  const { currency: activeCurrency, note: billNote, transfer, handles, notice } = checkout;
+  const organizerHolderName = transfer?.beneficiaryName ||
+    organizerParticipant?.name?.replace(/\s*\(Organizer\)/i, '') || t('organizerBadge');
+  const organizerRevolutTag = handles?.revolutTag;
+  const organizerPaypalUsername = handles?.paypalUsername;
+  const organizerWiseTag = handles?.wiseTag;
+  const canReport = checkout.available(selectedMethodUsed) && !isSubmittingSent;
+  const paymentAction = React.useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    if (!bill?.id || !user?.id) {
-      setRpcPayout(null);
-      return;
-    }
-    let active = true;
-    void PayoutSyncService.fetchOrganizerPayoutDetailsForBill(bill.id).then((res) => {
-      if (active && res) {
-        setRpcPayout(res);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [bill?.id, user?.id]);
-
-  const organizerIban =
-    rpcPayout?.iban ||
-    (bill?.organizerIban !== undefined
-      ? bill.organizerIban
-      : user?.bankAccount?.iban || '');
-  const organizerBankName =
-    rpcPayout?.bankName ||
-    bill?.organizerBankName ||
-    user?.bankAccount?.bankName ||
-    'SEPA Bank';
-  const organizerHolderName =
-    rpcPayout?.ibanHolderName ||
-    bill?.organizerAccountHolder ||
-    user?.bankAccount?.ibanHolderName ||
-    user?.bankAccount?.accountHolder ||
-    organizerParticipant?.name?.replace(/\s*\(Organizer\)/i, '') ||
-    user?.fullName ||
-    'Organizer';
-  const organizerRevolutTag =
-    rpcPayout?.revtag ?? bill?.organizerRevolutTag ?? user?.paymentHandles?.revolutTag;
-  const organizerPaypalUsername =
-    rpcPayout?.paypalUsername ?? bill?.organizerPaypalUsername ?? user?.paymentHandles?.paypalUsername;
-  const organizerWiseTag =
-    rpcPayout?.wiseTag ?? bill?.organizerWiseTag ?? user?.paymentHandles?.wiseTag;
-
-  const hasAnyP2PMethod = Boolean(
-    organizerRevolutTag ||
-      organizerPaypalUsername ||
-      organizerWiseTag ||
-      organizerIban
-  );
-
-  const billNote = bill?.restaurantName
-    ? `${bill.restaurantName} - Quota`
-    : 'Quota Bill';
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    paymentAction.current = controller;
+    setSelectedMethodUsed(null);
+    setShowSepaQrModal(false);
+    setIbanCopied(false);
+    setToastMessage(null);
+    return () => controller.abort();
+  }, [activeCurrency, share.totalDue, transfer?.clipboard, organizerRevolutTag,
+    organizerPaypalUsername, organizerWiseTag]);
 
   const sepaQrMatrix = useMemo(() => {
-    if (!organizerIban) return [];
-    return P2PPaymentService.buildSepaEpcQrMatrix({
-      beneficiaryName: organizerHolderName,
-      iban: organizerIban,
-      amount: share.totalDue,
-      reference: billNote,
-    });
-  }, [organizerIban, organizerHolderName, share.totalDue, billNote]);
+    if (!transfer || !showSepaQrModal) return [];
+    return P2PPaymentService.buildSepaEpcQrMatrix(transfer);
+  }, [showSepaQrModal, transfer]);
 
   const handleCopyOrganizerIban = async () => {
-    if (!organizerIban) return;
+    const signal = paymentAction.current?.signal;
+    if (!transfer || !signal || signal.aborted) return;
+    try {
+      const copied = await Clipboard.setStringAsync(transfer.clipboard);
+      if (signal.aborted) return;
+      if (!copied) {
+        showToast(t('paymentCopyFailed'));
+        return;
+      }
+    } catch {
+      if (!signal.aborted) showToast(t('paymentCopyFailed'));
+      return;
+    }
     successNotification();
     setSelectedMethodUsed('sepa');
-    await Clipboard.setStringAsync(`${organizerHolderName}\n${organizerIban}\nEUR ${share.totalDue.toFixed(2)}`);
     setIbanCopied(true);
-    showToast(`IBAN copied — Transfer ${formatCurrency(share.totalDue, activeCurrency)}`);
-    if (ibanCopyTimerRef.current) {
-      clearTimeout(ibanCopyTimerRef.current);
-    }
+    showToast(t('transferDetailsCopied', { amount: formatCurrency(transfer.amount, transfer.currency) }));
+    if (ibanCopyTimerRef.current) clearTimeout(ibanCopyTimerRef.current);
     ibanCopyTimerRef.current = setTimeout(() => setIbanCopied(false), 2400);
   };
 
-  const activeCurrency = bill?.currency || 'EUR';
-
-  const handleOpenRevolut = async () => {
-    if (!organizerRevolutTag) return;
+  const openMethod = async (method: 'paypal' | 'revolut' | 'wise') => {
+    const signal = paymentAction.current?.signal;
+    if (!signal || signal.aborted || !checkout.available(method)) return;
     lightImpact();
-    setSelectedMethodUsed('revolut');
-    await P2PPaymentService.openRevolut(
-      organizerRevolutTag,
-      share.totalDue,
-      billNote,
-      (msg) => showToast(msg),
-      activeCurrency
-    );
-  };
-
-  const handleOpenPayPal = async () => {
-    if (!organizerPaypalUsername) return;
-    lightImpact();
-    setSelectedMethodUsed('paypal');
-    await P2PPaymentService.openPayPal(organizerPaypalUsername, share.totalDue, activeCurrency);
-  };
-
-  const handleOpenWise = async () => {
-    if (!organizerWiseTag) return;
-    lightImpact();
-    setSelectedMethodUsed('wise');
-    await P2PPaymentService.openWise(
-      organizerWiseTag,
-      share.totalDue,
-      billNote,
-      (msg) => showToast(msg),
-      activeCurrency
-    );
+    const copied = () => showToast(t('paymentAmountCopied', {
+      amount: formatCurrency(share.totalDue, activeCurrency),
+      provider: method === 'revolut' ? 'Revolut' : 'Wise',
+    }));
+    let opened = false;
+    try {
+      if (method === 'paypal' && organizerPaypalUsername) {
+        opened = await P2PPaymentService.openPayPal(organizerPaypalUsername, share.totalDue, activeCurrency);
+      } else if (method === 'revolut' && organizerRevolutTag) {
+        opened = await P2PPaymentService.openRevolut(
+          organizerRevolutTag, share.totalDue, billNote, copied, activeCurrency, signal
+        );
+      } else if (method === 'wise' && organizerWiseTag) {
+        opened = await P2PPaymentService.openWise(
+          organizerWiseTag, share.totalDue, billNote, copied, activeCurrency, signal
+        );
+        if (!opened && !signal.aborted) {
+          showToast(t('paymentCopyFailed'));
+          return;
+        }
+      }
+    } catch {
+      // A rejected handoff must not select the method for reporting.
+    }
+    if (signal.aborted) return;
+    if (opened) setSelectedMethodUsed(method);
+    else showToast(t('paymentOpenFailed'));
   };
 
   const handleMarkSent = () => {
-    if (isSubmittingSent) return;
+    if (!canReport || !selectedMethodUsed) return;
     setIsSubmittingSent(true);
     successNotification();
     markParticipantPendingConfirmation(
@@ -404,7 +384,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                 </Text>
               </View>
 
-              {!hasAnyP2PMethod && (
+              {notice && (
                 <View
                   style={[
                     styles.emptyP2PCard,
@@ -413,10 +393,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                   ]}
                 >
                   <Text style={[styles.emptyP2PText, { color: colors.textSecondary }]}>
-                    {t(
-                      'noPayoutMethodsConfigured',
-                      'Organizer hasn’t configured P2P payout methods yet.'
-                    )}
+                    {t(notice, { currency: activeCurrency })}
                   </Text>
                 </View>
               )}
@@ -426,7 +403,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                 <TouchableOpacity
                   testID="payment-revolut-btn"
                   activeOpacity={0.85}
-                  onPress={handleOpenRevolut}
+                  onPress={() => void openMethod('revolut')}
                   style={[
                     styles.p2pMethodCard,
                     isWideWeb && { marginHorizontal: 0 },
@@ -465,7 +442,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                 <TouchableOpacity
                   testID="payment-paypal-btn"
                   activeOpacity={0.85}
-                  onPress={handleOpenPayPal}
+                  onPress={() => void openMethod('paypal')}
                   style={[
                     styles.p2pMethodCard,
                     isWideWeb && { marginHorizontal: 0 },
@@ -501,7 +478,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                 <TouchableOpacity
                   testID="payment-wise-btn"
                   activeOpacity={0.85}
-                  onPress={handleOpenWise}
+                  onPress={() => void openMethod('wise')}
                   style={[
                     styles.p2pMethodCard,
                     isWideWeb && { marginHorizontal: 0 },
@@ -533,7 +510,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
               )}
 
               {/* 4. SEPA Bank Transfer (IBAN + EPC069-12 QR + Copy IBAN & Amount) */}
-              {Boolean(organizerIban) && (
+              {transfer && (
                 <View
                   style={[
                     styles.organizerIbanCard,
@@ -553,11 +530,8 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                       <Text style={[styles.organizerIbanLabel, { color: colors.textSecondary }]}>
                         {t('sepaBankTransferTitle', 'SEPA Bank Transfer (IBAN)')}
                       </Text>
-                      <Text
-                        style={[styles.organizerIbanHolder, { color: colors.textPrimary }]}
-                        numberOfLines={1}
-                      >
-                        {organizerHolderName} • {organizerBankName}
+                      <Text style={[styles.organizerIbanHolder, { color: colors.textPrimary }]}>
+                        {[transfer.beneficiaryName, checkout.bankName].filter(Boolean).join(' • ')}
                       </Text>
                     </View>
                     <TouchableOpacity
@@ -591,10 +565,8 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                     <Text
                       style={[styles.ibanValueText, { color: colors.textPrimary }]}
                       selectable
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
                     >
-                      {organizerIban}
+                      {transfer.iban}
                     </Text>
 
                     <TouchableOpacity
@@ -629,6 +601,12 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                 </View>
               )}
 
+              {!selectedMethodUsed && (transfer || handles) && participant?.status !== 'pending_confirmation' && (
+                <Text style={[styles.paymentHint, { color: colors.textSecondary }]}>
+                  {t('paymentMethodPrompt')}
+                </Text>
+              )}
+
               {/* Guest "I've Sent €XX.XX" -> Organizer Confirmation Loop */}
               {participant?.status === 'pending_confirmation' ? (
                 <View
@@ -660,13 +638,13 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
                   testID="p2p-ive-sent-btn"
                   activeOpacity={0.85}
                   onPress={handleMarkSent}
-                  disabled={isSubmittingSent || share.totalDue <= 0}
+                  disabled={!canReport}
                   style={[
                     styles.iveSentBtn,
                     isWideWeb && { marginHorizontal: 0 },
                     {
                       backgroundColor: colors.accent,
-                      opacity: share.totalDue > 0 ? 1 : 0.5,
+                      opacity: canReport ? 1 : 0.5,
                     },
                   ]}
                 >
@@ -712,7 +690,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
 
       {/* Expandable SEPA EPC069-12 QR Code Modal */}
       <Modal
-        visible={showSepaQrModal}
+        visible={Boolean(transfer && showSepaQrModal)}
         transparent
         animationType="fade"
         onRequestClose={() => setShowSepaQrModal(false)}
@@ -736,10 +714,10 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
               </TouchableOpacity>
             </View>
             <Text style={[styles.qrModalAmount, { color: colors.accent }]}>
-              {formatCurrency(share.totalDue, 'EUR')}
+              {transfer && formatCurrency(transfer.amount, transfer.currency)}
             </Text>
             <Text style={[styles.qrModalSub, { color: colors.textSecondary }]}>
-              {organizerHolderName} • {organizerIban}
+              {transfer && `${transfer.beneficiaryName} • ${transfer.iban}`}
             </Text>
             <View style={styles.qrWhiteFrame}>
               {sepaQrMatrix.length > 0 && (
@@ -761,7 +739,7 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = ({
               )}
             </View>
             <Text style={[styles.qrModalHint, { color: colors.textTertiary }]}>
-              EPC069-12 v3.1 (SCT) • Scan with your banking app
+              {t('sepaScanHint')}
             </Text>
           </View>
         </View>
@@ -922,6 +900,7 @@ const styles = StyleSheet.create({
   },
   ibanCopyRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingLeft: 12,
@@ -932,7 +911,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   ibanValueText: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 230,
+    minWidth: 0,
+    maxWidth: '100%',
     fontSize: 13,
     fontWeight: '700',
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
@@ -940,6 +923,8 @@ const styles = StyleSheet.create({
   },
   copyIbanBtn: {
     flexDirection: 'row',
+    flexGrow: 1,
+    maxWidth: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
@@ -949,9 +934,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   copyIbanBtnText: {
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '800',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   toastBanner: {
     marginHorizontal: SPACING.lg,
@@ -1019,6 +1004,13 @@ const styles = StyleSheet.create({
   sepaQrChipText: {
     fontSize: 11,
     fontWeight: '800',
+  },
+  paymentHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.sm,
   },
   iveSentBtn: {
     marginHorizontal: SPACING.lg,

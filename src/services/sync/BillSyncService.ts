@@ -1,5 +1,6 @@
 import { BillGroup, BillSession, LineItem, Participant } from '../../types/bill';
 import { getSupabaseClient } from '../supabase/supabaseClient';
+import { billPayout, organizerPayoutFields, payoutOrganizerId } from '../payment/organizerPayout';
 import { sanitizeReceiptUrlForPersistence } from '../../utils/imageMemoryManager';
 import {
   calculateParticipantShare,
@@ -653,6 +654,14 @@ class BillSyncServiceImpl {
             localBill.receiptImageUrl || cloudBill.receiptImageUrl
           );
 
+    // A guest edit can be newer than the organizer's bank edit. Never mix fields
+    // from two payout snapshots or reintroduce a removed method on a later save.
+    const guestEdit = actorParticipantId && actorParticipantId !== payoutOrganizerId(localBill);
+    const payoutSource = cloudBill.organizerId === localBill.organizerId &&
+      (guestEdit || (cloudBill.organizerPayoutUpdatedAt || '') > (localBill.organizerPayoutUpdatedAt || ''))
+      ? cloudBill
+      : localBill;
+
     return {
       ...cloudBill,
       ...localBill,
@@ -675,12 +684,8 @@ class BillSyncServiceImpl {
         Object.keys(mergedRemoved).length > 0 ? mergedRemoved : undefined,
       groupId: localBill.groupId ?? cloudBill.groupId,
       groupName: localBill.groupName ?? cloudBill.groupName,
-      organizerIban: localBill.organizerIban || cloudBill.organizerIban,
-      organizerBankName: localBill.organizerBankName || cloudBill.organizerBankName,
-      organizerAccountHolder: localBill.organizerAccountHolder || cloudBill.organizerAccountHolder,
-      organizerRevolutTag: localBill.organizerRevolutTag ?? cloudBill.organizerRevolutTag,
-      organizerPaypalUsername: localBill.organizerPaypalUsername ?? cloudBill.organizerPaypalUsername,
-      organizerWiseTag: localBill.organizerWiseTag ?? cloudBill.organizerWiseTag,
+      ...organizerPayoutFields(billPayout(payoutSource)),
+      organizerPayoutUpdatedAt: payoutSource.organizerPayoutUpdatedAt,
       receiptImageUrl: cleanReceiptUrl,
       status: mergedStatus,
       participants: mergedParticipants,
@@ -907,12 +912,13 @@ class BillSyncServiceImpl {
       console.warn('[BillSync] Session check failed during saveBillToCloud:', err);
     }
 
-    const isOwner = Boolean(
-      activeAuthUserId && isBillOrganizedByUser(bill, activeAuthUserId, activeAuthEmail)
-    );
+    // An email match or a joined seat allows participation, never an owner write.
+    const resolvedOrganizerId = payoutOrganizerId(bill);
+    const isOwner = resolvedOrganizerId && resolvedOrganizerId === activeAuthUserId;
 
     if (!isOwner) {
-      if (this.isGuestRouteActive() || Boolean(actorParticipantId)) {
+      const joined = activeAuthUserId && isBillOwnedByUser(bill, activeAuthUserId, activeAuthEmail);
+      if (this.isGuestRouteActive() || actorParticipantId || joined) {
         try {
           const { data: fnData, error: fnErr } = await supabase.functions.invoke('guest-bill-sync', {
             body: {
@@ -921,6 +927,8 @@ class BillSyncServiceImpl {
               actorParticipantId,
               bill: {
                 ...bill,
+                ...organizerPayoutFields({}),
+                organizerPayoutUpdatedAt: undefined,
                 receiptImageUrl: sanitizeReceiptUrlForPersistence(bill.receiptImageUrl),
               },
             },
@@ -933,7 +941,14 @@ class BillSyncServiceImpl {
             this.updateSyncStatus(null, fnErr?.message || 'Guest sync failed');
             return false;
           }
-          const syncedBill = (fnData.bill || bill) as BillSession;
+          const syncedBill = fnData.bill as BillSession | undefined;
+          if (
+            syncedBill?.id !== bill.id ||
+            (resolvedOrganizerId && syncedBill.organizerId !== resolvedOrganizerId)
+          ) {
+            this.inFlightActors.delete(bill.id);
+            return false;
+          }
           if (actorParticipantId) {
             this.inFlightActors.delete(bill.id);
           }
@@ -956,19 +971,14 @@ class BillSyncServiceImpl {
         }
       }
 
-      if (activeAuthUserId && !isBillOwnedByUser(bill, activeAuthUserId, activeAuthEmail)) {
-        console.warn('[BillSync] Blocked cross-account upward sync for bill:', bill.id);
-        this.inFlightActors.delete(bill.id);
-        return false;
-      }
+      this.inFlightActors.delete(bill.id);
+      return false;
     }
-
-    const resolvedOrganizerId = activeAuthUserId || bill.organizerId || null;
 
     try {
       const { data: initialRows, error: initialSelectError } = await supabase
         .from('bills')
-        .select('id, title')
+        .select('id, title, organizer_id')
         .ilike('title', `%${bill.id}%`)
         .order('created_at', { ascending: false })
         .limit(1);
@@ -978,6 +988,9 @@ class BillSyncServiceImpl {
         return false;
       }
 
+      if (initialRows?.[0]?.organizer_id && initialRows[0].organizer_id !== resolvedOrganizerId) {
+        return false;
+      }
       let rowId: string | number | null =
         initialRows && initialRows.length > 0 ? initialRows[0].id : null;
       let existingTitle: string | null =
@@ -997,9 +1010,12 @@ class BillSyncServiceImpl {
           await new Promise((resolve) => setTimeout(resolve, jitterMs));
           const { data: freshRows } = await supabase
             .from('bills')
-            .select('id, title')
+            .select('id, title, organizer_id')
             .eq('id', rowId)
             .limit(1);
+          if (freshRows?.[0]?.organizer_id && freshRows[0].organizer_id !== resolvedOrganizerId) {
+            return false;
+          }
           existingTitle = freshRows && freshRows.length > 0 ? freshRows[0].title : existingTitle;
         }
 
@@ -1011,6 +1027,9 @@ class BillSyncServiceImpl {
               parsedExisting?.deletedAt || parsedExisting?.bill?.deletedAt
             );
             if (parsedExisting?.bill && !existingIsDeleted) {
+              if (parsedExisting.bill.id !== bill.id || parsedExisting.bill.organizerId !== resolvedOrganizerId) {
+                return false;
+              }
               mergedBill = this.mergeBillSessions(
                 parsedExisting.bill as BillSession,
                 bill,
@@ -1022,6 +1041,7 @@ class BillSyncServiceImpl {
           }
         }
 
+        if (payoutOrganizerId(mergedBill) !== resolvedOrganizerId) return false;
         cloudSafeBill = {
           ...mergedBill,
           updatedAt:

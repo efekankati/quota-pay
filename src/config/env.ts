@@ -53,8 +53,6 @@ export const ENV = {
 
   // Satispay rails
   SATISPAY_SCHEME: process.env.EXPO_PUBLIC_SATISPAY_SCHEME || 'satispay://',
-  SATISPAY_BUSINESS_ID:
-    process.env.EXPO_PUBLIC_SATISPAY_BUSINESS_ID || 'quota_ops_it',
 
   // Gemini AI Vision Configuration
   GEMINI_API_KEY: process.env.EXPO_PUBLIC_GEMINI_API_KEY || '',

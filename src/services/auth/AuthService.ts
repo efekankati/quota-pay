@@ -335,7 +335,8 @@ export function adaptUserProfileToCurrentSchema(
       ? rawUser.fullName.trim()
       : fallbackOverrides?.fullName || derivedNameFromEmail;
 
-  const rawBank = (rawUser.bankAccount || fallbackOverrides?.bankAccount) as
+  // An explicit undefined from a payout edit removes the method.
+  const rawBank = ('bankAccount' in rawUser ? rawUser.bankAccount : fallbackOverrides?.bankAccount) as
     | Partial<BankAccount>
     | undefined;
 
@@ -349,7 +350,7 @@ export function adaptUserProfileToCurrentSchema(
               ? rawBank.ibanHolderName.trim()
               : typeof rawBank.accountHolder === 'string' && rawBank.accountHolder.trim().length > 0
                 ? rawBank.accountHolder.trim()
-                : fullName,
+                : '',
           ibanHolderName:
             typeof rawBank.ibanHolderName === 'string' && rawBank.ibanHolderName.trim().length > 0
               ? rawBank.ibanHolderName.trim()
@@ -359,7 +360,7 @@ export function adaptUserProfileToCurrentSchema(
           bankName:
             typeof rawBank.bankName === 'string' && rawBank.bankName.trim().length > 0
               ? rawBank.bankName.trim()
-              : 'SEPA Bank',
+              : '',
           isSepaInstantSupported:
             typeof rawBank.isSepaInstantSupported === 'boolean'
               ? rawBank.isSepaInstantSupported
@@ -367,7 +368,7 @@ export function adaptUserProfileToCurrentSchema(
         }
       : undefined;
 
-  const rawHandles = (rawUser.paymentHandles || fallbackOverrides?.paymentHandles) as
+  const rawHandles = ('paymentHandles' in rawUser ? rawUser.paymentHandles : fallbackOverrides?.paymentHandles) as
     | Partial<PaymentHandles>
     | undefined;
   const normalizedHandles = normalizePaymentHandles(rawHandles);
@@ -467,7 +468,7 @@ export interface ReconcileAccountProfileOptions {
  * - Always uses canonical `auth.users.id` and normalized lowercase email.
  * - Preserves an existing custom `fullName` and custom `avatarUrl` instead of
  *   overwriting them with Google's default profile name/photo.
- * - Merges bankAccount and paymentHandles non-destructively.
+ * - Honors explicit payout removals and keeps each bank account together.
  */
 export function reconcileAccountProfileMerge(
   opts: ReconcileAccountProfileOptions
@@ -537,74 +538,47 @@ export function reconcileAccountProfileMerge(
         ? incomingMeta.account_holder.trim()
         : undefined;
 
-  const mergedIban =
-    remotePayout?.iban ||
-    (hasNewerQuotaProfileMeta &&
-    typeof incomingMeta.iban === 'string' &&
-    incomingMeta.iban.trim()
-      ? incomingMeta.iban.trim()
-      : undefined) ||
-    existingProfile?.bankAccount?.iban ||
-    (typeof incomingMeta.iban === 'string' && incomingMeta.iban.trim()
-      ? incomingMeta.iban.trim()
-      : undefined);
-
-  const mergedIbanHolder =
-    remotePayout?.ibanHolderName ||
-    (hasNewerQuotaProfileMeta ? metaIbanHolder : undefined) ||
-    existingProfile?.bankAccount?.ibanHolderName ||
-    existingProfile?.bankAccount?.accountHolder ||
-    metaIbanHolder ||
-    derivedName;
-
-  const mergedBankName =
-    remotePayout?.bankName ||
-    (hasNewerQuotaProfileMeta &&
-    typeof incomingMeta.bank_name === 'string' &&
-    incomingMeta.bank_name.trim()
-      ? incomingMeta.bank_name.trim()
-      : undefined) ||
-    existingProfile?.bankAccount?.bankName ||
-    (typeof incomingMeta.bank_name === 'string' && incomingMeta.bank_name.trim()
-      ? incomingMeta.bank_name.trim()
-      : undefined) ||
-    'SEPA Bank';
-
-  const resolvedBank: BankAccount | undefined = mergedIban
+  // Choose the bank account as one unit. Pairing a new IBAN with an old
+  // beneficiary would make an incomplete update look ready for payment.
+  const storedBank = existingProfile?.bankAccount;
+  const useMetaBank = !storedBank?.iban || (hasNewerQuotaProfileMeta && 'iban' in incomingMeta);
+  const bank = remotePayout ?? (useMetaBank
     ? {
-        iban: mergedIban.replace(/\s+/g, '').toUpperCase(),
-        bankName: mergedBankName,
-        accountHolder: mergedIbanHolder,
-        ibanHolderName: mergedIbanHolder,
+        iban: typeof incomingMeta.iban === 'string' ? incomingMeta.iban.trim() : undefined,
+        bankName: typeof incomingMeta.bank_name === 'string' ? incomingMeta.bank_name.trim() : '',
+        ibanHolderName: metaIbanHolder,
+      }
+    : {
+        iban: storedBank?.iban,
+        bankName: storedBank?.bankName,
+        ibanHolderName: storedBank?.ibanHolderName || storedBank?.accountHolder,
+      });
+  const resolvedBank: BankAccount | undefined = bank.iban
+    ? {
+        iban: bank.iban.replace(/\s+/g, '').toUpperCase(),
+        bankName: bank.bankName || '',
+        accountHolder: bank.ibanHolderName || '',
+        ibanHolderName: bank.ibanHolderName,
         isSepaInstantSupported: true,
       }
     : undefined;
 
-  const resolvedHandles = normalizePaymentHandles({
-    revolutTag:
-      remotePayout?.revtag ||
-      (hasNewerQuotaProfileMeta && typeof incomingMeta.revolut_tag === 'string'
-        ? incomingMeta.revolut_tag
-        : undefined) ||
-      existingProfile?.paymentHandles?.revolutTag ||
-      (typeof incomingMeta.revolut_tag === 'string' ? incomingMeta.revolut_tag : undefined),
-    paypalUsername:
-      remotePayout?.paypalUsername ||
-      (hasNewerQuotaProfileMeta && typeof incomingMeta.paypal_username === 'string'
-        ? incomingMeta.paypal_username
-        : undefined) ||
-      existingProfile?.paymentHandles?.paypalUsername ||
-      (typeof incomingMeta.paypal_username === 'string'
-        ? incomingMeta.paypal_username
-        : undefined),
-    wiseTag:
-      remotePayout?.wiseTag ||
-      (hasNewerQuotaProfileMeta && typeof incomingMeta.wise_tag === 'string'
-        ? incomingMeta.wise_tag
-        : undefined) ||
-      existingProfile?.paymentHandles?.wiseTag ||
-      (typeof incomingMeta.wise_tag === 'string' ? incomingMeta.wise_tag : undefined),
-  });
+  const legacyHandle = (key: string, stored?: string) => {
+    const value = typeof incomingMeta[key] === 'string' ? incomingMeta[key] : undefined;
+    return hasNewerQuotaProfileMeta && key in incomingMeta ? value : stored || value;
+  };
+  const handles = existingProfile?.paymentHandles;
+  const resolvedHandles = normalizePaymentHandles(remotePayout
+    ? {
+        revolutTag: remotePayout.revtag,
+        paypalUsername: remotePayout.paypalUsername,
+        wiseTag: remotePayout.wiseTag,
+      }
+    : {
+        revolutTag: legacyHandle('revolut_tag', handles?.revolutTag),
+        paypalUsername: legacyHandle('paypal_username', handles?.paypalUsername),
+        wiseTag: legacyHandle('wise_tag', handles?.wiseTag),
+      });
 
   return adaptUserProfileToCurrentSchema(
     {
@@ -1181,12 +1155,8 @@ export class AuthService {
           typeof meta.iban === 'string' && meta.iban.trim().length > 0
             ? {
                 iban: meta.iban.replace(/\s+/g, '').toUpperCase(),
-                bankName: meta.bank_name || existingProfile?.bankAccount?.bankName || 'SEPA Bank',
-                accountHolder:
-                  meta.account_holder ||
-                  meta.full_name ||
-                  existingProfile?.fullName ||
-                  normalizedEmail.split('@')[0],
+                bankName: meta.bank_name || '',
+                accountHolder: meta.iban_holder_name || meta.account_holder || '',
                 isSepaInstantSupported: true,
               }
             : undefined;
@@ -2089,6 +2059,7 @@ export class AuthService {
     }
 
     const isAvatarMutation = 'avatarUrl' in updates;
+    const isPayoutMutation = 'bankAccount' in updates || 'paymentHandles' in updates;
     const isExplicitAvatarRemoval = isAvatarMutation && !updates.avatarUrl;
     const incomingAvatarUrl =
       isAvatarMutation && typeof updates.avatarUrl === 'string'
@@ -2158,6 +2129,23 @@ export class AuthService {
         const ensured = await this.ensureActiveSupabaseSession(updatedUser.id, updatedSession);
         if (ensured.session) {
           this.syncRealSupabaseTokensToBackup(ensured.session, updatedUser.id);
+          // Signed-in checkouts read this record. Do not publish a second, different
+          // destination through profile metadata or bills if the write failed.
+          if (isPayoutMutation) {
+            const saved = await PayoutSyncService.upsertOwnPayoutDetails(updatedUser.id, {
+              iban: updatedUser.bankAccount?.iban,
+              ibanHolderName:
+                updatedUser.bankAccount?.ibanHolderName ||
+                updatedUser.bankAccount?.accountHolder,
+              bankName: updatedUser.bankAccount?.bankName,
+              revtag: updatedUser.paymentHandles?.revolutTag,
+              paypalUsername: updatedUser.paymentHandles?.paypalUsername,
+              wiseTag: updatedUser.paymentHandles?.wiseTag,
+            });
+            if (!saved) return { success: false, user: currentUser };
+            const { data } = await supabase.auth.getSession();
+            if (data?.session?.user?.id !== updatedUser.id) return { success: false, user: currentUser };
+          }
           const remoteAvatar = isPersistentRemoteAvatarUrl(updatedUser.avatarUrl)
             ? updatedUser.avatarUrl
             : null;
@@ -2207,21 +2195,8 @@ export class AuthService {
               };
             }
           }
-
-          // Persist immediately to dedicated RLS-protected `user_payout_details` table
-          if ('bankAccount' in updates || 'paymentHandles' in updates) {
-            await PayoutSyncService.upsertOwnPayoutDetails(updatedUser.id, {
-              iban: updatedUser.bankAccount?.iban,
-              ibanHolderName:
-                updatedUser.bankAccount?.ibanHolderName ||
-                updatedUser.bankAccount?.accountHolder,
-              bankName: updatedUser.bankAccount?.bankName,
-              revtag: updatedUser.paymentHandles?.revolutTag,
-              paypalUsername: updatedUser.paymentHandles?.paypalUsername,
-              wiseTag: updatedUser.paymentHandles?.wiseTag,
-            });
-          }
         } else {
+          if (isPayoutMutation) return { success: false, user: currentUser };
           console.warn(
             `[Auth] updateUserProfile skipped cloud auth metadata sync (${ensured.status}):`,
             ensured.error || 'no active Supabase session.'
@@ -2236,6 +2211,7 @@ export class AuthService {
         }
       } catch (err: any) {
         console.warn('[Auth] Supabase updateUser exception:', err);
+        if (isPayoutMutation) return { success: false, user: currentUser };
         if (isAvatarMutation) {
           return {
             success: false,

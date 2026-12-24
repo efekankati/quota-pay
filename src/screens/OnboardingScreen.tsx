@@ -26,6 +26,7 @@ import { GoogleBrandIcon } from '../components/common/GoogleBrandIcon';
 import { showAppAlert } from '../store/useAlertStore';
 import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { organizerIban } from '../services/payment/SepaPayoutService';
 
 interface OnboardingScreenProps {
   onComplete: () => void;
@@ -41,8 +42,8 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete }
   const [step, setStep] = useState<'auth' | 'otp' | 'iban'>('auth');
   const [phone, setPhone] = useState('+39 347 1234567');
   const [otpCode, setOtpCode] = useState('123456');
-  const [ibanInput, setIbanInput] = useState('IT60X0542811101000000123456');
-  const [bankName, setBankName] = useState('Intesa Sanpaolo S.p.A.');
+  const [ibanInput, setIbanInput] = useState('');
+  const [bankName, setBankName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSendPhone = async () => {
@@ -81,18 +82,27 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete }
   };
 
   const handleSaveIban = async () => {
+    const cleanIban = organizerIban(ibanInput);
+    const holder = user?.fullName?.trim();
+    if (!user?.id || !cleanIban || !holder) {
+      showAppAlert(t('appName'), t('checkBankDetails'), [{ text: 'OK' }], 'zap');
+      return;
+    }
     setIsSubmitting(true);
-    const cleanIban = ibanInput.replace(/\s+/g, '').toUpperCase();
-    const cleanBank = bankName || 'Banca Italiana';
-    const holder = user?.fullName || 'Ilaria di Piu Bella in Mondo';
-    await linkOrganizerIban({
+    const cleanBank = bankName.trim();
+    const saved = await linkOrganizerIban({
       iban: cleanIban,
       accountHolder: holder,
       bankName: cleanBank,
       isSepaInstantSupported: true,
     });
-    useBillStore.getState().syncOrganizerBankDetails(cleanIban, cleanBank, holder);
     setIsSubmitting(false);
+    if (useAuthStore.getState().user?.id !== user.id) return;
+    if (!saved) {
+      showAppAlert(t('appName'), t('payoutSaveFailed'), [{ text: 'OK' }], 'zap');
+      return;
+    }
+    useBillStore.getState().syncOrganizerBankDetails(cleanIban, cleanBank, holder);
     successNotification();
     showAppAlert(
       t('accountReadyTitle'),
@@ -238,7 +248,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete }
                   testID="onboarding-iban-input"
                   value={ibanInput}
                   onChangeText={setIbanInput}
-                  placeholder="IT60X0542811101000000123456"
+                  placeholder="IBAN"
                   placeholderTextColor={colors.textTertiary}
                   autoCapitalize="characters"
                   style={[styles.input, { color: colors.textPrimary, fontFamily: 'monospace' }]}
@@ -255,7 +265,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete }
                 <TextInput
                   value={bankName}
                   onChangeText={setBankName}
-                  placeholder="Intesa Sanpaolo / UniCredit / Fineco"
+                  placeholder={t('bankLabel')}
                   placeholderTextColor={colors.textTertiary}
                   style={[styles.input, { color: colors.textPrimary }]}
                 />

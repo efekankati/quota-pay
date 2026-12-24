@@ -79,6 +79,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { showAppAlert } from '../store/useAlertStore';
 import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, THEME_PALETTE_OPTIONS, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { organizerIban } from '../services/payment/SepaPayoutService';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 type AccordionSectionKey = 'sepa' | 'preferences' | 'account' | 'diagnostics' | 'legal';
@@ -321,7 +322,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const { colors, mode, preference, themePalette, isChristmasActive, setChristmasTheme, setPreference, setThemePalette } = useThemeStore();
   const { paymentRemindersEnabled, setPaymentRemindersEnabled } = useSettingsStore();
-  const { user, updatePayoutMethods, updateProfile, logout, deleteAccount } = useAuthStore();
+  const { user, updatePayoutMethods, updateProfile, logout, deleteAccount, isLoading } = useAuthStore();
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const { getTotalBalances } = useBillStore();
   const accountBalances = getTotalBalances();
@@ -677,18 +678,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const handleSaveIban = async () => {
-    const cleanIban = ibanInput.replace(/\s+/g, '').toUpperCase();
-    const cleanBank = bankNameInput.trim() || 'SEPA Bank';
-    const holder = beneficiaryNameInput.trim() || user?.fullName || 'Quota Organizer';
+    if (!user?.id) return;
+    const cleanIban = organizerIban(ibanInput) || '';
+    const cleanBank = bankNameInput.trim();
+    const holder = beneficiaryNameInput.trim();
+    if (ibanInput.trim() && (!cleanIban || !holder)) {
+      showAppAlert(t('appName'), t('checkBankDetails'), [{ text: 'OK' }], 'zap');
+      return;
+    }
     const nextHandles = {
       revolutTag: revolutTagInput.trim() || undefined,
       paypalUsername: paypalUsernameInput.trim() || undefined,
       wiseTag: wiseTagInput.trim() || undefined,
     };
-    const hasAnyHandle = Boolean(
-      nextHandles.revolutTag || nextHandles.paypalUsername || nextHandles.wiseTag
-    );
-    if (!cleanIban && !hasAnyHandle) return;
 
     const bankAccountPayload = cleanIban
       ? {
@@ -700,14 +702,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         }
       : undefined;
 
-    await updatePayoutMethods(bankAccountPayload, nextHandles);
-    const savedHandles = useAuthStore.getState().user?.paymentHandles || {};
-    useBillStore.getState().syncOrganizerBankDetails(cleanIban, cleanBank, holder, savedHandles);
+    const saved = await updatePayoutMethods(bankAccountPayload, nextHandles);
+    const currentUser = useAuthStore.getState().user;
+    if (currentUser?.id !== user.id) return;
+    if (!saved) {
+      showAppAlert(t('appName'), t('payoutSaveFailed'), [{ text: 'OK' }], 'zap');
+      return;
+    }
+    useBillStore.getState().syncOrganizerBankDetails(
+      cleanIban, cleanBank, holder, currentUser.paymentHandles || {}
+    );
     setIsEditingIban(false);
     successNotification();
     showAppAlert(
       t('payoutMethodsUpdatedTitle', 'Payout Methods Updated!'),
-      t('payoutMethodsUpdatedDesc', 'Your IBAN and P2P payment handles are now live for friends.'),
+      cleanIban || currentUser.paymentHandles ? t('payoutMethodsUpdatedDesc') : t('payoutMethodsRemoved'),
       [{ text: 'OK' }],
       'zap'
     );
@@ -2114,7 +2123,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             value={ibanInput}
             onChangeText={setIbanInput}
             autoCapitalize="characters"
-            placeholder="IT60X0542811101000000123456"
+            placeholder="IBAN"
             placeholderTextColor={colors.textTertiary}
             style={[
               styles.textInput,
@@ -2135,7 +2144,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <TextInput
             value={bankNameInput}
             onChangeText={setBankNameInput}
-            placeholder="Intesa Sanpaolo / Fineco"
+            placeholder={t('bankLabel')}
             placeholderTextColor={colors.textTertiary}
             style={[
               styles.textInput,
@@ -2217,6 +2226,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <Button
           title={t('save')}
           onPress={handleSaveIban}
+          isLoading={isLoading}
           style={{
             marginTop: SPACING.md,
             ...(isWideWeb ? { alignSelf: 'flex-end', paddingHorizontal: SPACING.xxl } : {}),

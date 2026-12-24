@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { resolvePayoutOrganizer } from './organizer.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -61,13 +62,15 @@ Deno.serve(async (req: Request) => {
   }
 
   let billId = '';
+  let expectedOrganizerId: string | undefined;
   if (req.method === 'GET') {
     const url = new URL(req.url);
     billId = (url.searchParams.get('billId') || url.searchParams.get('bill_id') || '').trim();
   } else {
     try {
-      const body = (await req.json()) as { billId?: string; bill_id?: string };
+      const body = (await req.json()) as { billId?: string; bill_id?: string; expectedOrganizerId?: string };
       billId = String(body?.billId || body?.bill_id || '').trim();
+      expectedOrganizerId = body?.expectedOrganizerId;
     } catch {
       return jsonResponse({ error: 'Invalid JSON body' }, 400);
     }
@@ -93,7 +96,6 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Failed to look up bill' }, 500);
   }
 
-  let matchedBill: Record<string, unknown> | null = null;
   let organizerId: string | null = null;
 
   for (const row of rows || []) {
@@ -105,17 +107,14 @@ Deno.serve(async (req: Request) => {
       const qId = String(parsed?.q_id || bill.id || '');
       if (qId !== billId) continue;
 
-      matchedBill = bill;
-      const colOrg = typeof row.organizer_id === 'string' ? row.organizer_id.trim() : '';
-      const jsonOrg = typeof bill.organizerId === 'string' ? bill.organizerId.trim() : '';
-      organizerId = colOrg || jsonOrg || null;
+      organizerId = resolvePayoutOrganizer(billId, bill, row.organizer_id, expectedOrganizerId);
       break;
     } catch {
       continue;
     }
   }
 
-  if (!matchedBill || !organizerId) {
+  if (!organizerId) {
     return jsonResponse({ payout: null }, 200);
   }
 
