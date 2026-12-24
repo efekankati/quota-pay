@@ -137,7 +137,6 @@ export class DeepLinkService {
       return false;
     }
     if (
-      !isInitial &&
       DeepLinkService.lastHandledUrl === url &&
       Date.now() - DeepLinkService.lastHandledAt < 1500
     ) {
@@ -150,9 +149,8 @@ export class DeepLinkService {
     DeepLinkService.pendingDeepLinkUrl = null;
     DeepLinkService.lastHandledUrl = url;
     DeepLinkService.lastHandledAt = Date.now();
-    if (isInitial) {
-      DeepLinkService.initialUrlConsumed = true;
-    }
+    // A foreground event can beat the asynchronous getInitialURL result.
+    DeepLinkService.initialUrlConsumed = true;
   }
 
   /**
@@ -581,10 +579,10 @@ export class DeepLinkService {
   }
 
   /**
-   * Generates public guest link in standard format: https://quota-pay.com/pay/[splitId]
+   * Generates public guest link in standard format: https://quotapay.me/pay/[splitId]
    */
   public static getPublicPayUrl(splitId: string): string {
-    return `https://quota-pay.com/pay/${splitId}`;
+    return `https://quotapay.me/pay/${encodeURIComponent(splitId)}`;
   }
 
   /**
@@ -600,15 +598,14 @@ export class DeepLinkService {
     const billId = isObject ? billOrId.id : billOrId;
     const origin = DeepLinkService.getLanDevOrigin();
 
-    let baseUrl = `${origin}/?bill=${billId}`;
-    if (participantId) {
-      return `${baseUrl}&claim=${participantId}`;
-    }
-    return baseUrl;
+    // Keep the query for older web clients, but use an Android-verified path.
+    const path = participantId ? 'pay' : 'join';
+    const baseUrl = `${origin}/${path}?bill=${encodeURIComponent(billId)}`;
+    return participantId ? `${baseUrl}&claim=${encodeURIComponent(participantId)}` : baseUrl;
   }
 
   /**
-   * Generates local browser development link: e.g. http://192.168.178.114:8081/?bill={billId}
+   * Generates local browser development link: e.g. http://192.168.178.114:8081/join?bill={billId}
    */
   public static getBrowserDevUrl(
     billOrId: string | BillSession,
@@ -635,11 +632,11 @@ export class DeepLinkService {
     if (!url || typeof url !== 'string') return false;
     try {
       const normalized = url
-        .replace(/^quota:\/\/auth(\/|$)/i, 'https://quotapay.me/auth$1')
-        .replace(/^quota:\/\//i, 'https://quotapay.me/');
+        .replace(/^quota:\/\/+auth(\/|$)/i, 'https://quotapay.me/auth$1')
+        .replace(/^quota:\/\/+/i, 'https://quotapay.me/');
       const parsed = new URL(normalized);
       const cleanPath = parsed.pathname.replace(/\/+$/, '').toLowerCase();
-      return cleanPath === '/auth/confirm' || cleanPath.endsWith('/auth/confirm');
+      return cleanPath === '/auth/confirm';
     } catch {
       return /(?:^|\/)auth\/confirm(?:[?#]|$)/i.test(url);
     }
@@ -658,8 +655,8 @@ export class DeepLinkService {
     }
     try {
       const normalized = url
-        .replace(/^quota:\/\/auth(\/|$)/i, 'https://quotapay.me/auth$1')
-        .replace(/^quota:\/\//i, 'https://quotapay.me/');
+        .replace(/^quota:\/\/+auth(\/|$)/i, 'https://quotapay.me/auth$1')
+        .replace(/^quota:\/\/+/i, 'https://quotapay.me/');
       const parsed = new URL(normalized);
       const tokenHash =
         parsed.searchParams.get('token_hash') ||
@@ -730,11 +727,11 @@ export class DeepLinkService {
     if (!url || typeof url !== 'string') return false;
     try {
       const normalized = url
-        .replace(/^quota:\/\/auth(\/|$)/i, 'https://quota.eu/auth$1')
-        .replace(/^quota:\/\//i, 'https://quota.eu/');
+        .replace(/^quota:\/\/+auth(\/|$)/i, 'https://quota.eu/auth$1')
+        .replace(/^quota:\/\/+/i, 'https://quota.eu/');
       const parsed = new URL(normalized);
       const cleanPath = parsed.pathname.replace(/\/+$/, '').toLowerCase();
-      return cleanPath === '/auth/callback' || cleanPath.endsWith('/auth/callback');
+      return cleanPath === '/auth/callback';
     } catch {
       return /(?:^|\/)auth\/callback(?:[?#]|$)/i.test(url);
     }
@@ -756,36 +753,26 @@ export class DeepLinkService {
         return { billId: null, claimId: null, isGuest: false, billData: null, lang: null };
       }
 
-      // Handle custom scheme: quota://bill/123?claim=456, quota://claim/123, quota://s/123, quota://join/123, quota://pay/split_123
+      // Handle custom scheme: quota://bill/123?claim=456, quota:///bill/123, quota://claim/123, quota://s/123, quota://join/123, quota://pay/split_123
       const cleanUrl = url
-        .replace(/^quota:\/\/pay\//i, 'https://quotapay.me/pay/')
-        .replace(/^quota:\/\//i, 'https://quotapay.me/');
+        .replace(/^quota:\/\/+pay\//i, 'https://quotapay.me/pay/')
+        .replace(/^quota:\/\/+/i, 'https://quotapay.me/');
       const parsed = new URL(cleanUrl);
 
-      // Check path segments /pay/:splitId
-      let splitIdFromPath: string | null = null;
-      const pathSegments = parsed.pathname.split('/').filter(Boolean);
-      const payIndex = pathSegments.indexOf('pay');
-      if (payIndex !== -1 && pathSegments[payIndex + 1]) {
-        splitIdFromPath = pathSegments[payIndex + 1];
+      const segments = parsed.pathname.split('/').slice(1);
+      if (segments[segments.length - 1] === '') segments.pop();
+      const [route, encodedId] = segments;
+      const invalid = { billId: null, claimId: null, isGuest: false, billData: null, lang: null };
+      if (segments.length > 2 || (segments.length && !['bill', 'claim', 's', 'join', 'pay'].includes(route))) {
+        return invalid;
       }
-
-      // Check query parameters ?bill=... or ?billId=... or ?b=...
-      let billId =
-        parsed.searchParams.get('bill') ||
-        parsed.searchParams.get('billId') ||
-        parsed.searchParams.get('b');
-
-      // Check path segments /bill/:billId, /claim/:billId, /s/:billId, /join/:billId
-      if (!billId) {
-        for (const prefix of ['bill', 'claim', 's', 'join']) {
-          const idx = pathSegments.indexOf(prefix);
-          if (idx !== -1 && pathSegments[idx + 1]) {
-            billId = decodeURIComponent(pathSegments[idx + 1]);
-            break;
-          }
-        }
-      }
+      const pathId = encodedId ? decodeURIComponent(encodedId) : null;
+      if (pathId && (!pathId.trim() || pathId.includes('/'))) return invalid;
+      const splitIdFromPath = route === 'pay' ? pathId : null;
+      const queryBill = parsed.searchParams.get('bill') ||
+        parsed.searchParams.get('billId') || parsed.searchParams.get('b');
+      if (route !== 'pay' && pathId && queryBill && queryBill !== pathId) return invalid;
+      let billId = queryBill || (route !== 'pay' ? pathId : null);
 
       const claimId =
         parsed.searchParams.get('claim') ||
@@ -794,6 +781,7 @@ export class DeepLinkService {
         parsed.searchParams.get('splitId') ||
         splitIdFromPath;
 
+      if (splitIdFromPath && claimId !== splitIdFromPath) return invalid;
       const mode = parsed.searchParams.get('mode');
       const isOrganizerExplicit = mode === 'host' || mode === 'organizer' || parsed.searchParams.get('role') === 'host';
       const isGuest = !isOrganizerExplicit && (mode === 'guest' || Boolean(claimId) || (!claimId && Boolean(billId)));

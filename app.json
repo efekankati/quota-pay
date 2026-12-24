@@ -52,77 +52,58 @@
           "autoVerify": true,
           "data": [
             {
-              "scheme": "https",
-              "host": "quotapay.me",
-              "pathPrefix": "/auth/confirm"
+              "scheme": "http"
             },
             {
-              "scheme": "https",
-              "host": "quotapay.me",
-              "pathPrefix": "/auth/callback"
+              "scheme": "https"
             },
             {
-              "scheme": "https",
-              "host": "quotapay.me",
-              "pathPrefix": "/bill"
+              "host": "quotapay.me"
             },
             {
-              "scheme": "https",
-              "host": "quotapay.me",
-              "pathPrefix": "/claim"
+              "host": "www.quotapay.me"
             },
             {
-              "scheme": "https",
-              "host": "quotapay.me",
-              "pathPrefix": "/pay"
+              "path": "/auth/confirm"
             },
             {
-              "scheme": "https",
-              "host": "quotapay.me",
-              "pathPrefix": "/s"
+              "path": "/auth/confirm/"
             },
             {
-              "scheme": "https",
-              "host": "quotapay.me",
-              "pathPrefix": "/join"
+              "path": "/auth/callback"
             },
             {
-              "scheme": "https",
-              "host": "www.quotapay.me",
-              "pathPrefix": "/auth/confirm"
+              "path": "/auth/callback/"
             },
             {
-              "scheme": "https",
-              "host": "www.quotapay.me",
-              "pathPrefix": "/auth/callback"
+              "path": "/bill"
             },
             {
-              "scheme": "https",
-              "host": "www.quotapay.me",
-              "pathPrefix": "/bill"
+              "pathPrefix": "/bill/"
             },
             {
-              "scheme": "https",
-              "host": "www.quotapay.me",
-              "pathPrefix": "/claim"
+              "path": "/claim"
             },
             {
-              "scheme": "https",
-              "host": "www.quotapay.me",
-              "pathPrefix": "/pay"
+              "pathPrefix": "/claim/"
             },
             {
-              "scheme": "https",
-              "host": "www.quotapay.me",
-              "pathPrefix": "/s"
+              "path": "/pay"
             },
             {
-              "scheme": "https",
-              "host": "www.quotapay.me",
-              "pathPrefix": "/join"
+              "pathPrefix": "/pay/"
             },
             {
-              "scheme": "quota"
+              "path": "/s"
+            },
+            {
+              "pathPrefix": "/s/"
+            },
+            {
+              "path": "/join"
+            },
+            {
+              "pathPrefix": "/join/"
             }
           ],
           "category": [

@@ -50,6 +50,9 @@ jobs:
       - name: Check organizer payouts and currency-specific instructions
         run: npm run test:payments
 
+      - name: Validate Android App Links, routing and exported web association
+        run: npm run test:app-links
+
       - name: Verify Android Metro Bundle & Asset Resolution
         env:
           EXPO_PUBLIC_APP_ENV: production

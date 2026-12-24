@@ -88,7 +88,6 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     leaveTable,
     rejoinBill,
     getBillShareBreakdown,
-    ensureBillExists,
     upsertBill,
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
@@ -101,6 +100,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     syncWithSystemLanguage();
   }, [syncWithSystemLanguage]);
 
+  const [retry, setRetry] = useState(0);
   const [isInitialCloudChecked, setIsInitialCloudChecked] = useState<boolean>(false);
   const [isReceiptViewerOpen, setIsReceiptViewerOpen] = useState<boolean>(false);
 
@@ -136,6 +136,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     };
 
     // 1. Initial live pull from cloud (before any fallback bill is synthesized)
+    setIsInitialCloudChecked(false);
     syncLiveBill(true);
 
     // 2. Realtime WebSocket & Postgres Changes subscription
@@ -179,7 +180,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
     };
-  }, [billId, upsertBill]);
+  }, [billId, upsertBill, retry]);
 
   const urlFallbackBill = useMemo(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.href) {
@@ -189,12 +190,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   }, []);
 
   const existingBillInStore = billId ? bills.find((b) => b.id === billId) : null;
-  const bill =
-    existingBillInStore ||
-    urlFallbackBill ||
-    (isInitialCloudChecked
-      ? ensureBillExists(billId || (bills[0]?.id ? bills[0].id : `bill_${Date.now()}`))
-      : null);
+  // A missing invitation must never create a sample bill or select another table.
+  const bill = existingBillInStore || (urlFallbackBill?.id === billId ? urlFallbackBill : null);
 
   const organizer =
     bill?.participants.find(
@@ -471,10 +468,11 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         <View style={styles.emptyContainer}>
           <UtensilsCrossed size={48} color={colors.accent} style={{ marginBottom: 16 }} />
           <Text style={{ color: colors.textPrimary, fontSize: 18, fontWeight: '700', marginBottom: 8 }}>
-            {t('verificationTitle')}
+            {isInitialCloudChecked ? t('invitationUnavailable') : t('verificationTitle')}
           </Text>
+          {isInitialCloudChecked && billId ? (
           <TouchableOpacity
-            onPress={() => ensureBillExists(billId || 'bill_default')}
+            onPress={() => setRetry((n) => n + 1)}
             style={{
               backgroundColor: colors.accent,
               paddingHorizontal: 20,
@@ -484,9 +482,10 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
             }}
           >
             <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>
-              {t('addItemBtn')}
+              {t('tryAgainBtn')}
             </Text>
           </TouchableOpacity>
+          ) : null}
         </View>
       </View>
     );
