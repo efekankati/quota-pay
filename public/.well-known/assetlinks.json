@@ -5,7 +5,10 @@
       "namespace": "android_app",
       "package_name": "me.quotapay.app",
       "sha256_cert_fingerprints": [
-        "61:38:71:0A:B5:94:2A:06:4F:21:E9:5A:A5:D5:7B:8C:24:92:37:3D:C1:BC:FF:95:76:5C:FC:2C:4D:DC:75:DC"
+        "61:38:71:0A:B5:94:2A:06:4F:21:E9:5A:A5:D5:7B:8C:24:92:37:3D:C1:BC:FF:95:76:5C:FC:2C:4D:DC:75:DC",
+        "F8:AB:13:4F:A6:9A:B0:2A:1D:AE:89:6A:08:DA:2A:C7:4B:39:97:07:27:F3:BB:26:5B:3D:7C:E1:AE:7A:DD:30",
+        "FF:E6:80:2F:B6:A2:2C:FC:68:FD:CE:60:14:AA:0D:F4:3F:9C:E0:85:0A:FB:ED:BE:C9:CF:A4:AD:BF:6B:98:BE",
+        "55:56:C1:2C:98:05:F8:1C:13:D5:88:46:CA:20:71:F8:62:92:9B:44:F2:00:8F:7C:22:99:24:AD:C4:11:25:28"
       ]
     }
   }
