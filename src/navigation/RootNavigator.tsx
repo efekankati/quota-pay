@@ -128,7 +128,12 @@ const parseInternalWebPath = (
 const parseBillIdFromPath = (pathname?: string): string | null => {
   if (!pathname) return null;
   const match = pathname.match(/^\/bill\/([^/?#]+)/i);
-  return match ? decodeURIComponent(match[1]) : null;
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
 };
 
 const SCREEN_TO_WEB_PATH: Partial<Record<ScreenType, string>> = {
@@ -162,8 +167,9 @@ export const RootNavigator: React.FC = () => {
   const { isAuthenticated, isResolvingSession, user } = useAuthStore();
   const { colors } = useThemeStore();
   const { isWideWeb, isDesktopWeb } = useResponsiveLayout();
-  const { setActiveBill, bills, upsertBill, ensureBillExists } = useBillStore();
+  const { setActiveBill, bills, upsertBill } = useBillStore();
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
+  const linkSequence = useRef(0);
   const pendingDeepLinkUrlRef = useRef<string | null>(null);
   const isResolvingSessionRef = useRef<boolean>(isResolvingSession);
   isResolvingSessionRef.current = isResolvingSession;
@@ -185,20 +191,6 @@ export const RootNavigator: React.FC = () => {
       useLanguageStore.getState().setLanguage(initialUrlInfo.lang);
     } else if (initialUrlInfo.isGuest || initialUrlInfo.billId || initialUrlInfo.claimId) {
       useLanguageStore.getState().syncWithSystemLanguage();
-    }
-    const targetInitialId = initialUrlInfo.billId || initialUrlInfo.billData?.id;
-    if (targetInitialId) {
-      // Explicit share link / QR open clears any local deletion tombstone and restores soft-deleted bills
-      void useBillStore.getState().rejoinBill(targetInitialId, {
-        fallbackBill: initialUrlInfo.billData || null,
-      });
-    } else if (initialUrlInfo.billData) {
-      const existing = useBillStore
-        .getState()
-        .bills.find((b) => b.id === initialUrlInfo.billData?.id);
-      if (!existing) {
-        useBillStore.getState().upsertBill(initialUrlInfo.billData);
-      }
     }
   }, [initialUrlInfo]);
 
@@ -248,6 +240,7 @@ export const RootNavigator: React.FC = () => {
     }
     if (initialUrlInfo?.billId || initialUrlInfo?.claimId) {
       if (initialUrlInfo.isGuest || initialUrlInfo.claimId) {
+        if (initialUrlInfo.claimId) return initialUrlInfo.billId ? 'payment' : 'guest_claim';
         const persistedScreen = savedGuestTabSession.screen;
         if (
           persistedScreen === 'summary' ||
@@ -376,7 +369,7 @@ export const RootNavigator: React.FC = () => {
     }
   }, [isAuthenticated, isResolvingSession, isGuestSession, currentScreen]);
   const [activeBillId, setActiveBillId] = useState<string>(
-    initialUrlInfo?.billId ||
+    initialUrlInfo?.claimId ? initialUrlInfo.billId || '' : initialUrlInfo?.billId ||
       (Platform.OS === 'web' && typeof window !== 'undefined'
         ? parseBillIdFromPath(window.location?.pathname)
         : null) ||
@@ -389,36 +382,45 @@ export const RootNavigator: React.FC = () => {
   const [openIbanTrigger, setOpenIbanTrigger] = useState(0);
   const [pendingHomeAction, setPendingHomeAction] = useState<'manual' | 'gallery' | null>(null);
 
-  // Fetch deep-linked living bill from Supabase cloud on mount & subscribe with strict cleanup
-  useEffect(() => {
-    const targetBillId = initialUrlInfo?.billId || activeBillId;
-    let isMounted = true;
+  // A split ID is not a participant ID. Resolve it before showing checkout.
+  const openSplit = useCallback(async (splitId: string, sequence: number) => {
+    const { bill, participantId } = await BillSyncService.fetchBillBySplitId(splitId)
+      .catch(() => ({ bill: null, participantId: null }));
+    if (linkSequence.current !== sequence) return;
+    const seat = bill?.participants.find((p) => p.id === participantId);
+    if (!bill?.id || !seat || (seat.splitId && seat.splitId !== splitId)) return;
+    useBillStore.getState().clearBillDeletionTombstone(bill.id);
+    upsertBill(bill);
+    setActiveBillId(bill.id);
+    setActiveBill(bill.id);
+    setActiveParticipantId(seat.id);
+    setIsGuestSession(true);
+    setHistory([]);
+    setCurrentScreen('payment');
+  }, [setActiveBill, upsertBill]);
 
-    if (targetBillId) {
-      if (initialUrlInfo?.billId === targetBillId) {
-        void useBillStore.getState().rejoinBill(targetBillId, {
-          fallbackBill: initialUrlInfo.billData || null,
-        });
-      } else {
-        BillSyncService.fetchBillFromCloud(targetBillId)
-          .then((cloudBill) => {
-            if (cloudBill && isMounted) {
-              useBillStore.getState().upsertBill(cloudBill);
-            }
-          })
-          .catch(() => {});
-      }
-    } else if (initialUrlInfo?.claimId) {
-      BillSyncService.fetchBillBySplitId(initialUrlInfo.claimId)
-        .then(({ bill, participantId }) => {
-          if (bill && isMounted) {
-            useBillStore.getState().clearBillDeletionTombstone(bill.id);
-            useBillStore.getState().upsertBill(bill);
-            setActiveBillId(bill.id);
-            if (participantId) {
-              setActiveParticipantId(participantId);
-            }
-          }
+  useEffect(() => {
+    if (initialUrlInfo?.claimId && !initialUrlInfo.billId) {
+      void openSplit(initialUrlInfo.claimId, ++linkSequence.current);
+    }
+    return () => { linkSequence.current++; };
+  }, [initialUrlInfo, openSplit]);
+
+  // GuestClaimScreen owns its initial rejoin. Other web entry points restore once.
+  useEffect(() => {
+    if (initialUrlInfo?.billId && (initialUrlInfo.claimId || !initialUrlInfo.isGuest || savedGuestTabSession.screen === 'summary' || savedGuestTabSession.screen === 'payment')) {
+      void useBillStore.getState().rejoinBill(initialUrlInfo.billId, {
+        fallbackBill: initialUrlInfo.billData || null,
+      });
+    }
+  }, [initialUrlInfo, savedGuestTabSession.screen]);
+
+  useEffect(() => {
+    let isMounted = true;
+    if (activeBillId && !isGuestSession && activeBillId !== initialUrlInfo?.billId) {
+      BillSyncService.fetchBillFromCloud(activeBillId)
+        .then((bill) => {
+          if (isMounted && bill?.id === activeBillId) useBillStore.getState().upsertBill(bill);
         })
         .catch(() => {});
     }
@@ -444,7 +446,7 @@ export const RootNavigator: React.FC = () => {
       isMounted = false;
       unsubscribeRealtime();
     };
-  }, [initialUrlInfo?.billId, initialUrlInfo?.claimId, activeBillId]);
+  }, [initialUrlInfo?.billId, activeBillId, isGuestSession]);
 
   // Push navigation (redirects any legacy 'verification' target directly to 'itemizer')
   const navigateTo = useCallback(
@@ -799,6 +801,8 @@ export const RootNavigator: React.FC = () => {
   const processIncomingDeepLinkUrl = useCallback(
     (url: string, isInitialLaunch = false) => {
       if (!DeepLinkService.shouldHandleIncomingUrl(url, isInitialLaunch)) return;
+      const sequence = ++linkSequence.current;
+      pendingDeepLinkUrlRef.current = null;
       if (DeepLinkService.isAuthConfirmUrl(url)) {
         DeepLinkService.markUrlHandled(url, isInitialLaunch);
         const parsedConfirm = DeepLinkService.parseAuthConfirmUrl(url);
@@ -827,30 +831,15 @@ export const RootNavigator: React.FC = () => {
       if (lang) {
         useLanguageStore.getState().setLanguage(lang);
       }
-      const targetId = billId || billData?.id;
-      if (targetId) {
-        // Explicit link / QR open clears any local deletion tombstone and restores remote soft-deleted visibility
-        void useBillStore.getState().rejoinBill(targetId, {
-          fallbackBill: billData || null,
-        });
-      } else if (claimId) {
-        BillSyncService.fetchBillBySplitId(claimId)
-          .then(({ bill, participantId }) => {
-            if (bill) {
-              useBillStore.getState().clearBillDeletionTombstone(bill.id);
-              upsertBill(bill);
-              setActiveBillId(bill.id);
-              setActiveBill(bill.id);
-              if (participantId) {
-                setActiveParticipantId(participantId);
-              }
-            }
-          })
-          .catch(() => {});
+      if (!billId && claimId) {
+        void openSplit(claimId, sequence);
+        return;
       }
       if (billId) {
-        if (!billData && !isGuest && !claimId) {
-          ensureBillExists(billId);
+        if (claimId || !isGuest) {
+          void useBillStore.getState().rejoinBill(billId, { fallbackBill: billData || null });
+        } else if (billData) {
+          upsertBill(billData);
         }
         setActiveBillId(billId);
         setActiveBill(billId);
@@ -866,6 +855,7 @@ export const RootNavigator: React.FC = () => {
           currentScreenRef.current = 'payment';
           setCurrentScreen('payment');
         } else if (isGuest) {
+          setActiveParticipantId('user_me');
           setIsGuestSession(true);
           if (!isInitialLaunch && prev !== 'guest_claim' && prev !== 'auth' && prev !== 'web_landing') {
             const nextHistory = [...historyRef.current, prev];
@@ -886,7 +876,7 @@ export const RootNavigator: React.FC = () => {
         }
       }
     },
-    [setActiveBill, upsertBill, ensureBillExists]
+    [setActiveBill, upsertBill, openSplit]
   );
 
   // Flush any cold-start deep link once auth session hydration completes
@@ -895,20 +885,22 @@ export const RootNavigator: React.FC = () => {
       const pendingUrl = pendingDeepLinkUrlRef.current || DeepLinkService.getPendingDeepLink();
       pendingDeepLinkUrlRef.current = null;
       if (pendingUrl) {
-        processIncomingDeepLinkUrl(pendingUrl, true);
+        processIncomingDeepLinkUrl(pendingUrl, false);
       }
     }
   }, [isResolvingSession, processIncomingDeepLinkUrl]);
 
   // Universal Links & Deep Link Ingestion (runs once on mount)
   useEffect(() => {
+    let subscribed = true;
+    const initialSequence = linkSequence.current;
     const handleUrl = (event: { url: string }) => {
       processIncomingDeepLinkUrl(event.url, false);
     };
 
     if (Platform.OS !== 'web' && !DeepLinkService.isInitialUrlConsumed()) {
       Linking.getInitialURL().then((url) => {
-        if (url) processIncomingDeepLinkUrl(url, true);
+        if (subscribed && url && initialSequence === linkSequence.current) processIncomingDeepLinkUrl(url, true);
       });
     }
 
@@ -918,6 +910,7 @@ export const RootNavigator: React.FC = () => {
     });
 
     return () => {
+      subscribed = false;
       subscription.remove();
       unsubscribeNotifications();
     };
@@ -1214,6 +1207,7 @@ export const RootNavigator: React.FC = () => {
 
         {currentScreen === 'guest_claim' && (
           <GuestClaimScreen
+            key={activeBillId}
             billId={activeBillId}
             initialParticipantId={activeParticipantId}
             onOpenLegal={openLegalPage}
