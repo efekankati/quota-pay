@@ -765,6 +765,14 @@ export const TRANSLATIONS = {
     sessionExpiredSyncError: 'Sessione scaduta — accedi di nuovo per sincronizzare',
     sessionMismatchSyncError: 'Sessione dell’account cambiata — accedi di nuovo',
     serviceFeeLabel: 'Servizio',
+    categoryRestaurant: 'Ristorante e bar',
+    categoryGrocery: 'Supermercato',
+    categoryFuelTravel: 'Carburante e viaggi',
+    categoryActivity: 'Attività e soggiorno',
+    categoryRetail: 'Negozi e acquisti',
+    categoryOther: 'Scontrino generico',
+    discountRow: 'Sconto sullo scontrino',
+    billDiscountAppliedBanner: 'Sconto totale applicato ({amount})',
   },
 
   tr: {
@@ -1509,6 +1517,14 @@ export const TRANSLATIONS = {
     sessionExpiredSyncError: 'Oturum süresi doldu — eşitlemek için tekrar giriş yapın',
     sessionMismatchSyncError: 'Hesap oturumu değişti — lütfen tekrar giriş yapın',
     serviceFeeLabel: 'Servis Ücreti',
+    categoryRestaurant: 'Restoran ve Kafe',
+    categoryGrocery: 'Market ve Alışveriş',
+    categoryFuelTravel: 'Yakıt ve Seyahat',
+    categoryActivity: 'Etkinlik ve Konaklama',
+    categoryRetail: 'Mağaza ve Perakende',
+    categoryOther: 'Genel Fiş',
+    discountRow: 'Fiş İndirimi',
+    billDiscountAppliedBanner: 'Genel fiş indirimi uygulandı ({amount})',
   },
 
   en: {
@@ -2259,6 +2275,14 @@ export const TRANSLATIONS = {
     sessionExpiredSyncError: 'Session expired — please sign in again to sync',
     sessionMismatchSyncError: 'Account session changed — please sign in again',
     serviceFeeLabel: 'Service Fee',
+    categoryRestaurant: 'Dining & Bar',
+    categoryGrocery: 'Grocery & Market',
+    categoryFuelTravel: 'Fuel & Travel',
+    categoryActivity: 'Activity & Stay',
+    categoryRetail: 'Retail & Shopping',
+    categoryOther: 'General Receipt',
+    discountRow: 'Bill Discount',
+    billDiscountAppliedBanner: 'Bill-wide discount applied ({amount})',
   },
 
   es: {
@@ -3003,6 +3027,14 @@ export const TRANSLATIONS = {
     sessionExpiredSyncError: 'Sesión expirada: vuelve a iniciar sesión para sincronizar',
     sessionMismatchSyncError: 'La sesión de la cuenta cambió — vuelve a iniciar sesión',
     serviceFeeLabel: 'Servicio',
+    categoryRestaurant: 'Restaurante y bar',
+    categoryGrocery: 'Supermercado',
+    categoryFuelTravel: 'Combustible y viajes',
+    categoryActivity: 'Actividad y estancia',
+    categoryRetail: 'Tienda y compras',
+    categoryOther: 'Recibo general',
+    discountRow: 'Descuento en cuenta',
+    billDiscountAppliedBanner: 'Descuento general aplicado ({amount})',
   },
 
   de: {
@@ -3747,6 +3779,14 @@ export const TRANSLATIONS = {
     sessionExpiredSyncError: 'Sitzung abgelaufen — bitte erneut anmelden, um zu synchronisieren',
     sessionMismatchSyncError: 'Kontositzung geändert — bitte erneut anmelden',
     serviceFeeLabel: 'Servicegebühr',
+    categoryRestaurant: 'Restaurant & Bar',
+    categoryGrocery: 'Supermarkt',
+    categoryFuelTravel: 'Tanken & Reisen',
+    categoryActivity: 'Freizeit & Hotel',
+    categoryRetail: 'Einzelhandel',
+    categoryOther: 'Allgemeiner Beleg',
+    discountRow: 'Rechnungsrabatt',
+    billDiscountAppliedBanner: 'Gesamtrabatt abgezogen ({amount})',
   },
 
   fr: {
@@ -4491,6 +4531,14 @@ export const TRANSLATIONS = {
     sessionExpiredSyncError: 'Session expirée — reconnectez-vous pour synchroniser',
     sessionMismatchSyncError: 'La session du compte a changé — veuillez vous reconnecter',
     serviceFeeLabel: 'Frais de service',
+    categoryRestaurant: 'Restaurant et bar',
+    categoryGrocery: 'Supermarché',
+    categoryFuelTravel: 'Carburant et voyage',
+    categoryActivity: 'Activité et séjour',
+    categoryRetail: 'Commerce et achats',
+    categoryOther: 'Reçu général',
+    discountRow: 'Remise sur la note',
+    billDiscountAppliedBanner: 'Remise globale appliquée ({amount})',
   },
 } as const;
 

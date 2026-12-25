@@ -1,5 +1,10 @@
 import { ParsedItemCandidate, ParsedReceiptData } from '../../types/ocr';
+import { ReceiptCategory } from '../../types/bill';
 import { detectCurrencyFromText } from '../../utils/currencyDetection';
+import {
+  detectReceiptCategory,
+  isExplicitCoverOrServiceFee,
+} from '../../utils/receiptEngine';
 
 /**
  * Intelligent Heuristic Parser for Italian / European Dining Receipts (Scontrino Fiscale / Documento Commerciale)
@@ -13,9 +18,6 @@ import { detectCurrencyFromText } from '../../utils/currencyDetection';
 export class ReceiptParser {
   // Regex for Italian Partita IVA (11 continuous digits)
   private static readonly REGEX_PARTITA_IVA = /\b(?:P\.?\s*IVA|PARTITA\s+IVA)[:\s]*([0-9]{11})\b/i;
-
-  // Regex for European Cover Charge / Service ("Coperto", "Kuver", "Gedeck", "Couvert", "Cubierto", "Service")
-  private static readonly REGEX_COPERTO = /\b(?:COPERTO|COPERTI|KUVER|KÜVER|GEDECK|COUVERT|CUBIERTO|SERV\.?|SERVIZIO|SERVIS|SERVICE|BEDIENUNG)\b/i;
 
   // Regex for Grand Total across European formats (Italian "TOTALE", Turkish "TOPLAM", German "GESAMT/SUMME", etc.)
   private static readonly REGEX_TOTAL = /\b(?:TOTALE\s*(?:COMPLESSIVO|EURO|EUR)?|TOTAL|TOPLAM\s*(?:TUTAR)?|GENEL\s*TOPLAM|GESAMT\s*(?:BETRAG|SUMME)?|SUMME|MONTANT\s*TOTAL|IMPORTO\s*TOTALE|TOT\b)[:\s]*(?:[€$₺£]\s*)?([0-9]{1,4}[.,][0-9]{2})\b/i;
@@ -118,13 +120,27 @@ export class ReceiptParser {
       // Match item candidate
       const itemCandidate = this.extractItem(line);
       if (itemCandidate) {
-        if (itemCandidate.isCoperto) {
-          copertoTotal += itemCandidate.totalPrice;
-          copertoCount += itemCandidate.quantity;
-        }
         items.push(itemCandidate);
       }
     }
+
+    // 2b. Classify receipt category and enforce strict restaurant-only coperto rules
+    const receiptCategory: ReceiptCategory = detectReceiptCategory({
+      merchantName,
+      itemNames: items.map((it) => it.name),
+      rawLines: cleanedLines,
+    });
+
+    for (const item of items) {
+      item.isCoperto =
+        receiptCategory === 'restaurant' &&
+        isExplicitCoverOrServiceFee(item.name, receiptCategory);
+      if (item.isCoperto) {
+        copertoTotal += item.totalPrice;
+        copertoCount += item.quantity;
+      }
+    }
+    copertoTotal = Math.round(copertoTotal * 100) / 100;
 
     // 3. Fallback calculations if total was obscured or missing
     const itemsSum = items.reduce((sum, item) => sum + item.totalPrice, 0);
@@ -142,8 +158,12 @@ export class ReceiptParser {
 
     const detectedCurrency = detectCurrencyFromText(cleanedLines.join('\n'));
 
+    const fallbackMerchant =
+      receiptCategory === 'restaurant' ? 'Restaurant' : 'Receipt';
+
     return {
-      merchantName: merchantName || 'Restaurant',
+      merchantName: merchantName || fallbackMerchant,
+      receiptCategory,
       vatNumber,
       currency: detectedCurrency,
       items,
@@ -196,8 +216,8 @@ export class ReceiptParser {
       }
     }
 
-    // Check if this item is Italian Coperto
-    const isCoperto = this.REGEX_COPERTO.test(cleanName);
+    // Check if this item is an explicit dining cover/service charge (refined after category detection)
+    const isCoperto = isExplicitCoverOrServiceFee(cleanName);
 
     // Calculate unit price
     const unitPrice = Math.round((totalPrice / quantity) * 100) / 100;

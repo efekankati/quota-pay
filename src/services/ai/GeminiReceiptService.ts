@@ -1,9 +1,13 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import { LineItem } from '../../types/bill';
+import { LineItem, ReceiptCategory } from '../../types/bill';
 import { ENV } from '../../config/env';
 import { getCurrencySymbol } from '../../utils/formatCurrency';
 import { detectCurrencyFromText, normalizeCurrencyCode } from '../../utils/currencyDetection';
+import {
+  detectReceiptCategory,
+  isExplicitCoverOrServiceFee,
+} from '../../utils/receiptEngine';
 
 export interface GeminiParsedItem {
   name: string;
@@ -16,6 +20,7 @@ export interface GeminiParsedItem {
 
 export interface GeminiReceiptResult {
   restaurantName: string;
+  receiptCategory?: ReceiptCategory;
   currency: string;
   items: GeminiParsedItem[];
   copertoTotal: number;
@@ -34,6 +39,7 @@ export interface LastAiParseTelemetry {
   copertoTotal: number;
   total: number;
   restaurantName: string;
+  receiptCategory?: ReceiptCategory;
   currency: string;
   usage: Record<string, any> | null;
   timestamp: string;
@@ -285,22 +291,13 @@ export class GeminiReceiptService {
         }
 
         const data = await response.json();
-        const parsed = (data?.result || data) as GeminiReceiptResult;
+        const rawParsed = (data?.result || data) as GeminiReceiptResult;
 
-        if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0) {
+        if (!rawParsed || !Array.isArray(rawParsed.items) || rawParsed.items.length === 0) {
           throw new Error('Nessuna voce rilevata nello scontrino.');
         }
 
-        const hintText = [
-          parsed.restaurantName,
-          ...parsed.items.map((it) => it.name),
-        ]
-          .filter(Boolean)
-          .join(' ');
-        const normalizedCurrency =
-          normalizeCurrencyCode(parsed.currency) ||
-          detectCurrencyFromText(hintText);
-        parsed.currency = normalizedCurrency;
+        const parsed = this.normalizeReceiptResult(rawParsed);
 
         this.fastestProxyBaseUrl = baseUrl;
         const telemetry: LastAiParseTelemetry = {
@@ -313,7 +310,8 @@ export class GeminiReceiptService {
           copertoTotal: parsed.copertoTotal,
           total: parsed.total,
           restaurantName: parsed.restaurantName,
-          currency: normalizedCurrency,
+          receiptCategory: parsed.receiptCategory,
+          currency: parsed.currency,
           usage: data?.usage || null,
           timestamp: new Date().toISOString(),
         };
@@ -337,9 +335,59 @@ export class GeminiReceiptService {
   }
 
   /**
+   * Deterministic post-parse normalizer ensuring accurate category detection
+   * and zero false-positive coperto classification (e.g. supermarket bread).
+   */
+  public static normalizeReceiptResult(raw: GeminiReceiptResult): GeminiReceiptResult {
+    const rawItems = Array.isArray(raw.items) ? raw.items : [];
+    const hintText = [
+      raw.restaurantName,
+      ...rawItems.map((it) => it?.name || ''),
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const normalizedCurrency =
+      normalizeCurrencyCode(raw.currency) || detectCurrencyFromText(hintText);
+
+    const receiptCategory = detectReceiptCategory({
+      merchantName: raw.restaurantName,
+      itemNames: rawItems.map((it) => it?.name || ''),
+      hintCategory: raw.receiptCategory,
+    });
+
+    const normalizedItems: GeminiParsedItem[] = rawItems.map((it) => {
+      const isGenuineCoperto =
+        receiptCategory === 'restaurant' &&
+        isExplicitCoverOrServiceFee(it.name, receiptCategory);
+      return {
+        ...it,
+        isCoperto: isGenuineCoperto,
+      };
+    });
+
+    const copertoTotal =
+      receiptCategory === 'restaurant'
+        ? Math.round(
+            normalizedItems
+              .filter((it) => it.isCoperto)
+              .reduce((sum, it) => sum + (it.totalPrice || 0), 0) * 100
+          ) / 100
+        : 0;
+
+    return {
+      ...raw,
+      receiptCategory,
+      currency: normalizedCurrency,
+      items: normalizedItems,
+      copertoTotal,
+    };
+  }
+
+  /**
    * Converts Gemini parsed items into strongly typed Quota LineItem[]
    */
-  public static toLineItems(parsed: GeminiReceiptResult): LineItem[] {
+  public static toLineItems(rawParsed: GeminiReceiptResult): LineItem[] {
+    const parsed = this.normalizeReceiptResult(rawParsed);
     const symbol = getCurrencySymbol(normalizeCurrencyCode(parsed.currency) || 'EUR');
     return parsed.items.map((item, idx) => ({
       id: `item_${Date.now()}_${idx}`,

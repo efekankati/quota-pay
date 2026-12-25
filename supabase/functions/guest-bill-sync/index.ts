@@ -120,6 +120,7 @@ function sanitizeGuestBillPatch(
   safe.deletedAt = undefined;
   safe.title = existingBill.title;
   safe.restaurantName = existingBill.restaurantName;
+  safe.receiptCategory = existingBill.receiptCategory;
   safe.currency = existingBill.currency;
   safe.receiptImageUrl = existingBill.receiptImageUrl;
 

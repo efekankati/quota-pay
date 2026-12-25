@@ -50,7 +50,8 @@ import {
   getAffectedSettledParticipants,
   isBillHost,
 } from '../utils/settlementIntegrity';
-import { LineItem } from '../types/bill';
+import { LineItem, ReceiptCategory } from '../types/bill';
+import { resolveBillReceiptCategory } from '../utils/receiptEngine';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -174,6 +175,12 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   }
 
   const billCurrency = bill.currency || 'EUR';
+  const effectiveCategory: ReceiptCategory = resolveBillReceiptCategory(bill);
+  const isRestaurantBill = effectiveCategory === 'restaurant';
+  const showTipControls =
+    isRestaurantBill ||
+    (bill.tipPercentage || 0) > 0 ||
+    Boolean(bill.tipCustomAmount && bill.tipCustomAmount > 0);
 
   const confirmVerificationEdit = (
     draftItems: LineItem[],
@@ -480,15 +487,17 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
               </View>
             </View>
 
-            {/* Tip Controls Parity Card */}
-            <TipControlsCard
-              currency={billCurrency}
-              baseAmount={bill.taxSummary.grandTotal}
-              tipPercentage={bill.tipPercentage || 0}
-              tipCustomAmount={bill.tipCustomAmount}
-              onChangeTipPercentage={(pct) => setTipPercentage(bill.id, pct)}
-              onChangeTipCustomAmount={(amt) => setTipCustomAmount(bill.id, amt)}
-            />
+            {/* Tip Controls Parity Card (only for restaurant bills or when a tip is active) */}
+            {showTipControls && (
+              <TipControlsCard
+                currency={billCurrency}
+                baseAmount={bill.taxSummary.grandTotal}
+                tipPercentage={bill.tipPercentage || 0}
+                tipCustomAmount={bill.tipCustomAmount}
+                onChangeTipPercentage={(pct) => setTipPercentage(bill.id, pct)}
+                onChangeTipCustomAmount={(amt) => setTipCustomAmount(bill.id, amt)}
+              />
+            )}
 
             {/* Section Heading & Add Button */}
             <View style={styles.sectionHeaderRow}>

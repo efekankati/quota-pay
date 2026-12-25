@@ -501,7 +501,11 @@ class BillSyncServiceImpl {
     }
 
     const mergedItems: LineItem[] = baseItems.map((baseItem) => {
-      if (baseItem.isCoperto) {
+      const effectiveCategory =
+        structuralWinner.receiptCategory ??
+        localBill.receiptCategory ??
+        cloudBill.receiptCategory;
+      if (baseItem.isCoperto && (!effectiveCategory || effectiveCategory === 'restaurant')) {
         return {
           ...baseItem,
           assignedParticipantIds: mergedParticipants.map((p) => p.id),
@@ -617,6 +621,10 @@ class BillSyncServiceImpl {
     const winningTipCustomAmount = structuralWinner.tipCustomAmount;
     const winningTitle = structuralWinner.title || localBill.title || cloudBill.title;
     const winningRestaurantName = structuralWinner.restaurantName || localBill.restaurantName || cloudBill.restaurantName;
+    const winningReceiptCategory =
+      structuralWinner.receiptCategory ??
+      localBill.receiptCategory ??
+      cloudBill.receiptCategory;
 
     // Recalculate copertoPerPerson based on covers or seated participants
     const copertoItem = mergedItems.find((it) => it.isCoperto);
@@ -669,6 +677,7 @@ class BillSyncServiceImpl {
         localBill.isManual !== undefined ? localBill.isManual : cloudBill.isManual,
       title: winningTitle,
       restaurantName: winningRestaurantName,
+      ...(winningReceiptCategory ? { receiptCategory: winningReceiptCategory } : {}),
       currency: winningCurrency,
       originalCurrency: winningOriginalCurrency,
       exchangeRate: winningExchangeRate,

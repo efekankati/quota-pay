@@ -1,5 +1,13 @@
 import { GeminiUsageMetadata, SupabaseTokenLedger, TokenUsageRecord } from './supabaseLedger';
 
+export type ServerReceiptCategory =
+  | 'restaurant'
+  | 'grocery'
+  | 'fuel_travel'
+  | 'activity'
+  | 'retail'
+  | 'other';
+
 export interface GeminiParsedItem {
   name: string;
   quantity: number;
@@ -11,6 +19,7 @@ export interface GeminiParsedItem {
 
 export interface GeminiReceiptResult {
   restaurantName: string;
+  receiptCategory?: ServerReceiptCategory;
   currency: string;
   items: GeminiParsedItem[];
   copertoTotal: number;
@@ -96,6 +105,112 @@ function normalizeServerCurrency(raw: unknown, fallbackText: string): string {
   return 'EUR';
 }
 
+const SERVER_VALID_CATEGORIES: readonly ServerReceiptCategory[] = [
+  'restaurant',
+  'grocery',
+  'fuel_travel',
+  'activity',
+  'retail',
+  'other',
+];
+
+function classifyServerReceiptCategory(
+  merchantName: string,
+  itemNames: string[],
+  hint: unknown
+): ServerReceiptCategory {
+  const merchant = (merchantName || '').trim();
+  if (
+    /\b(?:SUPERMERCATO|SUPERMERCATI|IPERMERCATO|MINIMARKET|SUPERMARKET|GROCERY|ESSELUNGA|CARREFOUR|LIDL|CONAD|COOP|IPERCOOP|EUROSPIN|PENNY|ALDI|TIGROS|BENNET|DESPAR|EUROSPAR|INTERSPAR|SPAR|FAMILA|CRAI|PAM|AUCHAN|TODIS|NATURASI|MIGROS|MACROCENTER|BIM|A101|REWE|EDEKA|KAUFLAND|MERCADONA|MONOPRIX|LECLERC|TESCO|SAINSBURY|WHOLE\s+FOODS|WALMART|COSTCO|ALIMENTARI|ORTOFRUTTA|PANETTERIA|PANIFICIO|MARKET)\b/i.test(
+      merchant
+    )
+  ) {
+    return 'grocery';
+  }
+  const restMerchant =
+    /\b(?:RISTORANTE|TRATTORIA|OSTERIA|PIZZERIA|LOCANDA|ENOTECA|TAVERNA|BRACERIA|BAR|CAFF[EÈ]|CAF[EÉ]|CAFFETTERIA|BISTRO|BISTROT|BRASSERIE|PUB|BIRRERIA|STEAKHOUSE|SUSHI|RAMEN|KEBAP|KEBAB|MEYHANE|LOKANTA|LOKANTASI|RESTAURANT|RESTAURANTE|DINER|GASTHAUS|GASTHOF|WIRTSHAUS|BRAUHAUS|TAPAS|AGRITURISMO)\b/i.test(
+      merchant
+    );
+  if (
+    /\b(?:ENI|AGIP|Q8|TAMOIL|ESSO|SHELL|TOTALENERGIES|ARAL|OMV|STAZIONE\s+DI\s+SERVIZIO|DISTRIBUTORE|CARBURANT[EI]|BENZINA|GASOLIO|FUEL|GAS\s+STATION|AUTOSTRADE|TELEPASS|PEDAGGIO|TRENITALIA|ITALO|FLIXBUS|RYANAIR|EASYJET|PARCHEGGIO|PARKING)\b/i.test(
+      merchant
+    ) ||
+    (/\b(?:IP|BP)\b/.test(merchant.toUpperCase()) && !restMerchant)
+  ) {
+    return 'fuel_travel';
+  }
+  if (
+    !restMerchant &&
+    /\b(?:MUSEO|MUSEUM|GALLERIA|CINEMA|TEATRO|THEATER|THEATRE|CONCERTO|CONCERT|BIGLIETTERIA|TICKETS?|BIGLIETT[OI]|TOUR|EXCURSION|ESCURSIONE|ACQUARIO|ZOO|TERME|SPA|SKIPASS|BOWLING|HOTEL|ALBERGO|HOSTEL|OSTELLO|RESORT|CAMPING|AIRBNB|BOOKING)\b/i.test(
+      merchant
+    )
+  ) {
+    return 'activity';
+  }
+  if (
+    !restMerchant &&
+    /\b(?:ZARA|H&M|UNIQLO|DECATHLON|IKEA|MEDIAWORLD|MEDIAMARKT|EURONICS|UNIEURO|LEROY\s+MERLIN|BRICO|SEPHORA|FARMACIA|PARAFARMACIA|PHARMACY|APOTHEKE|FELTRINELLI|MONDADORI|LIBRERIA|ABBIGLIAMENTO|CALZATURE|PROFUMERIA|FERRAMENTA|OUTLET|RETAIL)\b/i.test(
+      merchant
+    )
+  ) {
+    return 'retail';
+  }
+  if (restMerchant) {
+    return 'restaurant';
+  }
+
+  const body = itemNames.join('\n');
+  if (/\b(?:BENZINA|GASOLIO|DIESEL|SENZA\s+PIOMBO|UNLEADED|CARBURANTE|PEDAGGIO)\b/i.test(body)) {
+    return 'fuel_travel';
+  }
+  if (/\b(?:BIGLIETT[OI]|TICKETS?|INGRESSO|ADMISSION|SKIPASS|TASSA\s+DI\s+SOGGIORNO)\b/i.test(body)) {
+    return 'activity';
+  }
+  const weightHits = itemNames.filter((n) =>
+    /\b\d+(?:[.,]\d+)?\s*(?:G|GR|KG|ML|CL|PZ|ROTOLI)\b|\b\d+\s*[xX]\s*\d+\s*(?:G|GR|ML|L)\b/i.test(n)
+  ).length;
+  if (
+    weightHits >= 3 ||
+    /\b(?:DETERSIVO|CARTA\s+CASA|CARTA\s+IGIENICA|CARTA\s+FIDELITY|FIDATY|ORTOFRUTTA)\b/i.test(body)
+  ) {
+    return 'grocery';
+  }
+  if (
+    /\b(?:COPERTO|COPERTI|PANE\s+E\s+COPERTO|KUVER|KÜVER|COVER\s+CHARGE|COUVERT|GEDECK)\b/i.test(
+      body
+    )
+  ) {
+    return 'restaurant';
+  }
+
+  if (typeof hint === 'string') {
+    const cleaned = hint.trim().toLowerCase().replace(/[\s-]+/g, '_') as ServerReceiptCategory;
+    if (SERVER_VALID_CATEGORIES.includes(cleaned)) {
+      return cleaned;
+    }
+  }
+  return 'other';
+}
+
+function isServerExplicitCoverOrServiceFee(
+  rawName: string,
+  category: ServerReceiptCategory
+): boolean {
+  if (category !== 'restaurant') return false;
+  const name = (rawName || '').trim();
+  if (!name) return false;
+  if (
+    /\b(?:SELF[\s-]*SERVICE|STAZIONE\s+DI\s+SERVIZIO|AREA\s+DI\s+SERVIZIO|SERVIZIO\s+CLIENTI|DELIVERY|DOMICILIO)\b/i.test(
+      name
+    )
+  ) {
+    return false;
+  }
+  return /\b(?:COPERTO|COPERTI|PANE\s*(?:E|&)\s*COPERTO|COPERTO\s*(?:E|&)\s*(?:PANE|SERVIZIO)|SERVIZIO(?:\s+AL\s+TAVOLO)?|SERVICE\s+CHARGES?|COVER\s+CHARGES?|TABLE\s+COVER|KUVER|KÜVER|SERV[Iİ]S\s+BEDEL[Iİ]|SERV[Iİ]S\s+[ÜU]CRET[Iİ]|KUVER\s+VE\s+SERV[Iİ]S|COUVERT(?:\s+ET\s+PAIN)?|GEDECK(?:\s+UND\s+BREZEL)?|CUBIERTO|BEDIENUNG)\b/i.test(
+    name
+  );
+}
+
 const GEMINI_VISION_TIMEOUT_MS = 25000;
 const GEMINI_TRANSLATE_TIMEOUT_MS = 8000;
 
@@ -132,16 +247,17 @@ export class ServerGeminiProxy {
       cleanBase64 = base64Data.replace(/^data:image\/[a-zA-Z]+;base64,/, '').trim();
     }
 
-    const promptText = `You are a high-accuracy dining receipt, bill, and expense slip parser (scontrino fiscale, conto ristorante, ricevuta, distinta di pagamento).
-Analyze the provided receipt photo or bill and extract ALL food, drinks, services, cover charges, or individual billed line items.
+    const promptText = `You are a high-accuracy universal receipt, bill, and expense slip parser (supermarket/grocery receipts, dining/restaurant bills, fuel/travel receipts, activity/hotel tickets, and retail receipts).
+Analyze the provided receipt photo or bill and extract the merchant name, receipt category, currency, and ALL billed line items.
 
 Return a JSON object with this EXACT structure:
 {
-  "restaurantName": "Name of the venue, restaurant, or title at top (or 'Ristorante')",
+  "restaurantName": "Name of the merchant, store, venue, or restaurant at top",
+  "receiptCategory": "One of: 'restaurant' | 'grocery' | 'fuel_travel' | 'activity' | 'retail' | 'other'",
   "currency": "ISO 4217 3-letter currency code (e.g. 'EUR', 'TRY', 'USD', 'GBP', 'CHF', 'PLN', 'CAD', 'AUD', 'JPY')",
   "items": [
     {
-      "name": "Clean, clear item name (e.g. 'Pizza Margherita', 'Coperto', 'Acqua Naturale', or line description)",
+      "name": "Clean, clear item name (e.g. 'Pizza Margherita', 'Pane Integrale 400g', 'Acqua Naturale')",
       "quantity": 1,
       "unitPrice": 7.50,
       "totalPrice": 7.50,
@@ -156,17 +272,24 @@ Return a JSON object with this EXACT structure:
 }
 
 IMPORTANT EXTRACTION RULES:
-1. CURRENCY DETECTION (CRITICAL): Always return the exact 3-letter ISO 4217 code in "currency". Do NOT blindly default to "EUR"!
+1. RECEIPT CATEGORY ("receiptCategory"):
+   - "grocery": supermarkets, grocery stores, food markets (e.g. SUPERMERCATO, ESSELUNGA, CARREFOUR, LIDL, CONAD, COOP, MIGROS, REWE, ALDI, MARKET).
+   - "restaurant": restaurants, osterie, trattorie, pizzerie, bars, cafes, bistros, pubs.
+   - "fuel_travel": gas/petrol stations, tolls, parking, transit (e.g. ENI, Q8, IP, SHELL, ESSO, BENZINA, GASOLIO, FUEL).
+   - "activity": museums, tickets, tours, cinemas, hotels, leisure activities.
+   - "retail": clothing, electronics, pharmacies, home/retail stores.
+   - "other": any other general bill or slip.
+2. CURRENCY DETECTION (CRITICAL): Always return the exact 3-letter ISO 4217 code in "currency". Do NOT blindly default to "EUR"!
    - Explicit symbols/codes: "€"/"EUR" -> "EUR", "₺"/"TL"/"YTL"/"TRY" -> "TRY", "$"/"US$"/"USD" -> "USD", "£"/"GBP" -> "GBP", "CHF"/"Fr." -> "CHF", "zł"/"PLN" -> "PLN", "CA$"/"CAD" -> "CAD", "A$"/"AUD" -> "AUD", "¥"/"JPY" -> "JPY".
    - Tax/VAT hints: "KDV", "TOPKDV", "FİŞ", "VKN", "MERSİS", "VERGİ DAİRESİ" -> "TRY"; "P.IVA", "IVA", "SCONTRINO", "COPERTO" -> "EUR"; "MwSt" -> "CHF" if Swiss address/canton/CH-postal code, else "EUR"; "TVA" -> "CHF" if Switzerland, else "EUR"; "NIP"/"PTU"/"PARAGON" -> "PLN".
    - Also inspect the merchant address, country, city, phone prefix (+90 -> TRY, +39 -> EUR, +41 -> CHF, +44 -> GBP, +48 -> PLN, +1 -> USD/CAD), and receipt language.
-2. Cover charges (coperto, servizio, pane, cover charge, kuver, servis) MUST have "isCoperto": true, and their total reflected in "copertoTotal".
-3. Extract all ordered line items with their quantity and price.
-4. If the receipt has itemized lines (dishes, drinks, portions, or participant shares), extract each of them into "items".
-5. If the document displays individual shares or item lines, extract them as items.
-6. If the document shows only a single overall charge or summary total without individual food items, extract that single charge into "items" with its total amount (e.g. "Conto Ristorante" or visible title) so the bill is not empty.
-7. "total" MUST be the final grand total shown on the bill/receipt.
-8. Every item must have positive numeric "quantity", "unitPrice", and "totalPrice". If quantity is not shown, use 1.
+3. COPERTO / COVER CHARGE RULES (ZERO FALSE POSITIVES):
+   - ONLY when "receiptCategory" is "restaurant" AND the line explicitly says a table cover/service fee ("coperto", "coperti", "pane e coperto", "servizio", "service charge", "cover charge", "kuver", "servis bedeli", "servis ücreti"), set "isCoperto": true and include its total in "copertoTotal".
+   - NEVER mark bread or bakery products ("PANE INTEGRALE", "PANE CASERECCIO", "PANINO", "PANE") as "isCoperto"!
+   - When "receiptCategory" is NOT "restaurant", EVERY item MUST have "isCoperto": false and "copertoTotal" MUST be 0.
+4. Extract all ordered line items with their quantity and price.
+5. If the document shows only a single overall charge or summary total without individual items, extract that single charge into "items" with its total amount so the bill is not empty.
+6. "total" MUST be the final net grand total shown on the bill/receipt.
 `;
 
     const modelsToTry: string[] = [];
@@ -326,19 +449,25 @@ IMPORTANT EXTRACTION RULES:
 
       const parsedJson = JSON.parse(cleanedText);
       const rawItems: any[] = Array.isArray(parsedJson.items) ? parsedJson.items : [];
+      const merchantNameRaw = String(parsedJson.restaurantName || '').trim();
+      const receiptCategory = classifyServerReceiptCategory(
+        merchantNameRaw,
+        rawItems.map((it) => String(it?.name || it?.title || '')),
+        parsedJson.receiptCategory
+      );
+
       const items: GeminiParsedItem[] = rawItems
         .filter((it) => it && (it.name || it.title))
         .map((it) => {
+          const name = String(it.name || it.title || 'Voce').trim();
           const qty = Math.max(Number(it.quantity) || 1, 1);
           const total = Math.max(Number(it.totalPrice) || Number(it.price) || 0, 0);
           const unit =
             Number(it.unitPrice) || (total > 0 ? Math.round((total / qty) * 100) / 100 : 0);
-          const isCop =
-            Boolean(it.isCoperto) ||
-            /coperto|servizio|pane|cover charge/i.test(String(it.name || ''));
+          const isCop = isServerExplicitCoverOrServiceFee(name, receiptCategory);
 
           return {
-            name: String(it.name || it.title || 'Voce').trim(),
+            name,
             quantity: qty,
             unitPrice: unit,
             totalPrice: total > 0 ? total : Math.round(unit * qty * 100) / 100,
@@ -347,12 +476,10 @@ IMPORTANT EXTRACTION RULES:
           };
         });
 
-      let copertoTotal = Number(parsedJson.copertoTotal) || 0;
-      if (copertoTotal === 0) {
-        copertoTotal = items
-          .filter((it) => it.isCoperto)
-          .reduce((sum, it) => sum + it.totalPrice, 0);
-      }
+      const copertoTotal =
+        receiptCategory === 'restaurant'
+          ? items.filter((it) => it.isCoperto).reduce((sum, it) => sum + it.totalPrice, 0)
+          : 0;
 
       const calculatedTotal = items.reduce((sum, it) => sum + it.totalPrice, 0);
       let finalTotal = Number(parsedJson.total) || calculatedTotal;
@@ -389,9 +516,13 @@ IMPORTANT EXTRACTION RULES:
         .join(' ');
       const normalizedCurrency = normalizeServerCurrency(parsedJson.currency, currencyHintText);
 
+      const defaultVenueName =
+        receiptCategory === 'restaurant' ? 'Ristorante' : 'Scontrino';
+
       return {
         result: {
-          restaurantName: String(parsedJson.restaurantName || 'Ristorante').trim(),
+          restaurantName: merchantNameRaw || defaultVenueName,
+          receiptCategory,
           currency: normalizedCurrency,
           items,
           copertoTotal: Math.round(copertoTotal * 100) / 100,

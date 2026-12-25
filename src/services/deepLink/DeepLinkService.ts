@@ -4,6 +4,7 @@ import { ENV } from '../../config/env';
 import { BillSession, Participant, LineItem } from '../../types/bill';
 import { SupportedLanguage } from '../../i18n/translations';
 import { billPayout, organizerPayoutFields } from '../payment/organizerPayout';
+import { normalizeReceiptCategory } from '../../utils/receiptEngine';
 
 /**
  * Universal Links, Web Sharing & App Links Service for Quota.
@@ -168,6 +169,7 @@ export class DeepLinkService {
         v: 2,
         id: bill.id.replace(/^bill_/, ''),
         r: bill.restaurantName,
+        ...(bill.receiptCategory ? { rc: bill.receiptCategory } : {}),
         cur: bill.currency,
         sm: bill.splitMode === 'even' ? 'e' : 'i',
         ...(bill.isManual ? { mn: 1 } : {}),
@@ -369,10 +371,12 @@ export class DeepLinkService {
           itemsGrandTotal > 0 ? itemsGrandTotal : Number(raw.mt) || 0;
         const totalVat = Math.round((grandTotal - grandTotal / 1.1) * 100) / 100;
 
+        const restoredCategory = normalizeReceiptCategory(raw.rc);
         const restored: BillSession = {
           id: fullId,
           title: `${raw.r || 'Restaurant'}`,
           restaurantName: raw.r || 'Restaurant',
+          ...(restoredCategory ? { receiptCategory: restoredCategory } : {}),
           createdAt: new Date().toISOString(),
           currency: typeof raw.cur === 'string' ? raw.cur : '',
           status: 'collecting',

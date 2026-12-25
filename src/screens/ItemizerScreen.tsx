@@ -22,6 +22,11 @@ import {
   Users,
   Receipt,
 } from 'lucide-react-native';
+import { ReceiptCategory } from '../types/bill';
+import {
+  VALID_RECEIPT_CATEGORIES,
+  resolveBillReceiptCategory,
+} from '../utils/receiptEngine';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -89,6 +94,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     toggleIncludedParticipant,
     setTipPercentage,
     setTipCustomAmount,
+    setReceiptCategory,
     updateBillMetadata,
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
@@ -173,6 +179,21 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     0
   );
   const billCurrency = bill.currency || 'EUR';
+  const effectiveCategory: ReceiptCategory = resolveBillReceiptCategory(bill);
+  const isRestaurantBill = effectiveCategory === 'restaurant';
+  const showTipControls =
+    isHost &&
+    (isRestaurantBill ||
+      (bill.tipPercentage || 0) > 0 ||
+      Boolean(bill.tipCustomAmount && bill.tipCustomAmount > 0));
+  const categoryLabelMap: Record<ReceiptCategory, string> = {
+    restaurant: t('categoryRestaurant'),
+    grocery: t('categoryGrocery'),
+    fuel_travel: t('categoryFuelTravel'),
+    activity: t('categoryActivity'),
+    retail: t('categoryRetail'),
+    other: t('categoryOther'),
+  };
   const splitMode = bill.splitMode || 'by_item';
   const includedIds =
     bill.includedParticipantIds && bill.includedParticipantIds.length > 0
@@ -655,19 +676,62 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                     </Text>
                   </TouchableOpacity>
                 </View>
+
+                {/* Receipt Category Selector Pills (Host can override detected category) */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6, paddingVertical: 2 }}
+                >
+                  {VALID_RECEIPT_CATEGORIES.map((cat) => {
+                    const isSelected = effectiveCategory === cat;
+                    return (
+                      <TouchableOpacity
+                        key={cat}
+                        testID={`itemizer-category-${cat}`}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          if (isSelected) return;
+                          lightImpact();
+                          setReceiptCategory(bill.id, cat);
+                        }}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: RADIUS.full,
+                          backgroundColor: isSelected ? colors.accentLight : colors.surface,
+                          borderWidth: 1,
+                          borderColor: isSelected ? colors.accent : colors.borderSubtle,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: isSelected ? '700' : '600',
+                            color: isSelected ? colors.accent : colors.textSecondary,
+                          }}
+                        >
+                          {categoryLabelMap[cat]}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
               </View>
             )}
 
-            {/* Automatic Coperto Rule Banner */}
-            <CopertoBanner
-              totalCoperto={bill.taxSummary.copertoTotal}
-              dinerCount={bill.participants.length}
-              copertoPerPerson={bill.copertoPerPerson}
-              currency={billCurrency}
-            />
+            {/* Automatic Coperto Rule Banner (Dining receipts only) */}
+            {isRestaurantBill && (
+              <CopertoBanner
+                totalCoperto={bill.taxSummary.copertoTotal}
+                dinerCount={bill.participants.length}
+                copertoPerPerson={bill.copertoPerPerson}
+                currency={billCurrency}
+              />
+            )}
 
-            {/* Tip Controls Card (Host parity with manual builder) */}
-            {isHost && (
+            {/* Tip Controls Card (Dining receipts or when tip is active) */}
+            {showTipControls && (
               <View style={{ marginHorizontal: SPACING.lg }}>
                 <TipControlsCard
                   currency={billCurrency}
@@ -682,7 +746,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             )}
 
             {/* Proportional vs Equal Fee Split Toggle */}
-            {splitMode === 'by_item' && extraFeesTotal > 0 && (
+            {splitMode === 'by_item' && isRestaurantBill && extraFeesTotal > 0 && (
               <View style={[styles.feeToggleRow, { borderBottomColor: colors.borderSubtle }]}>
                 <Text style={[styles.feeToggleLabel, { color: colors.textSecondary }]}>
                   Coperto &amp; fees ({formatCurrency(extraFeesTotal, billCurrency)})

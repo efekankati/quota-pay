@@ -1,5 +1,13 @@
 export type SplitStrategy = 'by_item' | 'even' | 'custom_shares';
 
+export type ReceiptCategory =
+  | 'restaurant'
+  | 'grocery'
+  | 'fuel_travel'
+  | 'activity'
+  | 'retail'
+  | 'other';
+
 export type ParticipantPaymentStatus =
   | 'unpaid'
   | 'pending'
@@ -66,6 +74,7 @@ export interface BillSession {
   id: string;
   title: string; // e.g. "Osteria da Fortunata - Roma"
   restaurantName: string;
+  receiptCategory?: ReceiptCategory;
   createdAt: string;
   currency: string; // "EUR", "USD", "GBP", "CHF", "TRY", "PLN", "CAD", "AUD", "JPY"
   originalCurrency?: string;
@@ -110,3 +119,5 @@ export interface UserShareBreakdown {
   totalDue: number;
   claimedItemCount: number;
 }
+
+export type Bill = BillSession;
