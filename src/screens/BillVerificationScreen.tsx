@@ -34,6 +34,13 @@ import {
   UtensilsCrossed,
   Sparkles,
   ChevronDown,
+  Lock,
+  Tag,
+  ShoppingCart,
+  Fuel,
+  Ticket,
+  ShoppingBag,
+  Receipt,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
@@ -51,7 +58,10 @@ import {
   shouldTriggerPaidParticipantWarning,
 } from '../utils/settlementIntegrity';
 import { LineItem, ReceiptCategory } from '../types/bill';
-import { resolveBillReceiptCategory } from '../utils/receiptEngine';
+import {
+  VALID_RECEIPT_CATEGORIES,
+  resolveBillReceiptCategory,
+} from '../utils/receiptEngine';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -75,6 +85,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     addItemToBill,
     updateLineItem,
     deleteLineItem,
+    setReceiptCategory,
     setBillCurrency,
     convertBillCurrency,
     setTipPercentage,
@@ -177,6 +188,23 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   const billCurrency = bill.currency || 'EUR';
   const effectiveCategory: ReceiptCategory = resolveBillReceiptCategory(bill);
   const isRestaurantBill = effectiveCategory === 'restaurant';
+  const showCopertoMetric = isRestaurantBill && (bill.taxSummary.copertoTotal || 0) > 0;
+  const billDiscounts = (bill.billDiscounts || []).filter(
+    (d) => Number.isFinite(d.amount) && d.amount > 0
+  );
+  const effectiveDiscountTotal =
+    billDiscounts.length > 0
+      ? Math.round(billDiscounts.reduce((sum, d) => sum + d.amount, 0) * 100) / 100
+      : Math.max(0, Math.round((bill.discountTotal ?? bill.taxSummary.discount ?? 0) * 100) / 100);
+  const canDeleteAnyItem = bill.items.length > 1;
+  const categoryLabelMap: Record<ReceiptCategory, string> = {
+    restaurant: t('categoryRestaurant'),
+    grocery: t('categoryGrocery'),
+    fuel_travel: t('categoryFuelTravel'),
+    activity: t('categoryActivity'),
+    retail: t('categoryRetail'),
+    other: t('categoryOther'),
+  };
   const showTipControls =
     isRestaurantBill ||
     (bill.tipPercentage || 0) > 0 ||
@@ -294,7 +322,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
         name: newItemName.trim(),
         quantity: newItemQuantity,
         unitPrice,
-        isCoperto: newItemIsCoperto,
+        isCoperto: isRestaurantBill && newItemIsCoperto,
       });
       successNotification();
 
@@ -308,6 +336,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
 
   // Delete Item Confirmation (mentions affected settled non-organizer participants if any)
   const handleDeleteItem = (item: LineItem) => {
+    if (bill.items.length <= 1) return;
     heavyImpact();
     const draftItems = bill.items.filter((it) => it.id !== item.id);
     const { affectedParticipants: affected } = shouldTriggerPaidParticipantWarning(bill, {
@@ -468,6 +497,59 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                 </View>
               </View>
 
+              {/* Compact Receipt Category Switcher */}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                {VALID_RECEIPT_CATEGORIES.map((cat) => {
+                  const selected = effectiveCategory === cat;
+                  const IconComp =
+                    cat === 'restaurant'
+                      ? UtensilsCrossed
+                      : cat === 'grocery'
+                      ? ShoppingCart
+                      : cat === 'fuel_travel'
+                      ? Fuel
+                      : cat === 'activity'
+                      ? Ticket
+                      : cat === 'retail'
+                      ? ShoppingBag
+                      : Receipt;
+                  return (
+                    <TouchableOpacity
+                      key={cat}
+                      testID={`verification-category-${cat}`}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        if (selected) return;
+                        lightImpact();
+                        setReceiptCategory(bill.id, cat);
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
+                        paddingHorizontal: 9,
+                        paddingVertical: 4,
+                        borderRadius: RADIUS.full,
+                        backgroundColor: selected ? colors.accentLight : colors.surfaceElevated,
+                        borderWidth: 1,
+                        borderColor: selected ? colors.accent : colors.borderSubtle,
+                      }}
+                    >
+                      <IconComp size={11} color={selected ? colors.accent : colors.textSecondary} />
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: selected ? '700' : '600',
+                          color: selected ? colors.accent : colors.textSecondary,
+                        }}
+                      >
+                        {categoryLabelMap[cat]}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
               {/* Sub-breakdown metrics */}
               <View style={[styles.metricsGrid, { borderTopColor: colors.borderSubtle }]}>
                 <View style={styles.metricItem}>
@@ -477,12 +559,28 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                   </Text>
                 </View>
 
-                <View style={styles.metricItem}>
-                  <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>{toLocaleUpper(t('coperto'), language)}</Text>
-                  <Text style={[styles.metricVal, { color: colors.textPrimary }]} numberOfLines={1}>
-                    {formatCurrency(bill.taxSummary.copertoTotal, billCurrency)}
-                  </Text>
-                </View>
+                {showCopertoMetric && (
+                  <View style={styles.metricItem}>
+                    <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>{toLocaleUpper(t('coperto'), language)}</Text>
+                    <Text style={[styles.metricVal, { color: colors.textPrimary }]} numberOfLines={1}>
+                      {formatCurrency(bill.taxSummary.copertoTotal, billCurrency)}
+                    </Text>
+                  </View>
+                )}
+
+                {effectiveDiscountTotal > 0 && (
+                  <View style={styles.metricItem}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                      <Lock size={10} color={colors.accent} />
+                      <Text style={[styles.metricLabel, { color: colors.accent }]}>
+                        {toLocaleUpper(t('discountRow'), language)}
+                      </Text>
+                    </View>
+                    <Text style={[styles.metricVal, { color: colors.accent }]} numberOfLines={1}>
+                      -{formatCurrency(effectiveDiscountTotal, billCurrency)}
+                    </Text>
+                  </View>
+                )}
 
                 <View style={styles.metricItem}>
                   <Text style={[styles.metricLabel, { color: colors.textTertiary }]}>{t('vat')}</Text>
@@ -491,6 +589,43 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                   </Text>
                 </View>
               </View>
+
+              {billDiscounts.length > 0 && (
+                <View
+                  style={{
+                    marginTop: 8,
+                    paddingTop: 8,
+                    borderTopWidth: 1,
+                    borderTopColor: colors.borderSubtle,
+                    gap: 4,
+                  }}
+                >
+                  {billDiscounts.map((disc) => (
+                    <View
+                      key={disc.id}
+                      style={{
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flex: 1 }}>
+                        <Lock size={11} color={colors.accent} />
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: 12, fontWeight: '600', color: colors.accent, flexShrink: 1 }}
+                        >
+                          {disc.label}
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: colors.accent }}>
+                        -{formatCurrency(disc.amount, billCurrency)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
             </View>
 
             {/* Tip Controls Parity Card (only for restaurant bills or when a tip is active) */}
@@ -579,6 +714,27 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                     <Text style={styles.copertoTagText}>{t('coperto')}</Text>
                   </View>
                 )}
+                {item.originalPrice !== undefined &&
+                  item.discountAmount !== undefined &&
+                  item.discountAmount > 0 &&
+                  item.originalPrice > item.totalPrice && (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 3,
+                        backgroundColor: colors.accentLight,
+                        paddingHorizontal: 6,
+                        paddingVertical: 1.5,
+                        borderRadius: RADIUS.sm,
+                      }}
+                    >
+                      <Tag size={10} color={colors.accent} />
+                      <Text style={{ fontSize: 10.5, fontWeight: '700', color: colors.accent }}>
+                        -{formatCurrency(item.discountAmount, billCurrency)}
+                      </Text>
+                    </View>
+                  )}
               </View>
 
               <Text style={[styles.itemSubText, { color: colors.textTertiary }]} numberOfLines={1}>
@@ -588,6 +744,21 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
 
             {/* Quantity Stepper & Price */}
             <View style={styles.itemActionCol}>
+              {item.originalPrice !== undefined &&
+                item.discountAmount !== undefined &&
+                item.discountAmount > 0 &&
+                item.originalPrice > item.totalPrice && (
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      color: colors.textTertiary,
+                      textDecorationLine: 'line-through',
+                    }}
+                    numberOfLines={1}
+                  >
+                    {formatCurrency(item.originalPrice, billCurrency)}
+                  </Text>
+                )}
               <Text style={[styles.itemTotalPriceText, { color: colors.textPrimary }]} numberOfLines={1}>
                 {formatCurrency(item.totalPrice, billCurrency)}
               </Text>
@@ -672,12 +843,17 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
 
                 {/* Delete Trash */}
                 <TouchableOpacity
+                  disabled={!canDeleteAnyItem}
                   onPress={() => handleDeleteItem(item)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('deleteItemA11y', { name: item.name })}
+                  accessibilityState={{ disabled: !canDeleteAnyItem }}
                   style={[
                     styles.iconActionBtn,
                     {
                       backgroundColor: colors.crimsonLight,
                       borderColor: colors.crimson,
+                      opacity: canDeleteAnyItem ? 1 : 0.3,
                     },
                   ]}
                 >
@@ -842,35 +1018,37 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                 </View>
               </View>
 
-              {/* Coperto Toggle */}
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => setNewItemIsCoperto(!newItemIsCoperto)}
-                style={[
-                  styles.copertoToggleRow,
-                  {
-                    backgroundColor: newItemIsCoperto
-                      ? 'rgba(255, 90, 31, 0.12)'
-                      : colors.surfaceElevated,
-                    borderColor: newItemIsCoperto ? colors.accent : colors.borderSubtle,
-                  },
-                ]}
-              >
-                <View
+              {/* Coperto Toggle (restaurant receipts only) */}
+              {isRestaurantBill && (
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => setNewItemIsCoperto(!newItemIsCoperto)}
                   style={[
-                    styles.checkboxCircle,
+                    styles.copertoToggleRow,
                     {
-                      backgroundColor: newItemIsCoperto ? colors.accent : 'transparent',
-                      borderColor: newItemIsCoperto ? colors.accent : colors.textTertiary,
+                      backgroundColor: newItemIsCoperto
+                        ? 'rgba(255, 90, 31, 0.12)'
+                        : colors.surfaceElevated,
+                      borderColor: newItemIsCoperto ? colors.accent : colors.borderSubtle,
                     },
                   ]}
                 >
-                  {newItemIsCoperto && <CheckCheck size={12} color="#FFFFFF" />}
-                </View>
-                <Text style={[styles.copertoToggleText, { color: colors.textPrimary }]}>
-                  {t('isCopertoLabel')}
-                </Text>
-              </TouchableOpacity>
+                  <View
+                    style={[
+                      styles.checkboxCircle,
+                      {
+                        backgroundColor: newItemIsCoperto ? colors.accent : 'transparent',
+                        borderColor: newItemIsCoperto ? colors.accent : colors.textTertiary,
+                      },
+                    ]}
+                  >
+                    {newItemIsCoperto && <CheckCheck size={12} color="#FFFFFF" />}
+                  </View>
+                  <Text style={[styles.copertoToggleText, { color: colors.textPrimary }]}>
+                    {t('isCopertoLabel')}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             <View style={[styles.modalFooter, isWideWeb && { alignItems: 'flex-end' }]}>

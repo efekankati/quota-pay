@@ -502,7 +502,7 @@ export const TRANSLATIONS = {
     verificationBannerDesc: 'Controlla le voci estratte dall\'IA. Puoi modificare gli importi, le quantità o aggiungere eventuali piatti mancanti prima di procedere alla divisione.',
     verifiedTotals: 'Totale Scontrino Verificato',
     editItemModalTitle: 'Modifica Voce',
-    addItemModalTitle: 'Aggiungi Piatto Mancante',
+    addItemModalTitle: 'Aggiungi Voce Mancante',
     itemNameLabel: 'NOME PIATTO / BEVANDA',
     itemNamePlaceholder: 'es. Tagliata di Manzo, Acqua...',
     itemPriceLabel: 'PREZZO TOTALE (€)',
@@ -773,6 +773,12 @@ export const TRANSLATIONS = {
     categoryOther: 'Scontrino generico',
     discountRow: 'Sconto sullo scontrino',
     billDiscountAppliedBanner: 'Sconto totale applicato ({amount})',
+    undoAction: 'Annulla',
+    itemRemovedToast: '{name} rimosso',
+    deleteItemA11y: 'Rimuovi {name}',
+    cannotDeleteLastItem: 'Almeno una voce è richiesta',
+    receiptCategoryPickerTitle: 'Categoria scontrino',
+    lockedDiscountHint: 'Sconto automatico dello scontrino',
   },
 
   tr: {
@@ -1171,7 +1177,7 @@ export const TRANSLATIONS = {
     verificationBannerDesc: 'Yapay zeka tarafından çıkarılan kalemleri kontrol edin. Masayı bölüşmeden önce tutarları, adetleri değiştirebilir veya eksik yemekleri ekleyebilirsiniz.',
     verifiedTotals: 'Doğrulanan Fiş Toplamı',
     editItemModalTitle: 'Kalemi Düzenle',
-    addItemModalTitle: 'Eksik Yemek Ekle',
+    addItemModalTitle: 'Eksik Kalem Ekle',
     itemNameLabel: 'YEMEK / İÇECEK ADI',
     itemNamePlaceholder: 'ör. Dana Antrikot, Su...',
     itemPriceLabel: 'TOPLAM FİYAT (€)',
@@ -1525,6 +1531,12 @@ export const TRANSLATIONS = {
     categoryOther: 'Genel Fiş',
     discountRow: 'Fiş İndirimi',
     billDiscountAppliedBanner: 'Genel fiş indirimi uygulandı ({amount})',
+    undoAction: 'Geri Al',
+    itemRemovedToast: '{name} kaldırıldı',
+    deleteItemA11y: '{name} kalemini sil',
+    cannotDeleteLastItem: 'En az bir kalem gerekli',
+    receiptCategoryPickerTitle: 'Fiş kategorisi',
+    lockedDiscountHint: 'Otomatik fiş indirimi',
   },
 
   en: {
@@ -2283,6 +2295,12 @@ export const TRANSLATIONS = {
     categoryOther: 'General Receipt',
     discountRow: 'Bill Discount',
     billDiscountAppliedBanner: 'Bill-wide discount applied ({amount})',
+    undoAction: 'Undo',
+    itemRemovedToast: 'Removed {name}',
+    deleteItemA11y: 'Remove {name}',
+    cannotDeleteLastItem: 'At least one item is required',
+    receiptCategoryPickerTitle: 'Receipt category',
+    lockedDiscountHint: 'Automatic receipt discount',
   },
 
   es: {
@@ -2595,7 +2613,7 @@ export const TRANSLATIONS = {
     verificationBannerDesc: 'Comprueba los platos y precios extraídos por la IA. Puedes modificar importes, cambiar cantidades o añadir platos faltantes antes de dividir.',
     verifiedTotals: 'Total de Quota Verificado',
     editItemModalTitle: 'Modificar Plato',
-    addItemModalTitle: 'Añadir Plato Faltante',
+    addItemModalTitle: 'Añadir Artículo Faltante',
     itemNameLabel: 'NOMBRE DEL PLATO / BEBIDA',
     itemNamePlaceholder: 'ej. Entrecot, Agua...',
     itemPriceLabel: 'PRECIO TOTAL (€)',
@@ -3035,6 +3053,12 @@ export const TRANSLATIONS = {
     categoryOther: 'Recibo general',
     discountRow: 'Descuento en cuenta',
     billDiscountAppliedBanner: 'Descuento general aplicado ({amount})',
+    undoAction: 'Deshacer',
+    itemRemovedToast: '{name} eliminado',
+    deleteItemA11y: 'Eliminar {name}',
+    cannotDeleteLastItem: 'Se requiere al menos un artículo',
+    receiptCategoryPickerTitle: 'Categoría del recibo',
+    lockedDiscountHint: 'Descuento automático del recibo',
   },
 
   de: {
@@ -3787,6 +3811,12 @@ export const TRANSLATIONS = {
     categoryOther: 'Allgemeiner Beleg',
     discountRow: 'Rechnungsrabatt',
     billDiscountAppliedBanner: 'Gesamtrabatt abgezogen ({amount})',
+    undoAction: 'Rückgängig',
+    itemRemovedToast: '{name} entfernt',
+    deleteItemA11y: '{name} entfernen',
+    cannotDeleteLastItem: 'Mindestens ein Posten erforderlich',
+    receiptCategoryPickerTitle: 'Belegkategorie',
+    lockedDiscountHint: 'Automatischer Beleg-Rabatt',
   },
 
   fr: {
@@ -4539,6 +4569,12 @@ export const TRANSLATIONS = {
     categoryOther: 'Reçu général',
     discountRow: 'Remise sur la note',
     billDiscountAppliedBanner: 'Remise globale appliquée ({amount})',
+    undoAction: 'Annuler',
+    itemRemovedToast: '{name} supprimé',
+    deleteItemA11y: 'Supprimer {name}',
+    cannotDeleteLastItem: 'Au moins un article est requis',
+    receiptCategoryPickerTitle: 'Catégorie du reçu',
+    lockedDiscountHint: 'Remise automatique du reçu',
   },
 } as const;
 
