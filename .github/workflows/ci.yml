@@ -47,6 +47,9 @@ jobs:
       - name: Run Locale, Currency & Payment Payload Safety Tests
         run: npx tsx scripts/testLocaleAndCurrency.ts
 
+      - name: Run Universal Receipt Engine, Discounts & Settlement Guard Tests
+        run: npx tsx scripts/testUniversalReceiptEngineAndDiscounts.ts
+
       - name: Check organizer payouts and currency-specific instructions
         run: npm run test:payments
 

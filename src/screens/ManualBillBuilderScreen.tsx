@@ -39,10 +39,10 @@ import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import {
-  getAffectedSettledParticipants,
   isBillHost,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
+  shouldTriggerPaidParticipantWarning,
 } from '../utils/settlementIntegrity';
 import { BillSession } from '../types/bill';
 import { formatAmount } from '../utils/formatCurrency';
@@ -327,7 +327,9 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
       : bill.participants.map((p) => p.id);
   const isHost = isBillHost(bill, user, false);
   const hasSettledParticipants = bill.participants.some(
-    (p) => isParticipantEffectivelySettled(p) || p.status === 'pending_confirmation'
+    (p) =>
+      !isOrganizerParticipant(bill, p) &&
+      (isParticipantEffectivelySettled(p) || p.status === 'pending_confirmation')
   );
 
   const confirmLiveBillEdit = (
@@ -335,10 +337,12 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     applyMutation: () => void,
     removedIds?: string[]
   ) => {
-    const affected = getAffectedSettledParticipants(bill, draftBill, {
-      removedParticipantIds: removedIds,
-    });
-    if (affected.length === 0) {
+    const { shouldWarn, affectedParticipants: affected } = shouldTriggerPaidParticipantWarning(
+      bill,
+      draftBill,
+      { removedParticipantIds: removedIds }
+    );
+    if (!shouldWarn) {
       applyMutation();
       return;
     }
@@ -894,8 +898,8 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
       }
     }
 
-    const affected = getAffectedSettledParticipants(bill, draftBill);
-    if (affected.length > 0) {
+    const { shouldWarn } = shouldTriggerPaidParticipantWarning(bill, draftBill);
+    if (shouldWarn) {
       confirmLiveBillEdit(draftBill, () => {
         void commitAndProceed();
       });

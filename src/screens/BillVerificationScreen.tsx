@@ -47,8 +47,8 @@ import { CurrencyConversionBanner } from '../components/common/CurrencyConversio
 import { TipControlsCard } from '../components/bill/TipControlsCard';
 import { showAppAlert } from '../store/useAlertStore';
 import {
-  getAffectedSettledParticipants,
   isBillHost,
+  shouldTriggerPaidParticipantWarning,
 } from '../utils/settlementIntegrity';
 import { LineItem, ReceiptCategory } from '../types/bill';
 import { resolveBillReceiptCategory } from '../utils/receiptEngine';
@@ -186,8 +186,11 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     draftItems: LineItem[],
     applyMutation: () => void
   ) => {
-    const affected = getAffectedSettledParticipants(bill, { ...bill, items: draftItems });
-    if (affected.length === 0) {
+    const { shouldWarn, affectedParticipants: affected } = shouldTriggerPaidParticipantWarning(
+      bill,
+      { ...bill, items: draftItems }
+    );
+    if (!shouldWarn) {
       applyMutation();
       return;
     }
@@ -303,11 +306,14 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     });
   };
 
-  // Delete Item Confirmation (mentions affected settled participants if any)
+  // Delete Item Confirmation (mentions affected settled non-organizer participants if any)
   const handleDeleteItem = (item: LineItem) => {
     heavyImpact();
     const draftItems = bill.items.filter((it) => it.id !== item.id);
-    const affected = getAffectedSettledParticipants(bill, { ...bill, items: draftItems });
+    const { affectedParticipants: affected } = shouldTriggerPaidParticipantWarning(bill, {
+      ...bill,
+      items: draftItems,
+    });
     const summaryNames = affected
       .map(
         (a) =>

@@ -555,17 +555,31 @@ export function recalculateBillTotalsFromItems(
 
 /**
  * Identifies settled or pending-confirmation participants whose owed share
- * changes (or who are being removed) between `prevBill` and `nextBill`.
+ * changes by at least 0.01 (or who are being removed) between `prevBill` and `nextBill`.
+ *
+ * By default (`includeOrganizer: false`), the bill organizer/host is NEVER included
+ * so organizer self-edits or host status never trigger paid-participant reset warnings.
  */
 export function getAffectedSettledParticipants(
   prevBill: BillSession,
   nextBill: BillSession,
-  options?: { removedParticipantIds?: string[]; forceAll?: boolean }
+  options?: {
+    removedParticipantIds?: string[];
+    forceAll?: boolean;
+    includeOrganizer?: boolean;
+  }
 ): AffectedSettlement[] {
   const removedSet = new Set(options?.removedParticipantIds || []);
+  const includeOrganizer = Boolean(options?.includeOrganizer);
   const affected: AffectedSettlement[] = [];
 
   for (const prevP of prevBill.participants || []) {
+    if (!includeOrganizer && isOrganizerParticipant(prevBill, prevP)) {
+      continue;
+    }
+    if (prevP.needsAdjustment) {
+      continue;
+    }
     const isSettledOrPending =
       prevP.status === 'paid' ||
       prevP.status === 'pending_confirmation' ||
@@ -593,10 +607,14 @@ export function getAffectedSettledParticipants(
     if (!nextP) continue;
 
     const nextDue = calculateParticipantShare(nextBill, prevP.id).totalDue;
-    const deltaVsSettled = Math.abs(Math.round(nextDue * 100) - Math.round(settledBasis * 100));
     const deltaVsPrevDue = Math.abs(Math.round(nextDue * 100) - Math.round(prevDue * 100));
+    const deltaVsSettled = Math.abs(Math.round(nextDue * 100) - Math.round(settledBasis * 100));
 
-    if (options?.forceAll || deltaVsSettled >= 1 || deltaVsPrevDue >= 1) {
+    const didChange = includeOrganizer
+      ? deltaVsPrevDue >= 1 || deltaVsSettled >= 1
+      : deltaVsPrevDue >= 1;
+
+    if (options?.forceAll || didChange) {
       affected.push({
         id: prevP.id,
         name: prevP.name,
@@ -608,6 +626,31 @@ export function getAffectedSettledParticipants(
   }
 
   return affected;
+}
+
+/**
+ * Determines whether the "Aktif hesap güncellensin mi?" / "Update live bill?"
+ * paid-participant reset confirmation modal should be shown.
+ *
+ * Guarantees:
+ * - NEVER triggers for the organizer's own `paid`/host status.
+ * - NEVER triggers when no non-organizer participant has settled/marked paid.
+ * - ONLY triggers when a settled/pending-confirmation non-organizer participant
+ *   experiences a real change (>= 0.01) in their owed share (or is removed).
+ */
+export function shouldTriggerPaidParticipantWarning(
+  prevBill: BillSession,
+  nextBill: BillSession,
+  options?: { removedParticipantIds?: string[] }
+): { shouldWarn: boolean; affectedParticipants: AffectedSettlement[] } {
+  const affectedParticipants = getAffectedSettledParticipants(prevBill, nextBill, {
+    removedParticipantIds: options?.removedParticipantIds,
+    includeOrganizer: false,
+  });
+  return {
+    shouldWarn: affectedParticipants.length > 0,
+    affectedParticipants,
+  };
 }
 
 /**
@@ -623,11 +666,13 @@ export function applySettlementInvalidation<T extends BillSession>(
     nowIso?: string;
     markStructuralChange?: boolean;
     forceAll?: boolean;
+    excludeOrganizer?: boolean;
   }
 ): { bill: T; invalidated: AffectedSettlement[] } {
   const nowIso = options?.nowIso || new Date().toISOString();
   const invalidated = getAffectedSettledParticipants(prevBill, nextBill, {
     forceAll: options?.forceAll,
+    includeOrganizer: !options?.excludeOrganizer,
   });
   const invalidatedById = new Map<string, AffectedSettlement>();
   invalidated.forEach((entry) => invalidatedById.set(entry.id, entry));

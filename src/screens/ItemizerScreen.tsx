@@ -38,11 +38,11 @@ import { TipControlsCard } from '../components/bill/TipControlsCard';
 import { showAppAlert } from '../store/useAlertStore';
 import {
   findMatchingUserParticipant,
-  getAffectedSettledParticipants,
   getEffectiveBillDiscountTotal,
   isBillHost,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
+  shouldTriggerPaidParticipantWarning,
 } from '../utils/settlementIntegrity';
 import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
@@ -249,8 +249,11 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     draftBill: typeof bill,
     runMutation: () => void
   ) => {
-    const affected = getAffectedSettledParticipants(bill, draftBill);
-    if (affected.length === 0) {
+    const { shouldWarn, affectedParticipants: affected } = shouldTriggerPaidParticipantWarning(
+      bill,
+      draftBill
+    );
+    if (!shouldWarn) {
       runMutation();
       return;
     }
@@ -631,8 +634,12 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                     testID="itemizer-split-by-item-btn"
                     activeOpacity={0.8}
                     onPress={() => {
+                      if (splitMode === 'by_item') return;
                       lightImpact();
-                      setSplitMode(bill.id, 'by_item');
+                      handleConfirmStructuralEdit(
+                        { ...bill, splitMode: 'by_item' },
+                        () => setSplitMode(bill.id, 'by_item')
+                      );
                     }}
                     style={{
                       flex: 1,
@@ -661,8 +668,12 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                     testID="itemizer-split-even-btn"
                     activeOpacity={0.8}
                     onPress={() => {
+                      if (splitMode === 'even') return;
                       lightImpact();
-                      setSplitMode(bill.id, 'even');
+                      handleConfirmStructuralEdit(
+                        { ...bill, splitMode: 'even' },
+                        () => setSplitMode(bill.id, 'even')
+                      );
                     }}
                     style={{
                       flex: 1,
@@ -924,7 +935,13 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                     onPress={() => {
                       if (!isHost) return;
                       lightImpact();
-                      toggleIncludedParticipant(bill.id, p.id);
+                      const nextInc = includedIds.includes(p.id)
+                        ? includedIds.filter((id) => id !== p.id)
+                        : [...includedIds, p.id];
+                      handleConfirmStructuralEdit(
+                        { ...bill, includedParticipantIds: nextInc },
+                        () => toggleIncludedParticipant(bill.id, p.id)
+                      );
                     }}
                     style={{
                       flexDirection: 'row',

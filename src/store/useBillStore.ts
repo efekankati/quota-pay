@@ -1843,42 +1843,24 @@ export const useBillStore = create<BillStoreState>()(
         });
         let updatedParticipants = bill.participants;
         if (orgP && actorIsOrganizer && !bill.isManual) {
-          let orgItemsShare = 0;
-          let orgClaimedCount = 0;
-          updatedItems.forEach((it) => {
-            if (it.isCoperto) return;
-            const cMap = it.claimedQuantities || {};
-            const totalC = Object.values(cMap).reduce((s, q) => s + (q || 0), 0);
-            const orgC = cMap[orgP.id] ?? cMap[bill.organizerId] ?? cMap['user_me'] ?? 0;
-            const aIds = it.assignedParticipantIds || [];
-            const isOrgAssigned =
-              aIds.includes(orgP.id) || aIds.includes(bill.organizerId) || aIds.includes('user_me');
-            if (totalC > 0 && totalC <= it.quantity && orgC > 0) {
-              orgClaimedCount += orgC;
-              orgItemsShare += orgC * it.unitPrice;
-            } else if (isOrgAssigned && aIds.length > 0) {
-              orgClaimedCount += 1;
-              orgItemsShare += Math.round((it.totalPrice / aIds.length) * 100) / 100;
-            }
-          });
-          const hasCoperto = updatedItems.some((it) => it.isCoperto);
-          const orgCoperto = hasCoperto && orgClaimedCount > 0 ? bill.copertoPerPerson || 0 : 0;
-          const orgBase = orgItemsShare + orgCoperto;
-          const orgTip =
-            bill.tipCustomAmount && bill.tipCustomAmount > 0
-              ? bill.tipCustomAmount
-              : bill.tipPercentage > 0
-              ? Math.round(orgBase * (bill.tipPercentage / 100) * 100) / 100
-              : 0;
-          const orgDue = Math.round((orgBase + orgTip) * 100) / 100;
+          const freshOrgDue = calculateParticipantShare(
+            { ...bill, items: updatedItems },
+            orgP.id
+          ).totalDue;
           updatedParticipants = bill.participants.map((p) =>
             p.id === orgP.id
-              ? {
-                  ...p,
-                  status: orgDue > 0 ? ('paid' as const) : p.status,
-                  paidAmount: orgDue,
-                  paidAt: orgDue > 0 ? p.paidAt || new Date().toISOString() : p.paidAt,
-                }
+              ? p.status === 'paid'
+                ? {
+                    ...p,
+                    paidAmount: freshOrgDue,
+                    owedAmount: freshOrgDue,
+                    needsAdjustment: false,
+                    adjustmentReason: undefined,
+                  }
+                : {
+                    ...p,
+                    owedAmount: freshOrgDue,
+                  }
               : p
           );
         }
@@ -1886,7 +1868,11 @@ export const useBillStore = create<BillStoreState>()(
         return applySettlementInvalidation(
           bill,
           { ...bill, items: updatedItems, participants: updatedParticipants },
-          { reason: 'item_reassigned', nowIso: new Date().toISOString() }
+          {
+            reason: 'item_reassigned',
+            nowIso: new Date().toISOString(),
+            excludeOrganizer: actorIsOrganizer,
+          }
         ).bill;
       });
       return { bills };
@@ -1913,22 +1899,39 @@ export const useBillStore = create<BillStoreState>()(
           return bill;
         }
 
+        const orgP = bill.participants.find(
+          (p) => p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me'
+        );
+        const actorIsOrganizer = Boolean(
+          orgP &&
+            (participantId === orgP.id ||
+              participantId === bill.organizerId ||
+              participantId === 'user_me')
+        );
+        const actorAliasIds = new Set<string>([participantId]);
+        if (actorIsOrganizer && orgP) {
+          actorAliasIds.add(orgP.id);
+          if (bill.organizerId) actorAliasIds.add(bill.organizerId);
+          actorAliasIds.add('user_me');
+        }
+
         const updatedItems = bill.items.map((item) => {
           if (item.id !== itemId) return item;
 
           const currentClaimedMap = { ...(item.claimedQuantities || {}) };
           let otherTotal = 0;
           Object.entries(currentClaimedMap).forEach(([pId, q]) => {
-            if (pId !== participantId) otherTotal += q;
+            if (!actorAliasIds.has(pId)) otherTotal += q;
           });
 
           const maxPossible = Math.max(item.quantity - otherTotal, 0);
           const validQty = Math.max(0, Math.min(targetQty, maxPossible));
 
+          actorAliasIds.forEach((id) => {
+            delete currentClaimedMap[id];
+          });
           if (validQty > 0) {
             currentClaimedMap[participantId] = validQty;
-          } else {
-            delete currentClaimedMap[participantId];
           }
 
           const newAssigned = Object.keys(currentClaimedMap).filter(
@@ -1942,55 +1945,26 @@ export const useBillStore = create<BillStoreState>()(
           };
         });
 
-        // Only auto-sync organizer paidAmount when the organizer themselves edits their own items;
-        // if another diner joins a shared item with a settled organizer, let settlement invalidation flag it!
-        const orgP = bill.participants.find(
-          (p) => p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me'
-        );
-        const actorIsOrganizer = Boolean(
-          orgP &&
-            (participantId === orgP.id ||
-              participantId === bill.organizerId ||
-              participantId === 'user_me')
-        );
         let updatedParticipants = bill.participants;
         if (orgP && actorIsOrganizer && !bill.isManual) {
-          let orgItemsShare = 0;
-          let orgClaimedCount = 0;
-          updatedItems.forEach((it) => {
-            if (it.isCoperto) return;
-            const cMap = it.claimedQuantities || {};
-            const totalC = Object.values(cMap).reduce((s, q) => s + (q || 0), 0);
-            const orgC = cMap[orgP.id] ?? cMap[bill.organizerId] ?? cMap['user_me'] ?? 0;
-            const aIds = it.assignedParticipantIds || [];
-            const isOrgAssigned =
-              aIds.includes(orgP.id) || aIds.includes(bill.organizerId) || aIds.includes('user_me');
-            if (totalC > 0 && totalC <= it.quantity && orgC > 0) {
-              orgClaimedCount += orgC;
-              orgItemsShare += orgC * it.unitPrice;
-            } else if (isOrgAssigned && aIds.length > 0) {
-              orgClaimedCount += 1;
-              orgItemsShare += Math.round((it.totalPrice / aIds.length) * 100) / 100;
-            }
-          });
-          const hasCoperto = updatedItems.some((it) => it.isCoperto);
-          const orgCoperto = hasCoperto && orgClaimedCount > 0 ? bill.copertoPerPerson || 0 : 0;
-          const orgBase = orgItemsShare + orgCoperto;
-          const orgTip =
-            bill.tipCustomAmount && bill.tipCustomAmount > 0
-              ? bill.tipCustomAmount
-              : bill.tipPercentage > 0
-              ? Math.round(orgBase * (bill.tipPercentage / 100) * 100) / 100
-              : 0;
-          const orgDue = Math.round((orgBase + orgTip) * 100) / 100;
+          const freshOrgDue = calculateParticipantShare(
+            { ...bill, items: updatedItems },
+            orgP.id
+          ).totalDue;
           updatedParticipants = bill.participants.map((p) =>
             p.id === orgP.id
-              ? {
-                  ...p,
-                  status: orgDue > 0 ? ('paid' as const) : p.status,
-                  paidAmount: orgDue,
-                  paidAt: orgDue > 0 ? p.paidAt || new Date().toISOString() : p.paidAt,
-                }
+              ? p.status === 'paid'
+                ? {
+                    ...p,
+                    paidAmount: freshOrgDue,
+                    owedAmount: freshOrgDue,
+                    needsAdjustment: false,
+                    adjustmentReason: undefined,
+                  }
+                : {
+                    ...p,
+                    owedAmount: freshOrgDue,
+                  }
               : p
           );
         }
@@ -1998,7 +1972,11 @@ export const useBillStore = create<BillStoreState>()(
         return applySettlementInvalidation(
           bill,
           { ...bill, items: updatedItems, participants: updatedParticipants },
-          { reason: 'item_reassigned', nowIso: new Date().toISOString() }
+          {
+            reason: 'item_reassigned',
+            nowIso: new Date().toISOString(),
+            excludeOrganizer: actorIsOrganizer,
+          }
         ).bill;
       });
       return { bills };
