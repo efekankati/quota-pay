@@ -5,6 +5,7 @@ import {
   ParticipantPaymentStatus,
   UserShareBreakdown,
 } from '../types/bill';
+import { allocateProportionalCents } from './receiptEngine';
 
 export interface UserIdentityLike {
   id?: string | null;
@@ -123,6 +124,35 @@ export function getUnclaimedManualPlaceholders(
 }
 
 /**
+ * Returns the positive total magnitude of bill-wide discounts on a bill,
+ * safely supporting `billDiscounts`, `discountTotal`, and legacy `taxSummary.discount`.
+ */
+export function getEffectiveBillDiscountTotal(
+  bill: Pick<BillSession, 'billDiscounts' | 'discountTotal' | 'taxSummary'> | null | undefined
+): number {
+  if (!bill) return 0;
+  if (Array.isArray(bill.billDiscounts) && bill.billDiscounts.length > 0) {
+    const sumCents = bill.billDiscounts.reduce((sum, d) => {
+      const amt = Number(d?.amount);
+      return Number.isFinite(amt) && amt > 0 ? sum + Math.round(amt * 100) : sum;
+    }, 0);
+    return sumCents / 100;
+  }
+  if (
+    typeof bill.discountTotal === 'number' &&
+    Number.isFinite(bill.discountTotal) &&
+    bill.discountTotal > 0
+  ) {
+    return Math.round(bill.discountTotal * 100) / 100;
+  }
+  const legacyDiscount = bill.taxSummary?.discount;
+  if (typeof legacyDiscount === 'number' && Number.isFinite(legacyDiscount) && legacyDiscount > 0) {
+    return Math.round(legacyDiscount * 100) / 100;
+  }
+  return 0;
+}
+
+/**
  * Single source of truth for cent-exact participant share calculation.
  */
 export function calculateParticipantShare(
@@ -134,12 +164,16 @@ export function calculateParticipantShare(
       participantId,
       itemsShare: 0,
       copertoShare: 0,
+      discountShare: 0,
       vatShare: 0,
       tipShare: 0,
       totalDue: 0,
       claimedItemCount: 0,
     };
   }
+
+  const billDiscountTotal = getEffectiveBillDiscountTotal(bill);
+  const billDiscountCents = Math.round(billDiscountTotal * 100);
 
   // --- Mode 1: Equal Split Mode (Split Evenly — Manual & Scanned Bills) ---
   if (bill.splitMode === 'even') {
@@ -155,6 +189,7 @@ export function calculateParticipantShare(
         participantId,
         itemsShare: 0,
         copertoShare: 0,
+        discountShare: 0,
         vatShare: 0,
         tipShare: 0,
         totalDue: 0,
@@ -162,23 +197,47 @@ export function calculateParticipantShare(
       };
     }
 
-    const totalBillAmount =
+    const itemsGrossCents = (bill.items || []).reduce(
+      (sum, it) => sum + Math.max(0, Math.round((it.totalPrice || 0) * 100)),
+      0
+    );
+    const serviceCents = Math.max(0, Math.round((bill.taxSummary?.serviceCharge || 0) * 100));
+    const manualCents =
       bill.manualTotalAmount !== undefined && bill.manualTotalAmount > 0
-        ? bill.manualTotalAmount
-        : bill.taxSummary?.grandTotal || 0;
+        ? Math.round(bill.manualTotalAmount * 100)
+        : 0;
+    const taxGrandCents = Math.max(0, Math.round((bill.taxSummary?.grandTotal || 0) * 100));
 
-    const totalCents = Math.round(totalBillAmount * 100);
-    const count = includedIds.length;
-    let shareCents = 0;
-
-    if (count > 0 && totalCents > 0) {
-      const baseCents = Math.floor(totalCents / count);
-      const remainderCents = totalCents % count;
-      const participantIndex = includedIds.indexOf(participantId);
-      shareCents = baseCents + (participantIndex < remainderCents ? 1 : 0);
+    let totalCents = manualCents > 0 ? manualCents : taxGrandCents;
+    // Guard against any caller that left manualTotalAmount at gross itemsSum without deducting billDiscounts
+    if (
+      !bill.isManual &&
+      billDiscountCents > 0 &&
+      itemsGrossCents > 0 &&
+      Math.abs(totalCents - (itemsGrossCents + serviceCents)) <= 1
+    ) {
+      totalCents = Math.max(0, itemsGrossCents + serviceCents - billDiscountCents);
     }
 
-    const itemsShare = shareCents / 100;
+    const count = includedIds.length;
+    let shareCents = 0;
+    let discountShareCents = 0;
+
+    if (count > 0) {
+      const participantIndex = includedIds.indexOf(participantId);
+      if (totalCents > 0) {
+        const baseCents = Math.floor(totalCents / count);
+        const remainderCents = totalCents % count;
+        shareCents = baseCents + (participantIndex < remainderCents ? 1 : 0);
+      }
+      if (billDiscountCents > 0) {
+        const baseDisc = Math.floor(billDiscountCents / count);
+        const remDisc = billDiscountCents % count;
+        discountShareCents = baseDisc + (participantIndex < remDisc ? 1 : 0);
+      }
+    }
+
+    const itemsShare = Math.max(0, shareCents / 100);
 
     const participant = bill.participants.find((p) => p.id === participantId);
     const isOrganizer =
@@ -196,12 +255,13 @@ export function calculateParticipantShare(
     }
 
     const vatShare = Math.round(itemsShare * 0.1 * 100) / 100;
-    const totalDue = Math.round((itemsShare + tipShare) * 100) / 100;
+    const totalDue = Math.max(0, Math.round((itemsShare + tipShare) * 100) / 100);
 
     return {
       participantId,
       itemsShare: Math.round(itemsShare * 100) / 100,
       copertoShare: 0,
+      discountShare: discountShareCents / 100,
       vatShare,
       tipShare,
       totalDue,
@@ -210,103 +270,213 @@ export function calculateParticipantShare(
   }
 
   // --- Mode 2: Itemized Mode (By Item) ---
-  let itemsShare = 0;
-  let claimedItemCount = 0;
-
   const participant = bill.participants.find((p) => p.id === participantId);
   const isOrganizer =
     Boolean(participant?.isOrganizer) ||
     participantId === bill.organizerId ||
     participantId === 'user_me';
 
+  // Compute exact claimed non-coperto item subtotals in integer cents across all participants
+  const itemsCentsByParticipant = new Map<string, number>();
+  const claimedCountByParticipant = new Map<string, number>();
+  for (const p of bill.participants) {
+    itemsCentsByParticipant.set(p.id, 0);
+    claimedCountByParticipant.set(p.id, 0);
+  }
+  if (!itemsCentsByParticipant.has(participantId)) {
+    itemsCentsByParticipant.set(participantId, 0);
+    claimedCountByParticipant.set(participantId, 0);
+  }
+
+  let totalNonCopertoItemsCents = 0;
+
   bill.items.forEach((item) => {
     if (item.isCoperto) {
       return;
     }
 
+    const itemTotalCents = Math.max(0, Math.round((item.totalPrice || 0) * 100));
+    const itemUnitCents = Math.max(0, Math.round((item.unitPrice || 0) * 100));
+    totalNonCopertoItemsCents += itemTotalCents;
+
+    if (itemTotalCents <= 0 && itemUnitCents <= 0) {
+      return;
+    }
+
     const assignedIds = item.assignedParticipantIds || [];
-    const isAssigned = isOrganizer
-      ? assignedIds.includes(participantId) ||
-        assignedIds.includes(bill.organizerId) ||
-        assignedIds.includes('user_me')
-      : assignedIds.includes(participantId);
-
     const claimedMap = item.claimedQuantities || {};
-    const totalClaimedUnits = Object.values(claimedMap).reduce(
-      (sum, q) => sum + (q || 0),
-      0
-    );
-    const myClaimedUnits = isOrganizer
-      ? claimedMap[participantId] ??
-        claimedMap[bill.organizerId] ??
-        claimedMap['user_me'] ??
-        0
-      : claimedMap[participantId] || 0;
+    const totalClaimedUnits = Object.values(claimedMap).reduce((sum, q) => sum + (q || 0), 0);
 
-    if (
-      totalClaimedUnits > 0 &&
-      totalClaimedUnits <= item.quantity &&
-      myClaimedUnits > 0
-    ) {
-      claimedItemCount += myClaimedUnits;
-      itemsShare += myClaimedUnits * item.unitPrice;
-    } else if (isAssigned && assignedIds.length > 0) {
-      claimedItemCount += 1;
-      const sortedAssignedIds = [...assignedIds].sort();
-      const totalCents = Math.round(item.totalPrice * 100);
-      const count = sortedAssignedIds.length;
-      const baseCents = Math.floor(totalCents / count);
-      const remainderCents = totalCents % count;
-      let idx = sortedAssignedIds.indexOf(participantId);
-      if (idx === -1 && isOrganizer) {
-        idx = sortedAssignedIds.indexOf(bill.organizerId);
-        if (idx === -1) idx = sortedAssignedIds.indexOf('user_me');
+    if (totalClaimedUnits > 0 && totalClaimedUnits <= item.quantity) {
+      const unitsExactMatchTotal =
+        totalClaimedUnits === item.quantity &&
+        totalClaimedUnits * itemUnitCents !== itemTotalCents;
+
+      const claimers: Array<{ pid: string; units: number }> = [];
+      for (const p of bill.participants) {
+        const pIsOrg =
+          Boolean(p.isOrganizer) || p.id === bill.organizerId || p.id === 'user_me';
+        const q = pIsOrg
+          ? claimedMap[p.id] ?? claimedMap[bill.organizerId] ?? claimedMap['user_me'] ?? 0
+          : claimedMap[p.id] || 0;
+        if (q > 0) {
+          claimers.push({ pid: p.id, units: q });
+        }
       }
-      if (idx !== -1) {
-        const shareCents = baseCents + (idx < remainderCents ? 1 : 0);
-        itemsShare += shareCents / 100;
+
+      if (unitsExactMatchTotal && claimers.length > 0) {
+        const alloc = allocateProportionalCents(
+          itemTotalCents,
+          claimers.map((c) => ({ id: c.pid, weight: c.units }))
+        );
+        for (const c of claimers) {
+          claimedCountByParticipant.set(
+            c.pid,
+            (claimedCountByParticipant.get(c.pid) || 0) + c.units
+          );
+          itemsCentsByParticipant.set(
+            c.pid,
+            (itemsCentsByParticipant.get(c.pid) || 0) + (alloc.get(c.pid) || 0)
+          );
+        }
+      } else {
+        for (const c of claimers) {
+          claimedCountByParticipant.set(
+            c.pid,
+            (claimedCountByParticipant.get(c.pid) || 0) + c.units
+          );
+          itemsCentsByParticipant.set(
+            c.pid,
+            (itemsCentsByParticipant.get(c.pid) || 0) + Math.round(c.units * item.unitPrice * 100)
+          );
+        }
+      }
+    } else if (assignedIds.length > 0) {
+      const sortedAssignedIds = [...assignedIds].sort();
+      const count = sortedAssignedIds.length;
+      const baseCents = Math.floor(itemTotalCents / count);
+      const remainderCents = itemTotalCents % count;
+
+      for (const p of bill.participants) {
+        const pIsOrg =
+          Boolean(p.isOrganizer) || p.id === bill.organizerId || p.id === 'user_me';
+        let idx = sortedAssignedIds.indexOf(p.id);
+        if (idx === -1 && pIsOrg) {
+          idx = sortedAssignedIds.indexOf(bill.organizerId);
+          if (idx === -1) idx = sortedAssignedIds.indexOf('user_me');
+        }
+        if (idx !== -1) {
+          claimedCountByParticipant.set(
+            p.id,
+            (claimedCountByParticipant.get(p.id) || 0) + 1
+          );
+          itemsCentsByParticipant.set(
+            p.id,
+            (itemsCentsByParticipant.get(p.id) || 0) +
+              baseCents +
+              (idx < remainderCents ? 1 : 0)
+          );
+        }
       }
     }
   });
 
-  const copertoItem = bill.items.find((it) => it.isCoperto);
-  const hasClaimedItems = claimedItemCount > 0 || itemsShare > 0;
+  const myItemsCents = itemsCentsByParticipant.get(participantId) || 0;
+  const claimedItemCount = claimedCountByParticipant.get(participantId) || 0;
+  const itemsShare = myItemsCents / 100;
 
-  let copertoShare = 0;
-  if (copertoItem && hasClaimedItems && copertoItem.totalPrice > 0) {
-    const activeClaimersCount = bill.participants.filter((p) => {
-      const isThisOrg =
-        Boolean(p.isOrganizer) || p.id === bill.organizerId || p.id === 'user_me';
-      return bill.items.some((it) => {
-        if (it.isCoperto) return false;
-        const cMap = it.claimedQuantities || {};
-        const myQ = isThisOrg
-          ? cMap[p.id] ?? cMap[bill.organizerId] ?? cMap['user_me'] ?? 0
-          : cMap[p.id] || 0;
-        if (myQ > 0) return true;
-        const aIds = it.assignedParticipantIds || [];
-        return isThisOrg
-          ? aIds.includes(p.id) || aIds.includes(bill.organizerId) || aIds.includes('user_me')
-          : aIds.includes(p.id);
-      });
-    }).length;
+  const allowCoperto = !bill.receiptCategory || bill.receiptCategory === 'restaurant';
+  const copertoItem = allowCoperto ? bill.items.find((it) => it.isCoperto) : undefined;
+  const hasClaimedItems = claimedItemCount > 0 || myItemsCents > 0;
 
-    const divisor = Math.max(
-      copertoItem.quantity || 1,
-      activeClaimersCount,
-      bill.participants.length
+  const copertoCentsByParticipant = new Map<string, number>();
+  if (copertoItem && copertoItem.totalPrice > 0) {
+    const activeClaimers = bill.participants.filter(
+      (p) =>
+        (claimedCountByParticipant.get(p.id) || 0) > 0 ||
+        (itemsCentsByParticipant.get(p.id) || 0) > 0
     );
-    const copertoTotalCents = Math.round(copertoItem.totalPrice * 100);
-    const sortedParticipantIds = [...bill.participants.map((p) => p.id)].sort();
-    const myCopertoIdx = sortedParticipantIds.indexOf(participantId);
-    const baseCopertoCents = Math.floor(copertoTotalCents / divisor);
-    const remCopertoCents = copertoTotalCents % divisor;
-    const myCopertoCents =
-      baseCopertoCents + (myCopertoIdx !== -1 && myCopertoIdx < remCopertoCents ? 1 : 0);
-    copertoShare = myCopertoCents / 100;
+    if (activeClaimers.length > 0) {
+      const divisor = Math.max(
+        copertoItem.quantity || 1,
+        activeClaimers.length,
+        bill.participants.length
+      );
+      const copertoTotalCents = Math.max(0, Math.round(copertoItem.totalPrice * 100));
+      const sortedParticipantIds = [...bill.participants.map((p) => p.id)].sort();
+      const baseCopertoCents = Math.floor(copertoTotalCents / divisor);
+      const remCopertoCents = copertoTotalCents % divisor;
+      for (const p of activeClaimers) {
+        const idx = sortedParticipantIds.indexOf(p.id);
+        copertoCentsByParticipant.set(
+          p.id,
+          baseCopertoCents + (idx !== -1 && idx < remCopertoCents ? 1 : 0)
+        );
+      }
+    }
   }
 
-  const baseAmount = itemsShare + copertoShare;
+  const myCopertoCents = hasClaimedItems ? copertoCentsByParticipant.get(participantId) || 0 : 0;
+  const copertoShare = myCopertoCents / 100;
+
+  // Proportional Bill-Wide Discount Distribution (penny-exact largest-remainder rounding)
+  // Participants with €0 claimed items ALWAYS receive €0 discount.
+  let myDiscountCents = 0;
+  if (billDiscountCents > 0 && myItemsCents > 0) {
+    let sumClaimedItemsCents = 0;
+    const itemBuckets: Array<{ id: string; weight: number; sortPriority: number }> = [];
+    for (const p of bill.participants) {
+      const pCents = itemsCentsByParticipant.get(p.id) || 0;
+      if (pCents > 0) {
+        sumClaimedItemsCents += pCents;
+        itemBuckets.push({ id: p.id, weight: pCents, sortPriority: 0 });
+      }
+    }
+
+    const unclaimedItemsCents = Math.max(0, totalNonCopertoItemsCents - sumClaimedItemsCents);
+    if (unclaimedItemsCents > 0) {
+      itemBuckets.push({ id: '__unclaimed__', weight: unclaimedItemsCents, sortPriority: 1 });
+    }
+
+    const totalItemsWeight = sumClaimedItemsCents + unclaimedItemsCents;
+    const itemDiscountPool = Math.min(billDiscountCents, totalItemsWeight);
+    const itemDiscountAlloc = allocateProportionalCents(itemDiscountPool, itemBuckets);
+    myDiscountCents = itemDiscountAlloc.get(participantId) || 0;
+
+    // If a massive voucher exceeds all items combined, apply remaining discount against coperto shares
+    const excessDiscountCents = billDiscountCents - itemDiscountPool;
+    if (excessDiscountCents > 0 && myCopertoCents > 0) {
+      const copertoBuckets: Array<{ id: string; weight: number; sortPriority: number }> = [];
+      let sumClaimedCoperto = 0;
+      for (const p of bill.participants) {
+        const cCents = copertoCentsByParticipant.get(p.id) || 0;
+        if (cCents > 0) {
+          sumClaimedCoperto += cCents;
+          copertoBuckets.push({ id: p.id, weight: cCents, sortPriority: 0 });
+        }
+      }
+      const totalCopertoPool = Math.max(
+        sumClaimedCoperto,
+        copertoItem ? Math.round(copertoItem.totalPrice * 100) : 0
+      );
+      if (totalCopertoPool > sumClaimedCoperto) {
+        copertoBuckets.push({
+          id: '__unclaimed_coperto__',
+          weight: totalCopertoPool - sumClaimedCoperto,
+          sortPriority: 1,
+        });
+      }
+      const copertoAlloc = allocateProportionalCents(
+        Math.min(excessDiscountCents, totalCopertoPool),
+        copertoBuckets
+      );
+      myDiscountCents += copertoAlloc.get(participantId) || 0;
+    }
+  }
+
+  // Clamp personal share at >= 0 so negative personal shares (e.g. -€7.00) are mathematically impossible
+  const netBaseCents = Math.max(0, myItemsCents + myCopertoCents - myDiscountCents);
+  const baseAmount = netBaseCents / 100;
 
   let tipShare = 0;
   if (isOrganizer) {
@@ -318,12 +488,13 @@ export function calculateParticipantShare(
   }
 
   const vatShare = Math.round(baseAmount * 0.1 * 100) / 100;
-  const totalDue = Math.round((baseAmount + tipShare) * 100) / 100;
+  const totalDue = Math.max(0, Math.round((baseAmount + tipShare) * 100) / 100);
 
   return {
     participantId,
     itemsShare: Math.round(itemsShare * 100) / 100,
     copertoShare: Math.round(copertoShare * 100) / 100,
+    discountShare: myDiscountCents / 100,
     vatShare,
     tipShare,
     totalDue,
@@ -332,24 +503,32 @@ export function calculateParticipantShare(
 }
 
 /**
- * Recomputes grandTotal, copertoTotal, copertoPerPerson, subtotal, and totalVat from line items.
+ * Recomputes grandTotal (net of billDiscounts), copertoTotal, copertoPerPerson, subtotal, and totalVat from line items.
  */
 export function recalculateBillTotalsFromItems(
   bill: BillSession,
   items: LineItem[],
   participantCountOverride?: number
 ): Pick<BillSession, 'items' | 'copertoPerPerson' | 'taxSummary'> {
-  let grandTotal = 0;
+  let itemsTotal = 0;
   let copertoTotal = 0;
+  const allowCoperto = !bill.receiptCategory || bill.receiptCategory === 'restaurant';
   items.forEach((it) => {
-    grandTotal += it.totalPrice;
-    if (it.isCoperto) copertoTotal += it.totalPrice;
+    itemsTotal += it.totalPrice;
+    if (allowCoperto && it.isCoperto) copertoTotal += it.totalPrice;
   });
-  grandTotal = Math.round(grandTotal * 100) / 100;
+  itemsTotal = Math.round(itemsTotal * 100) / 100;
   copertoTotal = Math.round(copertoTotal * 100) / 100;
 
+  const serviceCharge = Math.round((bill.taxSummary?.serviceCharge || 0) * 100) / 100;
+  const discount = getEffectiveBillDiscountTotal(bill);
+  const grandTotal = Math.max(
+    0,
+    Math.round((itemsTotal + serviceCharge - discount) * 100) / 100
+  );
+
   const pCount = participantCountOverride ?? bill.participants.length;
-  const copertoItem = items.find((it) => it.isCoperto);
+  const copertoItem = allowCoperto ? items.find((it) => it.isCoperto) : undefined;
   const coversCount =
     copertoItem && copertoItem.quantity > 0
       ? Math.max(copertoItem.quantity, pCount)
@@ -365,6 +544,8 @@ export function recalculateBillTotalsFromItems(
     taxSummary: {
       ...bill.taxSummary,
       copertoTotal,
+      serviceCharge,
+      discount,
       grandTotal,
       subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
       totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,

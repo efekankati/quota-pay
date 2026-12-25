@@ -259,6 +259,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           receiptCategory: parsed.receiptCategory,
           initialAmount: parsed.total,
           initialItems: lineItems,
+          billDiscounts: parsed.billDiscounts,
+          discountTotal: parsed.discountTotal,
           copertoTotal: parsed.copertoTotal,
           grandTotal: parsed.total,
         }
@@ -279,6 +281,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       // Populate items and active bill metadata (including normalized dimensions & aspect ratio)
       setItems(effectiveBillId, lineItems, parsed.copertoTotal, parsed.total, {
         receiptCategory: parsed.receiptCategory,
+        billDiscounts: parsed.billDiscounts,
+        discountTotal: parsed.discountTotal,
       });
       updateBillMetadata(effectiveBillId, {
         restaurantName: parsed.restaurantName,
@@ -320,6 +324,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         vatAmount: parsed.vatAmount,
         total: parsed.total,
         copertoTotal: parsed.copertoTotal,
+        discountTotal: parsed.discountTotal,
         items: lineItems.map((item) => ({
           id: item.id,
           name: item.name,

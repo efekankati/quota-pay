@@ -204,8 +204,13 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
 
   const subtotal = bill.taxSummary?.subtotal ?? 0;
   const coperto = (bill.taxSummary?.copertoTotal ?? 0) + (bill.taxSummary?.serviceCharge ?? 0);
+  const discount =
+    Array.isArray(bill.billDiscounts) && bill.billDiscounts.length > 0
+      ? Math.round(bill.billDiscounts.reduce((s, d) => s + (d.amount || 0), 0) * 100) / 100
+      : bill.discountTotal ?? bill.taxSummary?.discount ?? 0;
   const vat = bill.taxSummary?.totalVat ?? 0;
   const grandTotal = bill.taxSummary?.grandTotal ?? bill.manualTotalAmount ?? 0;
+  const showCopertoInPdf = coperto > 0 || !bill.receiptCategory || bill.receiptCategory === 'restaurant';
 
   const fxNoteHtml =
     bill.originalCurrency &&
@@ -380,7 +385,8 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
 
   <div class="totals">
     <div class="totals-row"><span>${escapeHtml(t('subtotal', 'Subtotal'))}</span><span>${escapeHtml(sym)}${formatAmount(subtotal)}</span></div>
-    <div class="totals-row"><span>${escapeHtml(t('pdfCopertoService', 'Coperto / Service'))}</span><span>${escapeHtml(sym)}${formatAmount(coperto)}</span></div>
+    ${showCopertoInPdf ? `<div class="totals-row"><span>${escapeHtml(t('pdfCopertoService', 'Coperto / Service'))}</span><span>${escapeHtml(sym)}${formatAmount(coperto)}</span></div>` : ''}
+    ${discount > 0 ? `<div class="totals-row"><span>${escapeHtml(t('discountRow', 'Discount'))}</span><span>-${escapeHtml(sym)}${formatAmount(discount)}</span></div>` : ''}
     <div class="totals-row"><span>${escapeHtml(t('vat', 'VAT'))}</span><span>${escapeHtml(sym)}${formatAmount(vat)}</span></div>
     <div class="totals-row totals-grand"><span>${escapeHtml(t('pdfGrandTotal', 'Grand Total'))}</span><span>${escapeHtml(sym)}${formatAmount(grandTotal)}</span></div>
   </div>

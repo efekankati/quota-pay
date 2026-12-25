@@ -39,6 +39,7 @@ import { showAppAlert } from '../store/useAlertStore';
 import {
   findMatchingUserParticipant,
   getAffectedSettledParticipants,
+  getEffectiveBillDiscountTotal,
   isBillHost,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
@@ -206,8 +207,18 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       : shareBreakdown.copertoShare;
   const displayedTotalDue =
     splitMode === 'by_item' && isProportionalFees
-      ? Math.round((shareBreakdown.itemsShare + displayedCopertoShare + shareBreakdown.tipShare) * 100) / 100
+      ? Math.max(
+          0,
+          Math.round(
+            (shareBreakdown.itemsShare +
+              displayedCopertoShare -
+              (shareBreakdown.discountShare || 0) +
+              shareBreakdown.tipShare) *
+              100
+          ) / 100
+        )
       : shareBreakdown.totalDue;
+  const effectiveBillDiscountTotal = getEffectiveBillDiscountTotal(bill);
 
   // Organizer consumed share vs remaining to collect from table
   const organizerParticipant =
@@ -728,6 +739,39 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                 copertoPerPerson={bill.copertoPerPerson}
                 currency={billCurrency}
               />
+            )}
+
+            {/* Bill-Wide Discount Info Banner (Tier B proportional distribution) */}
+            {effectiveBillDiscountTotal > 0 && (
+              <View
+                testID="itemizer-bill-discount-banner"
+                style={{
+                  marginHorizontal: SPACING.lg,
+                  marginBottom: 6,
+                  paddingVertical: 7,
+                  paddingHorizontal: 10,
+                  borderRadius: RADIUS.md,
+                  backgroundColor: colors.accentLight,
+                  borderWidth: 1,
+                  borderColor: colors.accent,
+                }}
+              >
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.accent }}>
+                  {t('billDiscountAppliedBanner', {
+                    amount: `-${formatCurrency(effectiveBillDiscountTotal, billCurrency)}`,
+                  })}
+                </Text>
+                {Array.isArray(bill.billDiscounts) && bill.billDiscounts.length > 0 && (
+                  <Text
+                    style={{ fontSize: 11.5, color: colors.textSecondary, marginTop: 1 }}
+                    numberOfLines={2}
+                  >
+                    {bill.billDiscounts
+                      .map((d) => `${d.label}: -${formatCurrency(d.amount, billCurrency)}`)
+                      .join(' · ')}
+                  </Text>
+                )}
+              </View>
             )}
 
             {/* Tip Controls Card (Dining receipts or when tip is active) */}

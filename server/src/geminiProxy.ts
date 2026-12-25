@@ -8,11 +8,21 @@ export type ServerReceiptCategory =
   | 'retail'
   | 'other';
 
+export interface ServerBillDiscount {
+  id: string;
+  label: string;
+  amount: number;
+}
+
 export interface GeminiParsedItem {
   name: string;
   quantity: number;
   unitPrice: number;
   totalPrice: number;
+  originalUnitPrice?: number;
+  originalPrice?: number;
+  discountAmount?: number;
+  discountLabel?: string;
   isCoperto: boolean;
   vatRate?: number;
 }
@@ -22,6 +32,8 @@ export interface GeminiReceiptResult {
   receiptCategory?: ServerReceiptCategory;
   currency: string;
   items: GeminiParsedItem[];
+  billDiscounts?: ServerBillDiscount[];
+  discountTotal?: number;
   copertoTotal: number;
   subtotal: number;
   vatAmount: number;
@@ -265,6 +277,13 @@ Return a JSON object with this EXACT structure:
       "vatRate": 10
     }
   ],
+  "billDiscounts": [
+    {
+      "label": "Sconto Carta Fidelity",
+      "amount": 2.50
+    }
+  ],
+  "discountTotal": 0.00,
   "copertoTotal": 0.00,
   "subtotal": 0.00,
   "vatAmount": 0.00,
@@ -287,9 +306,13 @@ IMPORTANT EXTRACTION RULES:
    - ONLY when "receiptCategory" is "restaurant" AND the line explicitly says a table cover/service fee ("coperto", "coperti", "pane e coperto", "servizio", "service charge", "cover charge", "kuver", "servis bedeli", "servis ücreti"), set "isCoperto": true and include its total in "copertoTotal".
    - NEVER mark bread or bakery products ("PANE INTEGRALE", "PANE CASERECCIO", "PANINO", "PANE") as "isCoperto"!
    - When "receiptCategory" is NOT "restaurant", EVERY item MUST have "isCoperto": false and "copertoTotal" MUST be 0.
-4. Extract all ordered line items with their quantity and price.
-5. If the document shows only a single overall charge or summary total without individual items, extract that single charge into "items" with its total amount so the bill is not empty.
-6. "total" MUST be the final net grand total shown on the bill/receipt.
+4. DISCOUNTS & PROMOS (TWO-TIER NORMALIZATION — CRITICAL):
+   - NEVER output a discount or negative line ("SCONTO", "DISCOUNT", "PROMO", "COUPON", "FIDELITY", "GRUPPO", "RABATT", "REMISE", "İNDİRİM", or negative amounts) as a standalone item in "items"!
+   - Tier A (Item-linked promos): If a discount line immediately follows matching product line(s) above it (e.g. "SCONTO PROMO OLIO -1.50" below "OLIO EXTRA VERGINE 1L 8.90", or "SCONTO 2X PATATINE -0.60" below two "PATATINE 1.95" lines), deduct the discount directly from the matched item(s) so "totalPrice" and "unitPrice" are the NET discounted amounts (e.g. 7.40 or 1.65 each), and include "originalPrice" (pre-discount price), "discountAmount" (positive deduction), and "discountLabel" on the item.
+   - Tier B (Bill-wide discounts): If a discount is loyalty/group/coupon/subtotal-level (e.g. "SCONTO CARTA FIDELITY -2.50", "SCONTO GRUPPO -10.00"), place it in "billDiscounts" with a positive "amount" (e.g. 2.50 or 10.00) and sum them in "discountTotal".
+5. Extract all ordered positive line items with their quantity and net price.
+6. If the document shows only a single overall charge or summary total without individual items, extract that single charge into "items" with its total amount so the bill is not empty.
+7. "total" MUST be the final net grand total shown on the bill/receipt (after all item and bill-wide discounts).
 `;
 
     const modelsToTry: string[] = [];
@@ -456,34 +479,187 @@ IMPORTANT EXTRACTION RULES:
         parsedJson.receiptCategory
       );
 
-      const items: GeminiParsedItem[] = rawItems
-        .filter((it) => it && (it.name || it.title))
-        .map((it) => {
-          const name = String(it.name || it.title || 'Voce').trim();
-          const qty = Math.max(Number(it.quantity) || 1, 1);
-          const total = Math.max(Number(it.totalPrice) || Number(it.price) || 0, 0);
-          const unit =
-            Number(it.unitPrice) || (total > 0 ? Math.round((total / qty) * 100) / 100 : 0);
-          const isCop = isServerExplicitCoverOrServiceFee(name, receiptCategory);
+      const items: GeminiParsedItem[] = [];
+      const serverBillDiscounts: ServerBillDiscount[] = [];
+      const serverDiscountRe =
+        /\b(?:SCONTO|SCONTI|DISCOUNT|DISCOUNTS|RABATT|REMISE|R[ÉE]DUCTION|DESCUENTO|İNDİRİM|INDIRIM|BUONO\s+SCONTO|COUPON\s+SCONTO|CARTA\s+FIDELITY|SCONTO\s+GRUPPO)\b|\b\d{1,2}%\s*OFF\b/i;
+      const serverInfoSummaryRe =
+        /\b(?:HAI\s+RISPARMIATO|YOU\s+SAVED|TOTALE\s+SCONTI|TOTALE\s+RISPARMIO|RISPARMIO\s+TOTALE)\b/i;
+      const serverBillWideRe =
+        /\b(?:FIDELITY|FEDELT[AÀ]|LOYALTY|CARTA\s+FIDELITY|TESSERA|SOCIO|SOCI|GRUPPO|GROUP|COMITIVA|TOTALE|SUBTOTALE|SCONTRINO|BUONO|VOUCHER|VIP|PUNTI)\b/i;
 
-          return {
-            name,
-            quantity: qty,
-            unitPrice: unit,
-            totalPrice: total > 0 ? total : Math.round(unit * qty * 100) / 100,
-            isCoperto: isCop,
-            vatRate: Number(it.vatRate) || 10,
-          };
+      for (const it of rawItems) {
+        if (!it || !(it.name || it.title)) continue;
+        const name = String(it.name || it.title || 'Voce').trim();
+        if (!name || serverInfoSummaryRe.test(name)) continue;
+
+        const rawTot = Number(it.totalPrice ?? it.price ?? 0);
+        const rawUnit = Number(it.unitPrice ?? 0);
+        const signed = Number.isFinite(rawTot) && rawTot !== 0 ? rawTot : rawUnit;
+
+        if (signed < 0 || serverDiscountRe.test(name) || /^(?:COUPON|VOUCHER)\b/i.test(name)) {
+          const discCents = Math.round(Math.abs(signed) * 100);
+          if (discCents <= 0) continue;
+
+          // Attempt Tier A link if non-bill-wide promo matches preceding item(s)
+          const folded = name
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase();
+          const multMatch = folded.match(/(?:^|\b)([2-9]|1[0-9])\s*[X*](?:\b|(?=\s)|$)/);
+          const neededUnits = multMatch ? parseInt(multMatch[1], 10) : 1;
+          const promoTokens = folded
+            .split(/[^A-Z0-9]+/)
+            .filter(
+              (tok) =>
+                tok.length >= 3 &&
+                !/^\d+$/.test(tok) &&
+                !/^\d+[X*]$/.test(tok) &&
+                !/^\d+(?:G|GR|KG|ML|CL|L|PZ)$/.test(tok) &&
+                ![
+                  'SCONTO',
+                  'SCONTI',
+                  'DISCOUNT',
+                  'PROMO',
+                  'PROMOZIONE',
+                  'OFFERTA',
+                  'OFF',
+                  'COUPON',
+                  'RABATT',
+                  'REMISE',
+                  'INDIRIM',
+                  'DEL',
+                  'DELLA',
+                  'PER',
+                  'CON',
+                ].includes(tok)
+            );
+
+          let matched = false;
+          if (!serverBillWideRe.test(name) && promoTokens.length > 0 && items.length > 0) {
+            const idxs: number[] = [];
+            let units = 0;
+            for (let i = items.length - 1; i >= 0; i--) {
+              if (items[i].isCoperto || items[i].totalPrice <= 0) continue;
+              const itTokens = items[i].name
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toUpperCase()
+                .split(/[^A-Z0-9]+/);
+              const hit = promoTokens.some((pt) =>
+                itTokens.some(
+                  (itt) =>
+                    pt === itt ||
+                    (pt.length >= 4 &&
+                      itt.length >= 4 &&
+                      Math.abs(pt.length - itt.length) <= 2 &&
+                      pt.slice(0, Math.min(pt.length, itt.length) - 1) ===
+                        itt.slice(0, Math.min(pt.length, itt.length) - 1))
+                )
+              );
+              if (hit) {
+                idxs.unshift(i);
+                units += Math.max(1, items[i].quantity);
+                if (units >= neededUnits) break;
+              }
+            }
+            const avail = idxs.reduce((s, idx) => s + Math.round(items[idx].totalPrice * 100), 0);
+            if (idxs.length > 0 && avail >= discCents) {
+              const totalUnits = idxs.reduce((s, idx) => s + Math.max(1, items[idx].quantity), 0);
+              let rem = discCents;
+              idxs.forEach((idx, pos) => {
+                const target = items[idx];
+                const share =
+                  pos === idxs.length - 1
+                    ? rem
+                    : Math.round((discCents * Math.max(1, target.quantity)) / totalUnits);
+                rem -= share;
+                const prevOrig = target.originalPrice ?? target.totalPrice;
+                const prevOrigUnit = target.originalUnitPrice ?? target.unitPrice;
+                const nextTot = Math.max(0, Math.round(target.totalPrice * 100) - share) / 100;
+                items[idx] = {
+                  ...target,
+                  originalPrice: prevOrig,
+                  originalUnitPrice: prevOrigUnit,
+                  discountAmount: Math.round(((target.discountAmount || 0) * 100 + share)) / 100,
+                  discountLabel: name,
+                  totalPrice: nextTot,
+                  unitPrice: Math.round((nextTot / Math.max(1, target.quantity)) * 100) / 100,
+                };
+              });
+              matched = true;
+            }
+          }
+
+          if (!matched) {
+            serverBillDiscounts.push({
+              id: `disc_${serverBillDiscounts.length + 1}`,
+              label: name,
+              amount: discCents / 100,
+            });
+          }
+          continue;
+        }
+
+        const qty = Math.max(Number(it.quantity) || 1, 1);
+        const total = Math.max(rawTot, 0);
+        const unit =
+          rawUnit > 0 ? rawUnit : total > 0 ? Math.round((total / qty) * 100) / 100 : 0;
+        const finalTot = total > 0 ? total : Math.round(unit * qty * 100) / 100;
+        if (finalTot <= 0) continue;
+        const isCop = isServerExplicitCoverOrServiceFee(name, receiptCategory);
+
+        items.push({
+          name,
+          quantity: qty,
+          unitPrice: unit,
+          totalPrice: finalTot,
+          ...(Number(it.originalPrice) > finalTot ? { originalPrice: Number(it.originalPrice) } : {}),
+          ...(Number(it.originalUnitPrice) > unit
+            ? { originalUnitPrice: Number(it.originalUnitPrice) }
+            : {}),
+          ...(Number(it.discountAmount) > 0 ? { discountAmount: Number(it.discountAmount) } : {}),
+          ...(typeof it.discountLabel === 'string' && it.discountLabel.trim()
+            ? { discountLabel: it.discountLabel.trim() }
+            : {}),
+          isCoperto: isCop,
+          vatRate: Number(it.vatRate) || 10,
         });
+      }
+
+      if (Array.isArray(parsedJson.billDiscounts)) {
+        const seen = new Set(
+          serverBillDiscounts.map((d) => `${d.label.toUpperCase()}::${Math.round(d.amount * 100)}`)
+        );
+        for (const bd of parsedJson.billDiscounts) {
+          const amt = Math.abs(Number(bd?.amount || 0));
+          const lbl = String(bd?.label || bd?.name || 'Sconto').trim();
+          if (amt <= 0 || serverInfoSummaryRe.test(lbl)) continue;
+          const sig = `${lbl.toUpperCase()}::${Math.round(amt * 100)}`;
+          if (seen.has(sig)) continue;
+          seen.add(sig);
+          serverBillDiscounts.push({
+            id: `disc_${serverBillDiscounts.length + 1}`,
+            label: lbl,
+            amount: Math.round(amt * 100) / 100,
+          });
+        }
+      }
+
+      const discountTotal =
+        Math.round(serverBillDiscounts.reduce((s, d) => s + d.amount, 0) * 100) / 100;
 
       const copertoTotal =
         receiptCategory === 'restaurant'
           ? items.filter((it) => it.isCoperto).reduce((sum, it) => sum + it.totalPrice, 0)
           : 0;
 
-      const calculatedTotal = items.reduce((sum, it) => sum + it.totalPrice, 0);
+      const calculatedTotal = Math.max(
+        0,
+        Math.round((items.reduce((sum, it) => sum + it.totalPrice, 0) - discountTotal) * 100) / 100
+      );
       let finalTotal = Number(parsedJson.total) || calculatedTotal;
-      if (finalTotal === 0) {
+      if (finalTotal <= 0) {
         finalTotal = calculatedTotal;
       }
 
@@ -525,6 +701,8 @@ IMPORTANT EXTRACTION RULES:
           receiptCategory,
           currency: normalizedCurrency,
           items,
+          billDiscounts: serverBillDiscounts,
+          discountTotal,
           copertoTotal: Math.round(copertoTotal * 100) / 100,
           subtotal: Number(parsedJson.subtotal) || Math.round((finalTotal / 1.1) * 100) / 100,
           vatAmount:

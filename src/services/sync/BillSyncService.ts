@@ -625,6 +625,14 @@ class BillSyncServiceImpl {
       structuralWinner.receiptCategory ??
       localBill.receiptCategory ??
       cloudBill.receiptCategory;
+    const winningBillDiscounts =
+      structuralWinner.billDiscounts ??
+      localBill.billDiscounts ??
+      cloudBill.billDiscounts;
+    const winningDiscountTotal =
+      structuralWinner.discountTotal ??
+      localBill.discountTotal ??
+      cloudBill.discountTotal;
 
     // Recalculate copertoPerPerson based on covers or seated participants
     const copertoItem = mergedItems.find((it) => it.isCoperto);
@@ -700,6 +708,8 @@ class BillSyncServiceImpl {
       participants: mergedParticipants,
       includedParticipantIds: Array.from(includedSet),
       items: mergedItems,
+      ...(winningBillDiscounts !== undefined ? { billDiscounts: winningBillDiscounts } : {}),
+      ...(winningDiscountTotal !== undefined ? { discountTotal: winningDiscountTotal } : {}),
       copertoPerPerson,
     };
   }

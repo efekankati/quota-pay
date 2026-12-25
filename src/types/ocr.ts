@@ -1,4 +1,4 @@
-import { ReceiptCategory } from './bill';
+import { BillDiscount, ReceiptCategory } from './bill';
 
 export interface BoundingBox {
   x: number;
@@ -19,6 +19,10 @@ export interface ParsedItemCandidate {
   quantity: number;
   unitPrice: number;
   totalPrice: number;
+  originalUnitPrice?: number;
+  originalPrice?: number;
+  discountAmount?: number;
+  discountLabel?: string;
   vatRate: number;
   isCoperto: boolean;
   confidence: number;
@@ -32,6 +36,8 @@ export interface ParsedReceiptData {
   date?: string;
   time?: string;
   items: ParsedItemCandidate[];
+  billDiscounts?: BillDiscount[];
+  discountTotal?: number;
   copertoTotal: number;
   copertoCount: number;
   subtotal: number;

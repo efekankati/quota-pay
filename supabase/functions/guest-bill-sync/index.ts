@@ -121,6 +121,8 @@ function sanitizeGuestBillPatch(
   safe.title = existingBill.title;
   safe.restaurantName = existingBill.restaurantName;
   safe.receiptCategory = existingBill.receiptCategory;
+  safe.billDiscounts = existingBill.billDiscounts;
+  safe.discountTotal = existingBill.discountTotal;
   safe.currency = existingBill.currency;
   safe.receiptImageUrl = existingBill.receiptImageUrl;
 

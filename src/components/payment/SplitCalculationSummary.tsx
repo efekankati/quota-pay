@@ -175,6 +175,17 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
           </View>
         )}
 
+        {(share.discountShare || 0) > 0 && (
+          <View style={styles.row}>
+            <Text style={[styles.rowLabel, { color: colors.accent }]}>
+              {t('discountRow')}
+            </Text>
+            <Text style={[styles.rowValue, { color: colors.accent }]}>
+              -{formatCurrency(share.discountShare || 0, currency)}
+            </Text>
+          </View>
+        )}
+
         <View style={styles.row}>
           <Text style={[styles.rowLabel, { color: colors.textTertiary }]}>
             {t('vatIncludedNote')}

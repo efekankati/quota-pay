@@ -1,10 +1,14 @@
 import { Platform, NativeModules } from 'react-native';
 import Constants from 'expo-constants';
 import { ENV } from '../../config/env';
-import { BillSession, Participant, LineItem } from '../../types/bill';
+import { BillDiscount, BillSession, Participant, LineItem } from '../../types/bill';
 import { SupportedLanguage } from '../../i18n/translations';
 import { billPayout, organizerPayoutFields } from '../payment/organizerPayout';
 import { normalizeReceiptCategory } from '../../utils/receiptEngine';
+import {
+  calculateParticipantShare,
+  getEffectiveBillDiscountTotal,
+} from '../../utils/settlementIntegrity';
 
 /**
  * Universal Links, Web Sharing & App Links Service for Quota.
@@ -165,6 +169,7 @@ export class DeepLinkService {
         (bill.receiptImageUrl.startsWith('http://') || bill.receiptImageUrl.startsWith('https://'));
 
       const payout = organizerPayoutFields(billPayout(bill));
+      const billDiscountTotal = getEffectiveBillDiscountTotal(bill);
       const compact = {
         v: 2,
         id: bill.id.replace(/^bill_/, ''),
@@ -178,6 +183,11 @@ export class DeepLinkService {
         cp: bill.copertoPerPerson || 0,
         tp: bill.tipPercentage || 0,
         ...(bill.tipCustomAmount && bill.tipCustomAmount > 0 ? { tc: bill.tipCustomAmount } : {}),
+        ...(bill.billDiscounts && bill.billDiscounts.length > 0
+          ? { bd: bill.billDiscounts.map((d) => [d.label, d.amount]) }
+          : billDiscountTotal > 0
+          ? { dt: billDiscountTotal }
+          : {}),
         ...(isRemoteImg ? { img: bill.receiptImageUrl } : {}),
         ...(bill.currency === 'EUR' && payout.organizerIban && payout.organizerAccountHolder
           ? { ib: payout.organizerIban, bn: payout.organizerBankName, ah: payout.organizerAccountHolder }
@@ -186,28 +196,7 @@ export class DeepLinkService {
           const isOrg = Boolean(p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me');
           let orgShare = p.paidAmount || 0;
           if (isOrg && orgShare <= 0) {
-            let sub = 0;
-            let hasClaim = false;
-            bill.items.forEach((it) => {
-              if (it.isCoperto) return;
-              const q =
-                it.claimedQuantities?.[p.id] ??
-                it.claimedQuantities?.[bill.organizerId || 'user_me'] ??
-                it.claimedQuantities?.['user_me'] ??
-                (it.assignedParticipantIds?.includes(p.id) ||
-                it.assignedParticipantIds?.includes(bill.organizerId || 'user_me') ||
-                it.assignedParticipantIds?.includes('user_me')
-                  ? 1
-                  : 0);
-              if (q > 0) {
-                hasClaim = true;
-                sub += q * it.unitPrice;
-              }
-            });
-            if (hasClaim && bill.items.some((it) => it.isCoperto)) {
-              sub += bill.copertoPerPerson || 0;
-            }
-            orgShare = Math.round(sub * 100) / 100;
+            orgShare = calculateParticipantShare(bill, p.id).totalDue;
           }
           return [
             p.name,
@@ -366,7 +355,26 @@ export class DeepLinkService {
           organizerParticipant.status = 'paid';
         }
 
-        const itemsGrandTotal = Math.round((runningSubtotal + runningCopertoTotal) * 100) / 100;
+        const restoredDiscounts: BillDiscount[] = Array.isArray(raw.bd)
+          ? raw.bd
+              .map((arr: any, idx: number) => ({
+                id: `disc_${idx + 1}`,
+                label: String(arr?.[0] || 'Discount'),
+                amount: Math.max(0, Math.round(Number(arr?.[1] || 0) * 100) / 100),
+              }))
+              .filter((d: BillDiscount) => d.amount > 0)
+          : [];
+        const restoredDiscountTotal =
+          restoredDiscounts.length > 0
+            ? Math.round(restoredDiscounts.reduce((s, d) => s + d.amount, 0) * 100) / 100
+            : raw.dt !== undefined
+            ? Math.max(0, Math.round(Number(raw.dt) * 100) / 100)
+            : 0;
+
+        const itemsGrandTotal = Math.max(
+          0,
+          Math.round((runningSubtotal + runningCopertoTotal - restoredDiscountTotal) * 100) / 100
+        );
         const grandTotal =
           itemsGrandTotal > 0 ? itemsGrandTotal : Number(raw.mt) || 0;
         const totalVat = Math.round((grandTotal - grandTotal / 1.1) * 100) / 100;
@@ -398,15 +406,27 @@ export class DeepLinkService {
             : {}),
           participants,
           items,
+          ...(restoredDiscounts.length > 0 ? { billDiscounts: restoredDiscounts } : {}),
+          ...(restoredDiscountTotal > 0 ? { discountTotal: restoredDiscountTotal } : {}),
           taxSummary: {
             subtotal: runningSubtotal > 0 ? runningSubtotal : Math.round((grandTotal / 1.1) * 100) / 100,
             copertoTotal: runningCopertoTotal,
             totalVat,
             grandTotal,
             serviceCharge: 0,
-            discount: 0,
+            discount: restoredDiscountTotal,
           },
         };
+        if (
+          (!organizerParticipant.paidAmount || organizerParticipant.paidAmount <= 0) &&
+          orgHasClaimed
+        ) {
+          const exactOrgDue = calculateParticipantShare(restored, organizerParticipant.id).totalDue;
+          if (exactOrgDue > 0) {
+            organizerParticipant.paidAmount = exactOrgDue;
+            organizerParticipant.status = 'paid';
+          }
+        }
         return restored;
       }
 
