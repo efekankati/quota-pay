@@ -259,6 +259,7 @@ interface BillStoreState {
     updates: { name?: string; quantity?: number; unitPrice?: number; totalPrice?: number }
   ) => void;
   deleteLineItem: (billId: string, itemId: string) => void;
+  restoreLineItem: (billId: string, item: LineItem, index?: number) => void;
   toggleItemAssignment: (billId: string, itemId: string, participantId: string) => void;
   setItemClaimedQuantity: (
     billId: string,
@@ -1767,6 +1768,37 @@ export const useBillStore = create<BillStoreState>()(
         };
         return applySettlementInvalidation(bill, nextDraft, {
           reason: target?.isCoperto ? 'coperto_removed' : 'item_deleted',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
+      });
+      return { bills };
+    });
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      get().enqueueBillSave(updated);
+    }
+  },
+
+  restoreLineItem: (billId, item, index) => {
+    const nowIso = new Date().toISOString();
+    set((state) => {
+      const bills = state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        if (bill.items.some((it) => it.id === item.id)) return bill;
+        const updatedItems = [...bill.items];
+        const insertAt =
+          typeof index === 'number' && Number.isFinite(index)
+            ? Math.max(0, Math.min(updatedItems.length, Math.floor(index)))
+            : updatedItems.length;
+        updatedItems.splice(insertAt, 0, item);
+        const totals = recalculateBillTotalsFromItems(bill, updatedItems);
+        const nextDraft: BillSession = {
+          ...bill,
+          ...totals,
+        };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: item.isCoperto ? 'coperto_changed' : 'item_added',
           nowIso,
           markStructuralChange: true,
         }).bill;

@@ -16,17 +16,22 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { FONT_FAMILIES, RADIUS, SPACING } from '../../config/theme';
 import { QuotaLogo } from '../common/QuotaLogo';
+import type { BillDiscount, ReceiptCategory } from '../../types/bill';
 
 export interface ParsedOcrLinePreview {
   id: string;
   name: string;
   quantity: number;
   totalPrice: number;
+  originalPrice?: number;
+  discountAmount?: number;
+  discountLabel?: string;
   isCoperto?: boolean;
 }
 
 export interface ParsedOcrBillSummary {
   restaurantName?: string;
+  receiptCategory?: ReceiptCategory;
   currency?: string;
   total: number;
   subtotal?: number;
@@ -34,6 +39,7 @@ export interface ParsedOcrBillSummary {
   serviceFee?: number;
   copertoTotal?: number;
   discountTotal?: number;
+  billDiscounts?: BillDiscount[];
   items: ParsedOcrLinePreview[];
 }
 
@@ -436,7 +442,11 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
   const currency = parsedBill?.currency || 'EUR';
   const totalItemsCount = parsedBill?.items?.length || 0;
 
-  const hasCoperto = Boolean(parsedBill?.copertoTotal && parsedBill.copertoTotal > 0);
+  const isRestaurantReceipt =
+    !parsedBill?.receiptCategory || parsedBill.receiptCategory === 'restaurant';
+  const hasCoperto = Boolean(
+    isRestaurantReceipt && parsedBill?.copertoTotal && parsedBill.copertoTotal > 0
+  );
   const hasServiceFee = Boolean(parsedBill?.serviceFee && parsedBill.serviceFee > 0);
   const hasVat = Boolean(parsedBill?.vatAmount && parsedBill.vatAmount > 0);
   const hasSubtotal = Boolean(
