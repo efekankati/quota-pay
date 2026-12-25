@@ -316,22 +316,29 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         });
       }
 
-      // Populate real parsed preview for the Live OCR Split reveal
+      // Populate real parsed preview for the Live OCR Split reveal (using normalized store bill)
+      const normalizedBill = useBillStore.getState().bills.find((b) => b.id === effectiveBillId);
+      const previewItems = (normalizedBill?.items || lineItems).map((item) => ({
+        id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        totalPrice: item.totalPrice,
+        originalPrice: item.originalPrice,
+        discountAmount: item.discountAmount,
+        discountLabel: item.discountLabel,
+        isCoperto: item.isCoperto,
+      }));
       setAnalyzingParsedBill({
         restaurantName: parsed.restaurantName,
+        receiptCategory: normalizedBill?.receiptCategory || parsed.receiptCategory,
         currency: detectedCurrency,
         subtotal: parsed.subtotal,
         vatAmount: parsed.vatAmount,
-        total: parsed.total,
-        copertoTotal: parsed.copertoTotal,
-        discountTotal: parsed.discountTotal,
-        items: lineItems.map((item) => ({
-          id: item.id,
-          name: item.name,
-          quantity: item.quantity,
-          totalPrice: item.totalPrice,
-          isCoperto: item.isCoperto,
-        })),
+        total: normalizedBill?.taxSummary?.grandTotal ?? parsed.total,
+        copertoTotal: normalizedBill?.taxSummary?.copertoTotal ?? parsed.copertoTotal,
+        discountTotal: normalizedBill?.discountTotal ?? parsed.discountTotal,
+        billDiscounts: normalizedBill?.billDiscounts ?? parsed.billDiscounts,
+        items: previewItems,
       });
 
       // Signal completion to the Live OCR Split visualizer

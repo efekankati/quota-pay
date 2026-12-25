@@ -41,6 +41,7 @@ import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
+import { normalizeCurrencyCode, detectCurrencyFromText } from '../utils/currencyDetection';
 import { ReceiptImageUploadService } from '../services/sync/ReceiptImageUploadService';
 import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
 import { ParsedOcrBillSummary } from '../components/scanner/ReceiptOcrSplitVisualizer';
@@ -416,15 +417,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       setAnalyzingImageUri(cleanUri);
 
       const parsed = await GeminiReceiptService.parseReceipt(cleanBase64, 'image/jpeg');
+      const detectedCurrency =
+        normalizeCurrencyCode(parsed.currency) ||
+        detectCurrencyFromText(
+          [parsed.restaurantName, ...parsed.items.map((it) => it.name)].filter(Boolean).join(' ')
+        );
+      parsed.currency = detectedCurrency;
       const lineItems = GeminiReceiptService.toLineItems(parsed);
 
       if (!lineItems || lineItems.length === 0) {
         throw new Error(t('noItemsInReceipt'));
       }
 
+      const fallbackVenue =
+        parsed.receiptCategory && parsed.receiptCategory !== 'restaurant'
+          ? 'Receipt'
+          : 'Restaurant';
+      const billTitle = parsed.restaurantName
+        ? `Bill: ${parsed.restaurantName}`
+        : `New ${fallbackVenue} Bill`;
+
       const newBillId = createBill(
-        parsed.restaurantName ? `Bill: ${parsed.restaurantName}` : 'New Restaurant Bill',
-        parsed.restaurantName || 'Restaurant',
+        billTitle,
+        parsed.restaurantName || fallbackVenue,
         {
           id: user?.id || 'user_me',
           name: user?.fullName || 'You (Organizer)',
@@ -432,9 +447,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           status: 'pending',
         },
         {
-          currency: parsed.currency || 'EUR',
+          currency: detectedCurrency,
+          receiptCategory: parsed.receiptCategory,
           initialAmount: parsed.total,
           initialItems: lineItems,
+          billDiscounts: parsed.billDiscounts,
+          discountTotal: parsed.discountTotal,
           copertoTotal: parsed.copertoTotal,
           grandTotal: parsed.total,
         }
@@ -448,10 +466,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       const managedBlobUrl = base64ToBlobUrl(cleanUri || cleanBase64, 'image/jpeg');
       activeBlobUrlRef.current = managedBlobUrl || null;
 
-      setItems(newBillId, lineItems, parsed.copertoTotal, parsed.total);
+      setItems(newBillId, lineItems, parsed.copertoTotal, parsed.total, {
+        receiptCategory: parsed.receiptCategory,
+        billDiscounts: parsed.billDiscounts,
+        discountTotal: parsed.discountTotal,
+      });
       updateBillMetadata(newBillId, {
         restaurantName: parsed.restaurantName,
-        title: `Bill: ${parsed.restaurantName}`,
+        title: billTitle,
+        receiptCategory: parsed.receiptCategory,
+        currency: detectedCurrency,
         receiptImageUrl: managedBlobUrl || undefined,
         receiptImageWidth: processed.width,
         receiptImageHeight: processed.height,
@@ -480,18 +504,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       setActiveBill(newBillId);
       setPendingBillId(newBillId);
+      const normalizedBill = useBillStore.getState().bills.find((b) => b.id === newBillId);
       setAnalyzingParsedBill({
         restaurantName: parsed.restaurantName,
-        currency: parsed.currency || 'EUR',
+        receiptCategory: normalizedBill?.receiptCategory || parsed.receiptCategory,
+        currency: detectedCurrency,
         subtotal: parsed.subtotal,
         vatAmount: parsed.vatAmount,
-        total: parsed.total,
-        copertoTotal: parsed.copertoTotal,
-        items: lineItems.map((item) => ({
+        total: normalizedBill?.taxSummary?.grandTotal ?? parsed.total,
+        copertoTotal: normalizedBill?.taxSummary?.copertoTotal ?? parsed.copertoTotal,
+        discountTotal: normalizedBill?.discountTotal ?? parsed.discountTotal,
+        billDiscounts: normalizedBill?.billDiscounts ?? parsed.billDiscounts,
+        items: (normalizedBill?.items || lineItems).map((item) => ({
           id: item.id,
           name: item.name,
           quantity: item.quantity,
           totalPrice: item.totalPrice,
+          originalPrice: item.originalPrice,
+          discountAmount: item.discountAmount,
+          discountLabel: item.discountLabel,
           isCoperto: item.isCoperto,
         })),
       });
