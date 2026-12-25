@@ -2,13 +2,22 @@ import { create } from 'zustand';
 import { Platform } from 'react-native';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import {
+  BillDiscount,
   BillGroup,
   BillSession,
   LineItem,
   P2PPaymentMethod,
   Participant,
+  ReceiptCategory,
   UserShareBreakdown,
 } from '../types/bill';
+import {
+  detectReceiptCategory,
+  isDiscountLineCandidate,
+  isExplicitCoverOrServiceFee,
+  normalizeReceiptCategory,
+  normalizeReceiptItemsAndDiscounts,
+} from '../utils/receiptEngine';
 import { PaymentHandles } from '../types/user';
 import {
   BillSyncService,
@@ -20,6 +29,7 @@ import {
   applySettlementInvalidation,
   calculateParticipantShare,
   clearRejoinRemovalFlags,
+  getEffectiveBillDiscountTotal,
   isBillHost,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
@@ -62,6 +72,8 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
       : allParticipantIds;
 
   let nextItems = Array.isArray(bill.items) ? bill.items.map((it) => ({ ...it })) : [];
+  const billDiscountTotal = getEffectiveBillDiscountTotal(bill);
+  const serviceCharge = Math.round((bill.taxSummary?.serviceCharge || 0) * 100) / 100;
   let grandTotal = 0;
   let copertoTotal = 0;
   let copertoPerPerson = bill.copertoPerPerson || 0;
@@ -94,11 +106,15 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
     copertoTotal = 0;
     copertoPerPerson = 0;
   } else {
+    let itemsSum = 0;
     nextItems.forEach((it) => {
-      grandTotal += it.totalPrice || 0;
+      itemsSum += it.totalPrice || 0;
       if (it.isCoperto) copertoTotal += it.totalPrice || 0;
     });
-    grandTotal = Math.max(0, Math.round(grandTotal * 100) / 100);
+    grandTotal = Math.max(
+      0,
+      Math.round((itemsSum + serviceCharge - billDiscountTotal) * 100) / 100
+    );
     copertoTotal = Math.max(0, Math.round(copertoTotal * 100) / 100);
     const copertoItem = nextItems.find((it) => it.isCoperto);
     const coversCount =
@@ -109,105 +125,27 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
       copertoTotal > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
   }
 
-  // Compute cent-exact share per participant
-  const sharesById = new Map<string, number>();
-  if (splitMode === 'even') {
-    const totalCents = Math.round(grandTotal * 100);
-    const count = includedIds.length;
-    const baseCents = count > 0 ? Math.floor(totalCents / count) : 0;
-    const remainderCents = count > 0 ? totalCents % count : 0;
-    participants.forEach((p) => {
-      const idx = includedIds.indexOf(p.id);
-      if (idx === -1 || count === 0 || totalCents <= 0) {
-        sharesById.set(p.id, 0);
-      } else {
-        sharesById.set(p.id, (baseCents + (idx < remainderCents ? 1 : 0)) / 100);
-      }
-    });
-  } else {
-    const totalByIdCents = new Map<string, number>();
-    const claimedAny = new Set<string>();
-    participants.forEach((p) => totalByIdCents.set(p.id, 0));
-
-    nextItems.forEach((item) => {
-      if (item.isCoperto) return;
-      const assignedIds = item.assignedParticipantIds || [];
-      const claimedMap = item.claimedQuantities || {};
-      const totalClaimedUnits = Object.values(claimedMap).reduce((sum, q) => sum + (q || 0), 0);
-      if (totalClaimedUnits > 0 && totalClaimedUnits <= item.quantity) {
-        participants.forEach((p) => {
-          const isOrg = Boolean(p.isOrganizer) || p.id === bill.organizerId || p.id === 'user_me';
-          const q = isOrg
-            ? (claimedMap[p.id] ?? claimedMap[bill.organizerId] ?? claimedMap['user_me'] ?? 0)
-            : (claimedMap[p.id] || 0);
-          if (q > 0) {
-            claimedAny.add(p.id);
-            totalByIdCents.set(
-              p.id,
-              (totalByIdCents.get(p.id) || 0) + Math.round(q * item.unitPrice * 100)
-            );
-          }
-        });
-      } else if (assignedIds.length > 0) {
-        const sortedAssignedIds = [...assignedIds].sort();
-        const totalCents = Math.round(item.totalPrice * 100);
-        const count = sortedAssignedIds.length;
-        const baseCents = Math.floor(totalCents / count);
-        const remCents = totalCents % count;
-        participants.forEach((p) => {
-          const isOrg = Boolean(p.isOrganizer) || p.id === bill.organizerId || p.id === 'user_me';
-          let idx = sortedAssignedIds.indexOf(p.id);
-          if (idx === -1 && isOrg) {
-            idx = sortedAssignedIds.indexOf(bill.organizerId);
-            if (idx === -1) idx = sortedAssignedIds.indexOf('user_me');
-          }
-          if (idx !== -1) {
-            claimedAny.add(p.id);
-            totalByIdCents.set(
-              p.id,
-              (totalByIdCents.get(p.id) || 0) + baseCents + (idx < remCents ? 1 : 0)
-            );
-          }
-        });
-      }
-    });
-
-    const copertoItem = nextItems.find((it) => it.isCoperto);
-    if (copertoItem && copertoItem.totalPrice > 0 && claimedAny.size > 0) {
-      const divisor = Math.max(copertoItem.quantity || 1, claimedAny.size, participants.length);
-      const copertoTotalCents = Math.round(copertoItem.totalPrice * 100);
-      const sortedIds = [...allParticipantIds].sort();
-      const baseCopertoCents = Math.floor(copertoTotalCents / divisor);
-      const remCopertoCents = copertoTotalCents % divisor;
-      participants.forEach((p) => {
-        if (!claimedAny.has(p.id)) return;
-        const idx = sortedIds.indexOf(p.id);
-        totalByIdCents.set(
-          p.id,
-          (totalByIdCents.get(p.id) || 0) +
-            baseCopertoCents +
-            (idx !== -1 && idx < remCopertoCents ? 1 : 0)
-        );
-      });
-    }
-
-    participants.forEach((p) => {
-      sharesById.set(p.id, Math.round(totalByIdCents.get(p.id) || 0) / 100);
-    });
-  }
+  const draftForShares: BillSession = {
+    ...bill,
+    items: nextItems,
+    participants,
+    includedParticipantIds: includedIds,
+    manualTotalAmount: splitMode === 'even' ? grandTotal : bill.manualTotalAmount,
+    copertoPerPerson,
+    taxSummary: {
+      ...bill.taxSummary,
+      copertoTotal,
+      serviceCharge,
+      discount: billDiscountTotal,
+      grandTotal,
+      subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
+      totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
+    },
+  };
 
   const nextParticipants: Participant[] = participants.map((p) => {
     const isOrg = Boolean(p.isOrganizer) || p.id === bill.organizerId || p.id === 'user_me';
-    const baseShare = sharesById.get(p.id) ?? 0;
-    let tipShare = 0;
-    if (isOrg) {
-      if (bill.tipCustomAmount !== undefined && bill.tipCustomAmount > 0) {
-        tipShare = Math.round(bill.tipCustomAmount * 100) / 100;
-      } else if (bill.tipPercentage > 0) {
-        tipShare = Math.round(baseShare * (bill.tipPercentage / 100) * 100) / 100;
-      }
-    }
-    const freshOwed = Math.round((baseShare + tipShare) * 100) / 100;
+    const freshOwed = calculateParticipantShare(draftForShares, p.id).totalDue;
 
     return {
       ...p,
@@ -232,20 +170,9 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
       : bill.status;
 
   return {
-    ...bill,
-    items: nextItems,
+    ...draftForShares,
     participants: nextParticipants,
-    includedParticipantIds: includedIds,
-    manualTotalAmount: splitMode === 'even' ? grandTotal : bill.manualTotalAmount,
-    copertoPerPerson,
     status: nextStatus,
-    taxSummary: {
-      ...bill.taxSummary,
-      copertoTotal,
-      grandTotal,
-      subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
-      totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
-    },
   };
 }
 
@@ -270,9 +197,12 @@ interface BillStoreState {
     organizer: Participant,
     options?: {
       currency?: string;
+      receiptCategory?: ReceiptCategory;
       initialParticipants?: string[];
       initialAmount?: number;
       initialItems?: LineItem[];
+      billDiscounts?: BillDiscount[];
+      discountTotal?: number;
       copertoTotal?: number;
       grandTotal?: number;
     }
@@ -301,7 +231,18 @@ interface BillStoreState {
     billId: string,
     options?: { fallbackBill?: BillSession | null }
   ) => Promise<BillSession | null>;
-  setItems: (billId: string, items: LineItem[], copertoTotal: number, grandTotal: number) => void;
+  setItems: (
+    billId: string,
+    items: LineItem[],
+    copertoTotal: number,
+    grandTotal: number,
+    extra?: {
+      receiptCategory?: ReceiptCategory;
+      billDiscounts?: BillDiscount[];
+      discountTotal?: number;
+    }
+  ) => void;
+  setReceiptCategory: (billId: string, category: ReceiptCategory) => void;
   addItemToBill: (
     billId: string,
     item: {
@@ -352,6 +293,7 @@ interface BillStoreState {
     data: {
       restaurantName?: string;
       title?: string;
+      receiptCategory?: ReceiptCategory;
       receiptImageUrl?: string;
       receiptImageWidth?: number;
       receiptImageHeight?: number;
@@ -497,20 +439,135 @@ export const useBillStore = create<BillStoreState>()(
     const allParticipants = [organizerParticipant, ...extraParticipants];
     const { user: currentUser, isAuthenticated } = useAuthStore.getState();
 
-    const copertoTotal = options?.copertoTotal || 0;
+    const detectedCategory: ReceiptCategory | undefined =
+      normalizeReceiptCategory(options?.receiptCategory) ||
+      (isScannedReceipt
+        ? detectReceiptCategory({
+            merchantName: restaurantName || title,
+            itemNames: initialItems
+              .filter((it) => it.totalPrice > 0 && !isDiscountLineCandidate(it.name, it.totalPrice))
+              .map((it) => it.name),
+          })
+        : undefined);
+    const allowCoperto = !detectedCategory || detectedCategory === 'restaurant';
+
+    // Ensure no negative/discount items ever sneak into claimable BillItems
+    const needsDiscountPass = initialItems.some(
+      (it) => it.totalPrice < 0 || isDiscountLineCandidate(it.name, it.totalPrice)
+    );
+    const preAssignedByIdx = new Map<
+      number,
+      { id: string; assignedParticipantIds: string[]; claimedQuantities?: Record<string, number> }
+    >();
+    let posCounter = 0;
+    initialItems.forEach((it) => {
+      if (it.totalPrice > 0 && !isDiscountLineCandidate(it.name, it.totalPrice)) {
+        preAssignedByIdx.set(posCounter, {
+          id: it.id,
+          assignedParticipantIds: it.assignedParticipantIds || [],
+          claimedQuantities: it.claimedQuantities,
+        });
+        posCounter += 1;
+      }
+    });
+
+    const discountPass = needsDiscountPass
+      ? normalizeReceiptItemsAndDiscounts({
+          items: initialItems.map((it) => ({
+            name: it.name,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            totalPrice: it.totalPrice,
+            originalUnitPrice: it.originalUnitPrice,
+            originalPrice: it.originalPrice,
+            discountAmount: it.discountAmount,
+            discountLabel: it.discountLabel,
+            vatRate: it.vatRate,
+            isCoperto: it.isCoperto,
+            rawLine: it.rawText,
+          })),
+          existingBillDiscounts: options?.billDiscounts,
+          receiptCategory: detectedCategory,
+        })
+      : null;
+
+    const sanitizedInitialItems: LineItem[] = discountPass
+      ? discountPass.items.map((it, idx) => {
+          const prev = preAssignedByIdx.get(idx);
+          return {
+            id: prev?.id || `item_${Date.now()}_${idx}`,
+            name: it.name,
+            rawText: it.rawLine,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            totalPrice: it.totalPrice,
+            ...(it.originalUnitPrice !== undefined
+              ? { originalUnitPrice: it.originalUnitPrice }
+              : {}),
+            ...(it.originalPrice !== undefined ? { originalPrice: it.originalPrice } : {}),
+            ...(it.discountAmount !== undefined ? { discountAmount: it.discountAmount } : {}),
+            ...(it.discountLabel ? { discountLabel: it.discountLabel } : {}),
+            vatRate: it.vatRate,
+            isCoperto: it.isCoperto,
+            assignedParticipantIds: prev?.assignedParticipantIds || [],
+            claimedQuantities: prev?.claimedQuantities || {},
+          };
+        })
+      : initialItems.map((item) => {
+          const genuineCoperto =
+            allowCoperto &&
+            Boolean(item.isCoperto) &&
+            isExplicitCoverOrServiceFee(item.name, detectedCategory);
+          return {
+            ...item,
+            isCoperto: genuineCoperto,
+          };
+        });
+
+    const resolvedBillDiscounts: BillDiscount[] = discountPass
+      ? discountPass.billDiscounts
+      : (options?.billDiscounts || []).filter(
+          (d) => d && Number.isFinite(d.amount) && d.amount > 0
+        );
+    const resolvedDiscountTotal =
+      resolvedBillDiscounts.length > 0
+        ? Math.round(resolvedBillDiscounts.reduce((s, d) => s + d.amount, 0) * 100) / 100
+        : options?.discountTotal && options.discountTotal > 0
+        ? Math.round(options.discountTotal * 100) / 100
+        : 0;
+
+    const copertoTotal = allowCoperto
+      ? sanitizedInitialItems.some((it) => it.isCoperto)
+        ? Math.round(
+            sanitizedInitialItems
+              .filter((it) => it.isCoperto)
+              .reduce((sum, it) => sum + it.totalPrice, 0) * 100
+          ) / 100
+        : options?.copertoTotal || 0
+      : 0;
+    const netItemsTotal = Math.max(
+      0,
+      Math.round(
+        (sanitizedInitialItems.reduce((s, it) => s + it.totalPrice, 0) - resolvedDiscountTotal) *
+          100
+      ) / 100
+    );
     const grandTotal =
       options?.grandTotal && options.grandTotal > 0
         ? options.grandTotal
-        : (initialAmount > 0 ? initialAmount : initialItems.reduce((s, it) => s + it.totalPrice, 0));
+        : initialAmount > 0
+        ? initialAmount
+        : netItemsTotal;
 
-    const copertoItem = initialItems.find((item) => item.isCoperto);
+    const copertoItem = sanitizedInitialItems.find((item) => item.isCoperto);
     const coversCount =
       copertoItem && copertoItem.quantity > 0
         ? copertoItem.quantity
         : Math.max(allParticipants.length, 1);
-    const copertoPerPerson = copertoTotal > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
+    const copertoPerPerson =
+      copertoTotal > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
 
-    const normalizedItems = initialItems.map((item) => {
+    const normalizedItems = sanitizedInitialItems.map((item) => {
       if (item.isCoperto) {
         return {
           ...item,
@@ -533,6 +590,7 @@ export const useBillStore = create<BillStoreState>()(
       id: newId,
       title,
       restaurantName,
+      ...(detectedCategory ? { receiptCategory: detectedCategory } : {}),
       createdAt: nowIso,
       updatedAt: nowIso,
       currency: options?.currency || 'EUR',
@@ -541,6 +599,8 @@ export const useBillStore = create<BillStoreState>()(
       ...(owner?.email ? { organizerEmail: owner.email.trim().toLowerCase() } : {}),
       participants: allParticipants,
       items: normalizedItems,
+      ...(resolvedBillDiscounts.length > 0 ? { billDiscounts: resolvedBillDiscounts } : {}),
+      ...(resolvedDiscountTotal > 0 ? { discountTotal: resolvedDiscountTotal } : {}),
       copertoPerPerson,
       tipPercentage: 0,
       taxSummary: {
@@ -548,7 +608,7 @@ export const useBillStore = create<BillStoreState>()(
         totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
         copertoTotal,
         serviceCharge: 0,
-        discount: 0,
+        discount: resolvedDiscountTotal,
         grandTotal,
       },
       splitMode: isScannedReceipt ? 'by_item' : 'even',
@@ -719,6 +779,9 @@ export const useBillStore = create<BillStoreState>()(
           ...b,
           restaurantName: data.restaurantName !== undefined ? data.restaurantName : b.restaurantName,
           title: data.title !== undefined ? data.title : b.title,
+          ...(data.receiptCategory !== undefined
+            ? { receiptCategory: normalizeReceiptCategory(data.receiptCategory) }
+            : {}),
           receiptImageUrl: nextReceiptUrl,
           notes: data.notes !== undefined ? data.notes : b.notes,
           currency: data.currency !== undefined ? data.currency : b.currency,
@@ -787,8 +850,18 @@ export const useBillStore = create<BillStoreState>()(
         }
 
         const totalItemsSum = Math.round(updatedItems.reduce((s, it) => s + it.totalPrice, 0) * 100) / 100;
-        const newManualTotal = splitMode === 'even' && totalItemsSum > 0 ? totalItemsSum : bill.manualTotalAmount;
-        const newGrandTotal = splitMode === 'by_item' ? totalItemsSum : (newManualTotal || bill.taxSummary?.grandTotal || 0);
+        const discountTotal = getEffectiveBillDiscountTotal(bill);
+        const serviceCharge = Math.round((bill.taxSummary?.serviceCharge || 0) * 100) / 100;
+        const netItemsSum = Math.max(
+          0,
+          Math.round((totalItemsSum + serviceCharge - discountTotal) * 100) / 100
+        );
+        const newManualTotal =
+          splitMode === 'even' && totalItemsSum > 0 ? netItemsSum : bill.manualTotalAmount;
+        const newGrandTotal =
+          splitMode === 'by_item'
+            ? netItemsSum
+            : newManualTotal || bill.taxSummary?.grandTotal || 0;
 
         const nextDraft: BillSession = {
           ...bill,
@@ -1373,46 +1446,211 @@ export const useBillStore = create<BillStoreState>()(
     }
   },
 
-  setItems: (billId, items, copertoTotal, grandTotal) => {
+  setItems: (billId, items, copertoTotal, grandTotal, extra) => {
     const nowIso = new Date().toISOString();
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
-        const copertoItem = items.find((item) => item.isCoperto);
+        const resolvedCategory: ReceiptCategory =
+          normalizeReceiptCategory(extra?.receiptCategory) ||
+          normalizeReceiptCategory(bill.receiptCategory) ||
+          detectReceiptCategory({
+            merchantName: bill.restaurantName || bill.title,
+            itemNames: items
+              .filter((it) => it.totalPrice > 0 && !isDiscountLineCandidate(it.name, it.totalPrice))
+              .map((it) => it.name),
+          });
+        const allowCoperto = resolvedCategory === 'restaurant';
+
+        const hasRawDiscounts = items.some(
+          (it) => it.totalPrice < 0 || isDiscountLineCandidate(it.name, it.totalPrice)
+        );
+        const normalizedPass = hasRawDiscounts
+          ? normalizeReceiptItemsAndDiscounts({
+              items: items.map((it) => ({
+                name: it.name,
+                quantity: it.quantity,
+                unitPrice: it.unitPrice,
+                totalPrice: it.totalPrice,
+                originalUnitPrice: it.originalUnitPrice,
+                originalPrice: it.originalPrice,
+                discountAmount: it.discountAmount,
+                discountLabel: it.discountLabel,
+                vatRate: it.vatRate,
+                isCoperto: it.isCoperto,
+                rawLine: it.rawText,
+              })),
+              existingBillDiscounts: extra?.billDiscounts ?? bill.billDiscounts,
+              receiptCategory: resolvedCategory,
+            })
+          : null;
+
+        const cleanSourceItems: LineItem[] = normalizedPass
+          ? normalizedPass.items.map((it, idx) => ({
+              id: `item_${Date.now()}_${idx}`,
+              name: it.name,
+              rawText: it.rawLine,
+              quantity: it.quantity,
+              unitPrice: it.unitPrice,
+              totalPrice: it.totalPrice,
+              ...(it.originalUnitPrice !== undefined
+                ? { originalUnitPrice: it.originalUnitPrice }
+                : {}),
+              ...(it.originalPrice !== undefined ? { originalPrice: it.originalPrice } : {}),
+              ...(it.discountAmount !== undefined ? { discountAmount: it.discountAmount } : {}),
+              ...(it.discountLabel ? { discountLabel: it.discountLabel } : {}),
+              vatRate: it.vatRate,
+              isCoperto: it.isCoperto,
+              assignedParticipantIds: [],
+              claimedQuantities: {},
+            }))
+          : items;
+
+        const resolvedBillDiscounts: BillDiscount[] = normalizedPass
+          ? normalizedPass.billDiscounts
+          : extra?.billDiscounts !== undefined
+          ? extra.billDiscounts.filter((d) => d && Number.isFinite(d.amount) && d.amount > 0)
+          : bill.billDiscounts || [];
+        const resolvedDiscountTotal =
+          resolvedBillDiscounts.length > 0
+            ? Math.round(resolvedBillDiscounts.reduce((s, d) => s + d.amount, 0) * 100) / 100
+            : extra?.discountTotal !== undefined
+            ? Math.max(0, Math.round(extra.discountTotal * 100) / 100)
+            : getEffectiveBillDiscountTotal(bill);
+
+        const sanitizedItems = cleanSourceItems.map((item) => {
+          const genuineCoperto =
+            allowCoperto &&
+            Boolean(item.isCoperto) &&
+            isExplicitCoverOrServiceFee(item.name, resolvedCategory);
+          if (genuineCoperto) {
+            return {
+              ...item,
+              isCoperto: true,
+              assignedParticipantIds: bill.participants.map((p) => p.id),
+            };
+          }
+          return {
+            ...item,
+            isCoperto: false,
+            assignedParticipantIds: item.isCoperto ? [] : item.assignedParticipantIds || [],
+            claimedQuantities: item.isCoperto ? {} : item.claimedQuantities || {},
+          };
+        });
+
+        const effectiveCopertoTotal = allowCoperto
+          ? sanitizedItems.some((it) => it.isCoperto)
+            ? Math.round(
+                sanitizedItems
+                  .filter((it) => it.isCoperto)
+                  .reduce((sum, it) => sum + it.totalPrice, 0) * 100
+              ) / 100
+            : copertoTotal
+          : 0;
+
+        const copertoItem = sanitizedItems.find((item) => item.isCoperto);
         const coversCount =
           copertoItem && copertoItem.quantity > 0
             ? copertoItem.quantity
             : Math.max(bill.participants.length, 1);
-        const copertoPerPerson = Math.round((copertoTotal / coversCount) * 100) / 100;
+        const copertoPerPerson =
+          effectiveCopertoTotal > 0
+            ? Math.round((effectiveCopertoTotal / coversCount) * 100) / 100
+            : 0;
 
-        const normalizedItems = items.map((item) => {
-          if (item.isCoperto) {
+        const netItemsGrandTotal = Math.max(
+          0,
+          Math.round(
+            (sanitizedItems.reduce((s, it) => s + it.totalPrice, 0) - resolvedDiscountTotal) * 100
+          ) / 100
+        );
+        const effectiveGrandTotal =
+          grandTotal > 0 ? Math.round(grandTotal * 100) / 100 : netItemsGrandTotal;
+
+        const nextDraft: BillSession = {
+          ...bill,
+          receiptCategory: resolvedCategory,
+          status: 'itemizing' as const,
+          splitMode: 'by_item' as const,
+          isManual: false,
+          manualTotalAmount: undefined,
+          items: sanitizedItems,
+          billDiscounts: resolvedBillDiscounts.length > 0 ? resolvedBillDiscounts : undefined,
+          discountTotal: resolvedDiscountTotal > 0 ? resolvedDiscountTotal : undefined,
+          copertoPerPerson,
+          taxSummary: {
+            ...bill.taxSummary,
+            copertoTotal: effectiveCopertoTotal,
+            discount: resolvedDiscountTotal,
+            grandTotal: effectiveGrandTotal,
+            subtotal: Math.round((effectiveGrandTotal / 1.1) * 100) / 100,
+            totalVat: Math.round((effectiveGrandTotal - effectiveGrandTotal / 1.1) * 100) / 100,
+          },
+        };
+        return applySettlementInvalidation(bill, nextDraft, {
+          reason: 'items_replaced',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
+      });
+      return { bills };
+    });
+    const updated = get().bills.find((b) => b.id === billId);
+    if (updated) {
+      get().enqueueBillSave(updated);
+    }
+  },
+
+  setReceiptCategory: (billId, category) => {
+    const normalized = normalizeReceiptCategory(category) || 'other';
+    const nowIso = new Date().toISOString();
+    set((state) => {
+      const bills = state.bills.map((bill) => {
+        if (bill.id !== billId) return bill;
+        const allowCoperto = normalized === 'restaurant';
+        const updatedItems = bill.items.map((item) => {
+          if (!allowCoperto && item.isCoperto) {
             return {
               ...item,
+              isCoperto: false,
+              assignedParticipantIds: [],
+              claimedQuantities: {},
+            };
+          }
+          if (
+            allowCoperto &&
+            !item.isCoperto &&
+            isExplicitCoverOrServiceFee(item.name, normalized)
+          ) {
+            return {
+              ...item,
+              isCoperto: true,
               assignedParticipantIds: bill.participants.map((p) => p.id),
+              claimedQuantities: {},
             };
           }
           return item;
         });
 
+        const totals =
+          updatedItems.length > 0 && bill.splitMode !== 'even'
+            ? recalculateBillTotalsFromItems(bill, updatedItems)
+            : {
+                items: updatedItems,
+                copertoPerPerson: allowCoperto ? bill.copertoPerPerson : 0,
+                taxSummary: {
+                  ...bill.taxSummary,
+                  copertoTotal: allowCoperto ? bill.taxSummary.copertoTotal : 0,
+                },
+              };
+
         const nextDraft: BillSession = {
           ...bill,
-          status: 'itemizing' as const,
-          splitMode: 'by_item' as const,
-          isManual: false,
-          manualTotalAmount: undefined,
-          items: normalizedItems,
-          copertoPerPerson,
-          taxSummary: {
-            ...bill.taxSummary,
-            copertoTotal,
-            grandTotal,
-            subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
-            totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
-          },
+          receiptCategory: normalized,
+          ...totals,
         };
         return applySettlementInvalidation(bill, nextDraft, {
-          reason: 'items_replaced',
+          reason: 'category_changed',
           nowIso,
           markStructuralChange: true,
         }).bill;
@@ -1557,21 +1795,41 @@ export const useBillStore = create<BillStoreState>()(
           return bill;
         }
 
+        const orgP = bill.participants.find(
+          (p) => p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me'
+        );
+        const actorIsOrganizer = Boolean(
+          orgP &&
+            (participantId === orgP.id ||
+              participantId === bill.organizerId ||
+              participantId === 'user_me')
+        );
+        const actorAliasIds = new Set<string>([participantId]);
+        if (actorIsOrganizer && orgP) {
+          actorAliasIds.add(orgP.id);
+          if (bill.organizerId) actorAliasIds.add(bill.organizerId);
+          actorAliasIds.add('user_me');
+        }
+
         const updatedItems = bill.items.map((item) => {
           if (item.id !== itemId) return item;
 
-          // Participant assignment toggle
-          const exists = item.assignedParticipantIds.includes(participantId);
+          // Regular items (!item.isCoperto) are never locked from deselection; check all aliases for actor
+          const exists = item.assignedParticipantIds.some((id) => actorAliasIds.has(id));
           const currentClaimedMap = { ...(item.claimedQuantities || {}) };
-          const hasExplicitClaim = (currentClaimedMap[participantId] || 0) > 0;
+          const hasExplicitClaim = Array.from(actorAliasIds).some(
+            (id) => (currentClaimedMap[id] || 0) > 0
+          );
           const isCurrentlyAssigned = exists || hasExplicitClaim;
 
           const newAssigned = isCurrentlyAssigned
-            ? item.assignedParticipantIds.filter((id) => id !== participantId)
+            ? item.assignedParticipantIds.filter((id) => !actorAliasIds.has(id))
             : [...item.assignedParticipantIds, participantId];
 
           if (isCurrentlyAssigned) {
-            delete currentClaimedMap[participantId];
+            actorAliasIds.forEach((id) => {
+              delete currentClaimedMap[id];
+            });
           } else if (!bill.isManual && item.quantity > 1 && !item.isCoperto) {
             // For multi-quantity receipt items, tapping the row claims 1 unit by default
             currentClaimedMap[participantId] = 1;
@@ -1583,56 +1841,26 @@ export const useBillStore = create<BillStoreState>()(
             assignedParticipantIds: newAssigned,
           };
         });
-
-        // Only auto-sync organizer paidAmount when the organizer themselves edits their own items;
-        // if another diner joins a shared item with a settled organizer, let settlement invalidation flag it!
-        const orgP = bill.participants.find(
-          (p) => p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me'
-        );
-        const actorIsOrganizer = Boolean(
-          orgP &&
-            (participantId === orgP.id ||
-              participantId === bill.organizerId ||
-              participantId === 'user_me')
-        );
         let updatedParticipants = bill.participants;
         if (orgP && actorIsOrganizer && !bill.isManual) {
-          let orgItemsShare = 0;
-          let orgClaimedCount = 0;
-          updatedItems.forEach((it) => {
-            if (it.isCoperto) return;
-            const cMap = it.claimedQuantities || {};
-            const totalC = Object.values(cMap).reduce((s, q) => s + (q || 0), 0);
-            const orgC = cMap[orgP.id] ?? cMap[bill.organizerId] ?? cMap['user_me'] ?? 0;
-            const aIds = it.assignedParticipantIds || [];
-            const isOrgAssigned =
-              aIds.includes(orgP.id) || aIds.includes(bill.organizerId) || aIds.includes('user_me');
-            if (totalC > 0 && totalC <= it.quantity && orgC > 0) {
-              orgClaimedCount += orgC;
-              orgItemsShare += orgC * it.unitPrice;
-            } else if (isOrgAssigned && aIds.length > 0) {
-              orgClaimedCount += 1;
-              orgItemsShare += Math.round((it.totalPrice / aIds.length) * 100) / 100;
-            }
-          });
-          const hasCoperto = updatedItems.some((it) => it.isCoperto);
-          const orgCoperto = hasCoperto && orgClaimedCount > 0 ? bill.copertoPerPerson || 0 : 0;
-          const orgBase = orgItemsShare + orgCoperto;
-          const orgTip =
-            bill.tipCustomAmount && bill.tipCustomAmount > 0
-              ? bill.tipCustomAmount
-              : bill.tipPercentage > 0
-              ? Math.round(orgBase * (bill.tipPercentage / 100) * 100) / 100
-              : 0;
-          const orgDue = Math.round((orgBase + orgTip) * 100) / 100;
+          const freshOrgDue = calculateParticipantShare(
+            { ...bill, items: updatedItems },
+            orgP.id
+          ).totalDue;
           updatedParticipants = bill.participants.map((p) =>
             p.id === orgP.id
-              ? {
-                  ...p,
-                  status: orgDue > 0 ? ('paid' as const) : p.status,
-                  paidAmount: orgDue,
-                  paidAt: orgDue > 0 ? p.paidAt || new Date().toISOString() : p.paidAt,
-                }
+              ? p.status === 'paid'
+                ? {
+                    ...p,
+                    paidAmount: freshOrgDue,
+                    owedAmount: freshOrgDue,
+                    needsAdjustment: false,
+                    adjustmentReason: undefined,
+                  }
+                : {
+                    ...p,
+                    owedAmount: freshOrgDue,
+                  }
               : p
           );
         }
@@ -1640,7 +1868,11 @@ export const useBillStore = create<BillStoreState>()(
         return applySettlementInvalidation(
           bill,
           { ...bill, items: updatedItems, participants: updatedParticipants },
-          { reason: 'item_reassigned', nowIso: new Date().toISOString() }
+          {
+            reason: 'item_reassigned',
+            nowIso: new Date().toISOString(),
+            excludeOrganizer: actorIsOrganizer,
+          }
         ).bill;
       });
       return { bills };
@@ -1667,22 +1899,39 @@ export const useBillStore = create<BillStoreState>()(
           return bill;
         }
 
+        const orgP = bill.participants.find(
+          (p) => p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me'
+        );
+        const actorIsOrganizer = Boolean(
+          orgP &&
+            (participantId === orgP.id ||
+              participantId === bill.organizerId ||
+              participantId === 'user_me')
+        );
+        const actorAliasIds = new Set<string>([participantId]);
+        if (actorIsOrganizer && orgP) {
+          actorAliasIds.add(orgP.id);
+          if (bill.organizerId) actorAliasIds.add(bill.organizerId);
+          actorAliasIds.add('user_me');
+        }
+
         const updatedItems = bill.items.map((item) => {
           if (item.id !== itemId) return item;
 
           const currentClaimedMap = { ...(item.claimedQuantities || {}) };
           let otherTotal = 0;
           Object.entries(currentClaimedMap).forEach(([pId, q]) => {
-            if (pId !== participantId) otherTotal += q;
+            if (!actorAliasIds.has(pId)) otherTotal += q;
           });
 
           const maxPossible = Math.max(item.quantity - otherTotal, 0);
           const validQty = Math.max(0, Math.min(targetQty, maxPossible));
 
+          actorAliasIds.forEach((id) => {
+            delete currentClaimedMap[id];
+          });
           if (validQty > 0) {
             currentClaimedMap[participantId] = validQty;
-          } else {
-            delete currentClaimedMap[participantId];
           }
 
           const newAssigned = Object.keys(currentClaimedMap).filter(
@@ -1696,55 +1945,26 @@ export const useBillStore = create<BillStoreState>()(
           };
         });
 
-        // Only auto-sync organizer paidAmount when the organizer themselves edits their own items;
-        // if another diner joins a shared item with a settled organizer, let settlement invalidation flag it!
-        const orgP = bill.participants.find(
-          (p) => p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me'
-        );
-        const actorIsOrganizer = Boolean(
-          orgP &&
-            (participantId === orgP.id ||
-              participantId === bill.organizerId ||
-              participantId === 'user_me')
-        );
         let updatedParticipants = bill.participants;
         if (orgP && actorIsOrganizer && !bill.isManual) {
-          let orgItemsShare = 0;
-          let orgClaimedCount = 0;
-          updatedItems.forEach((it) => {
-            if (it.isCoperto) return;
-            const cMap = it.claimedQuantities || {};
-            const totalC = Object.values(cMap).reduce((s, q) => s + (q || 0), 0);
-            const orgC = cMap[orgP.id] ?? cMap[bill.organizerId] ?? cMap['user_me'] ?? 0;
-            const aIds = it.assignedParticipantIds || [];
-            const isOrgAssigned =
-              aIds.includes(orgP.id) || aIds.includes(bill.organizerId) || aIds.includes('user_me');
-            if (totalC > 0 && totalC <= it.quantity && orgC > 0) {
-              orgClaimedCount += orgC;
-              orgItemsShare += orgC * it.unitPrice;
-            } else if (isOrgAssigned && aIds.length > 0) {
-              orgClaimedCount += 1;
-              orgItemsShare += Math.round((it.totalPrice / aIds.length) * 100) / 100;
-            }
-          });
-          const hasCoperto = updatedItems.some((it) => it.isCoperto);
-          const orgCoperto = hasCoperto && orgClaimedCount > 0 ? bill.copertoPerPerson || 0 : 0;
-          const orgBase = orgItemsShare + orgCoperto;
-          const orgTip =
-            bill.tipCustomAmount && bill.tipCustomAmount > 0
-              ? bill.tipCustomAmount
-              : bill.tipPercentage > 0
-              ? Math.round(orgBase * (bill.tipPercentage / 100) * 100) / 100
-              : 0;
-          const orgDue = Math.round((orgBase + orgTip) * 100) / 100;
+          const freshOrgDue = calculateParticipantShare(
+            { ...bill, items: updatedItems },
+            orgP.id
+          ).totalDue;
           updatedParticipants = bill.participants.map((p) =>
             p.id === orgP.id
-              ? {
-                  ...p,
-                  status: orgDue > 0 ? ('paid' as const) : p.status,
-                  paidAmount: orgDue,
-                  paidAt: orgDue > 0 ? p.paidAt || new Date().toISOString() : p.paidAt,
-                }
+              ? p.status === 'paid'
+                ? {
+                    ...p,
+                    paidAmount: freshOrgDue,
+                    owedAmount: freshOrgDue,
+                    needsAdjustment: false,
+                    adjustmentReason: undefined,
+                  }
+                : {
+                    ...p,
+                    owedAmount: freshOrgDue,
+                  }
               : p
           );
         }
@@ -1752,7 +1972,11 @@ export const useBillStore = create<BillStoreState>()(
         return applySettlementInvalidation(
           bill,
           { ...bill, items: updatedItems, participants: updatedParticipants },
-          { reason: 'item_reassigned', nowIso: new Date().toISOString() }
+          {
+            reason: 'item_reassigned',
+            nowIso: new Date().toISOString(),
+            excludeOrganizer: actorIsOrganizer,
+          }
         ).bill;
       });
       return { bills };

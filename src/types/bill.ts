@@ -1,5 +1,13 @@
 export type SplitStrategy = 'by_item' | 'even' | 'custom_shares';
 
+export type ReceiptCategory =
+  | 'restaurant'
+  | 'grocery'
+  | 'fuel_travel'
+  | 'activity'
+  | 'retail'
+  | 'other';
+
 export type ParticipantPaymentStatus =
   | 'unpaid'
   | 'pending'
@@ -33,6 +41,13 @@ export interface Participant {
   owedAmount?: number;
 }
 
+export interface BillDiscount {
+  id: string;
+  label: string;
+  amount: number; // Positive discount magnitude in bill currency (e.g. 2.50 for -€2.50)
+  rawText?: string;
+}
+
 export interface LineItem {
   id: string;
   name: string;
@@ -40,6 +55,10 @@ export interface LineItem {
   quantity: number;
   unitPrice: number;
   totalPrice: number;
+  originalUnitPrice?: number;
+  originalPrice?: number;
+  discountAmount?: number;
+  discountLabel?: string;
   vatRate: number; // e.g. 10 for 10% IVA
   isCoperto: boolean; // Italian cover charge
   assignedParticipantIds: string[]; // List of participant IDs sharing this item
@@ -66,6 +85,7 @@ export interface BillSession {
   id: string;
   title: string; // e.g. "Osteria da Fortunata - Roma"
   restaurantName: string;
+  receiptCategory?: ReceiptCategory;
   createdAt: string;
   currency: string; // "EUR", "USD", "GBP", "CHF", "TRY", "PLN", "CAD", "AUD", "JPY"
   originalCurrency?: string;
@@ -77,6 +97,8 @@ export interface BillSession {
   groupName?: string;
   participants: Participant[];
   items: LineItem[];
+  billDiscounts?: BillDiscount[];
+  discountTotal?: number;
   copertoPerPerson: number;
   tipPercentage: number;
   tipCustomAmount?: number;
@@ -105,8 +127,11 @@ export interface UserShareBreakdown {
   participantId: string;
   itemsShare: number;
   copertoShare: number;
+  discountShare?: number;
   vatShare: number;
   tipShare: number;
   totalDue: number;
   claimedItemCount: number;
 }
+
+export type Bill = BillSession;

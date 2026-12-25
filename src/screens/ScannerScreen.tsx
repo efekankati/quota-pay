@@ -236,10 +236,18 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         throw new Error(t('noItemsInReceipt'));
       }
 
+      const fallbackVenue =
+        parsed.receiptCategory && parsed.receiptCategory !== 'restaurant'
+          ? 'Receipt'
+          : 'Restaurant';
+      const billTitle = parsed.restaurantName
+        ? `Bill: ${parsed.restaurantName}`
+        : `New ${fallbackVenue} Bill`;
+
       // Create the bill session only now that we have real, parsed receipt items
       const effectiveBillId = createBill(
-        parsed.restaurantName ? `Bill: ${parsed.restaurantName}` : 'New Restaurant Bill',
-        parsed.restaurantName || 'Restaurant',
+        billTitle,
+        parsed.restaurantName || fallbackVenue,
         {
           id: user?.id || 'user_me',
           name: user?.fullName || 'You (Organizer)',
@@ -248,8 +256,11 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         },
         {
           currency: detectedCurrency,
+          receiptCategory: parsed.receiptCategory,
           initialAmount: parsed.total,
           initialItems: lineItems,
+          billDiscounts: parsed.billDiscounts,
+          discountTotal: parsed.discountTotal,
           copertoTotal: parsed.copertoTotal,
           grandTotal: parsed.total,
         }
@@ -268,10 +279,15 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       activeBlobUrlRef.current = managedBlobUrl || null;
 
       // Populate items and active bill metadata (including normalized dimensions & aspect ratio)
-      setItems(effectiveBillId, lineItems, parsed.copertoTotal, parsed.total);
+      setItems(effectiveBillId, lineItems, parsed.copertoTotal, parsed.total, {
+        receiptCategory: parsed.receiptCategory,
+        billDiscounts: parsed.billDiscounts,
+        discountTotal: parsed.discountTotal,
+      });
       updateBillMetadata(effectiveBillId, {
         restaurantName: parsed.restaurantName,
-        title: `Bill: ${parsed.restaurantName}`,
+        title: billTitle,
+        receiptCategory: parsed.receiptCategory,
         currency: detectedCurrency,
         receiptImageUrl: managedBlobUrl || undefined,
         receiptImageWidth: processed.width,
@@ -308,6 +324,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         vatAmount: parsed.vatAmount,
         total: parsed.total,
         copertoTotal: parsed.copertoTotal,
+        discountTotal: parsed.discountTotal,
         items: lineItems.map((item) => ({
           id: item.id,
           name: item.name,

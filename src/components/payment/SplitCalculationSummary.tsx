@@ -11,7 +11,7 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { toLocaleUpper } from '../../utils/localeText';
 import { formatCurrency, getCurrencySymbol } from '../../utils/formatCurrency';
-import { UserShareBreakdown } from '../../types/bill';
+import { ReceiptCategory, UserShareBreakdown } from '../../types/bill';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { X } from 'lucide-react-native';
@@ -21,6 +21,7 @@ interface SplitCalculationSummaryProps {
   tipPercentage: number;
   tipCustomAmount?: number;
   currency?: string;
+  receiptCategory?: ReceiptCategory;
   onSelectTip: (tip: number) => void;
   onSelectCustomTip?: (amount: number) => void;
   participantName: string;
@@ -33,6 +34,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
   tipPercentage,
   tipCustomAmount,
   currency = 'EUR',
+  receiptCategory,
   onSelectTip,
   onSelectCustomTip,
   participantName,
@@ -109,6 +111,11 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
     }
   };
 
+  const isRestaurantBill = !receiptCategory || receiptCategory === 'restaurant';
+  const showCopertoRow = isRestaurantBill || share.copertoShare > 0;
+  const showTipSection =
+    isOrganizer && (isRestaurantBill || tipPercentage > 0 || hasCustomActive);
+
   return (
     <View
       style={[
@@ -133,38 +140,51 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
           </Text>
         </View>
 
-        <View style={styles.row}>
-          <View style={styles.copertoLabelRow}>
-            <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
-              {t('copertoRow')}
-            </Text>
-            {share.copertoShare > 0 && (
-              <View
-                style={[
-                  styles.copertoIncludedPill,
-                  { backgroundColor: colors.accentLight, borderColor: colors.accent },
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.8}
-                  style={[styles.copertoIncludedPillText, { color: colors.accent }]}
+        {showCopertoRow && (
+          <View style={styles.row}>
+            <View style={styles.copertoLabelRow}>
+              <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
+                {t('copertoRow')}
+              </Text>
+              {share.copertoShare > 0 && (
+                <View
+                  style={[
+                    styles.copertoIncludedPill,
+                    { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                  ]}
                 >
-                  {t('included')}
-                </Text>
-              </View>
-            )}
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                    style={[styles.copertoIncludedPillText, { color: colors.accent }]}
+                  >
+                    {t('included')}
+                  </Text>
+                </View>
+              )}
+            </View>
+            <Text
+              style={[
+                styles.rowValue,
+                { color: share.copertoShare > 0 ? colors.accent : colors.textPrimary },
+              ]}
+            >
+              {formatCurrency(share.copertoShare, currency)}
+            </Text>
           </View>
-          <Text
-            style={[
-              styles.rowValue,
-              { color: share.copertoShare > 0 ? colors.accent : colors.textPrimary },
-            ]}
-          >
-            {formatCurrency(share.copertoShare, currency)}
-          </Text>
-        </View>
+        )}
+
+        {(share.discountShare || 0) > 0 && (
+          <View style={styles.row}>
+            <Text style={[styles.rowLabel, { color: colors.accent }]}>
+              {t('discountRow')}
+            </Text>
+            <Text style={[styles.rowValue, { color: colors.accent }]}>
+              -{formatCurrency(share.discountShare || 0, currency)}
+            </Text>
+          </View>
+        )}
 
         <View style={styles.row}>
           <Text style={[styles.rowLabel, { color: colors.textTertiary }]}>
@@ -175,8 +195,8 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
           </Text>
         </View>
 
-        {/* Tip Selector - EXCLUSIVELY SHOWN TO THE ORGANIZER */}
-        {isOrganizer && (
+        {/* Tip Selector - EXCLUSIVELY SHOWN TO THE ORGANIZER ON DINING BILLS (OR WHEN ACTIVE) */}
+        {showTipSection && (
           <View style={styles.tipSection}>
             <View style={styles.row}>
               <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
@@ -191,7 +211,12 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
             <View style={styles.tipPillsRow}>
               {tipOptions.map((tip) => {
                 const isSelected = !isCustomMode && tipPercentage === tip;
-                return (
+                const isRestaurantBill = !receiptCategory || receiptCategory === 'restaurant';
+  const showCopertoRow = isRestaurantBill || share.copertoShare > 0;
+  const showTipSection =
+    isOrganizer && (isRestaurantBill || tipPercentage > 0 || hasCustomActive);
+
+  return (
                   <TouchableOpacity
                     key={tip}
                     activeOpacity={0.8}

@@ -313,6 +313,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                 tipPercentage={bill?.tipPercentage || 0}
                 tipCustomAmount={bill?.tipCustomAmount}
                 currency={activeCurrency}
+                receiptCategory={bill?.receiptCategory}
                 onSelectTip={(tip) => setTipPercentage(billId, tip)}
                 onSelectCustomTip={(amount) => setTipCustomAmount(billId, amount)}
                 participantName={participant?.name || 'Guest'}

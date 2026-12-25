@@ -47,10 +47,11 @@ import { CurrencyConversionBanner } from '../components/common/CurrencyConversio
 import { TipControlsCard } from '../components/bill/TipControlsCard';
 import { showAppAlert } from '../store/useAlertStore';
 import {
-  getAffectedSettledParticipants,
   isBillHost,
+  shouldTriggerPaidParticipantWarning,
 } from '../utils/settlementIntegrity';
-import { LineItem } from '../types/bill';
+import { LineItem, ReceiptCategory } from '../types/bill';
+import { resolveBillReceiptCategory } from '../utils/receiptEngine';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -174,13 +175,22 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   }
 
   const billCurrency = bill.currency || 'EUR';
+  const effectiveCategory: ReceiptCategory = resolveBillReceiptCategory(bill);
+  const isRestaurantBill = effectiveCategory === 'restaurant';
+  const showTipControls =
+    isRestaurantBill ||
+    (bill.tipPercentage || 0) > 0 ||
+    Boolean(bill.tipCustomAmount && bill.tipCustomAmount > 0);
 
   const confirmVerificationEdit = (
     draftItems: LineItem[],
     applyMutation: () => void
   ) => {
-    const affected = getAffectedSettledParticipants(bill, { ...bill, items: draftItems });
-    if (affected.length === 0) {
+    const { shouldWarn, affectedParticipants: affected } = shouldTriggerPaidParticipantWarning(
+      bill,
+      { ...bill, items: draftItems }
+    );
+    if (!shouldWarn) {
       applyMutation();
       return;
     }
@@ -296,11 +306,14 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     });
   };
 
-  // Delete Item Confirmation (mentions affected settled participants if any)
+  // Delete Item Confirmation (mentions affected settled non-organizer participants if any)
   const handleDeleteItem = (item: LineItem) => {
     heavyImpact();
     const draftItems = bill.items.filter((it) => it.id !== item.id);
-    const affected = getAffectedSettledParticipants(bill, { ...bill, items: draftItems });
+    const { affectedParticipants: affected } = shouldTriggerPaidParticipantWarning(bill, {
+      ...bill,
+      items: draftItems,
+    });
     const summaryNames = affected
       .map(
         (a) =>
@@ -480,15 +493,17 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
               </View>
             </View>
 
-            {/* Tip Controls Parity Card */}
-            <TipControlsCard
-              currency={billCurrency}
-              baseAmount={bill.taxSummary.grandTotal}
-              tipPercentage={bill.tipPercentage || 0}
-              tipCustomAmount={bill.tipCustomAmount}
-              onChangeTipPercentage={(pct) => setTipPercentage(bill.id, pct)}
-              onChangeTipCustomAmount={(amt) => setTipCustomAmount(bill.id, amt)}
-            />
+            {/* Tip Controls Parity Card (only for restaurant bills or when a tip is active) */}
+            {showTipControls && (
+              <TipControlsCard
+                currency={billCurrency}
+                baseAmount={bill.taxSummary.grandTotal}
+                tipPercentage={bill.tipPercentage || 0}
+                tipCustomAmount={bill.tipCustomAmount}
+                onChangeTipPercentage={(pct) => setTipPercentage(bill.id, pct)}
+                onChangeTipCustomAmount={(amt) => setTipCustomAmount(bill.id, amt)}
+              />
+            )}
 
             {/* Section Heading & Add Button */}
             <View style={styles.sectionHeaderRow}>

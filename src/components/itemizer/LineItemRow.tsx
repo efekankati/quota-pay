@@ -303,6 +303,17 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
           </>
         ) : (
           <>
+            {item.originalPrice !== undefined &&
+              item.discountAmount !== undefined &&
+              item.discountAmount > 0 &&
+              item.originalPrice > item.totalPrice && (
+                <Text
+                  style={[styles.originalPriceStrike, { color: colors.textTertiary }]}
+                  numberOfLines={1}
+                >
+                  {formatCurrency(item.originalPrice, currency)}
+                </Text>
+              )}
             <Text style={[styles.itemTotal, { color: colors.textPrimary }]} numberOfLines={1}>
               {formatCurrency(item.totalPrice, currency)}
             </Text>
@@ -467,5 +478,11 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '600',
     marginTop: 2,
+  },
+  originalPriceStrike: {
+    fontSize: 11,
+    fontWeight: '600',
+    textDecorationLine: 'line-through',
+    marginBottom: 1,
   },
 });

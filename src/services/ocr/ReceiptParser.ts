@@ -1,30 +1,39 @@
 import { ParsedItemCandidate, ParsedReceiptData } from '../../types/ocr';
+import { ReceiptCategory } from '../../types/bill';
 import { detectCurrencyFromText } from '../../utils/currencyDetection';
+import {
+  detectReceiptCategory,
+  isDiscountLineCandidate,
+  isExplicitCoverOrServiceFee,
+  isInformationalDiscountSummary,
+  normalizeReceiptItemsAndDiscounts,
+} from '../../utils/receiptEngine';
 
 /**
- * Intelligent Heuristic Parser for Italian / European Dining Receipts (Scontrino Fiscale / Documento Commerciale)
+ * Intelligent Heuristic Parser for Universal European Receipts (Grocery, Restaurant, Fuel, Activity, Retail)
  * Handles:
- * - Cover charges ("Coperto", "Coperti", "Servizio")
- * - Disaggregated dishes, drinks, pizzas, desserts with quantities
- * - European decimal notations (comma "12,50" -> 12.50)
- * - Italian VAT ("IVA 10%", "IVA 22%", "IVA 4%")
- * - Subtotals, discounts ("Sconto"), and Grand Totals
+ * - Universal receipt category classification (`grocery`, `restaurant`, `fuel_travel`, `activity`, `retail`, `other`)
+ * - Strict dining-only cover charges ("Coperto", "Coperti", "Pane e Coperto", "Servizio", "Kuver")
+ * - Two-tier discounts: item-linked promos (e.g. "SCONTO PROMO OLIO -1,50", "SCONTO 2X PATATINE -0,60")
+ *   and bill-wide discounts (e.g. "SCONTO CARTA FIDELITY -2,50", "SCONTO GRUPPO -10,00")
+ * - European decimal notations (comma "12,50" -> 12.50, signed "-1,50", "-€1.50", "1,50-")
+ * - VAT ("IVA 10%", "IVA 22%", "IVA 4%", "KDV", "MWST", "TVA")
  */
 export class ReceiptParser {
   // Regex for Italian Partita IVA (11 continuous digits)
   private static readonly REGEX_PARTITA_IVA = /\b(?:P\.?\s*IVA|PARTITA\s+IVA)[:\s]*([0-9]{11})\b/i;
 
-  // Regex for European Cover Charge / Service ("Coperto", "Kuver", "Gedeck", "Couvert", "Cubierto", "Service")
-  private static readonly REGEX_COPERTO = /\b(?:COPERTO|COPERTI|KUVER|KÜVER|GEDECK|COUVERT|CUBIERTO|SERV\.?|SERVIZIO|SERVIS|SERVICE|BEDIENUNG)\b/i;
+  // Regex for Grand Total across European formats
+  private static readonly REGEX_TOTAL =
+    /\b(?:TOTALE\s*(?:COMPLESSIVO|EURO|EUR|NETTO|DA\s*PAGARE)?|TOTAL|TOPLAM\s*(?:TUTAR)?|GENEL\s*TOPLAM|GESAMT\s*(?:BETRAG|SUMME)?|SUMME|MONTANT\s*TOTAL|IMPORTO\s*TOTALE|TOT\b)[:\s]*(?:[€$₺£]\s*)?([0-9]{1,5}[.,][0-9]{2})(?!\s*-)\b/i;
 
-  // Regex for Grand Total across European formats (Italian "TOTALE", Turkish "TOPLAM", German "GESAMT/SUMME", etc.)
-  private static readonly REGEX_TOTAL = /\b(?:TOTALE\s*(?:COMPLESSIVO|EURO|EUR)?|TOTAL|TOPLAM\s*(?:TUTAR)?|GENEL\s*TOPLAM|GESAMT\s*(?:BETRAG|SUMME)?|SUMME|MONTANT\s*TOTAL|IMPORTO\s*TOTALE|TOT\b)[:\s]*(?:[€$₺£]\s*)?([0-9]{1,4}[.,][0-9]{2})\b/i;
+  // Regex for Subtotal
+  private static readonly REGEX_SUBTOTAL =
+    /\b(?:SUBTOTALE|ARA\s*TOPLAM|ZWISCHENSUMME|SOUS-TOTAL|SUBTOTAL|TOTALE\s*PARZIALE|IMPONIBILE)[:\s]*(?:[€$₺£]\s*)?([0-9]{1,5}[.,][0-9]{2})(?!\s*-)\b/i;
 
-  // Regex for Subtotal (IT "SUBTOTALE", TR "ARA TOPLAM", DE "ZWISCHENSUMME", FR "SOUS-TOTAL", ES "SUBTOTAL")
-  private static readonly REGEX_SUBTOTAL = /\b(?:SUBTOTALE|ARA\s*TOPLAM|ZWISCHENSUMME|SOUS-TOTAL|SUBTOTAL|TOTALE\s*PARZIALE|IMPONIBILE)[:\s]*(?:[€$₺£]\s*)?([0-9]{1,4}[.,][0-9]{2})\b/i;
-
-  // Regex for VAT / Tax lines (IT "IVA", TR "KDV", DE "MWST", FR "TVA", ES "IVA", EN "VAT/TAX")
-  private static readonly REGEX_IVA = /\b(?:IVA|KDV|MWST|TVA|VAT|TAX|ALIQUOTA)\s*(?:AL)?\s*([0-9]{1,2})%\s*[:\-]?\s*(?:[€$₺£]\s*)?([0-9]{1,4}[.,][0-9]{2})/i;
+  // Regex for VAT / Tax lines
+  private static readonly REGEX_IVA =
+    /\b(?:IVA|KDV|MWST|TVA|VAT|TAX|ALIQUOTA)\s*(?:AL)?\s*([0-9]{1,2})%\s*[:\-]?\s*(?:[€$₺£]\s*)?([0-9]{1,5}[.,][0-9]{2})/i;
 
   // Receipt lines to skip (metadata, payment methods, fiscal memory codes)
   private static readonly IGNORED_KEYWORDS = [
@@ -44,6 +53,7 @@ export class ReceiptParser {
     'CODICE LOTTERIA',
     'CASSIERE',
     'TAVOLO',
+    'RESTO CONTANTE',
   ];
 
   /**
@@ -58,12 +68,12 @@ export class ReceiptParser {
     let vatNumber: string | undefined = undefined;
     let grandTotal = 0;
     let subtotal = 0;
-    let copertoTotal = 0;
-    let copertoCount = 0;
     let vatAmount = 0;
-    const items: ParsedItemCandidate[] = [];
+    let seenSubtotal = false;
+    let afterSubtotalStartIndex: number | undefined = undefined;
+    const rawCandidates: ParsedItemCandidate[] = [];
 
-    // 1. Identify Restaurant Name from the first 3 lines (excluding keywords)
+    // 1. Identify Merchant Name from the first 4 lines (excluding fiscal metadata)
     for (let i = 0; i < Math.min(cleanedLines.length, 4); i++) {
       const candidate = cleanedLines[i];
       if (
@@ -77,7 +87,7 @@ export class ReceiptParser {
       }
     }
 
-    // 2. Iterate lines and extract metadata, items, coperti, and totals
+    // 2. Iterate lines and extract metadata, raw item/discount candidates, and totals
     for (const line of cleanedLines) {
       // Check for P.IVA
       const vatMatch = line.match(this.REGEX_PARTITA_IVA);
@@ -86,27 +96,42 @@ export class ReceiptParser {
         continue;
       }
 
-      // Check for Total
-      const totalMatch = line.match(this.REGEX_TOTAL);
-      if (totalMatch && !this.REGEX_SUBTOTAL.test(line)) {
+      // Skip informational discount recap lines ("HAI RISPARMIATO 4,60", "TOTALE SCONTI 4,60")
+      if (isInformationalDiscountSummary(line)) {
+        continue;
+      }
+
+      const isDiscountKeyword =
+        /\b(?:SCONTO|SCONTI|DISCOUNT|DISCOUNTS|RABATT|REMISE|R[ÉE]DUCTION|DESCUENTO|İNDİRİM|INDIRIM|COUPON|VOUCHER|BUONO)\b/i.test(
+          line
+        );
+
+      // Check for Total (never confuse "SCONTO SUL TOTALE -10,00" with Grand Total)
+      const totalMatch = !isDiscountKeyword ? line.match(this.REGEX_TOTAL) : null;
+      if (totalMatch && !this.REGEX_SUBTOTAL.test(line) && !this.isIgnoredLine(line)) {
         const parsedTot = this.normalizePrice(totalMatch[1]);
-        if (parsedTot > grandTotal) {
+        if (parsedTot > 0) {
+          // Prefer the explicit final TOTALE line (which may be lower than SUBTOTALE when bill-wide discounts apply)
           grandTotal = parsedTot;
         }
         continue;
       }
 
       // Check for Subtotal
-      const subtotalMatch = line.match(this.REGEX_SUBTOTAL);
+      const subtotalMatch = !isDiscountKeyword ? line.match(this.REGEX_SUBTOTAL) : null;
       if (subtotalMatch) {
         subtotal = this.normalizePrice(subtotalMatch[1]);
+        seenSubtotal = true;
+        if (afterSubtotalStartIndex === undefined) {
+          afterSubtotalStartIndex = rawCandidates.length;
+        }
         continue;
       }
 
       // Check for IVA line
       const ivaMatch = line.match(this.REGEX_IVA);
       if (ivaMatch) {
-        vatAmount += this.normalizePrice(ivaMatch[2]);
+        vatAmount = Math.round((vatAmount + this.normalizePrice(ivaMatch[2])) * 100) / 100;
         continue;
       }
 
@@ -115,40 +140,83 @@ export class ReceiptParser {
         continue;
       }
 
-      // Match item candidate
-      const itemCandidate = this.extractItem(line);
-      if (itemCandidate) {
-        if (itemCandidate.isCoperto) {
-          copertoTotal += itemCandidate.totalPrice;
-          copertoCount += itemCandidate.quantity;
-        }
-        items.push(itemCandidate);
+      if (seenSubtotal && afterSubtotalStartIndex === undefined) {
+        afterSubtotalStartIndex = rawCandidates.length;
+      }
+
+      // Match item or discount candidate
+      const candidate = this.extractItem(line);
+      if (candidate) {
+        rawCandidates.push(candidate);
       }
     }
 
-    // 3. Fallback calculations if total was obscured or missing
-    const itemsSum = items.reduce((sum, item) => sum + item.totalPrice, 0);
-    if (grandTotal === 0 || grandTotal < itemsSum * 0.7) {
-      grandTotal = Math.round(itemsSum * 100) / 100;
+    // 3. Classify receipt category using merchant + positive item candidates + raw lines
+    const positiveItemNames = rawCandidates
+      .filter((c) => c.totalPrice > 0 && !isDiscountLineCandidate(c.name, c.totalPrice))
+      .map((c) => c.name);
+
+    const receiptCategory: ReceiptCategory = detectReceiptCategory({
+      merchantName,
+      itemNames: positiveItemNames,
+      rawLines: cleanedLines,
+    });
+
+    // 4. Run Two-Tier Discount & Strict Coperto Normalizer
+    const normalized = normalizeReceiptItemsAndDiscounts({
+      items: rawCandidates,
+      receiptCategory,
+      afterSubtotalStartIndex,
+    });
+
+    const items: ParsedItemCandidate[] = normalized.items.map((it) => ({
+      rawLine: it.rawLine,
+      name: it.name,
+      quantity: it.quantity,
+      unitPrice: it.unitPrice,
+      totalPrice: it.totalPrice,
+      ...(it.originalUnitPrice !== undefined ? { originalUnitPrice: it.originalUnitPrice } : {}),
+      ...(it.originalPrice !== undefined ? { originalPrice: it.originalPrice } : {}),
+      ...(it.discountAmount !== undefined ? { discountAmount: it.discountAmount } : {}),
+      ...(it.discountLabel ? { discountLabel: it.discountLabel } : {}),
+      vatRate: it.vatRate,
+      isCoperto: it.isCoperto,
+      confidence: it.confidence,
+    }));
+
+    // 5. Fallback calculations if total was obscured or missing
+    const itemsSum = Math.round(items.reduce((sum, item) => sum + item.totalPrice, 0) * 100) / 100;
+    const netCalculatedTotal = Math.max(
+      0,
+      Math.round((itemsSum - normalized.discountTotal) * 100) / 100
+    );
+
+    if (grandTotal === 0 || (netCalculatedTotal > 0 && grandTotal < netCalculatedTotal * 0.7)) {
+      grandTotal = netCalculatedTotal;
     }
 
     if (subtotal === 0) {
-      subtotal = Math.round((grandTotal / 1.1) * 100) / 100; // Estimated 10% Italian dining VAT base
+      subtotal = Math.round((grandTotal / 1.1) * 100) / 100;
     }
 
-    if (vatAmount === 0 && grandTotal > subtotal) {
-      vatAmount = Math.round((grandTotal - subtotal) * 100) / 100;
+    if (vatAmount === 0 && grandTotal > 0) {
+      const estimatedNet = Math.round((grandTotal / 1.1) * 100) / 100;
+      vatAmount = Math.round((grandTotal - estimatedNet) * 100) / 100;
     }
 
     const detectedCurrency = detectCurrencyFromText(cleanedLines.join('\n'));
+    const fallbackMerchant = receiptCategory === 'restaurant' ? 'Restaurant' : 'Receipt';
 
     return {
-      merchantName: merchantName || 'Restaurant',
+      merchantName: merchantName || fallbackMerchant,
+      receiptCategory,
       vatNumber,
       currency: detectedCurrency,
       items,
-      copertoTotal,
-      copertoCount: copertoCount > 0 ? copertoCount : (copertoTotal > 0 ? 1 : 0),
+      billDiscounts: normalized.billDiscounts,
+      discountTotal: normalized.discountTotal,
+      copertoTotal: normalized.copertoTotal,
+      copertoCount: normalized.copertoCount,
       subtotal,
       vatAmount,
       total: grandTotal,
@@ -157,37 +225,76 @@ export class ReceiptParser {
   }
 
   /**
-   * Inspect a line and extract food/beverage item or coperto.
+   * Inspect a line and extract a positive item, cover charge, or negative/promo discount candidate.
    */
   private static extractItem(line: string): ParsedItemCandidate | null {
-    // Check if line contains a decimal price
-    const priceMatches = Array.from(
-      line.matchAll(/([0-9]{1,4}[.,][0-9]{2})/g)
-    );
+    // Match signed or unsigned currency amounts (e.g. "8,90", "-1,50", "-€1.50", "€ -2,50", "1,50-", "(1,50)")
+    const priceRegex =
+      /(?:\(\s*([€$₺£]?\s*-?\s*[0-9]{1,5}(?:[.,][0-9]{3})*[.,][0-9]{2})\s*\)|([+-])?\s*(?:[€$₺£]\s*)?([+-])?\s*([0-9]{1,5}(?:[.,][0-9]{3})*[.,][0-9]{2})(?:\s*[€$₺£])?(?:\s*([+-]))?)/g;
 
+    const priceMatches = Array.from(line.matchAll(priceRegex));
     if (priceMatches.length === 0) {
       return null;
     }
 
-    // Usually the last currency token on the line is the final total for this line
-    const lastPriceMatch = priceMatches[priceMatches.length - 1];
-    const totalPrice = this.normalizePrice(lastPriceMatch[1]);
+    const lastMatch = priceMatches[priceMatches.length - 1];
+    const matchIndex = lastMatch.index ?? 0;
 
-    if (totalPrice <= 0 || totalPrice > 5000) {
+    let absPrice = 0;
+    let hasNegativeSign = false;
+
+    if (lastMatch[1]) {
+      // Parenthesized negative e.g. "(1,50)" or "(-€1.50)"
+      hasNegativeSign = true;
+      absPrice = Math.abs(this.normalizePrice(lastMatch[1]));
+    } else {
+      const leadSignA = lastMatch[2];
+      const leadSignB = lastMatch[3];
+      const numPart = lastMatch[4];
+      const trailSign = lastMatch[5];
+      hasNegativeSign = leadSignA === '-' || leadSignB === '-' || trailSign === '-';
+      absPrice = Math.abs(this.normalizePrice(numPart));
+    }
+
+    if (absPrice <= 0 || absPrice > 50000) {
       return null;
     }
 
-    // Determine description string (everything before the price)
-    const textBeforePrice = line.slice(0, lastPriceMatch.index).trim();
-    if (!textBeforePrice || textBeforePrice.length < 2) {
+    const rawPrefix = line
+      .slice(0, matchIndex)
+      .replace(/[\s€$₺£:]+$/, '')
+      .replace(/\b(?:EUR|EURO|TRY|Y?TL|USD|GBP|CHF)\s*$/i, '')
+      .replace(/[\s\-+]+$/, '')
+      .trim();
+
+    if (!rawPrefix || rawPrefix.length < 2) {
       return null;
     }
 
-    // Detect quantity e.g. "2x", "3 X", "4 "
+    if (isInformationalDiscountSummary(rawPrefix)) {
+      return null;
+    }
+
+    const provisionalSigned = hasNegativeSign ? -absPrice : absPrice;
+    if (isDiscountLineCandidate(rawPrefix, provisionalSigned)) {
+      const negTotal = -Math.round(absPrice * 100) / 100;
+      return {
+        rawLine: line,
+        name: this.formatItemName(rawPrefix),
+        quantity: 1,
+        unitPrice: negTotal,
+        totalPrice: negTotal,
+        vatRate: 10,
+        isCoperto: false,
+        confidence: 0.94,
+      };
+    }
+
+    // Detect leading quantity on positive items e.g. "2x", "3 X", "4 "
     let quantity = 1;
-    let cleanName = textBeforePrice;
+    let cleanName = rawPrefix;
 
-    const qtyMatch = textBeforePrice.match(/^([0-9]{1,2})\s*(?:[xX]|\*|\s)\s*(.+)$/);
+    const qtyMatch = rawPrefix.match(/^([0-9]{1,2})\s*(?:[xX]|\*|\s)\s*(.+)$/);
     if (qtyMatch) {
       const parsedQty = parseInt(qtyMatch[1], 10);
       if (parsedQty > 0 && parsedQty <= 50) {
@@ -196,13 +303,9 @@ export class ReceiptParser {
       }
     }
 
-    // Check if this item is Italian Coperto
-    const isCoperto = this.REGEX_COPERTO.test(cleanName);
+    const isCoperto = isExplicitCoverOrServiceFee(cleanName);
+    const unitPrice = Math.round((absPrice / quantity) * 100) / 100;
 
-    // Calculate unit price
-    const unitPrice = Math.round((totalPrice / quantity) * 100) / 100;
-
-    // Standard Italian restaurant food VAT is 10%, wine/liquor 22%
     const isAlcoholic = /\b(?:VINO|BIRRA|CALICE|AMARO|GRAPPA|PROSECCO|GIN|SPRITZ|COCKTAIL)\b/i.test(
       cleanName
     );
@@ -213,7 +316,7 @@ export class ReceiptParser {
       name: this.formatItemName(cleanName),
       quantity,
       unitPrice,
-      totalPrice,
+      totalPrice: absPrice,
       vatRate,
       isCoperto,
       confidence: 0.92,
@@ -234,23 +337,31 @@ export class ReceiptParser {
   }
 
   /**
-   * Normalizes Italian European prices like "12,50" or "1.250,00" to float (12.50).
+   * Normalizes European/US price strings ("12,50", "1.250,00", "-1,50") to float.
    */
   public static normalizePrice(priceStr: string): number {
-    const cleaned = priceStr.replace(/[^0-9.,]/g, '').trim();
+    const trimmed = (priceStr || '').trim();
+    const isNeg = trimmed.startsWith('-') || trimmed.endsWith('-') || /^\(.*\)$/.test(trimmed);
+    const cleaned = trimmed.replace(/[^0-9.,]/g, '').trim();
     if (!cleaned) return 0;
 
-    // Handle European formats where comma is decimal: "14,50" -> "14.50"
+    let val: number;
     if (cleaned.includes(',') && !cleaned.includes('.')) {
-      return parseFloat(cleaned.replace(',', '.'));
+      val = parseFloat(cleaned.replace(',', '.'));
+    } else if (cleaned.includes('.') && cleaned.includes(',')) {
+      const lastComma = cleaned.lastIndexOf(',');
+      const lastDot = cleaned.lastIndexOf('.');
+      if (lastComma > lastDot) {
+        val = parseFloat(cleaned.replace(/\./g, '').replace(',', '.'));
+      } else {
+        val = parseFloat(cleaned.replace(/,/g, ''));
+      }
+    } else {
+      val = parseFloat(cleaned);
     }
 
-    // Handle thousands separator: "1.250,50" -> "1250.50"
-    if (cleaned.includes('.') && cleaned.includes(',')) {
-      return parseFloat(cleaned.replace(/\./g, '').replace(',', '.'));
-    }
-
-    return parseFloat(cleaned);
+    if (!Number.isFinite(val)) return 0;
+    return isNeg ? -val : val;
   }
 
   private static isIgnoredLine(line: string): boolean {

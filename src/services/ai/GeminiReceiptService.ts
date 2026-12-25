@@ -1,23 +1,35 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import { LineItem } from '../../types/bill';
+import { BillDiscount, LineItem, ReceiptCategory } from '../../types/bill';
 import { ENV } from '../../config/env';
 import { getCurrencySymbol } from '../../utils/formatCurrency';
 import { detectCurrencyFromText, normalizeCurrencyCode } from '../../utils/currencyDetection';
+import {
+  detectReceiptCategory,
+  isDiscountLineCandidate,
+  normalizeReceiptItemsAndDiscounts,
+} from '../../utils/receiptEngine';
 
 export interface GeminiParsedItem {
   name: string;
   quantity: number;
   unitPrice: number;
   totalPrice: number;
+  originalUnitPrice?: number;
+  originalPrice?: number;
+  discountAmount?: number;
+  discountLabel?: string;
   isCoperto: boolean;
   vatRate?: number;
 }
 
 export interface GeminiReceiptResult {
   restaurantName: string;
+  receiptCategory?: ReceiptCategory;
   currency: string;
   items: GeminiParsedItem[];
+  billDiscounts?: BillDiscount[];
+  discountTotal?: number;
   copertoTotal: number;
   subtotal: number;
   vatAmount: number;
@@ -34,6 +46,7 @@ export interface LastAiParseTelemetry {
   copertoTotal: number;
   total: number;
   restaurantName: string;
+  receiptCategory?: ReceiptCategory;
   currency: string;
   usage: Record<string, any> | null;
   timestamp: string;
@@ -285,22 +298,13 @@ export class GeminiReceiptService {
         }
 
         const data = await response.json();
-        const parsed = (data?.result || data) as GeminiReceiptResult;
+        const rawParsed = (data?.result || data) as GeminiReceiptResult;
 
-        if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0) {
+        if (!rawParsed || !Array.isArray(rawParsed.items) || rawParsed.items.length === 0) {
           throw new Error('Nessuna voce rilevata nello scontrino.');
         }
 
-        const hintText = [
-          parsed.restaurantName,
-          ...parsed.items.map((it) => it.name),
-        ]
-          .filter(Boolean)
-          .join(' ');
-        const normalizedCurrency =
-          normalizeCurrencyCode(parsed.currency) ||
-          detectCurrencyFromText(hintText);
-        parsed.currency = normalizedCurrency;
+        const parsed = this.normalizeReceiptResult(rawParsed);
 
         this.fastestProxyBaseUrl = baseUrl;
         const telemetry: LastAiParseTelemetry = {
@@ -313,7 +317,8 @@ export class GeminiReceiptService {
           copertoTotal: parsed.copertoTotal,
           total: parsed.total,
           restaurantName: parsed.restaurantName,
-          currency: normalizedCurrency,
+          receiptCategory: parsed.receiptCategory,
+          currency: parsed.currency,
           usage: data?.usage || null,
           timestamp: new Date().toISOString(),
         };
@@ -337,9 +342,99 @@ export class GeminiReceiptService {
   }
 
   /**
+   * Deterministic, idempotent post-parse normalizer ensuring:
+   * 1. Accurate universal `receiptCategory` classification
+   * 2. Zero false-positive coperto classification (e.g. supermarket bread)
+   * 3. Two-tier discount normalization (Tier A item-linked promos merged into items;
+   *    Tier B loyalty/group discounts moved to `billDiscounts` so no negative/discount
+   *    items ever appear as claimable BillItems).
+   */
+  public static normalizeReceiptResult(raw: GeminiReceiptResult): GeminiReceiptResult {
+    const rawItems = Array.isArray(raw.items) ? raw.items : [];
+    const hintText = [
+      raw.restaurantName,
+      ...rawItems.map((it) => it?.name || ''),
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const normalizedCurrency =
+      normalizeCurrencyCode(raw.currency) || detectCurrencyFromText(hintText);
+
+    const positiveNames = rawItems
+      .filter(
+        (it) =>
+          it &&
+          Number(it.totalPrice) > 0 &&
+          !isDiscountLineCandidate(it.name, Number(it.totalPrice))
+      )
+      .map((it) => it.name || '');
+
+    const receiptCategory = detectReceiptCategory({
+      merchantName: raw.restaurantName,
+      itemNames: positiveNames.length > 0 ? positiveNames : rawItems.map((it) => it?.name || ''),
+      hintCategory: raw.receiptCategory,
+    });
+
+    const discountNormalized = normalizeReceiptItemsAndDiscounts({
+      items: rawItems.map((it) => ({
+        name: it.name,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        totalPrice: it.totalPrice,
+        originalUnitPrice: it.originalUnitPrice,
+        originalPrice: it.originalPrice,
+        discountAmount: it.discountAmount,
+        discountLabel: it.discountLabel,
+        vatRate: it.vatRate,
+        isCoperto: it.isCoperto,
+      })),
+      existingBillDiscounts: raw.billDiscounts,
+      receiptCategory,
+    });
+
+    const normalizedItems: GeminiParsedItem[] = discountNormalized.items.map((it) => ({
+      name: it.name,
+      quantity: it.quantity,
+      unitPrice: it.unitPrice,
+      totalPrice: it.totalPrice,
+      ...(it.originalUnitPrice !== undefined ? { originalUnitPrice: it.originalUnitPrice } : {}),
+      ...(it.originalPrice !== undefined ? { originalPrice: it.originalPrice } : {}),
+      ...(it.discountAmount !== undefined ? { discountAmount: it.discountAmount } : {}),
+      ...(it.discountLabel ? { discountLabel: it.discountLabel } : {}),
+      isCoperto: it.isCoperto,
+      vatRate: it.vatRate,
+    }));
+
+    const itemsNetSum = Math.round(
+      normalizedItems.reduce((sum, it) => sum + (it.totalPrice || 0), 0) * 100
+    ) / 100;
+    const computedNetTotal = Math.max(
+      0,
+      Math.round((itemsNetSum - discountNormalized.discountTotal) * 100) / 100
+    );
+    const rawTotal = Number(raw.total);
+    const effectiveTotal =
+      Number.isFinite(rawTotal) && rawTotal > 0
+        ? Math.round(rawTotal * 100) / 100
+        : computedNetTotal;
+
+    return {
+      ...raw,
+      receiptCategory,
+      currency: normalizedCurrency,
+      items: normalizedItems,
+      billDiscounts: discountNormalized.billDiscounts,
+      discountTotal: discountNormalized.discountTotal,
+      copertoTotal: discountNormalized.copertoTotal,
+      total: effectiveTotal,
+    };
+  }
+
+  /**
    * Converts Gemini parsed items into strongly typed Quota LineItem[]
    */
-  public static toLineItems(parsed: GeminiReceiptResult): LineItem[] {
+  public static toLineItems(rawParsed: GeminiReceiptResult): LineItem[] {
+    const parsed = this.normalizeReceiptResult(rawParsed);
     const symbol = getCurrencySymbol(normalizeCurrencyCode(parsed.currency) || 'EUR');
     return parsed.items.map((item, idx) => ({
       id: `item_${Date.now()}_${idx}`,
@@ -348,6 +443,10 @@ export class GeminiReceiptService {
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       totalPrice: item.totalPrice,
+      ...(item.originalUnitPrice !== undefined ? { originalUnitPrice: item.originalUnitPrice } : {}),
+      ...(item.originalPrice !== undefined ? { originalPrice: item.originalPrice } : {}),
+      ...(item.discountAmount !== undefined ? { discountAmount: item.discountAmount } : {}),
+      ...(item.discountLabel ? { discountLabel: item.discountLabel } : {}),
       vatRate: item.vatRate || 10,
       isCoperto: item.isCoperto,
       assignedParticipantIds: [],

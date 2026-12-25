@@ -1,4 +1,4 @@
-import { BillSession, LineItem, Participant } from '../../types/bill';
+import { BillDiscount, BillSession, LineItem, Participant } from '../../types/bill';
 import { normalizeCurrencyCode } from '../../utils/currencyDetection';
 import { getCurrencySymbol } from '../../utils/formatCurrency';
 
@@ -175,6 +175,15 @@ export function convertBillAmounts(
       ...item,
       unitPrice: nextUnitPrice,
       totalPrice: nextTotalPrice,
+      ...(item.originalUnitPrice !== undefined
+        ? { originalUnitPrice: round2(item.originalUnitPrice * rate) }
+        : {}),
+      ...(item.originalPrice !== undefined
+        ? { originalPrice: round2(item.originalPrice * rate) }
+        : {}),
+      ...(item.discountAmount !== undefined
+        ? { discountAmount: round2(item.discountAmount * rate) }
+        : {}),
       rawText: `${qty > 1 ? `${qty}x ` : ''}${item.name} ${symbol}${nextTotalPrice.toFixed(2)}`,
     };
   });
@@ -192,7 +201,16 @@ export function convertBillAmounts(
       : round2((bill.taxSummary?.copertoTotal || 0) * rate);
 
   const nextServiceCharge = round2((bill.taxSummary?.serviceCharge || 0) * rate);
-  const nextDiscount = round2((bill.taxSummary?.discount || 0) * rate);
+  const nextBillDiscounts: BillDiscount[] | undefined =
+    Array.isArray(bill.billDiscounts) && bill.billDiscounts.length > 0
+      ? bill.billDiscounts.map((d) => ({
+          ...d,
+          amount: round2((d.amount || 0) * rate),
+        }))
+      : undefined;
+  const nextDiscount = nextBillDiscounts
+    ? round2(nextBillDiscounts.reduce((sum, d) => sum + d.amount, 0))
+    : round2(((bill.discountTotal ?? bill.taxSummary?.discount) || 0) * rate);
   const nextTipCustomAmount =
     bill.tipCustomAmount !== undefined && bill.tipCustomAmount > 0
       ? round2(bill.tipCustomAmount * rate)
@@ -245,6 +263,8 @@ export function convertBillAmounts(
     exchangeRate: rate,
     convertedAt: convertedAtIso || new Date().toISOString(),
     items: nextItems,
+    ...(nextBillDiscounts ? { billDiscounts: nextBillDiscounts } : {}),
+    ...(nextDiscount > 0 ? { discountTotal: nextDiscount } : {}),
     copertoPerPerson: nextCopertoPerPerson,
     tipCustomAmount: nextTipCustomAmount,
     manualTotalAmount: nextManualTotal,

@@ -928,6 +928,17 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                     </View>
                   )}
 
+                  {Boolean(parsedBill?.discountTotal && parsedBill.discountTotal > 0) && (
+                    <View style={styles.reviewSubRow}>
+                      <Text style={[styles.reviewSubLabel, { color: colors.accent }]}>
+                        {t('discountRow')}
+                      </Text>
+                      <Text style={[styles.reviewSubVal, { color: colors.accent }]}>
+                        -{formatCurrencyAmount(parsedBill!.discountTotal!, currency)}
+                      </Text>
+                    </View>
+                  )}
+
                   <View style={styles.reviewTotalRow}>
                     <Text style={[styles.reviewTotalLabel, { color: colors.textPrimary }]}>
                       {t('totalLabel')}

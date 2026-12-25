@@ -22,6 +22,11 @@ import {
   Users,
   Receipt,
 } from 'lucide-react-native';
+import { ReceiptCategory } from '../types/bill';
+import {
+  VALID_RECEIPT_CATEGORIES,
+  resolveBillReceiptCategory,
+} from '../utils/receiptEngine';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -33,10 +38,11 @@ import { TipControlsCard } from '../components/bill/TipControlsCard';
 import { showAppAlert } from '../store/useAlertStore';
 import {
   findMatchingUserParticipant,
-  getAffectedSettledParticipants,
+  getEffectiveBillDiscountTotal,
   isBillHost,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
+  shouldTriggerPaidParticipantWarning,
 } from '../utils/settlementIntegrity';
 import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
@@ -89,6 +95,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     toggleIncludedParticipant,
     setTipPercentage,
     setTipCustomAmount,
+    setReceiptCategory,
     updateBillMetadata,
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
@@ -173,6 +180,21 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     0
   );
   const billCurrency = bill.currency || 'EUR';
+  const effectiveCategory: ReceiptCategory = resolveBillReceiptCategory(bill);
+  const isRestaurantBill = effectiveCategory === 'restaurant';
+  const showTipControls =
+    isHost &&
+    (isRestaurantBill ||
+      (bill.tipPercentage || 0) > 0 ||
+      Boolean(bill.tipCustomAmount && bill.tipCustomAmount > 0));
+  const categoryLabelMap: Record<ReceiptCategory, string> = {
+    restaurant: t('categoryRestaurant'),
+    grocery: t('categoryGrocery'),
+    fuel_travel: t('categoryFuelTravel'),
+    activity: t('categoryActivity'),
+    retail: t('categoryRetail'),
+    other: t('categoryOther'),
+  };
   const splitMode = bill.splitMode || 'by_item';
   const includedIds =
     bill.includedParticipantIds && bill.includedParticipantIds.length > 0
@@ -185,8 +207,18 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       : shareBreakdown.copertoShare;
   const displayedTotalDue =
     splitMode === 'by_item' && isProportionalFees
-      ? Math.round((shareBreakdown.itemsShare + displayedCopertoShare + shareBreakdown.tipShare) * 100) / 100
+      ? Math.max(
+          0,
+          Math.round(
+            (shareBreakdown.itemsShare +
+              displayedCopertoShare -
+              (shareBreakdown.discountShare || 0) +
+              shareBreakdown.tipShare) *
+              100
+          ) / 100
+        )
       : shareBreakdown.totalDue;
+  const effectiveBillDiscountTotal = getEffectiveBillDiscountTotal(bill);
 
   // Organizer consumed share vs remaining to collect from table
   const organizerParticipant =
@@ -217,8 +249,11 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     draftBill: typeof bill,
     runMutation: () => void
   ) => {
-    const affected = getAffectedSettledParticipants(bill, draftBill);
-    if (affected.length === 0) {
+    const { shouldWarn, affectedParticipants: affected } = shouldTriggerPaidParticipantWarning(
+      bill,
+      draftBill
+    );
+    if (!shouldWarn) {
       runMutation();
       return;
     }
@@ -599,8 +634,12 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                     testID="itemizer-split-by-item-btn"
                     activeOpacity={0.8}
                     onPress={() => {
+                      if (splitMode === 'by_item') return;
                       lightImpact();
-                      setSplitMode(bill.id, 'by_item');
+                      handleConfirmStructuralEdit(
+                        { ...bill, splitMode: 'by_item' },
+                        () => setSplitMode(bill.id, 'by_item')
+                      );
                     }}
                     style={{
                       flex: 1,
@@ -629,8 +668,12 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                     testID="itemizer-split-even-btn"
                     activeOpacity={0.8}
                     onPress={() => {
+                      if (splitMode === 'even') return;
                       lightImpact();
-                      setSplitMode(bill.id, 'even');
+                      handleConfirmStructuralEdit(
+                        { ...bill, splitMode: 'even' },
+                        () => setSplitMode(bill.id, 'even')
+                      );
                     }}
                     style={{
                       flex: 1,
@@ -655,19 +698,95 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                     </Text>
                   </TouchableOpacity>
                 </View>
+
+                {/* Receipt Category Selector Pills (Host can override detected category) */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6, paddingVertical: 2 }}
+                >
+                  {VALID_RECEIPT_CATEGORIES.map((cat) => {
+                    const isSelected = effectiveCategory === cat;
+                    return (
+                      <TouchableOpacity
+                        key={cat}
+                        testID={`itemizer-category-${cat}`}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          if (isSelected) return;
+                          lightImpact();
+                          setReceiptCategory(bill.id, cat);
+                        }}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: RADIUS.full,
+                          backgroundColor: isSelected ? colors.accentLight : colors.surface,
+                          borderWidth: 1,
+                          borderColor: isSelected ? colors.accent : colors.borderSubtle,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: isSelected ? '700' : '600',
+                            color: isSelected ? colors.accent : colors.textSecondary,
+                          }}
+                        >
+                          {categoryLabelMap[cat]}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
               </View>
             )}
 
-            {/* Automatic Coperto Rule Banner */}
-            <CopertoBanner
-              totalCoperto={bill.taxSummary.copertoTotal}
-              dinerCount={bill.participants.length}
-              copertoPerPerson={bill.copertoPerPerson}
-              currency={billCurrency}
-            />
+            {/* Automatic Coperto Rule Banner (Dining receipts only) */}
+            {isRestaurantBill && (
+              <CopertoBanner
+                totalCoperto={bill.taxSummary.copertoTotal}
+                dinerCount={bill.participants.length}
+                copertoPerPerson={bill.copertoPerPerson}
+                currency={billCurrency}
+              />
+            )}
 
-            {/* Tip Controls Card (Host parity with manual builder) */}
-            {isHost && (
+            {/* Bill-Wide Discount Info Banner (Tier B proportional distribution) */}
+            {effectiveBillDiscountTotal > 0 && (
+              <View
+                testID="itemizer-bill-discount-banner"
+                style={{
+                  marginHorizontal: SPACING.lg,
+                  marginBottom: 6,
+                  paddingVertical: 7,
+                  paddingHorizontal: 10,
+                  borderRadius: RADIUS.md,
+                  backgroundColor: colors.accentLight,
+                  borderWidth: 1,
+                  borderColor: colors.accent,
+                }}
+              >
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.accent }}>
+                  {t('billDiscountAppliedBanner', {
+                    amount: `-${formatCurrency(effectiveBillDiscountTotal, billCurrency)}`,
+                  })}
+                </Text>
+                {Array.isArray(bill.billDiscounts) && bill.billDiscounts.length > 0 && (
+                  <Text
+                    style={{ fontSize: 11.5, color: colors.textSecondary, marginTop: 1 }}
+                    numberOfLines={2}
+                  >
+                    {bill.billDiscounts
+                      .map((d) => `${d.label}: -${formatCurrency(d.amount, billCurrency)}`)
+                      .join(' · ')}
+                  </Text>
+                )}
+              </View>
+            )}
+
+            {/* Tip Controls Card (Dining receipts or when tip is active) */}
+            {showTipControls && (
               <View style={{ marginHorizontal: SPACING.lg }}>
                 <TipControlsCard
                   currency={billCurrency}
@@ -682,7 +801,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             )}
 
             {/* Proportional vs Equal Fee Split Toggle */}
-            {splitMode === 'by_item' && extraFeesTotal > 0 && (
+            {splitMode === 'by_item' && isRestaurantBill && extraFeesTotal > 0 && (
               <View style={[styles.feeToggleRow, { borderBottomColor: colors.borderSubtle }]}>
                 <Text style={[styles.feeToggleLabel, { color: colors.textSecondary }]}>
                   Coperto &amp; fees ({formatCurrency(extraFeesTotal, billCurrency)})
@@ -816,7 +935,13 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                     onPress={() => {
                       if (!isHost) return;
                       lightImpact();
-                      toggleIncludedParticipant(bill.id, p.id);
+                      const nextInc = includedIds.includes(p.id)
+                        ? includedIds.filter((id) => id !== p.id)
+                        : [...includedIds, p.id];
+                      handleConfirmStructuralEdit(
+                        { ...bill, includedParticipantIds: nextInc },
+                        () => toggleIncludedParticipant(bill.id, p.id)
+                      );
                     }}
                     style={{
                       flexDirection: 'row',

@@ -33,6 +33,7 @@ export interface ParsedOcrBillSummary {
   vatAmount?: number;
   serviceFee?: number;
   copertoTotal?: number;
+  discountTotal?: number;
   items: ParsedOcrLinePreview[];
 }
 
@@ -784,6 +785,17 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
                         </Text>
                         <Text style={[styles.digitalSubVal, { color: colors.textSecondary }]}>
                           {formatCurrencyAmount(parsedBill.vatAmount, currency)}
+                        </Text>
+                      </View>
+                    )}
+
+                    {Boolean(parsedBill?.discountTotal && parsedBill.discountTotal > 0) && (
+                      <View style={styles.digitalSubRow}>
+                        <Text style={[styles.digitalSubLabel, { color: colors.accent }]}>
+                          {t('discountRow')}
+                        </Text>
+                        <Text style={[styles.digitalSubVal, { color: colors.accent }]}>
+                          -{formatCurrencyAmount(parsedBill!.discountTotal!, currency)}
                         </Text>
                       </View>
                     )}
