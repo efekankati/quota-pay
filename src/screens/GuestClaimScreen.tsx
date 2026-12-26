@@ -1,4 +1,4 @@
-import { toLocaleLower } from '../utils/localeText';
+import { generateBillId } from '../utils/billId';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   View,
@@ -35,7 +35,7 @@ import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { toLocaleInitials } from '../utils/localeText';
-import { formatCurrency, fromScaledMinorUnits } from '../utils/formatCurrency';
+import { formatCurrency } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { Avatar } from '../components/common/Avatar';
@@ -48,7 +48,6 @@ import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { showAppAlert } from '../store/useAlertStore';
 import {
   calculateBillAllocation,
-  findMatchingUserParticipant,
   getEffectiveBillDiscountTotal,
   getUnclaimedManualPlaceholders,
   isBillHost,
@@ -63,7 +62,6 @@ import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface GuestClaimScreenProps {
   billId: string;
-  initialParticipantId?: string;
   onProceedToPayment: (billId: string, participantId: string) => void;
   onOpenSummary?: (billId: string, participantId?: string) => void;
   onBackToApp?: () => void;
@@ -76,7 +74,6 @@ type GuestFilter = 'all' | 'available' | 'mine';
 
 export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   billId,
-  initialParticipantId,
   onProceedToPayment,
   onOpenSummary,
   onBackToApp,
@@ -91,9 +88,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     bills,
     toggleItemAssignment,
     setItemClaimedQuantity,
-    addParticipant,
-    claimParticipantSlot,
-    enqueueBillSave,
+    pendingWrites, syncConflicts, retryBill,
     leaveTable,
     getBillShareBreakdown,
     upsertBill,
@@ -109,142 +104,32 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     syncWithSystemLanguage();
   }, [syncWithSystemLanguage]);
 
-  const [retry, setRetry] = useState(0);
-  const [isInitialCloudChecked, setIsInitialCloudChecked] = useState<boolean>(false);
-  const [isReceiptViewerOpen, setIsReceiptViewerOpen] = useState<boolean>(false);
-
-  // Living link synchronizer: fetch cloud snapshot on mount, subscribe to WebSocket updates, and poll heartbeat
-  React.useEffect(() => {
-    let isMounted = true;
-
-    const syncLiveBill = async (markInitialDone = false) => {
-      if (!billId) {
-        if (markInitialDone && isMounted) setIsInitialCloudChecked(true);
-        return;
-      }
-      try {
-        const cloudBill = await BillSyncService.fetchBillFromCloud(billId);
-        if (cloudBill && isMounted) upsertBill(cloudBill);
-      } catch (err) {
-        console.warn('[GuestClaimScreen] Cloud sync failed:', err);
-      } finally {
-        if (markInitialDone && isMounted) {
-          setIsInitialCloudChecked(true);
-        }
-      }
-    };
-
-    // 1. Initial live pull from cloud (after invitation verification)
-    setIsInitialCloudChecked(false);
-    syncLiveBill(true);
-
-    // 2. Realtime WebSocket & Postgres Changes subscription
-    const unsubscribe = BillSyncService.subscribeToBillUpdates((updated) => {
-      if (updated && updated.id === billId && isMounted) {
-        upsertBill(updated);
-      }
-    });
-
-    // 3. Heartbeat polling every 2.5 seconds (pauses when tab is hidden in background to save memory & CPU)
-    const interval = setInterval(() => {
-      if (
-        Platform.OS === 'web' &&
-        typeof document !== 'undefined' &&
-        document.visibilityState === 'hidden'
-      ) {
-        return;
-      }
-      syncLiveBill(false);
-    }, 2500);
-
-    const handleVisibilityChange = () => {
-      if (
-        typeof document !== 'undefined' &&
-        document.visibilityState === 'visible' &&
-        isMounted
-      ) {
-        syncLiveBill(false);
-      }
-    };
-
-    if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibilityChange);
-    }
-
-    return () => {
-      isMounted = false;
-      unsubscribe();
-      clearInterval(interval);
-      if (Platform.OS === 'web' && typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
-      }
-    };
-  }, [billId, upsertBill, retry]);
-
+  const [isReceiptViewerOpen, setIsReceiptViewerOpen] = useState(false);
+  const joining = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const [joinFailed, setJoinFailed] = useState(false);
   const bill = billId ? bills.find(b => b.id === billId) : undefined;
 
   const _guestBillCurrency = bill?.currency || 'EUR';
   const _guestAllocation = bill ? calculateBillAllocation(bill) : null;
   const organizer =
-    bill?.participants.find((p) => isOrganizerParticipant(bill, p)) || bill?.participants[0];
-  const organizerBreakdown =
-    bill && organizer ? getBillShareBreakdown(bill.id, organizer.id) : null;
+    bill?.participants.find((p) => isOrganizerParticipant(bill, p));
   const isOrganizerSettled = Boolean(
     organizer && !organizer.needsAdjustment && isParticipantSettledInCurrency(organizer, _guestBillCurrency)
   );
-  const organizerPaidAmount = bill && _guestAllocation
-    ? organizer
-      ? _guestAllocation.byParticipantId[organizer.id]?.totalDue ?? organizer.paidAmount ?? 0
-      : 0
-    : 0;
-  const grandTotal = _guestAllocation?.payableTotal ?? bill?.taxSummary?.grandTotal ?? 0;
-
-  let _friendsUnpaidMinor = 0;
-  if (bill && _guestAllocation) {
-    bill.participants.forEach((p) => {
-      if (isOrganizerParticipant(bill, p)) return;
-
-      _friendsUnpaidMinor += _guestAllocation.byParticipantId[p.id]?.remainingDueMinor ?? 0;
-    });
-  }
-
-  const remainingForFriends = _guestAllocation
-    ? Math.max(0, fromScaledMinorUnits(_friendsUnpaidMinor + _guestAllocation.unallocatedPreTipMinor, _guestBillCurrency))
-    : 0;
-
-  // Remaining participants excluding the organizer
-  const guestParticipants = useMemo(() => {
-    if (!bill) return [];
-    return bill.participants.filter(
-      (p) => !p.isOrganizer && p.id !== 'user_me' && p.id !== bill.organizerId
-    );
-  }, [bill]);
-
-  // Current active guest participant ID (persisted per browser tab in sessionStorage)
-  const [selectedGuestId, setSelectedGuestId] = useState<string | null>(() => {
-    const saved = DeepLinkService.getGuestTabSession(billId);
-    const candidateId =
-      saved.participantId ||
-      (initialParticipantId &&
-      initialParticipantId !== 'user_me' &&
-      initialParticipantId !== organizer?.id
-        ? initialParticipantId
-        : null);
-    if (candidateId) {
-      const match = bill?.participants.find(
-        (p) => p.id === candidateId || p.splitId === candidateId
-      );
-      if (match) return match.id;
-      return candidateId;
-    }
-    return null;
-  });
+  const grandTotal = _guestAllocation?.payableTotal ?? 0;
+  const guestParticipants = bill?.participants.filter(p => p.openSeat) ?? [];
+  const selectedGuestId = bill?.viewer?.role === 'guest' ? bill.viewer.participantId : undefined;
 
   // Automatically route paid guests straight to the Table Summary screen (Screenshot 1)
   React.useEffect(() => {
     if (!bill || !selectedGuestId || !onOpenSummary) return;
     const diner = bill.participants.find(
-      (p) => p.id === selectedGuestId || p.splitId === selectedGuestId
+      (p) => p.id === selectedGuestId
     );
     if (diner && diner.status === 'paid') {
       DeepLinkService.saveGuestTabSession(bill.id, {
@@ -257,12 +142,9 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
 
   const [typedName, setTypedName] = useState('');
   const [activeFilter, setActiveFilter] = useState<GuestFilter>('all');
-  const [autoJoinToast, setAutoJoinToast] = useState<string | null>(null);
+  const [joinToast, setJoinToast] = useState<string | null>(null);
   const [openInAppDismissed, setOpenInAppDismissed] = useState(false);
-  const [isManualClaimPromptActive, setIsManualClaimPromptActive] = useState(false);
-  const [hasExplicitlyLeft, setHasExplicitlyLeft] = useState(false);
   const [showEvenReadOnlyItems, setShowEvenReadOnlyItems] = useState(false);
-  const autoJoinedBillIdRef = useRef<string | null>(null);
 
   const isMobileWebBrowser = useMemo(() => {
     if (Platform.OS !== 'web' || typeof navigator === 'undefined') return false;
@@ -281,90 +163,6 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   const unclaimedManualSlots = useMemo(() => {
     return getUnclaimedManualPlaceholders(bill);
   }, [bill]);
-
-  // Drop stale tab session participantId if that participant was removed or left
-  useEffect(() => {
-    if (!bill || !isInitialCloudChecked || !selectedGuestId) return;
-    const stillExists = bill.participants.some(
-      (p) => p.id === selectedGuestId || p.splitId === selectedGuestId
-    );
-    if (!stillExists) {
-      setSelectedGuestId(null);
-      autoJoinedBillIdRef.current = null;
-      DeepLinkService.saveGuestTabSession(bill.id, {
-        participantId: null,
-        screen: 'guest_claim',
-      });
-    }
-  }, [bill, isInitialCloudChecked, selectedGuestId]);
-
-  useEffect(() => {
-    autoJoinedBillIdRef.current = null;
-    setIsManualClaimPromptActive(false);
-    setHasExplicitlyLeft(false);
-  }, [billId]);
-
-  // Identify signed-in user on the table:
-  // - If their userId/email is already linked -> select directly.
-  // - If it's a manual receipt with unclaimed placeholder names -> show "Are you one of these people?" prompt.
-  // - Otherwise -> auto-join smoothly without duplicates.
-  useEffect(() => {
-    if (!bill || !isInitialCloudChecked || !isAuthenticated || !user?.id || hasExplicitlyLeft) {
-      return;
-    }
-
-    const existingMatch = findMatchingUserParticipant(bill, user);
-    if (existingMatch) {
-      autoJoinedBillIdRef.current = bill.id;
-      setIsManualClaimPromptActive(false);
-      setSelectedGuestId(existingMatch.id);
-      DeepLinkService.saveGuestTabSession(bill.id, {
-        participantId: existingMatch.id,
-        screen: isParticipantEffectivelySettled(existingMatch) ? 'summary' : 'guest_claim',
-      });
-      return;
-    }
-
-    if (bill.isManual && unclaimedManualSlots.length > 0) {
-      setIsManualClaimPromptActive(true);
-      setSelectedGuestId(null);
-      return;
-    }
-
-    if (autoJoinedBillIdRef.current === bill.id && selectedGuestId) {
-      const stillExists = bill.participants.some((p) => p.id === selectedGuestId);
-      if (stillExists) return;
-    }
-
-    autoJoinedBillIdRef.current = bill.id;
-    setIsManualClaimPromptActive(false);
-    const newId = addParticipant(bill.id, {
-      name: signedInDisplayName,
-      avatarUrl: user.avatarUrl,
-      isOrganizer: false,
-      userId: user.id,
-      email: user.email,
-    });
-    setSelectedGuestId(newId);
-    DeepLinkService.saveGuestTabSession(bill.id, {
-      participantId: newId,
-      screen: 'guest_claim',
-    });
-    setAutoJoinToast(t('joinedTableAsToast', { name: signedInDisplayName }));
-    const timer = setTimeout(() => setAutoJoinToast(null), 3500);
-    return () => clearTimeout(timer);
-  }, [
-    bill,
-    isInitialCloudChecked,
-    isAuthenticated,
-    user,
-    hasExplicitlyLeft,
-    unclaimedManualSlots.length,
-    selectedGuestId,
-    signedInDisplayName,
-    addParticipant,
-    t,
-  ]);
 
   // Filter items (must be declared before any early return so hook order never changes between renders)
   const filteredItems = useMemo(() => {
@@ -441,47 +239,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     return () => subscription.remove();
   }, [canShowBackToApp, handleGoHome]);
 
-  if (!bill) {
-    return (
-      <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <Header
-          title="Quota Web"
-          showBack={Platform.OS === 'web' && canShowBackToApp}
-          onBack={canShowBackToApp ? handleGoHome : undefined}
-          rightAction={
-            isAuthenticated ? (
-              <AuthenticatedAccountMenu
-                onNavigateToProfile={onNavigateToProfile}
-                onNavigateToHome={onNavigateToHome || handleGoHome}
-              />
-            ) : undefined
-          }
-        />
-        <View style={styles.emptyContainer}>
-          <UtensilsCrossed size={48} color={colors.accent} style={{ marginBottom: 16 }} />
-          <Text style={{ color: colors.textPrimary, fontSize: 18, fontWeight: '700', marginBottom: 8 }}>
-            {isInitialCloudChecked ? t('invitationUnavailable') : t('verificationTitle')}
-          </Text>
-          {isInitialCloudChecked && billId ? (
-          <TouchableOpacity
-            onPress={() => setRetry((n) => n + 1)}
-            style={{
-              backgroundColor: colors.accent,
-              paddingHorizontal: 20,
-              paddingVertical: 12,
-              borderRadius: RADIUS.full,
-              marginTop: 12,
-            }}
-          >
-            <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>
-              {t('tryAgainBtn')}
-            </Text>
-          </TouchableOpacity>
-          ) : null}
-        </View>
-      </View>
-    );
-  }
+  if (!bill?.viewer || bill.viewer.account !== (user?.id ?? null)) return null;
 
   const currentDiner = bill.participants.find((p) => p.id === selectedGuestId);
   const isCurrentDinerPaid = isParticipantEffectivelySettled(currentDiner);
@@ -514,26 +272,33 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   const myDiscountShare = Math.max(0, shareBreakdown.discountShare || 0);
   const showFooterCoperto = isRestaurantBill && shareBreakdown.copertoShare > 0;
 
-  const handleJoinAsNewSignedInPerson = () => {
-    if (!isAuthenticated || !user?.id) return;
-    lightImpact();
-    const newId = addParticipant(bill.id, {
-      name: signedInDisplayName,
-      avatarUrl: user.avatarUrl,
-      isOrganizer: false,
-      userId: user.id,
-      email: user.email,
-    });
-    autoJoinedBillIdRef.current = bill.id;
-    setIsManualClaimPromptActive(false);
-    setSelectedGuestId(newId);
-    DeepLinkService.saveGuestTabSession(bill.id, {
-      participantId: newId,
-      screen: 'guest_claim',
-    });
-    setAutoJoinToast(t('joinedTableAsToast', { name: signedInDisplayName }));
-    setTimeout(() => setAutoJoinToast(null), 3500);
-    successNotification();
+  const join = async (name: string, slot?: string) => {
+    if (joining.current || bill.viewer?.role !== 'unbound' || !name.trim()) return;
+    if (slot && !guestParticipants.some(p => p.id === slot)) return;
+    joining.current = true;
+    setJoinFailed(false);
+    const id = slot || generateBillId().replace(/^bill_/, 'part_');
+    const seat = { id, name: name.trim(), userId: user?.id, status: 'pending' as const, isOrganizer: false };
+    const participants = slot ? bill.participants.map(p => p.id === slot ? seat : p) : [...bill.participants, seat];
+    const ok = await BillSyncService.saveBillToCloud({ ...bill, participants }, id, {
+      account: user?.id ?? null,
+      onAccepted: ack => {
+        if (!mounted.current || ack.viewer?.participantId !== id || !useBillStore.getState().bills.some(b => b.id === billId)) return;
+        upsertBill(ack);
+        DeepLinkService.saveGuestTabSession(billId, { participantId: id, screen: 'guest_claim' });
+        successNotification();
+        setJoinToast(t('joinedTableAsToast', { name: seat.name }));
+        setTimeout(() => setJoinToast(null), 3500);
+      },
+    }).catch(() => false);
+    joining.current = false;
+    setJoinFailed(!ok);
+  };
+  const handleJoinAsNewSignedInPerson = () => void join(signedInDisplayName);
+  const handleJoinWithTypedName = () => void join(typedName);
+  const handleSelectExistingParticipant = (id: string) => {
+    const seat = guestParticipants.find(p => p.id === id);
+    if (seat) void join(seat.name, id);
   };
 
   const handleLeaveCurrentTable = () => {
@@ -561,14 +326,15 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
           style: 'destructive',
           onPress: () => {
             void (async () => {
-              setHasExplicitlyLeft(true);
-              autoJoinedBillIdRef.current = null;
               await leaveTable(bill.id, currentDiner.id);
+              if (useBillStore.getState().bills.find(b => b.id === bill.id)?.viewer?.participantId === currentDiner.id) {
+                setJoinFailed(true);
+                return;
+              }
               DeepLinkService.saveGuestTabSession(bill.id, {
                 participantId: null,
                 screen: 'guest_claim',
               });
-              setSelectedGuestId(null);
               successNotification();
               if (onBackToApp) {
                 onBackToApp();
@@ -579,111 +345,6 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       ],
       'warning'
     );
-  };
-
-  // Handle joining by typing name
-  const handleJoinWithTypedName = () => {
-    const trimmed = typedName.trim();
-    if (!trimmed) return;
-    lightImpact();
-
-    const existing = guestParticipants.find(
-      (p) => toLocaleLower(p.name, language) === toLocaleLower(trimmed, language)
-    );
-    if (existing) {
-      if (isAuthenticated && user?.id) {
-        if (existing.userId && existing.userId !== user.id) {
-          showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
-          return;
-        }
-        const res = claimParticipantSlot(bill.id, existing.id, {
-          userId: user.id,
-          email: user.email,
-          name: signedInDisplayName,
-          avatarUrl: user.avatarUrl,
-        });
-        if (!res.ok) {
-          showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
-          return;
-        }
-      }
-      if (!isAuthenticated) void enqueueBillSave(bill, existing.id);
-      setIsManualClaimPromptActive(false);
-      setSelectedGuestId(existing.id);
-      if (isParticipantEffectivelySettled(existing) && onOpenSummary) {
-        DeepLinkService.saveGuestTabSession(bill.id, {
-          participantId: existing.id,
-          screen: 'summary',
-        });
-        onOpenSummary(bill.id, existing.id);
-      } else {
-        DeepLinkService.saveGuestTabSession(bill.id, {
-          participantId: existing.id,
-          screen: 'guest_claim',
-        });
-      }
-      successNotification();
-      return;
-    }
-
-    const newId = addParticipant(bill.id, {
-      name: trimmed,
-      isOrganizer: false,
-      ...(isAuthenticated && user?.id
-        ? { userId: user.id, email: user.email, avatarUrl: user.avatarUrl }
-        : {}),
-    });
-    setIsManualClaimPromptActive(false);
-    setSelectedGuestId(newId);
-    DeepLinkService.saveGuestTabSession(bill.id, {
-      participantId: newId,
-      screen: 'guest_claim',
-    });
-    successNotification();
-  };
-
-  // Handle picking an existing participant chip (binds auth identity for signed-in users)
-  const handleSelectExistingParticipant = (participantId: string) => {
-    lightImpact();
-    const chosen = bill.participants.find((p) => p.id === participantId);
-    if (!chosen) return;
-
-    if (isAuthenticated && user?.id) {
-      if (chosen.userId && chosen.userId !== user.id) {
-        showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
-        return;
-      }
-      const res = claimParticipantSlot(bill.id, chosen.id, {
-        userId: user.id,
-        email: user.email,
-        name: signedInDisplayName,
-        avatarUrl: user.avatarUrl,
-      });
-      if (!res.ok) {
-        showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
-        return;
-      }
-      autoJoinedBillIdRef.current = bill.id;
-      setAutoJoinToast(t('joinedTableAsToast', { name: signedInDisplayName }));
-      setTimeout(() => setAutoJoinToast(null), 3500);
-    }
-
-    if (!isAuthenticated) void enqueueBillSave(bill, participantId);
-    setIsManualClaimPromptActive(false);
-    setSelectedGuestId(participantId);
-    if (isParticipantEffectivelySettled(chosen) && onOpenSummary) {
-      DeepLinkService.saveGuestTabSession(bill.id, {
-        participantId,
-        screen: 'summary',
-      });
-      onOpenSummary(bill.id, participantId);
-    } else {
-      DeepLinkService.saveGuestTabSession(bill.id, {
-        participantId,
-        screen: 'guest_claim',
-      });
-    }
-    successNotification();
   };
 
   return (
@@ -766,7 +427,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         )}
 
         {/* Non-blocking Auto-Join Confirmation Toast */}
-        {autoJoinToast && (
+        {joinToast && (
           <View
             testID="guest-auto-join-toast"
             style={[
@@ -779,7 +440,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
           >
             <CheckCircle2 size={15} color={colors.success} />
             <Text style={[styles.autoJoinToastText, { color: colors.success }]}>
-              {autoJoinToast}
+              {joinToast}
             </Text>
           </View>
         )}
@@ -793,39 +454,14 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
           compact
         />
 
-        {/* Organizer Settled Protection Banner — only shown once organizer actually settled */}
-        {isOrganizerSettled && (
+        {(joinFailed || syncConflicts[billId] || pendingWrites[billId]) && (
+          <TouchableOpacity onPress={() => pendingWrites[billId] && void retryBill(billId)}>
+            <Text accessibilityRole="alert" style={{ color: colors.amber, padding: 12 }}>
+              {pendingWrites[billId] ? t('guestQueued') + ' ' + t('tryAgainBtn') : t('guestConflict')}
+            </Text>
+          </TouchableOpacity>
+        )}
         <View
-          style={[
-            styles.organizerSettledCard,
-            { backgroundColor: colors.accentLight, borderColor: colors.accent },
-          ]}
-        >
-          <View style={styles.settledHeaderRow}>
-            <View style={styles.settledBadge}>
-              <CheckCircle2 size={16} color={colors.accent} />
-              <Text style={[styles.settledBadgeText, { color: colors.accent }]}>
-                {t('guestOrganizerPaidBanner', { amount: formatCurrency(organizerPaidAmount, bill.currency || 'EUR') })}
-              </Text>
-            </View>
-            <View style={[styles.lockBadge, { backgroundColor: colors.accentSoft }]}>
-              <Lock size={12} color={colors.accentSoftInk} />
-              <Text numberOfLines={1} style={[styles.lockBadgeText, { color: colors.accentSoftInk }]}>
-                {t('guestOrganizerShareLocked')}
-              </Text>
-            </View>
-          </View>
-
-          <Text style={[styles.settledDescription, { color: colors.textSecondary }]}>
-            {t('guestOrganizerPaidDesc', {
-              name: organizer?.name.split(' ')[0] || t('organizerBadge'),
-              amount: formatCurrency(organizerPaidAmount, billCurrency),
-              remaining: formatCurrency(remainingForFriends, billCurrency),
-            })}
-          </Text>
-
-          {/* Quick Metrics Bar */}
-          <View
             style={[
               styles.metricsRow,
               { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
@@ -880,32 +516,11 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 </TouchableOpacity>
               </>
             )}
-            <View style={[styles.metricDivider, { backgroundColor: colors.borderSubtle }]} />
-            <View style={styles.metricCol}>
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                style={[styles.metricLabel, { color: colors.accent }]}
-              >
-                {t('remainingForTable')}
-              </Text>
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                style={[styles.metricValue, { color: colors.accent }]}
-              >
-                {formatCurrency(remainingForFriends, bill.currency || 'EUR')}
-              </Text>
-            </View>
           </View>
-        </View>
-        )}
 
         {/* STEP 1: Signed-in manual identity prompt OR anonymous name prompt */}
         {!selectedGuestId || !currentDiner ? (
-          isAuthenticated && isManualClaimPromptActive && unclaimedManualSlots.length > 0 ? (
+          isAuthenticated && unclaimedManualSlots.length > 0 ? (
             <View
               testID="guest-manual-identity-prompt"
               style={[
@@ -1133,7 +748,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                   </Text>
                 )}
               </View>
-              {isAuthenticated && canLeaveCurrentSeat ? (
+              {canLeaveCurrentSeat ? (
                 <TouchableOpacity
                   testID="guest-leave-table-btn"
                   onPress={handleLeaveCurrentTable}
@@ -1146,27 +761,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                     {t('leaveTableBtn')}
                   </Text>
                 </TouchableOpacity>
-              ) : (
-                <TouchableOpacity
-                  testID="guest-switch-name-btn"
-                  onPress={() => {
-                    lightImpact();
-                    DeepLinkService.saveGuestTabSession(bill.id, {
-                      participantId: null,
-                      screen: 'guest_claim',
-                    });
-                    setSelectedGuestId(null);
-                  }}
-                  style={[
-                    styles.switchNameBtn,
-                    { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
-                  ]}
-                >
-                  <Text style={[styles.switchNameText, { color: colors.accent }]}>
-                    {t('guestSwitchName')}
-                  </Text>
-                </TouchableOpacity>
-              )}
+              ) : null}
             </View>
 
             {bill.splitMode === 'even' ? (
@@ -1268,7 +863,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                               flexShrink: 0,
                             }}
                           >
-                            {formatCurrency(Math.max(0, pShare.totalDue), billCurrency)}
+                            {isMe ? formatCurrency(Math.max(0, pShare.totalDue), billCurrency) : null}
                           </Text>
                         </View>
                       );
@@ -2035,7 +1630,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 lightImpact();
                 onProceedToPayment(bill.id, currentDiner.id);
               }}
-              disabled={displayedTotalDue <= 0}
+              disabled={displayedTotalDue <= 0 || !!pendingWrites[billId]}
               style={[
                 styles.payCtaBtn,
                 isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },

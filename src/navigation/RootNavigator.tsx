@@ -1,5 +1,9 @@
+import { resolveViewer, invitationRoute, ViewerScope } from '../services/sync/billViewer';
+import { monitorInvitation } from '../services/sync/invitationMonitor';
+import { formatCurrency } from '../utils/formatCurrency';
+import { calculateBillAllocation } from '../utils/settlementIntegrity';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { View, StyleSheet, BackHandler, Platform, ActivityIndicator, Text, Pressable } from 'react-native';
+import { AppState, View, StyleSheet, BackHandler, Platform, ActivityIndicator, Text, Pressable } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useBillStore } from '../store/useBillStore';
 import {
@@ -168,7 +172,7 @@ export const RootNavigator: React.FC = () => {
   const { colors } = useThemeStore();
   const t = useLanguageStore(s => s.t);
   const { isWideWeb, isDesktopWeb } = useResponsiveLayout();
-  const { setActiveBill, bills } = useBillStore();
+  const { setActiveBill, bills, pendingWrites, syncConflicts, retryBill } = useBillStore();
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
   const linkSequence = useRef(0);
   const pendingDeepLinkUrlRef = useRef<string | null>(null);
@@ -374,12 +378,10 @@ export const RootNavigator: React.FC = () => {
       (Platform.OS === 'web' && typeof window !== 'undefined'
         ? parseBillIdFromPath(window.location?.pathname)
         : null) ||
-      (!initialUrlInfo?.claimId && !initialUrlInfo?.billId ? bills[0]?.id : '') ||
       ''
   );
-  const [activeParticipantId, setActiveParticipantId] = useState<string>(
-    initialUrlInfo?.claimId || savedGuestTabSession.participantId || 'user_me'
-  );
+  const [activeParticipantId, setActiveParticipantId] = useState('');
+  const [verified, setVerified] = useState<ViewerScope | null>(null);
   const [openIbanTrigger, setOpenIbanTrigger] = useState(0);
   const [pendingHomeAction, setPendingHomeAction] = useState<'manual' | 'gallery' | null>(null);
 
@@ -398,6 +400,8 @@ export const RootNavigator: React.FC = () => {
   const [linkFailed, setLinkFailed] = useState(false);
   const requestInvitation = useCallback((target: Invitation | null) => {
     linkSequence.current++;
+    setVerified(null);
+    setActiveParticipantId('');
     setLinkFailed(false);
     setInvitation(target);
   }, []);
@@ -406,35 +410,34 @@ export const RootNavigator: React.FC = () => {
     if (isResolvingSession || !invitation) return;
     const sequence = linkSequence.current;
     let mounted = true;
-    const current = () => mounted && linkSequence.current === sequence;
+    const account = user?.id ?? null;
+    const current = () => mounted && linkSequence.current === sequence &&
+      (useAuthStore.getState().user?.id ?? null) === account;
     const resolve = async () => {
-      let { id, seat } = invitation;
-      if (invitation.split) {
-        const match = await BillSyncService.fetchBillBySplitId(invitation.split);
-        if (!current()) return;
-        id = match.bill?.id;
-        seat = match.participantId || undefined;
-        if (!id || !seat) return setLinkFailed(true);
+      const match = invitation.split ? await BillSyncService.fetchBillBySplitId(invitation.split) : null;
+      if (!current()) return;
+      const id = match?.bill?.id || invitation.id;
+      if (!id) return setLinkFailed(true);
+      const result = match?.bill ? { kind: 'live' as const, bill: match.bill } :
+        await BillSyncService.readInvitation(id, account);
+      if (!current()) return;
+      if (result.kind !== 'live') {
+        if (result.kind !== 'retry') useBillStore.getState().retireInvitation(id);
+        return setLinkFailed(true);
       }
-      const bill = id && await useBillStore.getState().rejoinBill(id, {
-        host: invitation.host, participantId: seat, splitId: invitation.split, current,
-      });
+      const scope = { id, account, sequence };
+      const viewer = resolveViewer(result.bill, scope, scope);
+      const route = invitationRoute(viewer, result.bill, match?.participantId || invitation.seat);
+      if (!route) return setLinkFailed(true);
+      const bill = await useBillStore.getState().rejoinBill(id, { verifiedBill: result.bill, current });
       if (!current()) return;
       if (!bill) return setLinkFailed(true);
-      setActiveBillId(bill.id);
-      if (seat) setActiveParticipantId(seat);
-      const participant = bill.participants.find(p => p.id === seat);
-      if (participant && !participant.isOrganizer && !participant.userId && !participant.seatKeyHash &&
-          participant.id !== user?.id && participant.status !== 'paid') {
-        // An open placeholder needs a seat claim before it can report payment.
-        setIsGuestSession(true);
-        setActiveParticipantId('user_me');
-        setCurrentScreen('guest_claim');
-      } else if (invitation.split) {
-        setIsGuestSession(true);
-        setHistory([]);
-        setCurrentScreen('payment');
-      }
+      setVerified(scope);
+      setActiveBillId(id);
+      setActiveParticipantId(viewer.role === 'guest' ? viewer.participantId : '');
+      setIsGuestSession(viewer.role !== 'organizer');
+      setHistory(route === 'payment' ? ['guest_claim'] : []);
+      setCurrentScreen(route);
       setInvitation(null);
     };
     void resolve().catch(() => { if (current()) setLinkFailed(true); });
@@ -442,8 +445,9 @@ export const RootNavigator: React.FC = () => {
   }, [invitation, isResolvingSession, user?.id]);
 
   useEffect(() => {
+    if (isGuestSession || invitation) return;
     let isMounted = true;
-    if (!invitation && activeBillId && !isGuestSession && activeBillId !== initialUrlInfo?.billId) {
+    if (activeBillId && activeBillId !== initialUrlInfo?.billId) {
       BillSyncService.fetchBillFromCloud(activeBillId)
         .then((bill) => {
           if (isMounted && bill?.id === activeBillId && isBillOwnedByUser(bill, user?.id, user?.email)) useBillStore.getState().upsertBill(bill);
@@ -863,7 +867,6 @@ export const RootNavigator: React.FC = () => {
         const prev = currentScreenRef.current;
         if (claimId) {
           setIsGuestSession(true);
-          setActiveParticipantId(claimId);
           if (!isInitialLaunch && prev !== 'payment' && prev !== 'auth' && prev !== 'web_landing') {
             const nextHistory = [...historyRef.current, prev];
             historyRef.current = nextHistory;
@@ -872,7 +875,6 @@ export const RootNavigator: React.FC = () => {
           currentScreenRef.current = 'payment';
           setCurrentScreen('payment');
         } else if (isGuest) {
-          setActiveParticipantId('user_me');
           setIsGuestSession(true);
           if (!isInitialLaunch && prev !== 'guest_claim' && prev !== 'auth' && prev !== 'web_landing') {
             const nextHistory = [...historyRef.current, prev];
@@ -935,15 +937,74 @@ export const RootNavigator: React.FC = () => {
     };
   }, [processIncomingDeepLinkUrl]);
 
-  const detail = ['itemizer', 'verification', 'manual_builder', 'payment', 'summary'].includes(currentScreen);
+  const detail = ['itemizer', 'verification', 'manual_builder', 'payment', 'summary', 'guest_claim'].includes(currentScreen);
   const target = bills.find(b => b.id === activeBillId);
-  const missingTarget = detail && (!target ||
-    (!isGuestSession && !isBillOwnedByUser(target, user?.id, user?.email)) ||
-    (currentScreen === 'payment' && !target.participants.some(p => p.id === activeParticipantId)));
-  if (invitation || (missingTarget && !isResolvingSession)) {
+  const account = user?.id ?? null;
+  const guestView = detail && (isGuestSession || currentScreen === 'guest_claim' ||
+    Boolean(target && !isBillHost(target, user, false)));
+  const viewer = resolveViewer(target, verified, { id: activeBillId, account, sequence: linkSequence.current });
+  const guestSeat = viewer.role === 'guest' ? viewer.participantId : undefined;
+  const guestStatus = target?.participants.find(p => p.id === guestSeat)?.status;
+  const verifiedGuest = guestView && (viewer.role === 'unbound' || viewer.role === 'guest');
+
+  useEffect(() => {
+    if (!detail && verified) setVerified(null);
+    if (!guestView || invitation || isResolvingSession) return;
+    if (viewer.role === 'unresolved' && activeBillId) {
+      requestInvitation({ id: activeBillId });
+    } else if (verifiedGuest) {
+      if (!isGuestSession) setIsGuestSession(true);
+      if (viewer.role === 'unbound' || (currentScreen === 'payment' && guestSeat !== activeParticipantId)) {
+        setCurrentScreen('guest_claim');
+      } else if (guestStatus === 'paid' || guestStatus === 'pending_confirmation') {
+        setCurrentScreen('summary');
+      } else if (currentScreen === 'summary') setCurrentScreen('guest_claim');
+    }
+  }, [guestView, detail, verified, viewer.role, invitation, isResolvingSession, guestSeat, guestStatus,
+    activeBillId, requestInvitation, isGuestSession, verifiedGuest, currentScreen, activeParticipantId]);
+
+  useEffect(() => {
+    if (!verifiedGuest || invitation || !verified || isResolvingSession) return;
+    const id = verified.id;
+    const monitor = monitorInvitation({
+      subscribe: refresh => BillSyncService.subscribeToBillUpdates(b => { if (b.id === id) refresh(); }),
+      read: () => BillSyncService.readInvitation(id, account),
+      pending: () => useBillStore.getState().pendingWrites[id],
+      flush: () => useBillStore.getState().retryBill(id),
+      accept: result => {
+        if (linkSequence.current !== verified.sequence || (useAuthStore.getState().user?.id ?? null) !== account) return;
+        const state = useBillStore.getState();
+        if (result.kind === 'live') state.receiveInvitation(result.bill);
+        else if (result.kind !== 'retry') state.retireInvitation(id);
+      },
+    });
+    const resume = () => {
+      if (typeof document === 'undefined' || !document.hidden) void monitor.refresh(true);
+    };
+    const app = AppState.addEventListener('change', state => { if (state === 'active') resume(); });
+    const timer = setInterval(() => void monitor.refresh(), 4000);
+    if (typeof window !== 'undefined') window.addEventListener('online', resume);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', resume);
+    if (useBillStore.getState().pendingWrites[id]) resume();
+    return () => {
+      clearInterval(timer);
+      app.remove();
+      if (typeof window !== 'undefined') window.removeEventListener('online', resume);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', resume);
+      monitor.stop();
+    };
+  }, [verifiedGuest, verified, invitation, account, isResolvingSession]);
+
+  const missingTarget = detail && (!target || isResolvingSession ||
+    (guestView && (!verifiedGuest || !isGuestSession || !['guest_claim','payment','summary'].includes(currentScreen))) ||
+    (currentScreen === 'payment' && (guestView ? !guestSeat || guestSeat !== activeParticipantId :
+      !target.participants.some(p => p.id === activeParticipantId))));
+  const resolvingLink = !linkFailed && (isResolvingSession || invitation ||
+    (guestView && viewer.role === 'unresolved' && activeBillId));
+  if (invitation || missingTarget) {
     return (
       <View style={[styles.resolvingShell, { backgroundColor: colors.background }]}>
-        {invitation && !linkFailed ? <ActivityIndicator color={colors.accent} /> : (
+        {resolvingLink ? <ActivityIndicator color={colors.accent} /> : (
           <>
             <Text style={{ color: colors.textPrimary }}>{t('invitationUnavailable')}</Text>
             <Pressable onPress={() => requestInvitation(invitation ? { ...invitation } : {
@@ -956,6 +1017,32 @@ export const RootNavigator: React.FC = () => {
         )}
         <Pressable onPress={() => { requestInvitation(null); exitGuestToHome(); }}>
           <Text style={{ color: colors.accent, padding: 16 }}>{t('cancel')}</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (guestView && target && currentScreen === 'summary') {
+    if (viewer.role !== 'guest' || (guestStatus !== 'paid' && guestStatus !== 'pending_confirmation')) return null;
+    const queued = Boolean(pendingWrites[target.id]);
+    const status = queued ? t('guestQueued') : guestStatus === 'paid' ? t('paidStatus') : t('waitingOrganizerConfirm');
+    return (
+      <View style={[styles.resolvingShell, { backgroundColor: colors.background }]}>
+        <Text style={{ color: colors.textSecondary }}>{target.restaurantName}</Text>
+        <Text style={{ color: colors.textSecondary }}>
+          {t('totalReceiptLabel')} {formatCurrency(calculateBillAllocation(target).payableTotal, target.currency)}
+        </Text>
+        <Text style={{ color: colors.textPrimary, fontSize: 24 }}>
+          {t('myConsumedShare')} {formatCurrency(viewer.share, target.currency)}
+        </Text>
+        <Text accessibilityLiveRegion="polite" style={{ color: colors.textPrimary }}>
+          {syncConflicts[target.id] ? t('guestConflict') : status}
+        </Text>
+        {queued && <Pressable onPress={() => void retryBill(target.id)}>
+          <Text style={{ color: colors.accent, padding: 16 }}>{t('tryAgainBtn')}</Text>
+        </Pressable>}
+        <Pressable onPress={exitGuestToHome}>
+          <Text style={{ color: colors.accent, padding: 16 }}>{t('close')}</Text>
         </Pressable>
       </View>
     );
@@ -1257,7 +1344,6 @@ export const RootNavigator: React.FC = () => {
           <GuestClaimScreen
             key={activeBillId}
             billId={activeBillId}
-            initialParticipantId={activeParticipantId}
             onOpenLegal={openLegalPage}
             onProceedToPayment={(bId, pId) => {
               setActiveBillId(bId);
@@ -1282,7 +1368,7 @@ export const RootNavigator: React.FC = () => {
             onBackToApp={
               isAuthenticated || Platform.OS !== 'web'
                 ? exitGuestToHome
-                : undefined
+                : () => requestInvitation({ id: activeBillId })
             }
             onNavigateToProfile={isAuthenticated ? exitGuestToProfile : undefined}
             onNavigateToHome={isAuthenticated ? exitGuestToHome : undefined}
