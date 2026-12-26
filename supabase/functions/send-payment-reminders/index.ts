@@ -1,10 +1,11 @@
-import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import type { BillSession } from '../../../src/types/bill.ts';
 
 interface UnsettledSplitRow {
   id: string;
   bill_id: string;
   participant_id: string;
-  participant_name: string | null;
+  bills: { title: string; deleted_at: string | null };
   owed_amount: number | string;
 }
 
@@ -45,6 +46,10 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  if (req.headers.get('authorization') !== 'Bearer ' + serviceRoleKey) {
+    return new Response('Forbidden', { status: 403 });
+  }
+
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -52,7 +57,7 @@ Deno.serve(async (req: Request) => {
   // 1. Query all unsettled/pending splits from `bill_splits`
   const { data: splits, error: splitsError } = await supabase
     .from('bill_splits')
-    .select('id, bill_id, participant_id, participant_name, owed_amount')
+    .select('id, bill_id, participant_id, owed_amount, bills!inner(title, deleted_at)')
     .eq('status', 'unpaid')
     .gt('owed_amount', 0);
 
@@ -64,7 +69,7 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const rows = (splits || []) as UnsettledSplitRow[];
+  const rows = (splits || []) as unknown as UnsettledSplitRow[];
   if (rows.length === 0) {
     return new Response(
       JSON.stringify({ ok: true, sent: 0, cleanedTokens: 0, reason: 'No unsettled splits' }),
@@ -72,25 +77,32 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  // 2. Aggregate unsettled count, total owed, and target deep-link bill per debtor user_id
+  // 2. Aggregate unsettled count and target deep-link bill per debtor user_id
   const debtByUser = new Map<
     string,
-    { count: number; totalAmount: number; billId: string; claimId: string }
+    { count: number; billId: string; claimId: string }
   >();
 
   for (const row of rows) {
-    const userId = String(row.participant_id || '').trim();
+    // Seat IDs need not be account IDs. Pending reports are still unpaid in SQL.
+    const envelope = JSON.parse(row.bills.title);
+    const bill = envelope.bill as BillSession & { expiresAt?: string; deletedAt?: string };
+    if (row.bills.deleted_at || envelope.deletedAt || bill.deletedAt ||
+        (bill.expiresAt && !(Date.parse(bill.expiresAt) > Date.now())) ||
+        bill.removedParticipantIds?.[row.participant_id]) continue;
+    const seat = bill.participants.find(p => p.id === row.participant_id);
+    if (!seat || seat.isOrganizer || seat.paid || seat.status === 'paid' ||
+        seat.status === 'pending_confirmation') continue;
+    const userId = seat.userId;
     const amount = Number(row.owed_amount) || 0;
     if (!userId || amount <= 0) continue;
 
     const existing = debtByUser.get(userId);
     if (existing) {
       existing.count += 1;
-      existing.totalAmount = Math.round((existing.totalAmount + amount) * 100) / 100;
     } else {
       debtByUser.set(userId, {
         count: 1,
-        totalAmount: Math.round(amount * 100) / 100,
         billId: row.bill_id,
         claimId: row.id,
       });
@@ -134,7 +146,7 @@ Deno.serve(async (req: Request) => {
     if (!summary) return [];
 
     const shareLabel = summary.count === 1 ? '1 unsettled share' : `${summary.count} unsettled shares`;
-    const body = `€${summary.totalAmount.toFixed(2)} across ${shareLabel} is still open. Open your split link now to pay in seconds.`;
+    const body = 'Open Quota Pay to review your outstanding shares.';
     const deepLinkUrl = `https://quotapay.me/pay?bill=${encodeURIComponent(summary.billId)}&claim=${encodeURIComponent(summary.claimId)}`;
 
     return [
@@ -142,7 +154,7 @@ Deno.serve(async (req: Request) => {
         to: t.expo_push_token,
         sound: 'default',
         channelId: 'payment-reminders',
-        title: `€${summary.totalAmount.toFixed(2)} open share due`,
+        title: shareLabel,
         body,
         data: {
           route: 'pay',

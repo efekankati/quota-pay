@@ -1,6 +1,7 @@
+import { type Actor, identify, ownsSeat } from '../_shared/actor.ts';
 import type { BillSession, Participant } from '../../../src/types/bill.ts';
 import { applySettlementInvalidation, calculateBillAllocation, isOrganizerParticipant,
-  isParticipantEffectivelySettled, isParticipantSettledInCurrency } from '../../../src/utils/settlementIntegrity.ts';
+  isParticipantEffectivelySettled, projectBillSplit, splitIdForSeat } from '../../../src/utils/settlementIntegrity.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const corsHeaders = {
@@ -28,32 +29,8 @@ type StoredBill = BillSession & {
   // Server-only proof for an idempotent retry after split cleanup failed.
   retiredSeats?: Record<string, { userId?: string; keyHash?: string }>;
 };
-type Actor = { id?: string; email?: string; keyHash?: string };
 type Payload = Record<string, unknown>;
 const methods = new Set(['paypal', 'wise', 'cash', 'sepa', 'revolut', 'apple_pay', 'google_pay', 'sepa_iban', 'card', 'satispay']);
-const splitIdForSeat = (bill: BillSession, p: Participant) =>
-  p.splitId || `split_${bill.id.replace(/^bill_/, '')}_${p.id.replace(/^part_/, '')}`;
-
-async function identify(client: ReturnType<typeof createClient<any>>, req: Request, body: Payload): Promise<Actor> {
-  const jwt = req.headers.get('authorization')?.replace(/^Bearer /i, '');
-  if (jwt) {
-    const { data } = await client.auth.getUser(jwt);
-    if (data.user) return { id: data.user.id, email: data.user.email_confirmed_at ? data.user.email : undefined };
-  }
-  // An anonymous seat uses a client-held random capability. Only its digest
-  // is stored in the shared snapshot. Participant and split IDs are public.
-  if (typeof body.seatKey === 'string' && /^[a-f0-9]{64}$/.test(body.seatKey)) {
-    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body.seatKey));
-    return { keyHash: Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('') };
-  }
-  return {};
-}
-
-function ownsSeat(p: Participant, actor: Actor) {
-  if (p.userId) return p.userId === actor.id;
-  if (p.seatKeyHash) return p.seatKeyHash === actor.keyHash;
-  return p.id === actor.id;
-}
 
 function openSeat(p: Participant) {
   return p.id.startsWith('part_') && !p.userId && !p.email && !p.seatKeyHash &&
@@ -97,20 +74,6 @@ function project(bill: StoredBill, actor: Actor): StoredBill {
       return { id: p.id, name: p.name, isOrganizer: p.isOrganizer, status: 'pending',
         ...(openSeat(p) ? { openSeat: true } : {}) };
     }),
-  };
-}
-
-function splitRow(next: StoredBill, p: Participant, nextAllocation: ReturnType<typeof calculateBillAllocation>) {
-  const billId = next.id;
-  const settled = isParticipantSettledInCurrency(p, nextAllocation.currency) &&
-    nextAllocation.byParticipantId[p.id].remainingDueMinor === 0;
-  return {
-    id: splitIdForSeat(next, p), bill_id: billId, organizer_id: next.organizerId,
-    participant_id: p.id, participant_name: p.name,
-    owed_amount: nextAllocation.byParticipantId[p.id]?.totalDue ?? 0,
-    status: settled ? 'paid' : 'unpaid',
-    payment_method: settled ? p.paymentMethodUsed || p.paymentMethod || null : null,
-    paid_at: settled ? p.paidAt || null : null,
   };
 }
 
@@ -240,7 +203,7 @@ async function findActiveBillRow(
   const { data: rows, error } = await supabaseAdmin
     .from('bills')
     .select('id, title, organizer_id, deleted_at')
-    .filter('title', 'ilike', `%"q_id":"${billId}"%`)
+    .eq('sync_id', billId)
     .order('created_at', { ascending: false })
     .limit(5);
 
@@ -257,7 +220,7 @@ async function findActiveBillRow(
         throw new Error('Incomplete bill');
       }
       if (parsed.bill.deletedAt ||
-          (row.organizer_id && row.organizer_id !== bill.organizerId)) return null;
+          (!row.organizer_id || row.organizer_id !== bill.organizerId)) return null;
       const qId = String(parsed?.q_id || bill.id || '');
       if (qId !== billId) continue;
 
@@ -376,7 +339,7 @@ async function handleRequest(req: Request) {
       const reportedId = action === 'mark_split_paid' ? body.participantId : body.actorParticipantId;
       const isReport = next.participants.some(p => p.id === reportedId && p.status === 'pending_confirmation');
       const nextAllocation = calculateBillAllocation(next);
-      const rows = next.participants.filter(p => !isReport || p.id === reportedId).map(p => splitRow(next, p, nextAllocation));
+      const rows = next.participants.filter(p => !isReport || p.id === reportedId).map(p => projectBillSplit(next, p, nextAllocation));
       const { error } = await supabaseAdmin.from('bill_splits').upsert(rows, { onConflict: 'id' });
       if (error) return jsonResponse({ error: 'Split projection failed' }, 500);
       const removed = body.actorParticipantId;
@@ -394,7 +357,7 @@ async function handleRequest(req: Request) {
       }
       if (latest.bill.syncRevision !== next.syncRevision) {
         const allocation = calculateBillAllocation(latest.bill);
-        const repair = latest.bill.participants.map(p => splitRow(latest.bill, p, allocation));
+        const repair = latest.bill.participants.map(p => projectBillSplit(latest.bill, p, allocation));
         const { error } = await supabaseAdmin.from('bill_splits').upsert(repair, { onConflict: 'id' });
         if (error) return jsonResponse({ error: 'Split repair failed' }, 500);
         for (const p of next.participants.filter(p => latest.bill.removedParticipantIds?.[p.id])) {

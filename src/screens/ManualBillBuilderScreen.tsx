@@ -865,7 +865,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
       draftDebouncerRef.current.cancel();
       clearManualBillDraft(ownerUserId);
 
-      // 3. Persist recomputed bill to Supabase with bill_splits and bill_items
+      // 3. Persist recomputed bill to Supabase with its split projection
       const latestBill = useBillStore.getState().bills.find((b) => b.id === bill.id) || freshBill;
       try {
         await BillSyncService.saveBillToCloud(latestBill);

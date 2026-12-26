@@ -6,11 +6,11 @@ import {
   applySettlementInvalidation,
   calculateBillAllocation,
   clearRejoinRemovalFlags,
-  isParticipantSettledInCurrency,
+  projectBillSplit,
 } from '../../utils/settlementIntegrity';
 
 import { roundToCurrency } from '../../utils/formatCurrency';
-import { guestSession } from '../storage/guestSession';
+import { guestSession, storedSeatKey } from '../storage/guestSession';
 
 function guestSeatKey(billId: string, actor?: string) {
   if (!actor) return;
@@ -26,10 +26,6 @@ function guestSeatKey(billId: string, actor?: string) {
   return key;
 }
 
-function storedSeatKey(id: string) {
-  const seat = guestSession.get('quota_guest_seat_' + id);
-  return seat ? guestSession.get('quota_seat_' + id + '_' + seat) ?? undefined : undefined;
-}
 
 export type InvitationRead = { kind: 'live'; bill: BillSession } |
   { kind: 'unavailable' | 'retry' | 'expired' };
@@ -62,27 +58,20 @@ export function isLiveInvitation(bill: SyncableBillSession | null | undefined, i
 export function isBillOrganizedByUser(
   bill: BillSession | null | undefined,
   userId: string | null | undefined,
-  userEmail?: string | null
+  _userEmail?: string | null
 ): boolean {
-  if (!bill || bill.viewer) return false;
-  if (userId && bill.organizerId === userId) return true;
-  const normEmail = userEmail?.trim().toLowerCase();
-  if ((!bill.organizerId || bill.organizerId === 'user_me') && normEmail && (bill as SyncableBillSession).organizerEmail?.trim().toLowerCase() === normEmail) {
-    return true;
-  }
-  return false;
+  return Boolean(bill && !bill.viewer && userId && bill.organizerId === userId);
 }
 
 export function isBillOwnedByUser(
   bill: BillSession | null | undefined,
   userId: string | null | undefined,
-  userEmail?: string | null
+  _userEmail?: string | null
 ): boolean {
   if (!bill) return false;
   if (bill.viewer) return Boolean(userId && bill.viewer.role === 'guest' && bill.viewer.account === userId &&
     bill.participants.some(p => p.id === bill.viewer?.participantId && !p.isOrganizer && (p.userId || p.id) === userId));
-  if (isBillOrganizedByUser(bill, userId, userEmail)) return true;
-  const normEmail = userEmail?.trim().toLowerCase();
+  if (isBillOrganizedByUser(bill, userId)) return true;
   return Boolean(
     Array.isArray(bill.participants) &&
       bill.participants.some((p) => {
@@ -90,7 +79,6 @@ export function isBillOwnedByUser(
         if (bill.removedParticipantIds?.[p.id]) return false;
         if (pExt.userId) return pExt.userId === userId;
         if (userId && p.id === userId) return true;
-        if (normEmail && pExt.email?.trim().toLowerCase() === normEmail) return true;
         return false;
       })
   );
@@ -152,7 +140,6 @@ export class BillSyncServiceImpl {
   private recentlyWrittenPayloads: Map<string, string[]> = new Map();
   private inFlightActors: Map<string, { actorId: string; billSnapshot: BillSession }> = new Map();
   private lastLocalMutationAt: Map<string, number> = new Map();
-  private isChannelReady = false;
   private lastSyncedAt: string | null = null;
   private lastSyncError: string | null = null;
   private syncStatusListeners: Set<(status: { lastSyncedAt: string | null; lastSyncError: string | null }) => void> = new Set();
@@ -212,7 +199,6 @@ export class BillSyncServiceImpl {
     if (this.channel) {
       const ch = this.channel;
       this.channel = null;
-      this.isChannelReady = false;
       if (supabase) {
         try {
           supabase.removeChannel(ch);
@@ -846,28 +832,12 @@ export class BillSyncServiceImpl {
     if (!supabase) return;
 
     try {
-      const channel = supabase.channel('quota_bill_sync', {
-        config: {
-          broadcast: { self: false },
-        },
-      });
+      const channel = supabase.channel('quota_bill_sync');
       this.channel = channel;
 
       channel
-        // Broadcasts are untrusted hints. Fetch the authoritative row before
-        // applying any reported payment, removal or change of ownership.
-        .on('broadcast', { event: 'bill_updated' }, (payload: any) => {
-          const id = payload?.payload?.billId ?? payload?.payload?.bill?.id;
-          if (!id || this.hasPendingLocalSave(id) || this.channel !== channel) return;
-          const epoch = this.epoch;
-          void this.fetchBillFromCloud(id).then(bill => {
-            if (bill && epoch === this.epoch && this.channel === channel && !this.hasPendingLocalSave(id)) {
-              this.notifyListeners(bill);
-            }
-          });
-        })
-        // 2. Database-level Postgres Changes on `public.bills` so every committed guest action
-        // immediately propagates to all ~10 connected browsers and newcomers
+        // Never announce invitation IDs on a global public broadcast channel.
+        // Guests refresh via the scoped invitation monitor.
         .on(
           'postgres_changes',
           {
@@ -918,18 +888,14 @@ export class BillSyncServiceImpl {
             }
           }
         )
-        .subscribe((status: string) => {
-          if (this.channel !== channel) return;
-          this.isChannelReady = status === 'SUBSCRIBED';
-        });
+        .subscribe();
     } catch (err) {
       console.warn('[BillSync] Channel init error:', err);
     }
   }
 
   /**
-   * Broadcasts a bill update in real-time to all connected devices (mobile app & web)
-   * and persists a conflict-free merged snapshot to Supabase cloud storage.
+   * Persists a conflict-free merged snapshot to Supabase cloud storage.
    */
   public async broadcastBillUpdate(
     bill: BillSession,
@@ -938,8 +904,7 @@ export class BillSyncServiceImpl {
     if (!bill || !bill.id) return;
     this.lastLocalMutationAt.set(bill.id, Date.now());
 
-    // Persist & merge atomically in Supabase first (coalescing rapid local taps),
-    // then broadcast the canonical merged snapshot once the local queue drains.
+    // Coalesce rapid local taps before publishing via Postgres Changes.
     this.saveBillToCloud(bill, actorParticipantId).catch((err) => {
       console.warn('[BillSync] Cloud save error:', err);
     });
@@ -1086,15 +1051,6 @@ export class BillSyncServiceImpl {
           options.onAccepted?.(syncedBill);
           if (this.localSaveGen.get(bill.id) !== saveGen) return true;
           this.notifyListeners(syncedBill);
-          if (this.channel && this.isChannelReady) {
-            try {
-              await this.channel.send({
-                type: 'broadcast',
-                event: 'bill_updated',
-                payload: { billId: bill.id },
-              });
-            } catch {}
-          }
           return true;
         } catch {
           console.warn('[BillSync] Guest update interrupted');
@@ -1109,7 +1065,7 @@ export class BillSyncServiceImpl {
       const { data: initialRows, error: initialSelectError } = await supabase
         .from('bills')
         .select('id, title, organizer_id, deleted_at')
-        .ilike('title', `%"q_id":"${bill.id}"%`)
+        .eq('sync_id', bill.id)
         .order('created_at', { ascending: false })
         .limit(1);
       if (!current()) return false;
@@ -1268,6 +1224,11 @@ export class BillSyncServiceImpl {
             .select('id')
             .limit(1);
           if (insertError) {
+            // Only the database retirement guard can permanently reject an offline create.
+            if (insertError.code === 'QP045' && current()) {
+              options.onRejected?.(404);
+              return false;
+            }
             console.warn('[BillSync] Insert bill error:', insertError);
             return false;
           }
@@ -1287,26 +1248,7 @@ export class BillSyncServiceImpl {
       const removedIds = Object.keys(cloudSafeBill.removedParticipantIds || {})
         .filter(id => !cloudSafeBill.participants.some(p => p.id === id));
       const finalAllocation = calculateBillAllocation(cloudSafeBill);
-      const splitsRows = cloudSafeBill.participants.map((p) => {
-        const splitId =
-          p.splitId ||
-          `split_${cloudSafeBill.id.replace(/^bill_/, '')}_${p.id.replace(/^part_/, '')}`;
-        const isSettled = isParticipantSettledInCurrency(p, finalAllocation.currency) &&
-          finalAllocation.byParticipantId[p.id].remainingDueMinor === 0;
-        const resolvedOwedAmount = finalAllocation.byParticipantId[p.id]?.totalDue ?? 0;
-
-        return {
-          id: splitId,
-          bill_id: cloudSafeBill.id,
-          ...(resolvedOrganizerId ? { organizer_id: resolvedOrganizerId } : {}),
-          participant_id: p.id,
-          participant_name: p.name,
-          owed_amount: resolvedOwedAmount,
-          status: isSettled ? 'paid' : 'unpaid',
-          payment_method: isSettled ? p.paymentMethodUsed || p.paymentMethod || null : null,
-          paid_at: isSettled ? p.paidAt || null : null,
-        };
-      });
+      const splitsRows = cloudSafeBill.participants.map(p => projectBillSplit(cloudSafeBill, p, finalAllocation));
 
       if (splitsRows.length > 0) {
         const { error: splitsError } = await supabase
@@ -1315,22 +1257,7 @@ export class BillSyncServiceImpl {
         if (splitsError || !current()) return false;
       }
 
-      if (cloudSafeBill.items?.length) {
-        const itemsRows = cloudSafeBill.items.map((it) => ({
-          id: it.id,
-          bill_id: cloudSafeBill.id,
-          name: it.name,
-          quantity: it.quantity,
-          unit_price: it.unitPrice,
-          total_price: it.totalPrice,
-          is_coperto: Boolean(it.isCoperto),
-          assigned_participant_ids: it.assignedParticipantIds || [],
-        }));
-        const { error: itemsError } = await supabase
-          .from('bill_items')
-          .upsert(itemsRows, { onConflict: 'id' });
-        if (itemsError || !current()) return false;
-      }
+      // Items, discounts and claims are committed together in the parent CAS.
       // Destructive cleanup is last. A retry replays idempotent upserts first.
       if (removedIds.length) {
         const { error } = await supabase.from('bill_splits').delete()
@@ -1340,11 +1267,6 @@ export class BillSyncServiceImpl {
       if (this.localSaveGen.get(bill.id) === saveGen) {
         options.onAccepted?.(cloudSafeBill);
         this.notifyListeners(cloudSafeBill);
-        if (this.channel && this.isChannelReady) {
-          try {
-            await this.channel.send({ type: 'broadcast', event: 'bill_updated', payload: { billId: bill.id } });
-          } catch {}
-        }
       }
       return true;
     } catch (err) {
@@ -1383,7 +1305,7 @@ export class BillSyncServiceImpl {
       const { data: rows, error: selectErr } = await supabase
         .from('bills')
         .select('id, title, organizer_id')
-        .ilike('title', `%"q_id":"${billId}"%`)
+        .eq('sync_id', billId)
         .limit(5);
 
       if (selectErr) {
@@ -1490,7 +1412,7 @@ export class BillSyncServiceImpl {
       const { data: existingRows, error: selectErr } = await supabase
         .from('bills')
         .select('id')
-        .ilike('title', `%"q_id":"${manifestId}"%`)
+        .eq('sync_id', manifestId)
         .limit(1);
 
       if (selectErr) {
@@ -1557,7 +1479,7 @@ export class BillSyncServiceImpl {
 
   /**
    * Fetches all bills, deletion tombstones, and groups belonging strictly to the authenticated user.
-   * Matches canonical `userId` and normalized `userEmail` (for legacy rows), never leaking other accounts.
+   * Queries only the session owner. Guest seats are refreshed through the scoped function.
    */
   public async fetchUserCloudSnapshot(
     userId: string,
@@ -1603,18 +1525,12 @@ export class BillSyncServiceImpl {
         return { ...empty, error: 'Session user mismatch' };
       }
 
-      const normEmail = userEmail?.trim().toLowerCase();
-      const orFilters = [`title.ilike.%${userId}%`];
-      if (normEmail) {
-        orFilters.push(`title.ilike.%${normEmail}%`);
-      }
-
       const data = [];
       let error;
       for (let offset = 0; ; offset += 100) {
         const page = await supabase.from('bills')
           .select('title, created_at, deleted_at')
-          .or(orFilters.join(','))
+          .eq('organizer_id', userId)
           .order('created_at', { ascending: false }).order('id')
           .range(offset, offset + 99);
         if (epoch !== this.epoch) return { ...empty, error: 'Session changed' };
@@ -1664,13 +1580,13 @@ export class BillSyncServiceImpl {
           const isDeleted = Boolean(row.deleted_at || parsed?.deletedAt || bill?.deletedAt);
           if (isDeleted) {
             const delId = parsed?.q_id || bill?.id;
-            if (delId && (!bill || isBillOwnedByUser(bill, userId, normEmail))) {
+            if (delId && (!bill || isBillOwnedByUser(bill, userId))) {
               deletedIds.add(delId);
             }
             continue;
           }
 
-          if (bill?.id && !isBillOwnedByUser(bill, userId, normEmail)) {
+          if (bill?.id && !isBillOwnedByUser(bill, userId)) {
             revokedIds.add(bill.id);
           }
           if (bill?.id && bill.organizerId === userId && !bill.viewer) {
@@ -1700,7 +1616,7 @@ export class BillSyncServiceImpl {
         });
         if (lookupError || !lookup || !('bill' in lookup)) continue;
         if (!lookup.unavailable && !lookup.expired && !isLiveInvitation(lookup.bill, id)) continue;
-        if (lookup.unavailable || lookup.expired || !isBillOwnedByUser(lookup.bill, userId, normEmail)) {
+        if (lookup.unavailable || lookup.expired || !isBillOwnedByUser(lookup.bill, userId)) {
           revokedIds.add(id);
         } else {
           billMap.set(id, lookup.bill);
@@ -1791,7 +1707,7 @@ export class BillSyncServiceImpl {
           const { data, error } = await supabase
             .from('bills')
             .select('title, deleted_at')
-            .ilike('title', `%"q_id":"${billId}"%`)
+            .eq('sync_id', billId)
             .order('created_at', { ascending: false })
             .limit(1);
 
@@ -1853,7 +1769,7 @@ export class BillSyncServiceImpl {
           (userEmail && userEmail.trim().toLowerCase() !== user.email?.trim().toLowerCase())) return null;
       const { data: rows, error } = await supabase.from('bills')
         .select('id, title, organizer_id, deleted_at')
-        .ilike('title', `%"q_id":"${billId}"%`)
+        .eq('sync_id', billId)
         .order('created_at', { ascending: false }).limit(1);
       const row = rows?.[0];
       if (error || !row || row.deleted_at || (row.organizer_id && row.organizer_id !== user.id)) return null;
@@ -2018,7 +1934,6 @@ export class BillSyncServiceImpl {
       if (this.listeners.size === 0 && (this.channel || channel)) {
         const activeChannel = this.channel || channel;
         this.channel = null;
-        this.isChannelReady = false;
         if (supabase && activeChannel) {
           supabase.removeChannel(activeChannel);
         }

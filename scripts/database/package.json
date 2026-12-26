@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Isolated PostgreSQL integration test tooling",
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.4"
+  }
+}

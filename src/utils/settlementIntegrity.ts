@@ -1375,3 +1375,21 @@ export function isEqualSplitModeLocked(bill: BillSession | null | undefined): bo
   if (bill.status === 'collecting' || bill.status === 'settled') return true;
   return false;
 }
+
+// The organizer and guest Edge Function must project the same binary settlement.
+export const splitIdForSeat = (bill: BillSession, p: Participant) =>
+  p.splitId || `split_${bill.id.replace(/^bill_/, '')}_${p.id.replace(/^part_/, '')}`;
+
+export function projectBillSplit(next: BillSession, p: Participant, nextAllocation: ReturnType<typeof calculateBillAllocation>) {
+  const billId = next.id;
+  const settled = p.status !== 'pending_confirmation' && isParticipantSettledInCurrency(p, nextAllocation.currency) &&
+    nextAllocation.byParticipantId[p.id].remainingDueMinor === 0;
+  return {
+    id: splitIdForSeat(next, p), bill_id: billId, organizer_id: next.organizerId,
+    participant_id: p.id, participant_name: p.name,
+    owed_amount: nextAllocation.byParticipantId[p.id]?.totalDue ?? 0,
+    status: settled ? 'paid' : 'unpaid',
+    payment_method: settled ? p.paymentMethodUsed || p.paymentMethod || null : null,
+    paid_at: settled ? p.paidAt || null : null,
+  };
+}

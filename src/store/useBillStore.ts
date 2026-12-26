@@ -2626,7 +2626,8 @@ export const useBillStore = create<BillStoreState>()(
             paidAmount: resolvedAmount,
             paidCurrency: currency,
             owedAmount: breakdownAmount,
-            paidAt: p.paidAt || new Date().toISOString(),
+            // A pending report's timestamp predates organizer confirmation.
+            paidAt: p.status === 'pending_confirmation' ? new Date().toISOString() : p.paidAt || new Date().toISOString(),
             paymentMethod: p.paymentMethodUsed || p.paymentMethod || 'sepa',
             needsAdjustment: false,
             adjustmentReason: undefined,

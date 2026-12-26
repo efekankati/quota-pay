@@ -147,7 +147,8 @@ test('S02 failed parent, exhausted CAS and child errors never signal success, re
   const bill = create();
   bill.items = [{ id: 'item', name: 'Test', quantity: 1, totalPrice: 30, assignedParticipantIds: [] } as any];
   bill.removedParticipantIds = { removed: new Date().toISOString() };
-  for (const failure of ['parent','conflict','bill_splits','bill_items','cleanup','throw']) {
+  for (const failure of ['parent','conflict','bill_splits','receipt_parent','cleanup','throw']) {
+    if (failure === 'receipt_parent') bill.items[0].name = 'Edited item';
     let blocked = true;
     const writes: string[] = [];
     let revision = 0;
@@ -158,9 +159,10 @@ test('S02 failed parent, exhausted CAS and child errors never signal success, re
         const query: any = {
           eq: () => query, ilike: () => query, order: () => query, select: () => query,
           limit: async () => ({ data: [{ id: 1, organizer_id: A, title: JSON.stringify({ q_id: bill.id, bill, revision: revision++ }) }] }),
-          update: () => {
+          update: (patch: any) => {
+            assert.deepEqual(JSON.parse(patch.title).bill.items, bill.items);
             const update = { eq: () => update, select: async () => ({
-              error: blocked && failure === 'parent' ? error : null,
+              error: blocked && ['parent','receipt_parent'].includes(failure) ? error : null,
               data: blocked && failure === 'conflict' ? [] : [{ id: 1 }],
             }) };
             return update;
@@ -179,11 +181,12 @@ test('S02 failed parent, exhausted CAS and child errors never signal success, re
     assert.equal(await service.saveBillToCloud(bill), false, failure);
     assert.equal(service.getLastSyncedAt(), null);
     assert.ok(service.getLastSyncError());
-    if (failure === 'parent' || failure === 'conflict') assert.deepEqual(writes, []);
+    if (['parent','receipt_parent','conflict'].includes(failure)) assert.deepEqual(writes, []);
     blocked = false;
     assert.equal(await service.saveBillToCloud(bill), true);
     assert.ok(service.getLastSyncedAt());
-    assert.deepEqual(writes.slice(-3), ['bill_splits','bill_items','cleanup']);
+    assert.ok(writes.every(table => ['bill_splits','cleanup'].includes(table)));
+    assert.deepEqual(writes.slice(-2), ['bill_splits','cleanup']);
   }
 });
 
@@ -193,7 +196,7 @@ test('D01 pagination reads beyond 100, recognizes DB tombstones and revoked acce
   const service = new BillSyncServiceImpl(() => ({
     auth: { getSession: async () => ({ data: { session: { user: { id: A } } } }) },
     from() {
-      const q = { select: () => q, or: () => q, order: () => q, range: async (start: number) => {
+      const q = { select: () => q, eq: () => q, order: () => q, range: async (start: number) => {
         offsets.push(start);
         const row = (bill: BillSession) => ({ title: JSON.stringify({ q_id: bill.id, bill }) });
         return { data: start === 0 ? Array(100).fill(row(local)) : [

@@ -25,3 +25,8 @@ export const guestSession = {
     try { window.sessionStorage.removeItem(key); } catch {}
   },
 };
+
+export function storedSeatKey(id: string) {
+  const seat = guestSession.get('quota_guest_seat_' + id);
+  return seat ? guestSession.get('quota_seat_' + id + '_' + seat) ?? undefined : undefined;
+}
