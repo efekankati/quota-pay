@@ -28,7 +28,13 @@ import { useLanguageStore } from '../../store/useLanguageStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
 import { useHaptics } from '../../hooks/useHaptics';
 import { ActionTooltip } from './ActionTooltip';
-import { formatAmount } from '../../utils/formatCurrency';
+import { formatCurrency, fromScaledMinorUnits, toScaledMinorUnits } from '../../utils/formatCurrency';
+import {
+  calculateBillAllocation,
+  isOrganizerAutoSettled,
+  isOrganizerParticipant,
+  isParticipantSettledInCurrency,
+} from '../../utils/settlementIntegrity';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
 interface NotificationBellProps {
@@ -97,32 +103,41 @@ export function useNotificationSummary() {
 
     for (const bill of validBills) {
       const restaurant = bill.restaurantName || bill.title || 'Quota Pay';
-      const grandTotal = bill.taxSummary?.grandTotal || bill.manualTotalAmount || 0;
       const baseTime = new Date(bill.createdAt || 0).getTime() || 0;
 
       const nonOrgParticipants = bill.participants.filter(
         (p) => !p.isOrganizer && p.id !== 'user_me' && p.id !== bill.organizerId
       );
 
+      const billCurrency = bill.currency || 'EUR';
+      const allocation = calculateBillAllocation(bill);
+      const grandTotal = allocation.payableTotal;
       let unpaidCount = 0;
-      let paidSum = 0;
+      let paidSumMinor = 0;
 
       for (const p of bill.participants) {
-        const isOrg =
-          Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-        const due = getBillShareBreakdown(bill.id, p.id).totalDue;
-        if (isOrg || p.status === 'paid') {
-          paidSum += isOrg
+        const isOrg = isOrganizerParticipant(bill, p);
+        const dueMinor = allocation.byParticipantId[p.id]?.totalDueMinor ?? 0;
+        const isSettled =
+          !p.needsAdjustment &&
+          (isParticipantSettledInCurrency(p, billCurrency) || isOrganizerAutoSettled(bill, p));
+        if (isSettled) {
+          const recordedMinor =
+            p.paidAmount !== undefined ? toScaledMinorUnits(p.paidAmount, billCurrency) : dueMinor;
+          paidSumMinor += isOrg
             ? bill.isManual
-              ? due > 0
-                ? due
-                : p.paidAmount || 0
-              : due
-            : p.paidAmount || due;
+              ? dueMinor > 0
+                ? dueMinor
+                : recordedMinor
+              : dueMinor
+            : recordedMinor;
         }
         if (!isOrg) {
-          if (p.status === 'paid') {
-            const paidAmount = p.paidAmount || due;
+          if (isSettled) {
+            const paidAmount =
+              p.paidAmount !== undefined && p.paidAmount > 0
+                ? p.paidAmount
+                : fromScaledMinorUnits(dueMinor, billCurrency);
             const paidId = `paid_${bill.id}_${p.id}`;
             list.push({
               id: paidId,
@@ -133,7 +148,7 @@ export function useNotificationSummary() {
               }),
               description: t('notifParticipantPaidDesc', {
                 restaurant,
-                amount: formatAmount(paidAmount),
+                amount: formatCurrency(paidAmount, billCurrency),
               }),
               isRead: readIds.includes(paidId),
               timestampMs: new Date(p.paidAt || bill.createdAt || 0).getTime() || baseTime,
@@ -144,12 +159,7 @@ export function useNotificationSummary() {
         }
       }
 
-      const allMoneyCovered =
-        grandTotal > 0 && Math.round(paidSum * 100) >= Math.round(grandTotal * 100) - 5;
-      const isSettled =
-        (bill.status === 'settled' ||
-          (nonOrgParticipants.length > 0 && unpaidCount === 0)) &&
-        allMoneyCovered;
+      const isSettled = allocation.isFullySettled;
 
       if (isSettled) {
         const settledId = `settled_${bill.id}`;
@@ -160,20 +170,23 @@ export function useNotificationSummary() {
           title: t('notifBillSettledTitle'),
           description: t('notifBillSettledDesc', {
             restaurant,
-            amount: formatAmount(grandTotal),
+            amount: formatCurrency(grandTotal, billCurrency),
           }),
           isRead: readIds.includes(settledId),
           timestampMs: baseTime + 1,
         });
-      } else if (unpaidCount > 0 && grandTotal - paidSum > 0.01) {
-        const remaining = Math.max(0, grandTotal - paidSum);
+      } else if (unpaidCount > 0 && allocation.payableTotalMinor - paidSumMinor > 0) {
+        const remaining = fromScaledMinorUnits(
+          Math.max(0, allocation.payableTotalMinor - paidSumMinor),
+          billCurrency
+        );
         const pendingId = `pending_${bill.id}`;
         list.push({
           id: pendingId,
           kind: 'pending',
           billId: bill.id,
           title: t('notifPendingBalanceTitle', {
-            amount: formatAmount(remaining),
+            amount: formatCurrency(remaining, billCurrency),
           }),
           description: t(
             'notifPendingBalanceDesc',

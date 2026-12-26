@@ -32,18 +32,21 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
-import { formatAmount, formatCurrency } from '../utils/formatCurrency';
+import { formatAmount, formatCurrency, fromScaledMinorUnits } from '../utils/formatCurrency';
 import { CurrencySwitcherModal } from '../components/common/CurrencySwitcherModal';
 import { CurrencyConversionBanner } from '../components/common/CurrencyConversionBanner';
 import { TipControlsCard } from '../components/bill/TipControlsCard';
 import { showAppAlert } from '../store/useAlertStore';
 import {
+  calculateBillAllocation,
   findMatchingUserParticipant,
   getEffectiveBillDiscountTotal,
+  getLineItemParticipantShare,
   isBillHost,
   isEqualSplitModeLocked,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
+  isParticipantSettledInCurrency,
   shouldTriggerPaidParticipantWarning,
 } from '../utils/settlementIntegrity';
 import { Header } from '../components/common/Header';
@@ -128,7 +131,6 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     }
   }, [bill?.id, bill?.participants, selectedParticipantId, isHost, myMatchedParticipant]);
   const [activeFilter, setActiveFilter] = useState<ItemFilter>('all');
-  const [isProportionalFees, setIsProportionalFees] = useState(false);
   const [isAddDinerModalOpen, setIsAddDinerModalOpen] = useState(false);
   const [newDinerName, setNewDinerName] = useState('');
   const [newDinerPhone, setNewDinerPhone] = useState('');
@@ -182,6 +184,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     0
   );
   const billCurrency = bill.currency || 'EUR';
+  const billAllocation = calculateBillAllocation(bill);
   const effectiveCategory: ReceiptCategory = resolveBillReceiptCategory(bill);
   const isRestaurantBill = effectiveCategory === 'restaurant';
   const showTipControls =
@@ -203,25 +206,9 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       ? bill.includedParticipantIds
       : bill.participants.map((p) => p.id);
 
-  const displayedCopertoShare =
-    splitMode === 'by_item' && isRestaurantBill && isProportionalFees && totalNonCopertoSubtotal > 0 && extraFeesTotal > 0
-      ? Math.round(extraFeesTotal * (shareBreakdown.itemsShare / totalNonCopertoSubtotal) * 100) / 100
-      : isRestaurantBill
-      ? shareBreakdown.copertoShare
-      : 0;
+  const displayedCopertoShare = isRestaurantBill ? shareBreakdown.copertoShare : 0;
   const myDiscountShare = Math.max(0, shareBreakdown.discountShare || 0);
-  const displayedTotalDue = Math.max(
-    0,
-    splitMode === 'by_item' && isProportionalFees
-      ? Math.round(
-          (shareBreakdown.itemsShare +
-            displayedCopertoShare -
-            myDiscountShare +
-            shareBreakdown.tipShare) *
-            100
-        ) / 100
-      : shareBreakdown.totalDue
-  );
+  const displayedTotalDue = Math.max(0, shareBreakdown.totalDue);
   const showFooterCoperto = isRestaurantBill && displayedCopertoShare > 0;
   const effectiveBillDiscountTotal = getEffectiveBillDiscountTotal(bill);
   const equalSplitLocked = isEqualSplitModeLocked(bill);
@@ -244,27 +231,27 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
 
   // Organizer consumed share vs remaining to collect from table
   const organizerParticipant =
-    bill.participants.find((p) => p.isOrganizer || p.id === 'user_me') ||
+    bill.participants.find((p) => isOrganizerParticipant(bill, p)) ||
     bill.participants[0];
   const isOrganizerAlreadySettled = false;
-  const organizerBreakdown = getBillShareBreakdown(
-    bill.id,
-    organizerParticipant?.id || ''
-  );
+  const organizerAlloc = organizerParticipant
+    ? billAllocation.byParticipantId[organizerParticipant.id]
+    : undefined;
 
-  let friendsPaidTotal = 0;
+  let friendsUnpaidMinor = 0;
   bill.participants.forEach((p) => {
-    const isOrg =
-      Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-    if (!isOrg && p.status === 'paid') {
-      const breakdown = getBillShareBreakdown(bill.id, p.id);
-      friendsPaidTotal += p.paidAmount || breakdown.totalDue;
+    const isOrg = isOrganizerParticipant(bill, p);
+    if (!isOrg && !(isParticipantSettledInCurrency(p, billCurrency) && !p.needsAdjustment)) {
+      friendsUnpaidMinor += billAllocation.byParticipantId[p.id]?.totalDueMinor ?? 0;
     }
   });
 
   const remainingToCollectFromFriends = Math.max(
-    Math.round((grandTotal - organizerBreakdown.totalDue - friendsPaidTotal) * 100) / 100,
-    0
+    0,
+    fromScaledMinorUnits(
+      friendsUnpaidMinor + billAllocation.unallocatedPreTipMinor,
+      billCurrency
+    )
   );
 
   const handleConfirmStructuralEdit = (
@@ -279,11 +266,12 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       runMutation();
       return;
     }
+    const targetCurrency = draftBill.currency || billCurrency;
     const summaryNames = affected
-      .map(
-        (a) =>
-          `${a.name} (${formatCurrency(a.previousPaidAmount, billCurrency)} → ${formatCurrency(a.newTotalDue, billCurrency)})`
-      )
+      .map((a) => {
+        const prevCur = a.previousPaidCurrency || billCurrency;
+        return `${a.name} (${formatCurrency(a.previousPaidAmount, prevCur)} → ${formatCurrency(a.newTotalDue, targetCurrency)})`;
+      })
       .join(', ');
     showAppAlert(
       t('recalcConfirmTitle'),
@@ -317,7 +305,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       isSettledOrPending
         ? t('removeParticipantSettledWarning', {
             name: participant.name,
-            amount: settledAmt.toFixed(2),
+            amount: formatCurrency(settledAmt, participant.paidCurrency || billCurrency),
           })
         : t('removeParticipantConfirmDesc', { name: participant.name }),
       [
@@ -763,46 +751,14 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
               <View style={{ marginHorizontal: SPACING.lg }}>
                 <TipControlsCard
                   currency={billCurrency}
-                  baseAmount={grandTotal}
+                  baseAmount={organizerAlloc?.netPreTip ?? 0}
+                  effectiveTipAmount={organizerAlloc?.tipShare ?? 0}
                   tipPercentage={bill.tipPercentage || 0}
                   tipCustomAmount={bill.tipCustomAmount}
                   onChangeTipPercentage={(pct) => setTipPercentage(bill.id, pct)}
                   onChangeTipCustomAmount={(amt) => setTipCustomAmount(bill.id, amt)}
                   compact
                 />
-              </View>
-            )}
-
-            {/* Proportional vs Equal Fee Split Toggle */}
-            {splitMode === 'by_item' && isRestaurantBill && extraFeesTotal > 0 && (
-              <View style={[styles.feeToggleRow, { borderBottomColor: colors.borderSubtle }]}>
-                <Text style={[styles.feeToggleLabel, { color: colors.textSecondary }]}>
-                  {t('copertoAndFeesLabel', { total: formatCurrency(extraFeesTotal, billCurrency) })}
-                </Text>
-                <TouchableOpacity
-                  testID="itemizer-proportional-fees-toggle"
-                  activeOpacity={0.8}
-                  onPress={() => {
-                    lightImpact();
-                    setIsProportionalFees((prev) => !prev);
-                  }}
-                  style={[
-                    styles.feeTogglePill,
-                    {
-                      backgroundColor: isProportionalFees ? colors.accent : colors.surfaceElevated,
-                      borderColor: isProportionalFees ? colors.accent : colors.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.feeTogglePillText,
-                      { color: isProportionalFees ? '#FFFFFF' : colors.textPrimary },
-                    ]}
-                  >
-                    {isProportionalFees ? t('feeSplitProportional') : t('feeSplitEqual')}
-                  </Text>
-                </TouchableOpacity>
               </View>
             )}
 
@@ -1080,6 +1036,11 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
               selectedParticipantId={selectedParticipantId}
               selectedParticipantAliasIds={selectedParticipantAliasIds}
               currency={billCurrency}
+              allocatedShare={
+                !item.isCoperto && item.quantity > 1
+                  ? getLineItemParticipantShare(bill, item, selectedParticipantId).amount
+                  : undefined
+              }
               rowTestID={
                 item.isCoperto
                   ? 'itemizer-coperto-row'
@@ -1412,7 +1373,9 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
         previewTotal={grandTotal}
         onClose={() => setIsCurrencyModalOpen(false)}
         onChangeCurrencyOnly={(target) => {
-          setBillCurrency(billId, target);
+          handleConfirmStructuralEdit({ ...bill, currency: target }, () => {
+            setBillCurrency(billId, target);
+          });
         }}
         onConvertCurrency={(target, rate, from) => convertBillCurrency(billId, target, rate, from)}
       />

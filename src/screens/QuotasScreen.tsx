@@ -26,8 +26,7 @@ import { formatCurrency } from '../utils/formatCurrency';
 import { showAppAlert } from '../store/useAlertStore';
 import { isBillOwnedByUser } from '../services/sync/BillSyncService';
 import {
-  isOrganizerAutoSettled,
-  isParticipantEffectivelySettled,
+  calculateBillAllocation,
 } from '../utils/settlementIntegrity';
 import { AccountSyncService } from '../services/sync/AccountSyncService';
 import { Header } from '../components/common/Header';
@@ -173,29 +172,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       if (!matchesSearch) return false;
 
       // 2. Status filter
-      const grandTotal = bill.taxSummary.grandTotal;
-      const totalPaidAmount = bill.participants.reduce((sum, p) => {
-        const isOrg = Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-        const isSettled =
-          !p.needsAdjustment &&
-          (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p));
-        if (isSettled) {
-          const due = getBillShareBreakdown(bill.id, p.id).totalDue;
-          return sum + (isOrg ? (bill.isManual ? (due > 0 ? due : (p.paidAmount || 0)) : due) : (p.paidAmount || due));
-        }
-        return sum;
-      }, 0);
-      const paidCount = bill.participants.filter(
-        (p) =>
-          !p.needsAdjustment &&
-          (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p))
-      ).length;
-      const totalCount = bill.participants.length;
-
-      const isSettled =
-        (bill.status === 'settled' || (paidCount === totalCount && totalCount > 0)) &&
-        grandTotal > 0 &&
-        Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100) - 5;
+      const isSettled = calculateBillAllocation(bill).isFullySettled;
 
       if (filterMode === 'active') return !isSettled;
       if (filterMode === 'settled') return isSettled;
@@ -304,29 +281,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
 
   const activeCount = useMemo(() => {
     return validBills.filter((bill) => {
-      const grandTotal = bill.taxSummary.grandTotal;
-      const totalPaidAmount = bill.participants.reduce((sum, p) => {
-        const isOrg = Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-        const isSettled =
-          !p.needsAdjustment &&
-          (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p));
-        if (isSettled) {
-          const due = getBillShareBreakdown(bill.id, p.id).totalDue;
-          return sum + (isOrg ? (bill.isManual ? (due > 0 ? due : (p.paidAmount || 0)) : due) : (p.paidAmount || due));
-        }
-        return sum;
-      }, 0);
-      const paidCount = bill.participants.filter(
-        (p) =>
-          !p.needsAdjustment &&
-          (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p))
-      ).length;
-      const totalCount = bill.participants.length;
-      const isSettled =
-        (bill.status === 'settled' || (paidCount === totalCount && totalCount > 0)) &&
-        grandTotal > 0 &&
-        Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100) - 5;
-      return !isSettled;
+      return !calculateBillAllocation(bill).isFullySettled;
     }).length;
   }, [validBills, getBillShareBreakdown]);
 
@@ -788,12 +743,17 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                   </Text>
                   <Text
                     style={[styles.groupSettlementSpend, { color: colors.textSecondary }]}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {t('groupTotalSpendLabel')}
                     {' · '}
-                    <Text style={[styles.groupSettlementSpendValue, { color: colors.textPrimary }]}>
-                      {formatCurrency(groupDebtSummary.totalSpend, 'EUR')}
+                    <Text style={[styles.groupSettlementSpendValue, { color: colors.textPrimary, fontVariant: ['tabular-nums'] }]}>
+                      {(groupDebtSummary.currencySummaries.length > 0
+                        ? groupDebtSummary.currencySummaries
+                        : [{ currency: 'EUR', totalSpend: groupDebtSummary.totalSpend }]
+                      )
+                        .map((s) => formatCurrency(s.totalSpend, s.currency))
+                        .join(' + ')}
                     </Text>
                   </Text>
                 </View>
@@ -802,7 +762,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                   <View style={styles.transfersList}>
                     {groupDebtSummary.transfers.map((tr, idx) => (
                       <View
-                        key={`${tr.from}_${tr.to}_${idx}`}
+                        key={`${tr.currency}_${tr.fromKey}_${tr.toKey}_${idx}`}
                         style={[
                           styles.transferRow,
                           { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
@@ -813,8 +773,8 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                           <ArrowRight size={11} color={colors.textTertiary} />{' '}
                           {tr.to}
                         </Text>
-                        <Text style={[styles.transferAmount, { color: colors.accent }]}>
-                          {formatCurrency(tr.amount, 'EUR')}
+                        <Text style={[styles.transferAmount, { color: colors.accent, fontVariant: ['tabular-nums'] }]}>
+                          {formatCurrency(tr.amount, tr.currency || 'EUR')}
                         </Text>
                       </View>
                     ))}

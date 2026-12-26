@@ -23,7 +23,12 @@ import * as Clipboard from 'expo-clipboard';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { BillSession } from '../../types/bill';
-import { formatCurrency } from '../../utils/formatCurrency';
+import { formatCurrency, fromScaledMinorUnits } from '../../utils/formatCurrency';
+import {
+  calculateBillAllocation,
+  isOrganizerParticipant,
+  isParticipantSettledInCurrency,
+} from '../../utils/settlementIntegrity';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { ShareService } from '../../services/share/ShareService';
 import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../config/theme';
@@ -46,11 +51,24 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
 
   if (!bill) return null;
 
+  const billCurrency = bill.currency || 'EUR';
+  const allocation = calculateBillAllocation(bill);
   const devUrl = DeepLinkService.getBrowserDevUrl(bill);
-  const organizer = bill.participants.find((p) => p.isOrganizer) || bill.participants[0];
-  const organizerPaidAmount = organizer?.paidAmount || 0;
-  const grandTotal = bill.taxSummary.grandTotal;
-  const remainingForFriends = Math.max(grandTotal - organizerPaidAmount, 0);
+  const organizer = bill.participants.find((p) => isOrganizerParticipant(bill, p)) || bill.participants[0];
+  const organizerPaidAmount = organizer
+    ? allocation.byParticipantId[organizer.id]?.totalDue ?? organizer.paidAmount ?? 0
+    : 0;
+  const grandTotal = allocation.payableTotal;
+  let friendsUnpaidMinor = 0;
+  bill.participants.forEach((p) => {
+    if (isOrganizerParticipant(bill, p)) return;
+    if (!p.needsAdjustment && isParticipantSettledInCurrency(p, billCurrency)) return;
+    friendsUnpaidMinor += allocation.byParticipantId[p.id]?.totalDueMinor ?? 0;
+  });
+  const remainingForFriends = Math.max(
+    0,
+    fromScaledMinorUnits(friendsUnpaidMinor + allocation.unallocatedPreTipMinor, billCurrency)
+  );
 
   const [copied, setCopied] = React.useState(false);
 
@@ -77,7 +95,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
 
   const handleShareWhatsApp = async () => {
     lightImpact();
-    const msg = [bill.restaurantName, t('totalLabel'), formatCurrency(grandTotal, 'EUR'), t('remainingForTable'), formatCurrency(remainingForFriends, 'EUR'), devUrl].join(' · ');
+    const msg = [bill.restaurantName, t('totalLabel'), formatCurrency(grandTotal, billCurrency), t('remainingForTable'), formatCurrency(remainingForFriends, billCurrency), devUrl].join(' · ');
     const url = `whatsapp://send?text=${encodeURIComponent(msg)}`;
     try {
       await Linking.openURL(url);
@@ -149,7 +167,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                 {t('totalReceiptLabel')}
               </Text>
               <Text style={[styles.receiptTotalValue, { color: colors.textPrimary }]}>
-                {formatCurrency(grandTotal, 'EUR')}
+                {formatCurrency(grandTotal, billCurrency)}
               </Text>
 
               {/* Organizer Covered Badge */}
@@ -160,7 +178,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                     {t('previewPaid', { name: organizer.name })}
                   </Text>
                   <Text style={[styles.organizerCoveredDesc, { color: colors.textSecondary }]}>
-                    {t('previewAmount', { amount: formatCurrency(organizerPaidAmount, 'EUR') })}
+                    {t('previewAmount', { amount: formatCurrency(organizerPaidAmount, billCurrency) })}
                   </Text>
                 </View>
               </View>
@@ -171,7 +189,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                   {t('remainingToCollectFull')}
                 </Text>
                 <Text style={[styles.remainingAmount, { color: colors.accent }]}>
-                  {formatCurrency(remainingForFriends, 'EUR')}
+                  {formatCurrency(remainingForFriends, billCurrency)}
                 </Text>
               </View>
             </View>
@@ -236,7 +254,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                     </View>
 
                     <Text style={[styles.itemMockPrice, { color: colors.textPrimary }]}>
-                      {formatCurrency(item.totalPrice, 'EUR')}
+                      {formatCurrency(item.totalPrice, billCurrency)}
                     </Text>
                   </View>
                 );

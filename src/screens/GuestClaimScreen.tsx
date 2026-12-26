@@ -35,7 +35,7 @@ import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { toLocaleInitials } from '../utils/localeText';
-import { formatAmount, formatCurrency } from '../utils/formatCurrency';
+import { formatCurrency, fromScaledMinorUnits } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { Avatar } from '../components/common/Avatar';
@@ -47,12 +47,14 @@ import { BillSyncService } from '../services/sync/BillSyncService';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { showAppAlert } from '../store/useAlertStore';
 import {
+  calculateBillAllocation,
   findMatchingUserParticipant,
   getEffectiveBillDiscountTotal,
   getUnclaimedManualPlaceholders,
   isBillHost,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
+  isParticipantSettledInCurrency,
 } from '../utils/settlementIntegrity';
 import { resolveBillReceiptCategory } from '../utils/receiptEngine';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
@@ -181,33 +183,34 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
 
   const bill = billId ? bills.find(b => b.id === billId) : undefined;
 
+  const _guestBillCurrency = bill?.currency || 'EUR';
+  const _guestAllocation = bill ? calculateBillAllocation(bill) : null;
   const organizer =
-    bill?.participants.find(
-      (p) => p.isOrganizer || p.id === 'user_me' || p.id === bill.organizerId
-    ) || bill?.participants[0];
+    bill?.participants.find((p) => isOrganizerParticipant(bill, p)) || bill?.participants[0];
   const organizerBreakdown =
     bill && organizer ? getBillShareBreakdown(bill.id, organizer.id) : null;
-  const isOrganizerSettled = organizer?.status === 'paid';
-  const organizerPaidAmount = bill
-    ? bill.isManual
-      ? Math.max(organizer?.paidAmount || 0, organizerBreakdown?.totalDue || 0)
-      : organizerBreakdown && organizerBreakdown.totalDue > 0
-      ? organizerBreakdown.totalDue
-      : organizer?.paidAmount || 0
-    : 0;
-  const grandTotal = bill?.taxSummary?.grandTotal || 0;
-
-  const totalPaidByFriends =
-    bill?.participants.reduce((sum, p) => {
-      const isOrg =
-        Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-      return !isOrg && p.status === 'paid' ? sum + (p.paidAmount || 0) : sum;
-    }, 0) || 0;
-
-  const remainingForFriends = Math.max(
-    Math.round((grandTotal - organizerPaidAmount - totalPaidByFriends) * 100) / 100,
-    0
+  const isOrganizerSettled = Boolean(
+    organizer && !organizer.needsAdjustment && isParticipantSettledInCurrency(organizer, _guestBillCurrency)
   );
+  const organizerPaidAmount = bill && _guestAllocation
+    ? organizer
+      ? _guestAllocation.byParticipantId[organizer.id]?.totalDue ?? organizer.paidAmount ?? 0
+      : 0
+    : 0;
+  const grandTotal = _guestAllocation?.payableTotal ?? bill?.taxSummary?.grandTotal ?? 0;
+
+  let _friendsUnpaidMinor = 0;
+  if (bill && _guestAllocation) {
+    bill.participants.forEach((p) => {
+      if (isOrganizerParticipant(bill, p)) return;
+      if (!p.needsAdjustment && isParticipantSettledInCurrency(p, _guestBillCurrency)) return;
+      _friendsUnpaidMinor += _guestAllocation.byParticipantId[p.id]?.totalDueMinor ?? 0;
+    });
+  }
+
+  const remainingForFriends = _guestAllocation
+    ? Math.max(0, fromScaledMinorUnits(_friendsUnpaidMinor + _guestAllocation.unallocatedPreTipMinor, _guestBillCurrency))
+    : 0;
 
   // Remaining participants excluding the organizer
   const guestParticipants = useMemo(() => {
@@ -547,7 +550,9 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     showAppAlert(
       t('leaveTableConfirmTitle'),
       isSettledOrPending
-        ? t('leaveTableSettledWarning', { amount: settledAmount.toFixed(2) })
+        ? t('leaveTableSettledWarning', {
+            amount: formatCurrency(settledAmount, currentDiner.paidCurrency || billCurrency),
+          })
         : t('leaveTableConfirmDesc'),
       [
         { text: t('cancel'), style: 'cancel' },
@@ -1762,8 +1767,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
 
                         <Text style={[styles.unitPriceText, { color: colors.textTertiary }]}>
                           {t('unitEachTotalMeta', {
-                            unit: formatAmount(item.unitPrice),
-                            total: formatAmount(item.totalPrice),
+                            unit: formatCurrency(item.unitPrice, billCurrency),
+                            total: formatCurrency(item.totalPrice, billCurrency),
                           })}
                         </Text>
                       </View>

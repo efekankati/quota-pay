@@ -20,6 +20,7 @@ interface NudgeDrawerProps {
   visible: boolean;
   participant: Participant | null;
   amountDue: number;
+  currency?: string;
   restaurantName: string;
   billId: string;
   onClose: () => void;
@@ -29,6 +30,7 @@ export const NudgeDrawer: React.FC<NudgeDrawerProps> = ({
   visible,
   participant,
   amountDue,
+  currency = 'EUR',
   restaurantName,
   billId,
   onClose,
@@ -43,6 +45,7 @@ export const NudgeDrawer: React.FC<NudgeDrawerProps> = ({
     participantName: participant.name,
     phoneNumber: participant.phone,
     amountDue,
+    currency,
     restaurantName,
     billId,
     participantId: participant.id,
@@ -92,7 +95,7 @@ export const NudgeDrawer: React.FC<NudgeDrawerProps> = ({
                 {t('nudgeDrawerTitle', { name: participant.name.split(' ')[0] })}
               </Text>
               <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-                {t('nudgeDrawerSubtitle', { amount: formatCurrency(amountDue, 'EUR'), restaurant: restaurantName })}
+                {t('nudgeDrawerSubtitle', { amount: formatCurrency(amountDue, currency), restaurant: restaurantName })}
               </Text>
             </View>
 

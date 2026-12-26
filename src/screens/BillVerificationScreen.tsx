@@ -47,14 +47,16 @@ import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { toLocaleUpper } from '../utils/localeText';
-import { formatCurrency } from '../utils/formatCurrency';
+import { formatCurrency, getCurrencyDecimals, parseMonetaryInput, roundToCurrency } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { CurrencySwitcherModal } from '../components/common/CurrencySwitcherModal';
 import { CurrencyConversionBanner } from '../components/common/CurrencyConversionBanner';
 import { TipControlsCard } from '../components/bill/TipControlsCard';
 import { showAppAlert } from '../store/useAlertStore';
 import {
+  calculateBillAllocation,
   isBillHost,
+  isOrganizerParticipant,
   shouldTriggerPaidParticipantWarning,
 } from '../utils/settlementIntegrity';
 import { LineItem, ReceiptCategory } from '../types/bill';
@@ -187,6 +189,12 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   }
 
   const billCurrency = bill.currency || 'EUR';
+  const billAllocation = calculateBillAllocation(bill);
+  const organizerParticipant =
+    bill.participants.find((p) => isOrganizerParticipant(bill, p)) || bill.participants[0];
+  const organizerAlloc = organizerParticipant
+    ? billAllocation.byParticipantId[organizerParticipant.id]
+    : undefined;
   const effectiveCategory: ReceiptCategory = resolveBillReceiptCategory(bill);
   const isRestaurantBill = effectiveCategory === 'restaurant';
   const showCopertoMetric = isRestaurantBill && (bill.taxSummary.copertoTotal || 0) > 0;
@@ -212,22 +220,23 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     Boolean(bill.tipCustomAmount && bill.tipCustomAmount > 0);
 
   const confirmVerificationEdit = (
-    draftItems: LineItem[],
+    draftBill: typeof bill,
     applyMutation: () => void
   ) => {
     const { shouldWarn, affectedParticipants: affected } = shouldTriggerPaidParticipantWarning(
       bill,
-      { ...bill, items: draftItems }
+      draftBill
     );
     if (!shouldWarn) {
       applyMutation();
       return;
     }
+    const targetCurrency = draftBill.currency || billCurrency;
     const summaryNames = affected
-      .map(
-        (a) =>
-          `${a.name} (${formatCurrency(a.previousPaidAmount, billCurrency)} → ${formatCurrency(a.newTotalDue, billCurrency)})`
-      )
+      .map((a) => {
+        const prevCur = a.previousPaidCurrency || billCurrency;
+        return `${a.name} (${formatCurrency(a.previousPaidAmount, prevCur)} → ${formatCurrency(a.newTotalDue, targetCurrency)})`;
+      })
       .join(', ');
     showAppAlert(
       t('recalcConfirmTitle'),
@@ -253,14 +262,14 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     setEditingItem(item);
     setEditName(item.name);
     setEditQuantity(item.quantity);
-    setEditPrice(item.totalPrice.toFixed(2));
+    setEditPrice(item.totalPrice.toFixed(getCurrencyDecimals(billCurrency)));
   };
 
   // Save Edit Changes
   const handleSaveEdit = () => {
     if (!editingItem) return;
-    const parsedPrice = parseFloat(editPrice.replace(',', '.'));
-    if (isNaN(parsedPrice) || parsedPrice <= 0 || !editName.trim()) {
+    const parsedPrice = parseMonetaryInput(editPrice, { currency: billCurrency, allowZero: false });
+    if (parsedPrice === null || parsedPrice <= 0 || !editName.trim()) {
       showAppAlert(
         t('appName'),
         t('invalidItemError'),
@@ -271,13 +280,13 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     }
 
     lightImpact();
-    const unitPrice = Math.round((parsedPrice / Math.max(editQuantity, 1)) * 100) / 100;
+    const unitPrice = roundToCurrency(parsedPrice / Math.max(editQuantity, 1), billCurrency);
     const draftItems = bill.items.map((it) =>
       it.id === editingItem.id
         ? { ...it, name: editName.trim(), quantity: editQuantity, unitPrice, totalPrice: parsedPrice }
         : it
     );
-    confirmVerificationEdit(draftItems, () => {
+    confirmVerificationEdit({ ...bill, items: draftItems }, () => {
       updateLineItem(bill.id, editingItem.id, {
         name: editName.trim(),
         quantity: editQuantity,
@@ -291,8 +300,8 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
 
   // Add Item to Bill
   const handleAddItem = () => {
-    const parsedPrice = parseFloat(newItemPrice.replace(',', '.'));
-    if (isNaN(parsedPrice) || parsedPrice <= 0 || !newItemName.trim()) {
+    const parsedPrice = parseMonetaryInput(newItemPrice, { currency: billCurrency, allowZero: false });
+    if (parsedPrice === null || parsedPrice <= 0 || !newItemName.trim()) {
       showAppAlert(
         t('appName'),
         t('invalidItemError'),
@@ -303,7 +312,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     }
 
     lightImpact();
-    const unitPrice = Math.round((parsedPrice / Math.max(newItemQuantity, 1)) * 100) / 100;
+    const unitPrice = roundToCurrency(parsedPrice / Math.max(newItemQuantity, 1), billCurrency);
     const draftItems: LineItem[] = [
       ...bill.items,
       {
@@ -318,7 +327,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
         assignedParticipantIds: newItemIsCoperto ? bill.participants.map((p) => p.id) : [],
       },
     ];
-    confirmVerificationEdit(draftItems, () => {
+    confirmVerificationEdit({ ...bill, items: draftItems }, () => {
       addItemToBill(bill.id, {
         name: newItemName.trim(),
         quantity: newItemQuantity,
@@ -634,7 +643,8 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
             {showTipControls && (
               <TipControlsCard
                 currency={billCurrency}
-                baseAmount={bill.taxSummary.grandTotal}
+                baseAmount={organizerAlloc?.netPreTip ?? 0}
+                effectiveTipAmount={organizerAlloc?.tipShare ?? 0}
                 tipPercentage={bill.tipPercentage || 0}
                 tipCustomAmount={bill.tipCustomAmount}
                 onChangeTipPercentage={(pct) => setTipPercentage(bill.id, pct)}
@@ -776,7 +786,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                         const draftItems = bill.items.map((it) =>
                           it.id === item.id ? { ...it, quantity: nextQty, totalPrice: nextTotal } : it
                         );
-                        confirmVerificationEdit(draftItems, () => {
+                        confirmVerificationEdit({ ...bill, items: draftItems }, () => {
                           updateLineItem(bill.id, item.id, {
                             quantity: nextQty,
                             totalPrice: nextTotal,
@@ -809,7 +819,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                       const draftItems = bill.items.map((it) =>
                         it.id === item.id ? { ...it, quantity: nextQty, totalPrice: nextTotal } : it
                       );
-                      confirmVerificationEdit(draftItems, () => {
+                      confirmVerificationEdit({ ...bill, items: draftItems }, () => {
                         updateLineItem(bill.id, item.id, {
                           quantity: nextQty,
                           totalPrice: nextTotal,
@@ -1197,7 +1207,9 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
         previewTotal={bill.taxSummary.grandTotal}
         onClose={() => setIsCurrencyModalOpen(false)}
         onChangeCurrencyOnly={(target) => {
-          setBillCurrency(billId, target);
+          confirmVerificationEdit({ ...bill, currency: target }, () => {
+            setBillCurrency(billId, target);
+          });
         }}
         onConvertCurrency={(target, rate, from) => convertBillCurrency(billId, target, rate, from)}
       />

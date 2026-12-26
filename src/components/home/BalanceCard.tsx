@@ -18,7 +18,43 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
   const { user } = useAuthStore();
   const { t } = useLanguageStore();
 
-  const { toCollect, settled } = getTotalBalances();
+  const { currencies } = getTotalBalances();
+  const hasMultipleCurrencies = currencies.length > 1;
+  const primaryBalance = currencies[0] || {
+    currency: 'EUR',
+    toCollect: 0,
+    toCollectMinor: 0,
+    settled: 0,
+    settledMinor: 0,
+  };
+  const renderCurrencyLines = (
+    field: 'toCollect' | 'settled',
+    style: any
+  ) =>
+    hasMultipleCurrencies ? (
+      <View style={styles.multiCurrencyStack}>
+        {currencies.map((entry) => (
+          <Text
+            key={`${field}_${entry.currency}`}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            style={[style, styles.tabularAmount, styles.multiCurrencyRowText]}
+          >
+            {entry.currency} {formatCurrency(entry[field], entry.currency)}
+          </Text>
+        ))}
+      </View>
+    ) : (
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+        style={[style, styles.tabularAmount]}
+      >
+        {formatCurrency(primaryBalance[field], primaryBalance.currency)}
+      </Text>
+    );
 
   return (
     <View
@@ -40,14 +76,40 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
           >
             {t('organizerBalance')}
           </Text>
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            style={[styles.mainTotal, { color: colors.textPrimary }]}
-          >
-            {formatCurrency(toCollect, 'EUR')}
-          </Text>
+          {hasMultipleCurrencies ? (
+            <View style={styles.multiCurrencyChips}>
+              {currencies.map((entry) => (
+                <View
+                  key={`hero_${entry.currency}`}
+                  style={[
+                    styles.currencyChip,
+                    { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
+                  ]}
+                >
+                  <Text style={[styles.currencyChipCode, { color: colors.textSecondary }]}>
+                    {entry.currency}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                    style={[styles.currencyChipAmount, styles.tabularAmount, { color: colors.textPrimary }]}
+                  >
+                    {formatCurrency(entry.toCollect, entry.currency)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.mainTotal, styles.tabularAmount, { color: colors.textPrimary }]}
+            >
+              {formatCurrency(primaryBalance.toCollect, primaryBalance.currency)}
+            </Text>
+          )}
         </View>
 
         {user?.bankAccount?.isSepaInstantSupported && (
@@ -83,14 +145,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
               {t('toCollect')}
             </Text>
           </View>
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            style={[styles.metricAmount, { color: colors.amber }]}
-          >
-            {formatCurrency(toCollect, 'EUR')}
-          </Text>
+          {renderCurrencyLines('toCollect', [styles.metricAmount, { color: colors.amber }])}
         </View>
 
         <View style={[styles.metricSeparator, { backgroundColor: colors.borderSubtle }]} />
@@ -108,14 +163,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
               {t('settled')}
             </Text>
           </View>
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            style={[styles.metricAmount, { color: colors.accent }]}
-          >
-            {formatCurrency(settled, 'EUR')}
-          </Text>
+          {renderCurrencyLines('settled', [styles.metricAmount, { color: colors.accent }])}
         </View>
       </View>
     </View>
@@ -202,6 +250,38 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
     letterSpacing: -0.4,
+  },
+  tabularAmount: {
+    fontVariant: ['tabular-nums'],
+  },
+  multiCurrencyChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.xs + 2,
+    marginTop: 4,
+  },
+  currencyChip: {
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: SPACING.xs,
+    minWidth: 0,
+  },
+  currencyChipCode: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  currencyChipAmount: {
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  multiCurrencyStack: {
+    gap: 2,
+  },
+  multiCurrencyRowText: {
+    fontSize: 15,
   },
   payoutButton: {
     marginTop: SPACING.lg,

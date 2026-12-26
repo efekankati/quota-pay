@@ -10,7 +10,13 @@ import {
 import { Percent } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
-import { formatCurrency, getCurrencySymbol } from '../../utils/formatCurrency';
+import {
+  formatCurrency,
+  getCurrencyDecimals,
+  getCurrencySymbol,
+  parseMonetaryInput,
+  roundToCurrency,
+} from '../../utils/formatCurrency';
 import { RADIUS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 
@@ -19,6 +25,7 @@ const TIP_PRESETS = [0, 5, 10, 15, 20];
 interface TipControlsCardProps {
   currency: string;
   baseAmount: number;
+  effectiveTipAmount?: number;
   tipPercentage: number;
   tipCustomAmount?: number;
   onChangeTipPercentage: (pct: number) => void;
@@ -29,6 +36,7 @@ interface TipControlsCardProps {
 export const TipControlsCard: React.FC<TipControlsCardProps> = ({
   currency,
   baseAmount,
+  effectiveTipAmount: effectiveTipAmountProp,
   tipPercentage,
   tipCustomAmount,
   onChangeTipPercentage,
@@ -38,6 +46,7 @@ export const TipControlsCard: React.FC<TipControlsCardProps> = ({
   const { colors } = useThemeStore();
   const { t } = useLanguageStore();
   const { lightImpact } = useHaptics();
+  const currencyDecimals = getCurrencyDecimals(currency);
 
   const isCustomFlat = tipCustomAmount !== undefined && tipCustomAmount > 0;
   const isCustomPct = !isCustomFlat && !TIP_PRESETS.includes(tipPercentage) && tipPercentage > 0;
@@ -46,7 +55,7 @@ export const TipControlsCard: React.FC<TipControlsCardProps> = ({
   );
   const [customInput, setCustomInput] = useState(
     isCustomFlat
-      ? tipCustomAmount!.toFixed(2)
+      ? tipCustomAmount!.toFixed(currencyDecimals)
       : isCustomPct
       ? String(tipPercentage)
       : ''
@@ -61,25 +70,32 @@ export const TipControlsCard: React.FC<TipControlsCardProps> = ({
     }
   }, [tipPercentage, tipCustomAmount]);
 
-  const effectiveTipAmount = isCustomFlat
-    ? tipCustomAmount!
-    : baseAmount > 0 && tipPercentage > 0
-    ? Math.round(baseAmount * (tipPercentage / 100) * 100) / 100
-    : 0;
+  const effectiveTipAmount =
+    effectiveTipAmountProp !== undefined
+      ? effectiveTipAmountProp
+      : isCustomFlat
+      ? roundToCurrency(tipCustomAmount!, currency)
+      : baseAmount > 0 && tipPercentage > 0
+      ? roundToCurrency(baseAmount * (tipPercentage / 100), currency)
+      : 0;
 
   const handleApplyCustom = (raw: string, mode: 'percent' | 'amount') => {
     setCustomInput(raw);
-    const cleaned = raw.replace(',', '.').trim();
+    const cleaned = raw.trim();
     if (!cleaned) {
-      onChangeTipPercentage(0);
+      if (mode === 'amount') {
+        onChangeTipCustomAmount(0);
+      } else {
+        onChangeTipPercentage(0);
+      }
       return;
     }
-    const parsed = parseFloat(cleaned);
-    if (isNaN(parsed) || parsed < 0) return;
+    const parsed = mode === 'percent' ? parseFloat(cleaned.replace(',', '.')) : parseMonetaryInput(cleaned, { currency, allowZero: true });
+    if (parsed === null || !Number.isFinite(parsed) || parsed < 0) return;
     if (mode === 'percent') {
       onChangeTipPercentage(Math.min(100, Math.round(parsed * 100) / 100));
     } else {
-      onChangeTipCustomAmount(Math.round(parsed * 100) / 100);
+      onChangeTipCustomAmount(roundToCurrency(parsed, currency));
     }
   };
 

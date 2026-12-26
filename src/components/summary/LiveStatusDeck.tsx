@@ -9,6 +9,7 @@ import {
   isOrganizerAutoSettled,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
+  isParticipantSettledInCurrency,
 } from '../../utils/settlementIntegrity';
 import { Trash2 } from 'lucide-react-native';
 import { Avatar } from '../common/Avatar';
@@ -16,7 +17,7 @@ import { Badge } from '../common/Badge';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { toLocaleUpper } from '../../utils/localeText';
-import { formatCurrency } from '../../utils/formatCurrency';
+import { formatCurrency, fromScaledMinorUnits, toScaledMinorUnits } from '../../utils/formatCurrency';
 
 interface LiveStatusDeckProps {
   bill: BillSession;
@@ -40,11 +41,13 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
   const { getBillShareBreakdown } = useBillStore();
   const { lightImpact } = useHaptics();
 
+  const billCurrency = bill.currency || 'EUR';
   const totalParticipants = bill.participants.length;
   const settledCount = bill.participants.filter((participant) => {
     return (
-      isParticipantEffectivelySettled(participant) ||
-      isOrganizerAutoSettled(bill, participant)
+      !participant.needsAdjustment &&
+      (isParticipantSettledInCurrency(participant, billCurrency) ||
+        isOrganizerAutoSettled(bill, participant))
     );
   }).length;
   const allParticipantsSettled = totalParticipants > 0 && settledCount === totalParticipants;
@@ -87,7 +90,7 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
           const isNeedsAdjustment = Boolean(participant.needsAdjustment);
           const isPaid =
             !isNeedsAdjustment &&
-            (isParticipantEffectivelySettled(participant) ||
+            (isParticipantSettledInCurrency(participant, billCurrency) ||
               isOrganizerAutoSettled(bill, participant));
           const isPendingVerification =
             !isPaid && !isNeedsAdjustment && participant.status === 'pending_confirmation';
@@ -114,9 +117,13 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
             ? participant.paidAmount
             : breakdown.totalDue;
           const prevPaid = participant.previouslyPaidAmount || 0;
-          const adjustmentDelta = isNeedsAdjustment
-            ? Math.round((displayAmount - prevPaid) * 100) / 100
-            : 0;
+          const prevPaidCurrency = (participant.previouslyPaidCurrency || billCurrency).toUpperCase();
+          const sameCurrencyAsBill = prevPaidCurrency === billCurrency.toUpperCase();
+          const adjustmentDeltaMinor =
+            isNeedsAdjustment && sameCurrencyAsBill
+              ? toScaledMinorUnits(displayAmount, billCurrency) - toScaledMinorUnits(prevPaid, billCurrency)
+              : 0;
+          const adjustmentDelta = fromScaledMinorUnits(adjustmentDeltaMinor, billCurrency);
           const showRemoveBtn = Boolean(
             onRemoveParticipant &&
               !isOrg &&
@@ -186,8 +193,12 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
                       style={[styles.adjustmentNote, { color: colors.warning }]}
                       numberOfLines={1}
                     >
-                      {t('previouslyPaidNote', { amount: prevPaid.toFixed(2) })} (
-                      {adjustmentDelta >= 0 ? `+€${adjustmentDelta.toFixed(2)}` : `-€${Math.abs(adjustmentDelta).toFixed(2)}`})
+                      {t('previouslyPaidNote', {
+                        amount: formatCurrency(prevPaid, prevPaidCurrency),
+                      })}{' '}
+                      {sameCurrencyAsBill
+                        ? `(${adjustmentDeltaMinor >= 0 ? `+${formatCurrency(adjustmentDelta, billCurrency)}` : `-${formatCurrency(Math.abs(adjustmentDelta), billCurrency)}`})`
+                        : `→ ${formatCurrency(displayAmount, billCurrency)}`}
                     </Text>
                   )}
                 </View>
@@ -199,7 +210,7 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
                   testID={`summary-participant-amount-${idx}`}
                   style={[styles.amountText, { color: colors.textPrimary }]}
                 >
-                  {formatCurrency(displayAmount, 'EUR')}
+                  {formatCurrency(displayAmount, billCurrency)}
                 </Text>
 
                 <View style={styles.actionButtonsRow}>
