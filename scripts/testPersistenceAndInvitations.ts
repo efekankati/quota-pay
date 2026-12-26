@@ -228,3 +228,42 @@ test('D01/D02 proven offline creation rebinds after restart, ambiguous aliases n
   assert.equal(retry.mock.callCount(), 1);
   assert.deepEqual(state().pendingUpsertIds, []);
 });
+
+test('J01/J03 exact invitation never falls back to another bill, stale cache or URL snapshot', async () => {
+  const other = create();
+  state().setActiveBill('missing');
+  assert.equal(state().getActiveBill(), null);
+  const target = { ...other, id: 'target' };
+  const lookup = test.mock.method(sync, 'fetchBillFromCloud', async () => null as BillSession | null);
+  for (const result of [null, other, { ...target, deletedAt: 'deleted' },
+    { ...target, expiresAt: '2000-01-01' }, { ...target, organizerId: B, participants: [] }]) {
+    lookup.mock.mockImplementation(async () => result);
+    assert.equal(await state().rejoinBill('target', { host: true, fallbackBill: target } as any), null);
+  }
+  assert.deepEqual(state().bills.map(b => b.id), [other.id]);
+  const gate = deferred<BillSession>();
+  lookup.mock.mockImplementationOnce(() => gate.promise);
+  const delayed = state().rejoinBill(target.id);
+  lookup.mock.mockImplementation(async () => other);
+  assert.equal((await state().rejoinBill(other.id))?.id, other.id);
+  gate.resolve(target);
+  assert.equal(await delayed, null);
+  assert.equal(state().activeBillId, other.id);
+  assert.equal(state().bills.length, 1);
+});
+
+test('J03 lookup rejects mismatched server identity and expired split', async () => {
+  const bill = create();
+  const client = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: A } } } }) },
+    from() {
+      const q = { select: () => q, ilike: () => q, eq: () => q, order: () => q,
+        limit: async () => ({ data: [{ title: JSON.stringify({ bill }) }] }) };
+      return q;
+    },
+    functions: { invoke: async () => ({ data: { bill: { ...bill, expiresAt: '2000-01-01' }, participantId: A } }) },
+  };
+  const remote = new BillSyncServiceImpl(() => client as any);
+  assert.equal(await remote.fetchBillFromCloud('missing'), null);
+  assert.equal((await remote.fetchBillBySplitId('split_bad')).bill, null);
+});

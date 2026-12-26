@@ -22,13 +22,13 @@ import { PaymentHandles } from '../types/user';
 import {
   BillSyncService,
   SyncableBillSession,
+  isLiveInvitation,
   isBillOrganizedByUser,
   isBillOwnedByUser,
 } from '../services/sync/BillSyncService';
 import {
   applySettlementInvalidation,
   calculateParticipantShare,
-  clearRejoinRemovalFlags,
   getEffectiveBillDiscountTotal,
   isBillHost,
   isOrganizerParticipant,
@@ -259,7 +259,7 @@ interface BillStoreState {
   clearBillDeletionTombstone: (billId: string) => void;
   rejoinBill: (
     billId: string,
-    options?: { fallbackBill?: BillSession | null }
+    options?: { host?: boolean; current?: () => boolean; participantId?: string | null }
   ) => Promise<BillSession | null>;
   setItems: (
     billId: string,
@@ -364,7 +364,6 @@ interface BillStoreState {
   getActiveBill: () => BillSession | null;
   getTotalBalances: () => { toCollect: number; settled: number; totalVolume: number };
   upsertBill: (bill: BillSession) => void;
-  ensureBillExists: (billId: string) => BillSession;
   createGroup: (name: string, emoji?: string) => string;
   renameGroup: (groupId: string, newName: string) => void;
   deleteGroup: (groupId: string) => Promise<{ success: boolean; queued?: boolean; error?: string }>;
@@ -737,51 +736,26 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   rejoinBill: async (billId, options) => {
-    if (!billId) return null;
+    const sequence = ++invitationSequence;
+    const epoch = scope;
+    const user = useAuthStore.getState().user?.id;
+    const current = () => sequence === invitationSequence && epoch === scope &&
+      user === useAuthStore.getState().user?.id && (options?.current?.() ?? true);
+    if (!billId || get().pendingDeleteIds.includes(billId)) return null;
+    const bill = await BillSyncService.fetchBillFromCloud(billId).catch(() => null);
+    if (!current() || !isLiveInvitation(bill, billId) || get().pendingDeleteIds.includes(billId)) return null;
+    if (options?.host && (!user || bill.organizerId !== user)) return null;
+    if (options?.participantId && !bill.participants.some(p =>
+        p.id === options.participantId && !bill.removedParticipantIds?.[p.id] &&
+        (!p.userId || p.userId === user))) return null;
+    // A verified live link can undo a guest's local removal. A URL snapshot
+    // cannot authorize access, erase a server deletion or restore a host bill.
     get().clearBillDeletionTombstone(billId);
-
-    const currentUser = useAuthStore.getState().user;
-    let restored: BillSession | null = null;
-
-    try {
-      const cloudBill = await BillSyncService.fetchBillFromCloud(billId, {
-        includeDeleted: true,
-      });
-      if (cloudBill) {
-        const asSyncable = cloudBill as SyncableBillSession;
-        if (asSyncable.deletedAt) {
-          restored = await BillSyncService.restoreDeletedBillInCloud(
-            billId,
-            currentUser?.id,
-            currentUser?.email
-          );
-        } else {
-          const normEmail = currentUser?.email?.trim().toLowerCase();
-          const rejoiningIds = (cloudBill.participants || [])
-            .filter(
-              (p) =>
-                (currentUser?.id && (p.id === currentUser.id || p.userId === currentUser.id)) ||
-                (normEmail && p.email?.trim().toLowerCase() === normEmail)
-            )
-            .map((p) => p.id);
-          if (currentUser?.id) rejoiningIds.push(currentUser.id);
-          restored = clearRejoinRemovalFlags(cloudBill, rejoiningIds);
-        }
-      } else if (options?.fallbackBill) {
-        restored = clearRejoinRemovalFlags(options.fallbackBill);
-      }
-    } catch (err) {
-      console.warn('[BillStore] rejoinBill failed:', err);
-      if (options?.fallbackBill) {
-        restored = clearRejoinRemovalFlags(options.fallbackBill);
-      }
+    if (!get().pendingWrites[billId]) {
+      set({ bills: [bill, ...get().bills.filter(b => b.id !== billId)] });
     }
-
-    if (restored) {
-      get().upsertBill(restored);
-      set({ activeBillId: restored.id });
-    }
-    return restored || get().bills.find((b) => b.id === billId) || null;
+    set({ activeBillId: billId });
+    return bill;
   },
 
   updateBillMetadata: (billId, data) => {
@@ -2270,7 +2244,7 @@ export const useBillStore = create<BillStoreState>()(
 
   getActiveBill: () => {
     const { bills, activeBillId } = get();
-    return bills.find((b) => b.id === activeBillId) || bills[0] || null;
+    return (activeBillId ? bills.find(b => b.id === activeBillId) : bills[0]) ?? null;
   },
 
   getTotalBalances: () => {
@@ -2389,179 +2363,6 @@ export const useBillStore = create<BillStoreState>()(
         activeBillId: state.activeBillId || effectiveIncoming.id,
       };
     });
-  },
-
-  ensureBillExists: (billId: string) => {
-    const existing = get().bills.find((b) => b.id === billId);
-    if (existing) return existing;
-
-    // Auto-create a realistic active dining session for this billId so guest diner links work instantly
-    const fallbackBill: BillSession = {
-      id: billId,
-      title: 'Dinner at Enzo',
-      restaurantName: 'Trattoria Da Enzo al 29',
-      createdAt: new Date().toISOString(),
-      currency: 'EUR',
-      status: 'collecting',
-      organizerId: 'user_me',
-      copertoPerPerson: 2.5,
-      tipPercentage: 0,
-      participants: [
-        {
-          id: 'user_me',
-          name: 'Quota Organizer',
-          isOrganizer: true,
-          status: 'paid',
-          paidAmount: 22.5,
-          paymentMethod: 'apple_pay',
-        },
-      ],
-      items: [
-        {
-          id: 'item_1',
-          name: 'Carbonara Classica',
-          rawText: 'Carbonara Classica',
-          quantity: 3,
-          unitPrice: 14.0,
-          totalPrice: 42.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: ['user_me'],
-          claimedQuantities: { user_me: 1 },
-        },
-        {
-          id: 'item_2',
-          name: 'Cacio e Pepe con Fiori di Zucca',
-          rawText: 'Cacio e Pepe con Fiori di Zucca',
-          quantity: 2,
-          unitPrice: 13.5,
-          totalPrice: 27.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_3',
-          name: 'Amatriciana Tradizionale',
-          rawText: 'Amatriciana Tradizionale',
-          quantity: 3,
-          unitPrice: 13.5,
-          totalPrice: 40.5,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_4',
-          name: 'Saltimbocca alla Romana',
-          rawText: 'Saltimbocca alla Romana',
-          quantity: 2,
-          unitPrice: 18.0,
-          totalPrice: 36.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_5',
-          name: 'Carciofi alla Giudia',
-          rawText: 'Carciofi alla Giudia',
-          quantity: 4,
-          unitPrice: 7.0,
-          totalPrice: 28.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_6',
-          name: 'Tiramisù Tradizionale',
-          rawText: 'Tiramisù Tradizionale',
-          quantity: 5,
-          unitPrice: 6.0,
-          totalPrice: 30.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: ['user_me'],
-          claimedQuantities: { user_me: 1 },
-        },
-        {
-          id: 'item_7',
-          name: 'Vino Rosso della Casa (Caraffa 1L)',
-          rawText: 'Vino Rosso della Casa (Caraffa 1L)',
-          quantity: 2,
-          unitPrice: 16.0,
-          totalPrice: 32.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_8',
-          name: 'Acqua Minerale Naturale e Frizzante 1L',
-          rawText: 'Acqua Minerale Naturale e Frizzante 1L',
-          quantity: 4,
-          unitPrice: 3.0,
-          totalPrice: 12.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_9',
-          name: 'Caffè Espresso',
-          rawText: 'Caffè Espresso',
-          quantity: 7,
-          unitPrice: 1.5,
-          totalPrice: 10.5,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_10',
-          name: 'Limoncello di Sorrento',
-          rawText: 'Limoncello di Sorrento',
-          quantity: 6,
-          unitPrice: 3.5,
-          totalPrice: 21.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_coperto',
-          name: 'Coperto & Pane Casereccio (10 persone)',
-          rawText: 'Coperto & Pane Casereccio (10 persone)',
-          quantity: 10,
-          unitPrice: 2.5,
-          totalPrice: 25.0,
-          vatRate: 10,
-          isCoperto: true,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-      ],
-      taxSummary: {
-        subtotal: 280.45,
-        copertoTotal: 25.0,
-        totalVat: 28.05,
-        serviceCharge: 0,
-        discount: 0,
-        grandTotal: 308.5,
-      },
-    };
-
-    get().upsertBill(fallbackBill);
-    return fallbackBill;
   },
 
   createGroup: (name, emoji) => {

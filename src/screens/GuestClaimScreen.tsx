@@ -92,7 +92,6 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     addParticipant,
     claimParticipantSlot,
     leaveTable,
-    rejoinBill,
     getBillShareBreakdown,
     upsertBill,
   } = useBillStore();
@@ -121,18 +120,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         return;
       }
       try {
-        if (markInitialDone) {
-          const urlParsed =
-            Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.href
-              ? DeepLinkService.parseBillUrl(window.location.href).billData || null
-              : null;
-          await rejoinBill(billId, { fallbackBill: urlParsed });
-        } else {
-          const cloudBill = await BillSyncService.fetchBillFromCloud(billId);
-          if (cloudBill && isMounted) {
-            upsertBill(cloudBill);
-          }
-        }
+        const cloudBill = await BillSyncService.fetchBillFromCloud(billId);
+        if (cloudBill && isMounted) upsertBill(cloudBill);
       } catch (err) {
         console.warn('[GuestClaimScreen] Cloud sync failed:', err);
       } finally {
@@ -142,7 +131,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       }
     };
 
-    // 1. Initial live pull from cloud (before any fallback bill is synthesized)
+    // 1. Initial live pull from cloud (after invitation verification)
     setIsInitialCloudChecked(false);
     syncLiveBill(true);
 
@@ -189,16 +178,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     };
   }, [billId, upsertBill, retry]);
 
-  const urlFallbackBill = useMemo(() => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.href) {
-      return DeepLinkService.parseBillUrl(window.location.href).billData || null;
-    }
-    return null;
-  }, []);
-
-  const existingBillInStore = billId ? bills.find((b) => b.id === billId) : null;
-  // A missing invitation must never create a sample bill or select another table.
-  const bill = existingBillInStore || (urlFallbackBill?.id === billId ? urlFallbackBill : null);
+  const bill = billId ? bills.find(b => b.id === billId) : undefined;
 
   const organizer =
     bill?.participants.find(

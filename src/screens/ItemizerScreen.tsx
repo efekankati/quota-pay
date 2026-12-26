@@ -106,7 +106,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   const [footerHeight, setFooterHeight] = useState(0);
   const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
 
-  const bill = bills.find((b) => b.id === billId) || bills[0];
+  const bill = bills.find((b) => b.id === billId);
   const isHost = isBillHost(bill, user, false);
   const myMatchedParticipant = findMatchingUserParticipant(bill, user);
 

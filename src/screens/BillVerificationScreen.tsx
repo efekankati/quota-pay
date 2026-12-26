@@ -138,7 +138,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
     };
   }, [enterOpacity, enterTranslateY]);
 
-  const bill = bills.find((b) => b.id === billId) || bills[0];
+  const bill = bills.find((b) => b.id === billId);
   const isHost = isBillHost(bill, user, false);
 
   // Modals state

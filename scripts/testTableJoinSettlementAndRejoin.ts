@@ -303,26 +303,29 @@ async function runSuite(): Promise<void> {
     assert(Boolean(useBillStore.getState().deletedBillIds[billId]), 'Local deletion tombstone must be created');
     assert(!useBillStore.getState().pendingDeleteIds.includes(billId), 'Non-host delete must NOT queue remote cloud deletion');
 
-    // Explicitly reopen same share link / QR code via rejoinBill (URL fallback offline)
-    const rejoined = await useBillStore.getState().rejoinBill(billId, {
-      fallbackBill: parsedUrl.billData,
-    });
-    assert(rejoined !== null && rejoined.id === billId, 'rejoinBill must restore the bill');
-    assert(!useBillStore.getState().deletedBillIds[billId], 'Local deletion tombstone must be cleared');
-    assert(!useBillStore.getState().pendingDeleteIds.includes(billId), 'pendingDeleteIds must be cleared');
-    assert(useBillStore.getState().bills.some((b) => b.id === billId), 'Restored bill must be back in store');
+    // A URL snapshot is untrusted. Rejoin only after the live row is verified.
+    const originalFetch = BillSyncService.fetchBillFromCloud;
+    BillSyncService.fetchBillFromCloud = async id => id === billId ? sharedSnapshot : null;
+    try {
+      const rejoined = await useBillStore.getState().rejoinBill(billId);
+      assert(rejoined !== null && rejoined.id === billId, 'rejoinBill must restore the bill');
+      assert(!useBillStore.getState().deletedBillIds[billId], 'Local deletion tombstone must be cleared');
+      assert(!useBillStore.getState().pendingDeleteIds.includes(billId), 'pendingDeleteIds must be cleared');
+      assert(useBillStore.getState().bills.some((b) => b.id === billId), 'Restored bill must be back in store');
 
-    // Signed-in guest leaves the table cleanly using the actual participant ID on the restored bill, then rejoins
-    const rejoinedMarcoSlot = rejoined!.participants.find((p) => p.name === 'Marco')!;
-    assert(Boolean(rejoinedMarcoSlot), 'Restored bill must contain Marco participant');
-    await useBillStore.getState().leaveTable(billId, rejoinedMarcoSlot.id);
-    assert(Boolean(useBillStore.getState().deletedBillIds[billId]), 'leaveTable tombstones locally for non-host');
-    const rejoinedAfterLeave = await useBillStore.getState().rejoinBill(billId, {
-      fallbackBill: sharedSnapshot,
-    });
-    assert(rejoinedAfterLeave !== null, 'Rejoining after leaveTable must succeed');
-    assert(!useBillStore.getState().deletedBillIds[billId], 'Tombstone must clear again after rejoin');
-    assert(!rejoinedAfterLeave?.removedParticipantIds?.[marcoId], 'Removal flag for rejoining participant must be cleared');
+      // Signed-in guest leaves the table cleanly using the actual participant ID on the restored bill, then rejoins
+      const rejoinedMarcoSlot = rejoined!.participants.find((p) => p.name === 'Marco')!;
+      assert(Boolean(rejoinedMarcoSlot), 'Restored bill must contain Marco participant');
+      await useBillStore.getState().leaveTable(billId, rejoinedMarcoSlot.id);
+      assert(Boolean(useBillStore.getState().deletedBillIds[billId]), 'leaveTable tombstones locally for non-host');
+      const rejoinedAfterLeave = await useBillStore.getState().rejoinBill(billId);
+      assert(rejoinedAfterLeave !== null, 'Rejoining after leaveTable must succeed');
+      assert(!useBillStore.getState().deletedBillIds[billId], 'Tombstone must clear again after rejoin');
+      assert(!rejoinedAfterLeave?.removedParticipantIds?.[marcoId], 'Removal flag for rejoining participant must be cleared');
+
+    } finally {
+      BillSyncService.fetchBillFromCloud = originalFetch;
+    }
 
     // Verify soft-delete preservation + remote restore via mock Supabase client
     const { BillSyncServiceImpl } = await import('../src/services/sync/BillSyncService');

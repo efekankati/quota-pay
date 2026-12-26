@@ -12,7 +12,14 @@ export type SyncableBillSession = BillSession & {
   updatedAt?: string;
   organizerEmail?: string;
   deletedAt?: string;
+  expiresAt?: string;
 };
+
+export function isLiveInvitation(bill: SyncableBillSession | null | undefined, id: string): bill is BillSession {
+  return !!bill && bill.id === id && !bill.deletedAt && !!bill.organizerId &&
+    Array.isArray(bill.items) && Array.isArray(bill.participants) &&
+    (!bill.expiresAt || Date.parse(bill.expiresAt) > Date.now());
+}
 
 export function isBillOrganizedByUser(
   bill: BillSession | null | undefined,
@@ -1573,7 +1580,8 @@ export class BillSyncServiceImpl {
     options?: { includeDeleted?: boolean }
   ): Promise<BillSession | null> {
     const supabase = this.client();
-    if (!supabase || !billId || !(await this.canAccessBillsRest(true))) return null;
+    const epoch = this.epoch;
+    if (!supabase || !billId || !/^[a-zA-Z0-9_-]{1,128}$/.test(billId)) return null;
 
     const includeDeleted = Boolean(options?.includeDeleted);
     const cacheKey = includeDeleted ? `${billId}::withDeleted` : billId;
@@ -1590,8 +1598,8 @@ export class BillSyncServiceImpl {
         if (hasSession) {
           const { data, error } = await supabase
             .from('bills')
-            .select('title')
-            .ilike('title', `%${billId}%`)
+            .select('title, deleted_at')
+            .ilike('title', `%"q_id":"${billId}"%`)
             .order('created_at', { ascending: false })
             .limit(1);
 
@@ -1599,13 +1607,14 @@ export class BillSyncServiceImpl {
             const parsed = JSON.parse(data[0].title);
             if (parsed?.bill) {
               const bill = parsed.bill as SyncableBillSession;
+              if (epoch !== this.epoch || bill.id !== billId || data[0].deleted_at) return null;
               const deletedAt = parsed.deletedAt || bill.deletedAt;
               if (deletedAt) {
                 if (!includeDeleted) return null;
                 bill.deletedAt = deletedAt;
               }
               bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
-              return bill;
+              return includeDeleted || isLiveInvitation(bill, billId) ? bill : null;
             }
           }
         }
@@ -1616,7 +1625,7 @@ export class BillSyncServiceImpl {
         });
         if (!fnErr && fnData?.bill) {
           const bill = fnData.bill as SyncableBillSession;
-          if (bill.deletedAt && !includeDeleted) return null;
+          if (epoch !== this.epoch || !isLiveInvitation(bill, billId)) return null;
           bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
           return bill;
         }
@@ -1624,7 +1633,7 @@ export class BillSyncServiceImpl {
       } catch {
         return null;
       } finally {
-        this.inFlightFetches.delete(cacheKey);
+        if (epoch === this.epoch) this.inFlightFetches.delete(cacheKey);
       }
     })();
 
@@ -1700,7 +1709,11 @@ export class BillSyncServiceImpl {
     splitId: string
   ): Promise<{ bill: BillSession | null; participantId: string | null }> {
     const supabase = this.client();
-    if (!supabase || !splitId || !(await this.canAccessBillsRest(true))) {
+    const validSplit = (bill: BillSession | null, id: string) =>
+      bill && isLiveInvitation(bill, bill.id) && bill.participants.some(p =>
+        p.id === id && !p.isOrganizer && !bill.removedParticipantIds?.[id] &&
+        (p.splitId || `split_${bill.id.replace(/^bill_/, '')}_${id.replace(/^part_/, '')}`) === splitId);
+    if (!supabase || !splitId) {
       return { bill: null, participantId: null };
     }
 
@@ -1715,14 +1728,14 @@ export class BillSyncServiceImpl {
 
         if (!error && data && data.length > 0) {
           const bill = await this.fetchBillFromCloud(data[0].bill_id);
-          return { bill, participantId: data[0].participant_id };
+          if (validSplit(bill, data[0].participant_id)) return { bill, participantId: data[0].participant_id };
         }
       }
 
       const { data: fnData, error: fnErr } = await supabase.functions.invoke('guest-bill-sync', {
         body: { action: 'fetch_bill_by_split', splitId },
       });
-      if (!fnErr && fnData?.bill) {
+      if (!fnErr && fnData?.bill && validSplit(fnData.bill, fnData.participantId)) {
         return {
           bill: fnData.bill as BillSession,
           participantId: (fnData.participantId as string) || null,
