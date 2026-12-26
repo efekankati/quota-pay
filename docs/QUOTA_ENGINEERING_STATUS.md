@@ -1,10 +1,10 @@
-﻿# Quota Pay â€” Engineering Status & Release Handoff
+# Quota Pay â€” Engineering Status & Release Handoff
 
 **Date:** 2026-12-26
 **Repository:** `efekankati/quota-pay` (`me.quotapay.app`)
 **Base Commit (`main` / `origin/main`):** `68f48c93f387f23a668616863a940a3a487d3675` (PR #144 merged)
 **Active Local Branch:** `fix/phase46-client-cache-migration` (branched from `fix/phase45-final-validation-and-recovery`)
-**Hosted Operations Executed:** **NONE** (no push, no PR, no merge, no OTA, no Edge Function deploy, no hosted SQL write)
+**Hosted Operations Executed:** **Only workflow pause** — `Publish Expo OTA Update on Merge` (`439953230`) and `Build & Push Quota Pay Container Image` (`409495122`) disabled via `gh workflow disable` (no push, no PR, no merge, no OTA, no Edge Function deploy, no hosted SQL write)
 
 ---
 
@@ -135,15 +135,20 @@ Fully implemented in Phase 4.6 (`docs/PHASE_4_6_FINAL_HANDOFF.md`). Key safety p
 ## 14. Supabase Integration Results
 
 - **Status:** **BLOCKED** (not executed).
-- **Reason:** Docker Desktop is not installed on this Windows host (`C:\Program Files\Docker\Docker\Docker Desktop.exe` absent). Windows setup steps are in `docs/PHASE_4_5_FINAL_HANDOFF.md` and `docs/PHASE_4_7_DEPLOYMENT_RUNBOOK.md`.
-- Note: `npx.cmd --yes supabase` (3.8.0) and `npx.cmd --yes deno` (2.9.10) are available.
+- **Host diagnostics (verified):**
+  - `HypervisorPresent: True` (hardware virtualization enabled in BIOS).
+  - `winget v1.30.320` present; shell is non-elevated (`IS_ADMIN=False`).
+  - `wsl --status` reports `Virtual Machine Platform` optional component is not enabled (`WSL 2 is not supported with your current machine configuration`).
+  - Docker Desktop is not installed; enabling WSL 2 Virtual Machine Platform and installing Docker Desktop requires an elevated Administrator PowerShell session and a Windows reboot.
+  - `npx.cmd --yes supabase projects list` confirmed only 1 hosted Supabase project exists (`nnamvsnorjbsruwhkker`, production — untouched); no disposable staging project exists yet.
+- Note: `npx.cmd --yes supabase` (3.8.0) and `npx.cmd --yes deno` (2.9.10) are available. Windows setup steps are in `docs/PHASE_4_5_FINAL_HANDOFF.md` and `docs/PHASE_4_7_DEPLOYMENT_RUNBOOK.md`.
 
 ## 15. Remaining Risks
 
 1. **Unverified hosted PostgREST / JWT / Realtime behavior** until Docker/staging rehearsal runs.
 2. **Unmatched `quota_groups` manifest owner** (1 of 5 manifests) still requires owner classification via `01` diagnostic.
 3. **`delete-account` Edge Function follow-up:** explicitly deletes `bills`, `user_account_state`, `user_push_tokens`, and `quota_accounts`, but does **not** explicitly delete `user_payout_details` (no FK to `auth.users` in `20261219000001_payout_details_and_rls.sql`). Verify live FK/cascade behavior and add explicit cleanup in a follow-up patch if missing.
-4. **Auto-publishing GitHub workflows:** `.github/workflows/ota-update.yml` and `.github/workflows/deploy.yml` trigger automatically on `push` to `main`. They MUST be disabled before merging/pushing to `main`.
+4. **Auto-publishing GitHub workflows (MITIGATED):** `.github/workflows/ota-update.yml` (`439953230`, `Publish Expo OTA Update on Merge`) and `.github/workflows/deploy.yml` (`409495122`, `Build & Push Quota Pay Container Image`) are now verified **`disabled_manually`** in GitHub. Keep both paused until cutover & real-device checks complete.
 5. **Unsent offline-only historical test bills** that never reached the server cannot be safely distinguished by timestamp alone and require manual user removal if any exist.
 
 ## 16. Unexecuted Tests
@@ -164,9 +169,9 @@ See `docs/PHASE_4_7_DEPLOYMENT_RUNBOOK.md` Sections 1â€“10 (Docker/staging 
 
 ## 19. Exact Next Action Required from the Owner
 
-1. Review the local branches `fix/phase45-final-validation-and-recovery` and `fix/phase46-client-cache-migration` and the handoff documents.
-2. Disable `.github/workflows/ota-update.yml` and `.github/workflows/deploy.yml` in GitHub before merging/pushing anything to `main`.
-3. Install Docker Desktop (WSL 2) or provision an isolated staging Supabase project and rehearse `01`â†’`05` (+ `06` separately) and `POST /rest/v1/rpc/check_retired_bills`.
+1. ~~Review the local branches `fix/phase45-final-validation-and-recovery` and `fix/phase46-client-cache-migration` and the handoff documents.~~ *(Reviewed)*
+2. ~~Disable `.github/workflows/ota-update.yml` and `.github/workflows/deploy.yml` in GitHub before merging/pushing anything to `main`.~~ *(Done — both verified `disabled_manually`)*
+3. **Unblock Step 3:** Either enable WSL 2 Virtual Machine Platform + install Docker Desktop from an elevated Administrator PowerShell session and reboot, **or** create a separate disposable staging Supabase project, then rehearse `01`→`05` (+ `06` separately) and `POST /rest/v1/rpc/check_retired_bills`.
 4. Run `01_preflight_read_only.sql` (read-only) during a brief maintenance freeze to inspect the unmatched manifest non-PII diagnostic and confirm the snapshot SHA-256.
 5. Follow `docs/PHASE_4_7_DEPLOYMENT_RUNBOOK.md` step by step only when ready to approve cutover.
 
