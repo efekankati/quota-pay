@@ -42,10 +42,10 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
     Icon: typeof Home;
     badge?: number;
   }> = [
-    { id: 'home', label: t('homeNav', 'Home'), Icon: Home },
+    { id: 'home', label: t('homeNav'), Icon: Home },
     {
       id: 'quotas',
-      label: t('quotasNav', 'Quotas'),
+      label: t('quotasNav'),
       Icon: Receipt,
       badge: validBillCount > 0 ? validBillCount : undefined,
     },
@@ -158,7 +158,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
         <TouchableOpacity
           activeOpacity={0.8}
           accessibilityRole="button"
-          accessibilityLabel={user?.fullName || t('profileNav', 'Profile')}
+          accessibilityLabel={user?.fullName || t('profileNav')}
           onPress={() => onTabChange('profile')}
           style={[
             styles.userCard,

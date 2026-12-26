@@ -30,7 +30,8 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
-import { toLocaleUpper } from '../utils/localeText';
+import type { SupportedLanguage } from '../i18n/translations';
+import { toLocaleLower, toLocaleUpper } from '../utils/localeText';
 import { formatCurrency } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
@@ -67,10 +68,9 @@ interface SessionSummaryScreenProps {
   onNavigateToHome?: () => void;
 }
 
-function normalizeHeaderCompare(value?: string): string {
+function normalizeHeaderCompare(value: string | undefined, language: SupportedLanguage): string {
   if (!value) return '';
-  return value
-    .toLowerCase()
+  return toLocaleLower(value, language)
     .replace(/^(bill|conto|hesap|rechnung|facture|cuenta)\s*[:\-–—]\s*/i, '')
     .replace(/[^a-z0-9\u00c0-\u024f]+/gi, ' ')
     .trim();
@@ -266,8 +266,8 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 
   const headerSubtitle = useMemo(() => {
     if (!bill) return undefined;
-    const normRest = normalizeHeaderCompare(bill.restaurantName);
-    const normTitle = normalizeHeaderCompare(bill.title);
+    const normRest = normalizeHeaderCompare(bill.restaurantName, language);
+    const normTitle = normalizeHeaderCompare(bill.title, language);
     const isRedundant =
       !normTitle ||
       normTitle === normRest ||
@@ -297,11 +297,11 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
       nonCopertoItems.length > 0 ? nonCopertoItems.length : (bill.items || []).length;
     const countLabel =
       itemCount > 0
-        ? `${itemCount} ${itemCount === 1 ? t('itemSingular', 'item') : t('itemsPlural', 'items')}`
+        ? `${itemCount} ${itemCount === 1 ? t('itemSingular') : t('itemsPlural')}`
         : `${bill.participants.length} ${
             bill.participants.length === 1
-              ? t('participantSingular', 'person')
-              : t('participantsPlural', 'people')
+              ? t('participantSingular')
+              : t('participantsPlural')
           }`;
 
     return dateLabel ? `${dateLabel} · ${countLabel}` : countLabel;
@@ -414,7 +414,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     );
     if (outcome === 'copied') {
       successNotification();
-      setSummaryToast(t('summaryCopiedToast', 'Summary copied for WhatsApp / Telegram!'));
+      setSummaryToast(t('summaryCopiedToast'));
       if (summaryToastTimerRef.current) {
         clearTimeout(summaryToastTimerRef.current);
       }
@@ -423,8 +423,8 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   };
 
   const statusPillLabel = isFullySettled
-    ? `100% · ${t('settled', 'Settled')}`
-    : `${progressPercent}% · ${t('openSplitLabel', 'Open split')}`;
+    ? `100% · ${t('settled')}`
+    : `${progressPercent}% · ${t('openSplitLabel')}`;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -522,7 +522,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 
                   <View style={styles.heroTopRightCluster}>
                     {Boolean(bill.receiptImageUrl) && (
-                      <ActionTooltip label={t('billPhotoTitle', 'Receipt Photo')}>
+                      <ActionTooltip label={t('billPhotoTitle')}>
                         <Pressable
                           testID="summary-view-receipt-btn"
                           onPress={() => {
@@ -530,7 +530,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                             setIsReceiptViewerOpen(true);
                           }}
                           accessibilityRole="button"
-                          accessibilityLabel={t('billPhotoTitle', 'Receipt Photo')}
+                          accessibilityLabel={t('billPhotoTitle')}
                           style={({ pressed }) => [
                             styles.trashIconBtn,
                             {
@@ -551,7 +551,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                     )}
 
                     {isHost && (
-                      <ActionTooltip label={t('deleteReceipt', 'Delete receipt')}>
+                      <ActionTooltip label={t('deleteReceipt')}>
                         <Pressable
                           testID="summary-delete-receipt-btn"
                           onPress={() => {
@@ -575,7 +575,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                           onHoverIn={() => setIsDeleteHovered(true)}
                           onHoverOut={() => setIsDeleteHovered(false)}
                           accessibilityRole="button"
-                          accessibilityLabel={t('deleteReceipt', 'Delete receipt')}
+                          accessibilityLabel={t('deleteReceipt')}
                           style={({ pressed }) => {
                             const active = isDeleteHovered || pressed;
                             return [
@@ -645,8 +645,8 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   >
                     <View
                       style={styles.splitSubcol}
-                      accessibilityLabel={`${t('myConsumedShareFull', 'My Consumed Share')}: ${formatCurrency(organizerSettledAmount, bill.currency || 'EUR')}`}
-                      {...(Platform.OS === 'web' ? ({ title: t('myConsumedShareFull', 'My Consumed Share') } as any) : {})}
+                      accessibilityLabel={`${t('myConsumedShareFull')}: ${formatCurrency(organizerSettledAmount, bill.currency || 'EUR')}`}
+                      {...(Platform.OS === 'web' ? ({ title: t('myConsumedShareFull') } as any) : {})}
                     >
                       <View style={styles.inlineBadge}>
                         <ShieldCheck
@@ -660,7 +660,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                           minimumFontScale={0.85}
                           style={[styles.splitSubcolLabel, { color: colors.textSecondary }]}
                         >
-                          {t('myConsumedShare', 'My Share')}
+                          {t('myConsumedShare')}
                         </Text>
                       </View>
                       <Text
@@ -688,14 +688,14 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       accessibilityLabel={`${
                         isFullySettled || friendsRemainingTotal <= 0
                           ? t('settled')
-                          : t('remainingToCollectFull', 'Remaining to Collect')
+                          : t('remainingToCollectFull')
                       }: ${formatCurrency(friendsRemainingTotal, bill.currency || 'EUR')}`}
                       {...(Platform.OS === 'web'
                         ? ({
                             title:
                               isFullySettled || friendsRemainingTotal <= 0
                                 ? t('settled')
-                                : t('remainingToCollectFull', 'Remaining to Collect'),
+                                : t('remainingToCollectFull'),
                           } as any)
                         : {})}
                     >
@@ -713,7 +713,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         >
                           {isFullySettled || friendsRemainingTotal <= 0
                             ? t('settled')
-                            : t('remainingToCollect', 'Remaining')}
+                            : t('remainingToCollect')}
                         </Text>
                       </View>
                       <Text
@@ -757,7 +757,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 {/* Tier 1: Primary Row (Share Link + QR Code) */}
                 <View style={styles.primaryActionRow}>
                   <ActionTooltip
-                    label={t('tooltipShareLink', 'Copy & share payment link with participants')}
+                    label={t('tooltipShareLink')}
                     style={styles.flexActionWrapper}
                   >
                     <Pressable
@@ -787,13 +787,13 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       <Text
                         style={[styles.primaryActionText, { color: colors.onAccent }]}
                       >
-                        {t('shareLinkShort', 'Share Link')}
+                        {t('shareLinkShort')}
                       </Text>
                     </Pressable>
                   </ActionTooltip>
 
                   <ActionTooltip
-                    label={t('tooltipQrCode', 'Show scannable QR code for table')}
+                    label={t('tooltipQrCode')}
                     style={styles.flexActionWrapper}
                   >
                     <Pressable
@@ -827,7 +827,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       <Text
                         style={[styles.primaryActionText, { color: colors.textPrimary }]}
                       >
-                        {t('qrCodeShort', 'QR Code')}
+                        {t('qrCodeShort')}
                       </Text>
                     </Pressable>
                   </ActionTooltip>
@@ -836,7 +836,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 {/* Tier 2: Secondary Row (Copy Summary + Edit Items) */}
                 <View style={styles.secondaryActionRow}>
                   <ActionTooltip
-                    label={t('tooltipCopySummary', 'Copy WhatsApp / Telegram breakdown')}
+                    label={t('tooltipCopySummary')}
                     style={styles.flexActionWrapper}
                   >
                     <Pressable
@@ -867,14 +867,14 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       <Text
                         style={[styles.secondaryActionText, { color: colors.textPrimary }]}
                       >
-                        {t('copySummaryShort', 'Copy Summary')}
+                        {t('copySummaryShort')}
                       </Text>
                     </Pressable>
                   </ActionTooltip>
 
                   {isHost && (
                     <ActionTooltip
-                      label={t('tooltipEditItems', 'Adjust who ordered each item')}
+                      label={t('tooltipEditItems')}
                       style={styles.flexActionWrapper}
                     >
                       <Pressable
@@ -905,7 +905,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         <Text
                           style={[styles.secondaryActionText, { color: colors.textPrimary }]}
                         >
-                          {t('editItemsShort', 'Edit Items')}
+                          {t('editItemsShort')}
                         </Text>
                       </Pressable>
                     </ActionTooltip>
@@ -1010,7 +1010,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       >
                         {bill.groupName
                           ? bill.groupName
-                          : `+ ${t('addToGroupChip', 'Add to Group').replace(/^\+\s*/, '')}`}
+                          : `+ ${t('addToGroupChip').replace(/^\+\s*/, '')}`}
                       </Text>
                     </Pressable>
                   ) : canLeaveTable && currentUserParticipant ? (
@@ -1102,7 +1102,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                           },
                         ]}
                       >
-                        {t('printPdfBtn', 'Print PDF')}
+                        {t('printPdfBtn')}
                       </Text>
                     </Pressable>
                   </View>
@@ -1187,7 +1187,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                           <View style={styles.verifyBadgeRow}>
                             <Clock size={13} color={colors.warning} />
                             <Text style={[styles.verifyBadgeText, { color: colors.warning }]}>
-                              {t('pendingVerificationStatus', 'Marked Paid — Verify')}
+                              {t('pendingVerificationStatus')}
                             </Text>
                           </View>
                           <Text
@@ -1212,7 +1212,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         >
                           <CheckCircle2 size={14} color="#FFFFFF" />
                           <Text style={styles.verifyConfirmBtnText}>
-                            {t('confirmPaidBtn', 'Confirm')}
+                            {t('confirmPaidBtn')}
                           </Text>
                         </TouchableOpacity>
                       </View>
@@ -1296,7 +1296,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         onClose={() => setIsReceiptViewerOpen(false)}
         imageUrl={bill.receiptImageUrl}
         aspectRatio={bill.receiptImageAspectRatio}
-        title={t('billPhotoTitle', 'Receipt Photo')}
+        title={t('billPhotoTitle')}
       />
 
       {/* Lightweight Assign to Group Modal */}
@@ -1315,7 +1315,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
           >
             <View style={styles.groupModalHeader}>
               <Text style={[styles.groupModalTitle, { color: colors.textPrimary }]}>
-                {t('selectGroupTitle', 'Assign to Group')}
+                {t('selectGroupTitle')}
               </Text>
               <TouchableOpacity
                 onPress={() => setIsGroupPickerOpen(false)}
@@ -1376,7 +1376,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                 ]}
               >
                 <Text style={[styles.groupOptionText, { color: colors.danger }]}>
-                  {t('removeFromGroupBtn', 'Remove from Group')}
+                  {t('removeFromGroupBtn')}
                 </Text>
               </TouchableOpacity>
             )}
@@ -1385,7 +1385,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
               <TextInput
                 value={inlineGroupName}
                 onChangeText={setInlineGroupName}
-                placeholder={t('groupNamePlaceholder', 'e.g. Rome Trip, Housemates')}
+                placeholder={t('groupNamePlaceholder')}
                 placeholderTextColor={colors.textTertiary}
                 style={[
                   styles.inlineGroupInput,
@@ -1415,7 +1415,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   },
                 ]}
               >
-                <Text style={styles.inlineCreateBtnText}>{t('save', 'Save')}</Text>
+                <Text style={styles.inlineCreateBtnText}>{t('save')}</Text>
               </TouchableOpacity>
             </View>
           </View>

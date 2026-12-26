@@ -100,7 +100,7 @@ export const PaymentTestModeBanner: React.FC<PaymentTestModeBannerProps> = ({ am
           <View style={styles.diagRow}>
             <Globe size={14} color={isHttps ? colors.accent : colors.amber} />
             <Text style={[styles.diagText, { color: colors.textPrimary }]}>
-              Host: <Text style={styles.monoText}>{tunnelDomain || 'localhost'}</Text>
+              {t('testHost')}: <Text style={styles.monoText}>{tunnelDomain || 'localhost'}</Text>
             </Text>
             <View
               style={[
@@ -109,7 +109,7 @@ export const PaymentTestModeBanner: React.FC<PaymentTestModeBannerProps> = ({ am
               ]}
             >
               <Text style={{ fontSize: 10, fontWeight: '700', color: isHttps ? colors.accent : colors.crimson }}>
-                {isHttps ? 'HTTPS ✓' : 'HTTP (Tunnel Required)'}
+                {isHttps ? 'HTTPS ✓' : 'HTTP (' + t('testTunnel') + ')'}
               </Text>
             </View>
           </View>
@@ -118,8 +118,8 @@ export const PaymentTestModeBanner: React.FC<PaymentTestModeBannerProps> = ({ am
           <View style={styles.diagRow}>
             <Smartphone size={14} color={applePaySupported || googlePaySupported ? colors.accent : colors.textTertiary} />
             <Text style={[styles.diagText, { color: colors.textPrimary }]}>
-              Apple Pay: <Text style={styles.statusLabel}>{applePaySupported ? 'Ready ✓' : 'Standby'}</Text> • 
-              Google Pay: <Text style={styles.statusLabel}>{googlePaySupported ? 'Ready ✓' : 'Standby'}</Text>
+              Apple Pay: <Text style={styles.statusLabel}>{applePaySupported ? t('testReady') + ' ✓' : t('testWaiting')}</Text> •{' '}
+              Google Pay: <Text style={styles.statusLabel}>{googlePaySupported ? t('testReady') + ' ✓' : t('testWaiting')}</Text>
             </Text>
             <TouchableOpacity onPress={handleRefreshCheck} disabled={isCheckingSupport} style={styles.refreshIconBtn}>
               {isCheckingSupport ? (
@@ -133,20 +133,20 @@ export const PaymentTestModeBanner: React.FC<PaymentTestModeBannerProps> = ({ am
           {/* Expand Instructions Link */}
           <TouchableOpacity onPress={() => setIsExpanded(!isExpanded)} style={styles.instructionsToggle}>
             <Text style={[styles.instructionsToggleText, { color: colors.accent }]}>
-              {isExpanded ? 'Hide tunnel instructions ▲' : 'How to test with ngrok / Safari ▼'}
+              {isExpanded ? t('testHide') + ' ▲' : t('testShow') + ' ▼'}
             </Text>
           </TouchableOpacity>
 
           {isExpanded && (
             <View style={[styles.instructionsBox, { backgroundColor: colors.surfaceMuted }]}>
               <Text style={[styles.instructionStep, { color: colors.textSecondary }]}>
-                1. Start the tunnel: <Text style={styles.monoText}>ngrok http 8081</Text>
+                1. {t('testStart')} <Text style={styles.monoText}>ngrok http 8081</Text>
               </Text>
               <Text style={[styles.instructionStep, { color: colors.textSecondary }]}>
-                2. On Stripe Dashboard → Settings → Payment Methods → Apple Pay Domains, add the ngrok domain.
+                2. {t('testDomain')}
               </Text>
               <Text style={[styles.instructionStep, { color: colors.textSecondary }]}>
-                3. Open the link on Safari (iOS/Mac) or Chrome with a test card added to Wallet.
+                3. {t('testWallet')}
               </Text>
             </View>
           )}
@@ -165,6 +165,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   headerRow: {
+    flexWrap: 'wrap',
+    gap: 6,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

@@ -55,7 +55,7 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
 
   return (
     <View
-      {...(Platform.OS === 'web' ? ({ role: 'navigation', 'aria-label': t('mainNavigationLabel', 'Primary Navigation') } as any) : {})}
+      {...(Platform.OS === 'web' ? ({ role: 'navigation', 'aria-label': t('mainNavigationLabel') } as any) : {})}
       style={[
         styles.container,
         {

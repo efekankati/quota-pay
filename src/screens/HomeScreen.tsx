@@ -330,7 +330,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const trimmed = newParticipantName.trim();
     if (!trimmed) return;
     if (participantsList.some((p) => toLocaleLower(p, language) === toLocaleLower(trimmed, language))) {
-      showAppAlert(t('participantExistsTitle'), t('participantExistsBody', { name: trimmed }), [{ text: 'OK' }], 'info');
+      showAppAlert(t('participantExistsTitle'), t('participantExistsBody', { name: trimmed }), [{ text: t('acknowledge') }], 'info');
       return;
     }
     lightImpact();
@@ -554,7 +554,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           showAppAlert(
             t('aiErrorTitle'),
             t('selectImageFailed'),
-            [{ text: 'OK' }],
+            [{ text: t('acknowledge') }],
             'warning'
           );
           return;
@@ -577,7 +577,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       showAppAlert(
         t('aiErrorTitle'),
         t('galleryOpenFailed'),
-        [{ text: 'OK' }],
+        [{ text: t('acknowledge') }],
         'warning'
       );
     }

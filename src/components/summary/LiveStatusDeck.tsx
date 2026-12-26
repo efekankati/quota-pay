@@ -173,7 +173,7 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
                       />
                     ) : isPendingVerification ? (
                       <Badge
-                        label={t('pendingVerificationStatus', 'Pending Verification')}
+                        label={t('pendingVerificationStatus')}
                         variant="warning"
                       />
                     ) : (

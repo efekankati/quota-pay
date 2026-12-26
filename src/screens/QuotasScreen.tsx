@@ -33,7 +33,6 @@ import { AccountSyncService } from '../services/sync/AccountSyncService';
 import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { ActionTooltip } from '../components/common/ActionTooltip';
-import { SupportedLanguage } from '../i18n/translations';
 import { TableCard } from '../components/home/TableCard';
 import { ReceiptContextMenuModal } from '../components/home/ReceiptContextMenuModal';
 import {
@@ -44,100 +43,6 @@ import { RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { BillGroup, BillSession } from '../types/bill';
-
-const DELETE_ALL_COPY: Record<
-  SupportedLanguage,
-  {
-    buttonLabel: string;
-    confirmTitleOne: (category: string) => string;
-    confirmTitleMany: (count: number, category: string) => string;
-    confirmBodyOne: (category: string) => string;
-    confirmBodyMany: (count: number, category: string) => string;
-    confirmBodyGroupNote: string;
-    confirmAction: (count: number) => string;
-    countOne: string;
-    countMany: (count: number) => string;
-  }
-> = {
-  en: {
-    buttonLabel: 'Delete All',
-    confirmTitleOne: (cat) => `Delete all 1 quota in ${cat}?`,
-    confirmTitleMany: (n, cat) => `Delete all ${n} quotas in ${cat}?`,
-    confirmBodyOne: (cat) =>
-      `This will permanently delete 1 quota in ${cat} and sync the removal across your devices.`,
-    confirmBodyMany: (n, cat) =>
-      `This will permanently delete all ${n} quotas in ${cat} and sync the removals across your devices.`,
-    confirmBodyGroupNote: ' The group itself will remain.',
-    confirmAction: (n) => (n === 1 ? 'Delete 1' : `Delete ${n}`),
-    countOne: '1 quota',
-    countMany: (n) => `${n} quotas`,
-  },
-  it: {
-    buttonLabel: 'Elimina tutto',
-    confirmTitleOne: (cat) => `Eliminare 1 conto in ${cat}?`,
-    confirmTitleMany: (n, cat) => `Eliminare tutti i ${n} conti in ${cat}?`,
-    confirmBodyOne: (cat) =>
-      `Verrà eliminato definitivamente 1 conto in ${cat} con sincronizzazione su tutti i dispositivi.`,
-    confirmBodyMany: (n, cat) =>
-      `Verranno eliminati definitivamente tutti i ${n} conti in ${cat} con sincronizzazione su tutti i dispositivi.`,
-    confirmBodyGroupNote: ' Il gruppo rimarrà intatto.',
-    confirmAction: (n) => (n === 1 ? 'Elimina 1' : `Elimina ${n}`),
-    countOne: '1 conto',
-    countMany: (n) => `${n} conti`,
-  },
-  tr: {
-    buttonLabel: 'Tümünü Sil',
-    confirmTitleOne: (cat) => `${cat} içindeki 1 hesap silinsin mi?`,
-    confirmTitleMany: (n, cat) => `${cat} içindeki tüm ${n} hesap silinsin mi?`,
-    confirmBodyOne: (cat) =>
-      `${cat} içindeki 1 hesap kalıcı olarak silinecek ve tüm cihazlarında senkronize edilecektir.`,
-    confirmBodyMany: (n, cat) =>
-      `${cat} içindeki tüm ${n} hesap kalıcı olarak silinecek ve tüm cihazlarında senkronize edilecektir.`,
-    confirmBodyGroupNote: ' Grup korunacaktır.',
-    confirmAction: (n) => `${n} sil`,
-    countOne: '1 hesap',
-    countMany: (n) => `${n} hesap`,
-  },
-  es: {
-    buttonLabel: 'Eliminar todo',
-    confirmTitleOne: (cat) => `¿Eliminar 1 cuenta en ${cat}?`,
-    confirmTitleMany: (n, cat) => `¿Eliminar las ${n} cuentas en ${cat}?`,
-    confirmBodyOne: (cat) =>
-      `Se eliminará permanentemente 1 cuenta en ${cat} y se sincronizará en tus dispositivos.`,
-    confirmBodyMany: (n, cat) =>
-      `Se eliminarán permanentemente las ${n} cuentas en ${cat} y se sincronizará en tus dispositivos.`,
-    confirmBodyGroupNote: ' El grupo se conservará.',
-    confirmAction: (n) => (n === 1 ? 'Eliminar 1' : `Eliminar ${n}`),
-    countOne: '1 cuenta',
-    countMany: (n) => `${n} cuentas`,
-  },
-  de: {
-    buttonLabel: 'Alle löschen',
-    confirmTitleOne: (cat) => `1 Quota in ${cat} löschen?`,
-    confirmTitleMany: (n, cat) => `Alle ${n} Quotas in ${cat} löschen?`,
-    confirmBodyOne: (cat) =>
-      `1 Quota in ${cat} wird dauerhaft gelöscht und auf allen Geräten synchronisiert.`,
-    confirmBodyMany: (n, cat) =>
-      `Alle ${n} Quotas in ${cat} werden dauerhaft gelöscht und auf allen Geräten synchronisiert.`,
-    confirmBodyGroupNote: ' Die Gruppe bleibt erhalten.',
-    confirmAction: (n) => `${n} löschen`,
-    countOne: '1 Quota',
-    countMany: (n) => `${n} Quotas`,
-  },
-  fr: {
-    buttonLabel: 'Tout supprimer',
-    confirmTitleOne: (cat) => `Supprimer 1 note dans ${cat} ?`,
-    confirmTitleMany: (n, cat) => `Supprimer les ${n} notes dans ${cat} ?`,
-    confirmBodyOne: (cat) =>
-      `1 note dans ${cat} sera définitivement supprimée et synchronisée sur vos appareils.`,
-    confirmBodyMany: (n, cat) =>
-      `Les ${n} notes dans ${cat} seront définitivement supprimées et synchronisées sur vos appareils.`,
-    confirmBodyGroupNote: ' Le groupe sera conservé.',
-    confirmAction: (n) => `Supprimer ${n}`,
-    countOne: '1 note',
-    countMany: (n) => `${n} notes`,
-  },
-};
 
 const WEB_ICON_BTN_TRANSITION =
   Platform.OS === 'web'
@@ -379,7 +284,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                   showAppAlert(
                     t('deleteGroupBtn'),
                     t('deleteGroupSyncError'),
-                    [{ text: 'OK' }],
+                    [{ text: t('acknowledge') }],
                     'warning'
                   );
                 } else {
@@ -427,7 +332,6 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
 
   const settledCount = validBills.length - activeCount;
 
-  const deleteAllCopy = DELETE_ALL_COPY[language] || DELETE_ALL_COPY.en;
 
   const activeCategoryLabel = useMemo(() => {
     const statusLabel =
@@ -459,13 +363,13 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
 
     const title =
       count === 1
-        ? deleteAllCopy.confirmTitleOne(categoryLabel)
-        : deleteAllCopy.confirmTitleMany(count, categoryLabel);
+        ? t('bulkConfirmTitleOne', { category: categoryLabel })
+        : t('bulkConfirmTitleMany', { count, category: categoryLabel });
     const body =
       (count === 1
-        ? deleteAllCopy.confirmBodyOne(categoryLabel)
-        : deleteAllCopy.confirmBodyMany(count, categoryLabel)) +
-      (isInGroup ? deleteAllCopy.confirmBodyGroupNote : '');
+        ? t('bulkConfirmBodyOne', { category: categoryLabel })
+        : t('bulkConfirmBodyMany', { count, category: categoryLabel })) +
+      (isInGroup ? ' ' + t('bulkConfirmBodyGroupNote') : '');
 
     showAppAlert(
       title,
@@ -476,7 +380,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
           style: 'cancel',
         },
         {
-          text: deleteAllCopy.confirmAction(count),
+          text: t('bulkConfirmAction', { count }),
           style: 'destructive',
           onPress: () => {
             setIsDeletingAll(true);
@@ -499,7 +403,6 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
     lightImpact,
     activeCategoryLabel,
     selectedGroup,
-    deleteAllCopy,
     t,
     deleteBill,
     successNotification,
@@ -633,7 +536,6 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                   ]}
                 >
                   <Text
-                    numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.78}
                     style={[
@@ -662,7 +564,6 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                   ]}
                 >
                   <Text
-                    numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.78}
                     style={[
@@ -691,7 +592,6 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                   ]}
                 >
                   <Text
-                    numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.78}
                     style={[
@@ -732,7 +632,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                     { color: !selectedGroupId ? colors.accent : colors.textSecondary },
                   ]}
                 >
-                  {t('groupAllBills', 'All Bills')}
+                  {t('groupAllBills')}
                 </Text>
               </TouchableOpacity>
 
@@ -787,7 +687,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
               >
                 <FolderPlus size={13} color={colors.accent} />
                 <Text style={[styles.groupPillText, { color: colors.accent }]}>
-                  {t('newGroupChip', '+ New Group')}
+                  {t('newGroupChip')}
                 </Text>
               </TouchableOpacity>
             </ScrollView>
@@ -805,19 +705,18 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                 {/* Top Row: single-line header + icon-only copy button in top-right */}
                 <View style={styles.groupSettlementTopRow}>
                   <Text
-                    numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.82}
                     style={[styles.groupSettlementKicker, { color: colors.accent }]}
                   >
-                    {toLocaleUpper(t('groupNetSettlementTitle', 'GROUP NET SETTLEMENT'), language)}
+                    {toLocaleUpper(t('groupNetSettlementTitle'), language)}
                   </Text>
 
                   <ActionTooltip
                     label={
                       groupSummaryCopied
-                        ? t('groupSummaryCopied', 'Group summary copied!')
-                        : t('copyGroupSummaryBtn', 'Copy Group Summary')
+                        ? t('groupSummaryCopied')
+                        : t('copyGroupSummaryBtn')
                     }
                   >
                     <Pressable
@@ -828,13 +727,13 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                       accessibilityRole="button"
                       accessibilityLabel={
                         groupSummaryCopied
-                          ? t('groupSummaryCopied', 'Group summary copied!')
-                          : t('copyGroupSummaryBtn', 'Copy Group Summary')
+                          ? t('groupSummaryCopied')
+                          : t('copyGroupSummaryBtn')
                       }
                       {...(Platform.OS === 'web'
                         ? ({
                             title: groupSummaryCopied
-                              ? t('groupSummaryCopied', 'Group summary copied!')
+                              ? t('groupSummaryCopied')
                               : t('copyGroupSummaryBtn'),
                           } as any)
                         : {})}
@@ -891,7 +790,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                     style={[styles.groupSettlementSpend, { color: colors.textSecondary }]}
                     numberOfLines={1}
                   >
-                    {t('groupTotalSpendLabel', 'Total Spend')}
+                    {t('groupTotalSpendLabel')}
                     {' · '}
                     <Text style={[styles.groupSettlementSpendValue, { color: colors.textPrimary }]}>
                       {formatCurrency(groupDebtSummary.totalSpend, 'EUR')}
@@ -930,12 +829,12 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                         style={[styles.groupAllSettledText, { color: colors.accent }]}
                         numberOfLines={1}
                       >
-                        ✓ {t('groupAllSettled', 'All settled! No transfers needed.')}
+                        ✓ {t('groupAllSettled')}
                       </Text>
                     ) : null}
                   </View>
 
-                  <ActionTooltip label={t('deleteGroupBtn', 'Delete group')}>
+                  <ActionTooltip label={t('deleteGroupBtn')}>
                     <Pressable
                       testID="quotas-delete-group-btn"
                       disabled={deletingGroupId === selectedGroup.id}
@@ -943,9 +842,9 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                       onHoverIn={() => setIsDeleteGroupHovered(true)}
                       onHoverOut={() => setIsDeleteGroupHovered(false)}
                       accessibilityRole="button"
-                      accessibilityLabel={t('deleteGroupBtn', 'Delete group')}
+                      accessibilityLabel={t('deleteGroupBtn')}
                       {...(Platform.OS === 'web'
-                        ? ({ title: t('deleteGroupBtn', 'Delete group') } as any)
+                        ? ({ title: t('deleteGroupBtn') } as any)
                         : {})}
                       style={({ pressed }) => [
                         styles.groupActionIconBtn,
@@ -977,12 +876,11 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
             {filteredBills.length > 0 && (
               <View style={styles.categoryActionsBar}>
                 <Text
-                  numberOfLines={1}
                   style={[styles.categoryCountLabel, { color: colors.textSecondary }]}
                 >
                   {filteredBills.length === 1
-                    ? deleteAllCopy.countOne
-                    : deleteAllCopy.countMany(filteredBills.length)}
+                    ? t('bulkCountOne')
+                    : t('bulkCountMany', { count: filteredBills.length })}
                   {' · '}
                   {activeCategoryLabel}
                 </Text>
@@ -994,7 +892,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                   onHoverIn={() => setIsDeleteAllHovered(true)}
                   onHoverOut={() => setIsDeleteAllHovered(false)}
                   accessibilityRole="button"
-                  accessibilityLabel={`${deleteAllCopy.buttonLabel} (${filteredBills.length})`}
+                  accessibilityLabel={`${t('bulkButtonLabel')} (${filteredBills.length})`}
                   style={({ pressed }) => [
                     styles.deleteAllBtn,
                     WEB_ICON_BTN_TRANSITION,
@@ -1016,10 +914,9 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                     <Trash2 size={13} color={deleteGroupColor} />
                   )}
                   <Text
-                    numberOfLines={1}
                     style={[styles.deleteAllBtnText, { color: deleteGroupColor }]}
                   >
-                    {deleteAllCopy.buttonLabel}
+                    {t('bulkButtonLabel')}
                   </Text>
                 </Pressable>
               </View>
@@ -1139,7 +1036,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
             >
               <View style={styles.modalHeader}>
                 <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
-                  {t('createGroupTitle', 'New Multi-Receipt Group')}
+                  {t('createGroupTitle')}
                 </Text>
                 <TouchableOpacity
                   onPress={() => setIsNewGroupModalOpen(false)}
@@ -1152,7 +1049,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
               <TextInput
                 value={newGroupName}
                 onChangeText={setNewGroupName}
-                placeholder={t('groupNamePlaceholder', 'e.g. Rome Trip, Housemates')}
+                placeholder={t('groupNamePlaceholder')}
                 placeholderTextColor={colors.textTertiary}
                 style={[
                   styles.modalInput,
@@ -1167,7 +1064,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
               <TextInput
                 value={newGroupEmoji}
                 onChangeText={setNewGroupEmoji}
-                placeholder={t('groupEmojiPlaceholder', 'Emoji (optional, e.g. 🍕)')}
+                placeholder={t('groupEmojiPlaceholder')}
                 placeholderTextColor={colors.textTertiary}
                 style={[
                   styles.modalInput,
@@ -1193,7 +1090,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                 ]}
               >
                 <Text style={[styles.modalSubmitText, { color: colors.onAccent }]}>
-                  {t('save', 'Save')}
+                  {t('save')}
                 </Text>
               </TouchableOpacity>
             </Animated.View>
@@ -1251,6 +1148,7 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   filterRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     gap: 8,
     marginBottom: SPACING.lg,
@@ -1260,7 +1158,9 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   filterPill: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 92,
+    minWidth: 0,
     minHeight: 34,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1281,7 +1181,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     flexShrink: 1,
     textAlign: 'center',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   receiptListContainer: {
     gap: SPACING.sm,
@@ -1352,7 +1251,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.65,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   groupSettlementInfo: {
     marginTop: 2,
@@ -1432,6 +1330,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   deleteAllBtn: {
+    maxWidth: '60%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -1443,9 +1342,9 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
   },
   deleteAllBtnText: {
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '700',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   modalBackdrop: {
     flex: 1,

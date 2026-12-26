@@ -446,8 +446,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         } else {
           showAppAlert(
             t('aiErrorTitle'),
-            'Impossibile leggere l\'immagine selezionata in base64.',
-            [{ text: 'OK' }],
+            t('captureFailedDesc'),
+            [{ text: t('acknowledge') }],
             'warning'
           );
         }
@@ -457,7 +457,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       showAppAlert(
         t('aiErrorTitle'),
         err?.message || 'Errore durante la selezione della foto.',
-        [{ text: 'OK' }],
+        [{ text: t('acknowledge') }],
         'warning'
       );
     }

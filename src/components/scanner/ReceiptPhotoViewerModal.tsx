@@ -268,7 +268,7 @@ export const ReceiptPhotoViewerModal: React.FC<ReceiptPhotoViewerModalProps> = (
             numberOfLines={1}
             style={[styles.titleText, { color: colors.textPrimary }]}
           >
-            {title || t('billPhotoTitle', 'Receipt Photo')}
+            {title || t('billPhotoTitle')}
           </Text>
         </View>
         <TouchableOpacity
@@ -279,7 +279,7 @@ export const ReceiptPhotoViewerModal: React.FC<ReceiptPhotoViewerModalProps> = (
             styles.closeBtn,
             { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
           ]}
-          accessibilityLabel={t('close', 'Close')}
+          accessibilityLabel={t('close')}
         >
           <X size={16} color={colors.textPrimary} />
         </TouchableOpacity>

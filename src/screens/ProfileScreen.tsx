@@ -444,7 +444,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       t('logOutConfirmTitle'),
       t('logOutConfirmDesc'),
       [
-        { text: t('cancel', 'Annulla'), style: 'cancel' },
+        { text: t('cancel'), style: 'cancel' },
         {
           text: t('logOutBtn'),
           style: 'destructive',
@@ -461,15 +461,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     if (isDeletingAccount) return;
     lightImpact();
     showAppAlert(
-      t('deleteAccountTitle', 'Delete Account Permanently?'),
-      t(
-        'deleteAccountDesc',
-        'All account data, synced receipts, groups, push tokens, and payment handles will be permanently deleted. This action cannot be undone.'
-      ),
+      t('deleteAccountTitle'),
+      t('deleteAccountDesc'),
       [
-        { text: t('cancel', 'Cancel'), style: 'cancel' },
+        { text: t('cancel'), style: 'cancel' },
         {
-          text: t('deleteAccountConfirmBtn', 'Delete Forever'),
+          text: t('deleteAccountConfirmBtn'),
           style: 'destructive',
           onPress: async () => {
             setIsDeletingAccount(true);
@@ -478,8 +475,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             if (!res.success) {
               showAppAlert(
                 t('appName'),
-                res.error || t('deleteAccountError', 'Unable to delete account. Please try again.'),
-                [{ text: 'OK' }],
+                res.error || t('deleteAccountError'),
+                [{ text: t('acknowledge') }],
                 'warning'
               );
             }
@@ -501,12 +498,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const showRetryableAvatarError = (picked: PickedImageAsset, message?: string) => {
     showAppAlert(
-      t('photoUploadFailedTitle', 'Upload Failed'),
-      message || t('photoUploadFailedDesc', 'Could not save your profile photo. Please try again.'),
+      t('photoUploadFailedTitle'),
+      message || t('photoUploadFailedDesc'),
       [
-        { text: t('cancel', 'Cancel'), style: 'cancel' },
+        { text: t('cancel'), style: 'cancel' },
         {
-          text: t('retryBtn', 'Retry'),
+          text: t('retryBtn'),
           onPress: () => {
             void uploadAndSaveAvatar(picked);
           },
@@ -518,7 +515,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const uploadAndSaveAvatar = async (picked: PickedImageAsset) => {
     if (!user?.id) {
-      showAppAlert(t('appName'), t('photoUploadFailedDesc', 'Could not save your profile photo. Please try again.'), [{ text: 'OK' }], 'warning');
+      showAppAlert(t('appName'), t('photoUploadFailedDesc'), [{ text: t('acknowledge') }], 'warning');
       return;
     }
     if (isUploadingAvatar) return;
@@ -562,7 +559,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       showAppAlert(
         t('photoUpdatedTitle'),
         t('photoUpdatedDesc'),
-        [{ text: 'OK' }],
+        [{ text: t('acknowledge') }],
         'success'
       );
     } catch (err: any) {
@@ -583,7 +580,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           showAppAlert(
             t('permissionRequiredTitle'),
             t('cameraPermissionPhotoDesc'),
-            [{ text: 'OK' }],
+            [{ text: t('acknowledge') }],
             'warning'
           );
           return;
@@ -603,7 +600,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       }
     } catch (err: any) {
       console.warn('Camera error:', err);
-      showAppAlert(t('captureFailedTitle'), t('captureFailedDesc'), [{ text: 'OK' }], 'warning');
+      showAppAlert(t('captureFailedTitle'), t('captureFailedDesc'), [{ text: t('acknowledge') }], 'warning');
     }
   };
 
@@ -623,7 +620,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       }
     } catch (err: any) {
       console.warn('Gallery error:', err);
-      showAppAlert(t('captureFailedTitle'), t('captureFailedDesc'), [{ text: 'OK' }], 'warning');
+      showAppAlert(t('captureFailedTitle'), t('captureFailedDesc'), [{ text: t('acknowledge') }], 'warning');
     }
   };
 
@@ -647,11 +644,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const handleSaveProfile = async () => {
     if (!nameInput.trim()) {
-      showAppAlert(t('appName'), t('invalidNameError'), [{ text: 'OK' }], 'zap');
+      showAppAlert(t('appName'), t('invalidNameError'), [{ text: t('acknowledge') }], 'zap');
       return;
     }
     if (emailInput.trim() && !emailInput.includes('@')) {
-      showAppAlert(t('appName'), t('invalidEmailError'), [{ text: 'OK' }], 'zap');
+      showAppAlert(t('appName'), t('invalidEmailError'), [{ text: t('acknowledge') }], 'zap');
       return;
     }
 
@@ -669,11 +666,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       showAppAlert(
         t('profileUpdatedTitle'),
         t('profileUpdatedDesc'),
-        [{ text: 'OK' }],
+        [{ text: t('acknowledge') }],
         'success'
       );
     } else {
-      showAppAlert(t('appName'), result.error || t('invalidNameError'), [{ text: 'OK' }], 'zap');
+      showAppAlert(t('appName'), result.error || t('invalidNameError'), [{ text: t('acknowledge') }], 'zap');
     }
   };
 
@@ -683,7 +680,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     const cleanBank = bankNameInput.trim();
     const holder = beneficiaryNameInput.trim();
     if (ibanInput.trim() && (!cleanIban || !holder)) {
-      showAppAlert(t('appName'), t('checkBankDetails'), [{ text: 'OK' }], 'zap');
+      showAppAlert(t('appName'), t('checkBankDetails'), [{ text: t('acknowledge') }], 'zap');
       return;
     }
     const nextHandles = {
@@ -706,7 +703,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     const currentUser = useAuthStore.getState().user;
     if (currentUser?.id !== user.id) return;
     if (!saved) {
-      showAppAlert(t('appName'), t('payoutSaveFailed'), [{ text: 'OK' }], 'zap');
+      showAppAlert(t('appName'), t('payoutSaveFailed'), [{ text: t('acknowledge') }], 'zap');
       return;
     }
     useBillStore.getState().syncOrganizerBankDetails(
@@ -715,9 +712,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setIsEditingIban(false);
     successNotification();
     showAppAlert(
-      t('payoutMethodsUpdatedTitle', 'Payout Methods Updated!'),
+      t('payoutMethodsUpdatedTitle'),
       cleanIban || currentUser.paymentHandles ? t('payoutMethodsUpdatedDesc') : t('payoutMethodsRemoved'),
-      [{ text: 'OK' }],
+      [{ text: t('acknowledge') }],
       'zap'
     );
   };
@@ -726,12 +723,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const otaDiag = OtaUpdateService.getDebugDiagnostics();
   const modeLabel =
     preference === 'system'
-      ? t('systemMode', 'System')
+      ? t('systemMode')
       : mode === 'dark'
       ? t('darkMode')
       : t('lightMode');
   const activePaletteMeta = isChristmasActive
-    ? { id: 'christmas' as const, label: t('themeChristmas', 'Christmas') }
+    ? { id: 'christmas' as const, label: t('themeChristmas') }
     : (() => {
         const found =
           THEME_PALETTE_OPTIONS.find((o) => o.id === themePalette) ||
@@ -753,7 +750,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         minute: '2-digit',
         second: '2-digit',
       })
-    : t('notYetSynced', 'Not yet synced');
+    : t('notYetSynced');
 
   const renderLegalItemIcon = (key: LegalPageTarget) => {
     switch (key) {
@@ -793,11 +790,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               ]}
               numberOfLines={1}
             >
-              {user?.bankAccount?.bankName || t('bankNotConfigured', 'Not configured')}
+              {user?.bankAccount?.bankName || t('bankNotConfigured')}
             </Text>
           </View>
 
-          <ActionTooltip label={t('editIban', 'Edit IBAN')}>
+          <ActionTooltip label={t('editIban')}>
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel={t('editIban')}
@@ -901,10 +898,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         >
           {user?.bankAccount?.iban
             ? t('sepaComplianceText')
-            : t(
-                'sepaNotConfiguredHint',
-                'Add your IBAN so friends can settle directly via SEPA transfer'
-              )}
+            : t('sepaNotConfiguredHint')}
         </Text>
       </View>
     </View>
@@ -918,7 +912,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         activeOpacity={0.82}
         accessibilityRole="button"
         accessibilityState={{ expanded: isPaletteDropdownOpen }}
-        accessibilityLabel={`${t('themePaletteLabel', 'Color Palette')}: ${activePaletteMeta.label}`}
+        accessibilityLabel={`${t('themePaletteLabel')}: ${activePaletteMeta.label}`}
         onPress={openPaletteDropdown}
         style={[
           styles.paletteDropdownTrigger,
@@ -984,7 +978,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   numberOfLines={1}
                 >
                   {preference === 'system'
-                    ? `${t('systemMode', 'System')} (${mode === 'dark' ? t('darkMode') : t('lightMode')})`
+                    ? `${t('systemMode')} (${mode === 'dark' ? t('darkMode') : t('lightMode')})`
                     : mode === 'dark'
                     ? t('darkMode')
                     : t('lightMode')}
@@ -1014,7 +1008,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 const isSelected = preference === option;
                 const label =
                   option === 'system'
-                    ? t('systemMode', 'System')
+                    ? t('systemMode')
                     : option === 'light'
                     ? t('lightMode')
                     : t('darkMode');
@@ -1057,7 +1051,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             {!isWideWeb ? (
               <View style={styles.paletteSectionInline}>
                 <Text style={[styles.paletteLabel, { color: colors.textTertiary }]}>
-                  {t('themePaletteLabel', 'COLOR PALETTE')}
+                  {t('themePaletteLabel')}
                 </Text>
                 {renderPaletteTrigger(false)}
               </View>
@@ -1084,7 +1078,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 ]}
                 numberOfLines={1}
               >
-                {t('activeLanguage', 'Active Language')}
+                {t('activeLanguage')}
               </Text>
               <Text
                 style={[
@@ -1106,7 +1100,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               setIsLanguageModalOpen(true);
             }}
             accessibilityRole="button"
-            accessibilityLabel={`${t('selectLanguageLabel', 'Change language')}: ${currentLang.nativeName}`}
+            accessibilityLabel={`${t('selectLanguageLabel')}: ${currentLang.nativeName}`}
             style={[
               styles.langTriggerPill,
               isDesktopCard && styles.langTriggerPillDesktop,
@@ -1143,7 +1137,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 ]}
                 numberOfLines={1}
               >
-                {t('paymentRemindersTitle', 'Payment Reminders')}
+                {t('paymentRemindersTitle')}
               </Text>
               <Text
                 style={[
@@ -1153,7 +1147,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 ]}
                 numberOfLines={1}
               >
-                {t('paymentRemindersDesc', 'Daily reminder for unsettled bill shares')}
+                {t('paymentRemindersDesc')}
               </Text>
             </View>
           </View>
@@ -1174,11 +1168,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const renderAccountContent = (isDesktopCard: boolean) => {
-    const switchLabel = t('switchAccountBtn', 'Switch Account');
+    const switchLabel = t('switchAccountBtn');
     const logoutLabel = t('logOutBtn');
     const deleteLabel = isDeletingAccount
-      ? t('deletingAccountBtn', 'Deleting Account...')
-      : t('deleteAccountBtn', 'Delete Account');
+      ? t('deletingAccountBtn')
+      : t('deleteAccountBtn');
 
     return (
       <View
@@ -1198,7 +1192,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 { color: colors.textPrimary },
               ]}
             >
-              {t('activeSessionTitle', 'Active Persistent Session')}
+              {t('activeSessionTitle')}
             </Text>
           </View>
           <Text
@@ -1208,10 +1202,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               { color: colors.textSecondary, marginTop: isDesktopCard ? 4 : 6 },
             ]}
           >
-            {t(
-              'activeSessionDesc',
-              'Your credentials remain securely signed in across app launches and OTA updates.'
-            )}
+            {t('activeSessionDesc')}
           </Text>
         </View>
 
@@ -1379,7 +1370,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       >
         <View style={styles.diagSyncMainRow}>
           <Text style={[styles.diagKey, { color: colors.textTertiary }]}>
-            {t('lastSyncedLabel', 'LAST SYNCED')}
+            {t('lastSyncedLabel')}
           </Text>
 
           <View style={styles.diagSyncRightGroup}>
@@ -1392,7 +1383,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               numberOfLines={1}
               ellipsizeMode="tail"
             >
-              {syncDiag.lastSyncError ? t('syncErrorShort', 'Sync error') : lastSyncedFormatted}
+              {syncDiag.lastSyncError ? t('syncErrorShort') : lastSyncedFormatted}
             </Text>
           </View>
         </View>
@@ -1402,7 +1393,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             {syncDiag.pendingOutboxCount > 0 ? (
               <View style={[styles.diagPendingBadge, { backgroundColor: colors.amberLight }]}>
                 <Text style={[styles.diagPendingBadgeText, { color: colors.amber }]}>
-                  {syncDiag.pendingOutboxCount} {t('pendingLabel', 'pending')}
+                  {syncDiag.pendingOutboxCount} {t('pendingLabel')}
                 </Text>
               </View>
             ) : null}
@@ -1466,7 +1457,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               openPreferences();
             }}
             accessibilityRole="button"
-            accessibilityLabel={t('cookie_preferences_btn', 'Cookie Preferences')}
+            accessibilityLabel={t('cookie_preferences_btn')}
             style={[
               isWideWeb ? styles.legalGridItem : styles.legalRowMobile,
               WEB_CONTROL_TRANSITION,
@@ -1483,7 +1474,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 style={[styles.legalRowLabel, { color: colors.accent }]}
                 numberOfLines={1}
               >
-                {t('cookie_preferences_btn', 'Cookie Preferences')}
+                {t('cookie_preferences_btn')}
               </Text>
             </View>
             <ChevronRight size={16} color={colors.accent} />
@@ -1586,13 +1577,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={styles.userInfo}>
                 <View style={styles.userNameRow}>
                   <Text style={[styles.userName, { color: colors.textPrimary }]} numberOfLines={1}>
-                    {user?.fullName || 'Quota Organizer'}
+                    {user?.fullName || t('organizerBadge')}
                   </Text>
                   {isWideWeb && (
                     <View style={[styles.organizerTagPill, { backgroundColor: colors.accentSoft }]}>
                       <ShieldCheck size={12} color={colors.accent} />
                       <Text numberOfLines={1} style={[styles.organizerTagText, { color: colors.accentSoftInk }]}>
-                        {t('organizerBadge', 'Organizer')}
+                        {t('organizerBadge')}
                       </Text>
                     </View>
                   )}
@@ -1622,7 +1613,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={styles.desktopHeroRight}>
                 <View style={[styles.statMiniBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle }]}>
                   <Text numberOfLines={2} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
-                    {toLocaleUpper(t('toCollect', 'To Collect'), language)}
+                    {toLocaleUpper(t('toCollect'), language)}
                   </Text>
                   <Text numberOfLines={2} style={[styles.statMiniValue, { color: colors.amber }]}>
                     {formatCurrency(accountBalances.toCollect, 'EUR')}
@@ -1630,20 +1621,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </View>
                 <View style={[styles.statMiniBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle }]}>
                   <Text numberOfLines={2} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
-                    {toLocaleUpper(t('settled', 'Settled'), language)}
+                    {toLocaleUpper(t('settled'), language)}
                   </Text>
                   <Text numberOfLines={2} style={[styles.statMiniValue, { color: colors.accent }]}>
                     {formatCurrency(accountBalances.settled, 'EUR')}
                   </Text>
                 </View>
-                <ActionTooltip label={t('editProfile', 'Edit Details')}>
+                <ActionTooltip label={t('editProfile')}>
                   <TouchableOpacity
                     testID="profile-edit-details-btn"
                     activeOpacity={0.8}
                     onPress={handleOpenEditProfile}
                     accessibilityRole="button"
-                    accessibilityLabel={t('editProfile', 'Edit Details')}
-                    {...(Platform.OS === 'web' ? ({ title: t('editProfile', 'Edit Details') } as any) : {})}
+                    accessibilityLabel={t('editProfile')}
+                    {...(Platform.OS === 'web' ? ({ title: t('editProfile') } as any) : {})}
                     style={[
                       styles.editProfileIconBtn,
                       styles.editProfileIconBtnDesktop,
@@ -1656,12 +1647,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </ActionTooltip>
               </View>
             ) : (
-              <ActionTooltip label={t('editProfileBtn', 'Edit Profile')}>
+              <ActionTooltip label={t('editProfileBtn')}>
                 <TouchableOpacity
                   activeOpacity={0.8}
                   onPress={handleOpenEditProfile}
                   accessibilityRole="button"
-                  accessibilityLabel={t('editProfileBtn', 'Edit Profile')}
+                  accessibilityLabel={t('editProfileBtn')}
                   style={[
                     styles.editProfileIconBtn,
                     { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
@@ -1746,7 +1737,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <View style={[styles.sectionHeader, styles.sectionHeaderDesktop]}>
                   <Zap size={16} color={colors.textSecondary} />
                   <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-                    {t('otaDiagnosticsTitle', 'APP & OTA DIAGNOSTICS')}
+                    {t('otaDiagnosticsTitle')}
                   </Text>
                 </View>
                 <View
@@ -1773,7 +1764,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               title={t('bankSettlementSection')}
               summary={
                 user?.bankAccount?.bankName ||
-                t('bankNotConfigured', 'Not configured')
+                t('bankNotConfigured')
               }
               badge={configuredPayoutCount > 0 ? configuredPayoutCount + '/4' : undefined}
               badgeTone={configuredPayoutCount > 0 ? 'accent' : 'neutral'}
@@ -1809,9 +1800,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               summary={
                 user?.email ||
                 user?.phoneNumber ||
-                t('activeSessionTitle', 'Active Persistent Session')
+                t('activeSessionTitle')
               }
-              badge={t('activeBadge', 'Active')}
+              badge={t('activeBadge')}
               badgeTone="accent"
               expanded={expandedSections.account}
               onToggle={() => toggleSection('account')}
@@ -1825,10 +1816,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               testID="profile-accordion-diagnostics"
               icon={<Zap size={18} color={colors.accent} />}
               iconBg={colors.accentLight}
-              title={t('otaDiagnosticsTitle', 'APP & OTA DIAGNOSTICS')}
+              title={t('otaDiagnosticsTitle')}
               summary={
                 syncDiag.lastSyncError
-                  ? 'v' + otaDiag.appVersion + ' · ' + t('syncErrorShort', 'Sync error')
+                  ? 'v' + otaDiag.appVersion + ' · ' + t('syncErrorShort')
                   : 'v' + otaDiag.appVersion + ' · ' + lastSyncedFormatted
               }
               badge={
@@ -1856,13 +1847,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               testID="profile-accordion-legal"
               icon={<Scale size={18} color={colors.textSecondary} />}
               iconBg={colors.surfaceElevated}
-              title={t('legalSectionTitle', 'LEGAL & POLICIES')}
+              title={t('legalSectionTitle')}
               summary={
-                t('legal_privacy', 'Privacy') +
+                t('legal_privacy') +
                 ' · ' +
-                t('legal_terms', 'Terms') +
+                t('legal_terms') +
                 ' · ' +
-                t('legal_cookies', 'Cookies')
+                t('legal_cookies')
               }
               expanded={expandedSections.legal}
               onToggle={() => toggleSection('legal')}
@@ -1888,7 +1879,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <View style={styles.modalTitleRow}>
               <Camera size={20} color={colors.accent} />
               <Text style={[styles.modalHeading, { color: colors.textPrimary }]}>
-                {t('profilePhotoMenuTitle', 'Foto Profilo')}
+                {t('profilePhotoMenuTitle')}
               </Text>
             </View>
             <TouchableOpacity
@@ -1900,7 +1891,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
 
           <Text style={[styles.modalDesc, { color: colors.textSecondary }]}>
-            {t('profilePhotoMenuSubtitle', 'Scatta un selfie o seleziona un’immagine dalla galleria')}
+            {t('profilePhotoMenuSubtitle')}
           </Text>
 
           <View style={styles.photoActionsList}>
@@ -1918,10 +1909,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </View>
               <View style={styles.photoActionInfo}>
                 <Text style={[styles.photoActionTitle, { color: colors.textPrimary }]}>
-                  {t('takeSelfie', 'Scatta un selfie')}
+                  {t('takeSelfie')}
                 </Text>
                 <Text style={[styles.photoActionDesc, { color: colors.textSecondary }]}>
-                  {t('takeSelfieDesc', 'Usa la fotocamera per scattare una foto')}
+                  {t('takeSelfieDesc')}
                 </Text>
               </View>
               <ChevronRight size={18} color={colors.textTertiary} />
@@ -1941,10 +1932,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </View>
               <View style={styles.photoActionInfo}>
                 <Text style={[styles.photoActionTitle, { color: colors.textPrimary }]}>
-                  {t('chooseFromGallery', 'Scegli dalla galleria')}
+                  {t('chooseFromGallery')}
                 </Text>
                 <Text style={[styles.photoActionDesc, { color: colors.textSecondary }]}>
-                  {t('chooseFromGalleryDesc', 'Carica un’immagine dalla memoria')}
+                  {t('chooseFromGalleryDesc')}
                 </Text>
               </View>
               <ChevronRight size={18} color={colors.textTertiary} />
@@ -1965,7 +1956,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </View>
                 <View style={styles.photoActionInfo}>
                   <Text style={[styles.photoActionTitle, { color: colors.crimson }]}>
-                    {t('removePhoto', 'Rimuovi foto attuale')}
+                    {t('removePhoto')}
                   </Text>
                 </View>
                 <ChevronRight size={18} color={colors.crimson} />
@@ -2162,7 +2153,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
         <View style={styles.inputGroup}>
           <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-            {t('revolutTagLabel', 'REVOLUT REVTAG')}
+            {t('revolutTagLabel')}
           </Text>
           <TextInput
             value={revolutTagInput}
@@ -2184,7 +2175,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
         <View style={styles.inputGroup}>
           <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-            {t('paypalUsernameLabel', 'PAYPAL.ME USERNAME')}
+            {t('paypalUsernameLabel')}
           </Text>
           <TextInput
             value={paypalUsernameInput}
@@ -2206,7 +2197,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
         <View style={styles.inputGroup}>
           <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-            {t('wiseTagLabel', 'WISE TAG OR PAY LINK')}
+            {t('wiseTagLabel')}
           </Text>
           <TextInput
             value={wiseTagInput}
@@ -2277,7 +2268,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               activeOpacity={0.82}
               accessibilityRole="button"
               accessibilityState={{ selected: isChristmasActive }}
-              accessibilityLabel={t('themeChristmas', 'Christmas')}
+              accessibilityLabel={t('themeChristmas')}
               onPress={() => {
                 lightImpact();
                 setChristmasTheme(true);
@@ -2300,7 +2291,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     { color: isChristmasActive ? colors.textPrimary : colors.textSecondary },
                   ]}
                 >
-                  {t('themeChristmas', 'Christmas')}
+                  {t('themeChristmas')}
                 </Text>
               </View>
               {isChristmasActive ? (

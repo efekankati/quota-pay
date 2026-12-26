@@ -62,7 +62,7 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
   const displayName =
     user.fullName?.trim() ||
     user.email?.split('@')[0]?.trim() ||
-    t('profileNav', 'Profile');
+    t('profileNav');
   const initials = toLocaleInitials(displayName, language);
   const showAvatarBadge = embedNotifications && unreadCount > 0;
   const badgeLabel = unreadCount > 9 ? '9+' : String(unreadCount);
@@ -155,7 +155,7 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
         accessibilityRole="button"
         accessibilityLabel={
           showAvatarBadge
-            ? `${displayName} (${unreadCount} ${t('notificationsTitle', 'Notifications')})`
+            ? `${displayName} (${unreadCount} ${t('notificationsTitle')})`
             : displayName
         }
         style={[
@@ -300,7 +300,7 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
                     aria-hidden={true}
                   />
                   <Text style={[styles.menuItemText, { color: colors.textPrimary, flex: 1 }]}>
-                    {t('notificationsTitle', 'Notifications')}
+                    {t('notificationsTitle')}
                   </Text>
                   {unreadCount > 0 && (
                     <View
@@ -330,7 +330,7 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
                 >
                   <User size={15} color={colors.accent} aria-hidden={true} />
                   <Text style={[styles.menuItemText, { color: colors.textPrimary }]}>
-                    {t('profileNav', 'Profile')}
+                    {t('profileNav')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -348,7 +348,7 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
                 >
                   <LayoutDashboard size={15} color={colors.textSecondary} aria-hidden={true} />
                   <Text style={[styles.menuItemText, { color: colors.textPrimary }]}>
-                    {t('myBillsNav', 'My Bills')}
+                    {t('myBillsNav')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -371,7 +371,7 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
               >
                 <LogOut size={15} color={colors.danger} aria-hidden={true} />
                 <Text style={[styles.menuItemText, { color: colors.danger }]}>
-                  {t('signOutNav', 'Sign Out')}
+                  {t('signOutNav')}
                 </Text>
               </TouchableOpacity>
             </Animated.View>

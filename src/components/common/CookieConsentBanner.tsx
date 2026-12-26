@@ -96,14 +96,14 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
                 accessibilityRole="header"
                 style={[styles.modalTitle, { color: colors.textPrimary }]}
               >
-                {t('cookie_customize_title', 'Cookie & Storage Preferences')}
+                {t('cookie_customize_title')}
               </Text>
             </View>
             {hasDecided && (
               <TouchableOpacity
                 onPress={closePreferences}
                 accessibilityRole="button"
-                accessibilityLabel={t('close', 'Close')}
+                accessibilityLabel={t('close')}
                 style={[styles.closeButton, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
               >
                 <X size={18} color={colors.textPrimary} aria-hidden={true} />
@@ -113,45 +113,36 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
 
           <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
             <Text style={[styles.description, { color: colors.textSecondary }]}>
-              {t(
-                'cookie_customize_desc',
-                'Quota Pay sets strictly necessary storage for authentication, security, and active bill splitting. You can choose whether to allow optional preference storage and third-party payment SDK preloading.'
-              )}
+              {t('cookie_customize_desc')}
             </Text>
 
             <View style={[styles.categoryRow, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}>
               <View style={styles.categoryTextWrap}>
                 <Text style={[styles.categoryTitle, { color: colors.textPrimary }]}>
-                  {t('cookie_cat_necessary', 'Strictly Necessary Storage')}
+                  {t('cookie_cat_necessary')}
                 </Text>
                 <Text style={[styles.categoryDesc, { color: colors.textSecondary }]}>
-                  {t(
-                    'cookie_cat_necessary_desc',
-                    'Required for sign-in sessions, account recovery cache, guest split state, and OTA runtime metadata. Always active.'
-                  )}
+                  {t('cookie_cat_necessary_desc')}
                 </Text>
               </View>
               <Text style={[styles.alwaysOnLabel, { color: colors.accent }]}>
-                {t('cookie_always_active', 'Always On')}
+                {t('cookie_always_active')}
               </Text>
             </View>
 
             <View style={[styles.categoryRow, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}>
               <View style={styles.categoryTextWrap}>
                 <Text style={[styles.categoryTitle, { color: colors.textPrimary }]}>
-                  {t('cookie_cat_preferences', 'Preferences (Theme & Language)')}
+                  {t('cookie_cat_preferences')}
                 </Text>
                 <Text style={[styles.categoryDesc, { color: colors.textSecondary }]}>
-                  {t(
-                    'cookie_cat_preferences_desc',
-                    'Remembers your chosen interface language and dark/light theme across browser visits.'
-                  )}
+                  {t('cookie_cat_preferences_desc')}
                 </Text>
               </View>
               <Switch
                 value={draftPreferences}
                 onValueChange={setDraftPreferences}
-                accessibilityLabel={t('cookie_cat_preferences', 'Preferences (Theme & Language)')}
+                accessibilityLabel={t('cookie_cat_preferences')}
                 trackColor={{ false: colors.surfaceMuted, true: colors.accent }}
                 thumbColor="#FFFFFF"
               />
@@ -160,19 +151,16 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
             <View style={[styles.categoryRow, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}>
               <View style={styles.categoryTextWrap}>
                 <Text style={[styles.categoryTitle, { color: colors.textPrimary }]}>
-                  {t('cookie_cat_payment', 'Third-Party Payment SDK (Stripe)')}
+                  {t('cookie_cat_payment')}
                 </Text>
                 <Text style={[styles.categoryDesc, { color: colors.textSecondary }]}>
-                  {t(
-                    'cookie_cat_payment_desc',
-                    'Allows Stripe.js fraud-prevention cookies during card/wallet checkout. Loaded only when you open a card checkout screen.'
-                  )}
+                  {t('cookie_cat_payment_desc')}
                 </Text>
               </View>
               <Switch
                 value={draftPaymentSdks}
                 onValueChange={setDraftPaymentSdks}
-                accessibilityLabel={t('cookie_cat_payment', 'Third-Party Payment SDK (Stripe)')}
+                accessibilityLabel={t('cookie_cat_payment')}
                 trackColor={{ false: colors.surfaceMuted, true: colors.accent }}
                 thumbColor="#FFFFFF"
               />
@@ -187,7 +175,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
                 accessibilityRole="link"
               >
                 <Text style={[styles.policyLink, { color: colors.accent }]}>
-                  {t('legal_cookies_link', 'Read Cookie Policy')}
+                  {t('legal_cookies_link')}
                 </Text>
               </Pressable>
               <Text style={{ color: colors.textTertiary }}>•</Text>
@@ -199,7 +187,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
                 accessibilityRole="link"
               >
                 <Text style={[styles.policyLink, { color: colors.accent }]}>
-                  {t('legal_privacy_link', 'Read Privacy Policy')}
+                  {t('legal_privacy_link')}
                 </Text>
               </Pressable>
             </View>
@@ -213,7 +201,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
               style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
             >
               <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
-                {t('cookie_reject_all', 'Reject All')}
+                {t('cookie_reject_all')}
               </Text>
             </TouchableOpacity>
 
@@ -229,7 +217,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
               style={[styles.equalBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
             >
               <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
-                {t('cookie_save_preferences', 'Save Choices')}
+                {t('cookie_save_preferences')}
               </Text>
             </TouchableOpacity>
 
@@ -240,7 +228,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
               style={[styles.equalBtn, { borderColor: colors.accent, backgroundColor: colors.surfaceElevated }]}
             >
               <Text numberOfLines={1} style={[styles.equalBtnText, { color: colors.textPrimary }]}>
-                {t('cookie_accept_all', 'Accept All')}
+                {t('cookie_accept_all')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -273,20 +261,17 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
             accessibilityRole="header"
             style={[styles.bannerTitle, { color: colors.textPrimary }]}
           >
-            {t('cookie_banner_title', 'Privacy & Cookies')}
+            {t('cookie_banner_title')}
           </Text>
         </View>
         <Text style={[styles.bannerText, { color: colors.textSecondary }]}>
-          {t(
-            'cookie_banner_desc_short',
-            'We use essential cookies for sign-in and bill splitting. Optional preferences and payment SDKs require your choice.'
-          )}{' '}
+          {t('cookie_banner_desc_short')}{' '}
           <Text
             accessibilityRole="link"
             onPress={() => onOpenLegal('cookies')}
             style={[styles.inlineLink, { color: colors.accent }]}
           >
-            {t('legal_cookies', 'Cookie Policy')}
+            {t('legal_cookies')}
           </Text>
           {' · '}
           <Text
@@ -294,7 +279,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
             onPress={() => onOpenLegal('privacy')}
             style={[styles.inlineLink, { color: colors.accent }]}
           >
-            {t('legal_privacy', 'Privacy Policy')}
+            {t('legal_privacy')}
           </Text>
         </Text>
       </View>
@@ -311,7 +296,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
           ]}
         >
           <Text numberOfLines={1} style={[styles.barBtnText, { color: colors.textSecondary }]}>
-            {t('cookie_customize', 'Customize')}
+            {t('cookie_customize')}
           </Text>
         </TouchableOpacity>
 
@@ -325,7 +310,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
           ]}
         >
           <Text numberOfLines={1} style={[styles.barBtnText, { color: colors.textPrimary }]}>
-            {t('cookie_essential_only', 'Essential Only')}
+            {t('cookie_essential_only')}
           </Text>
         </TouchableOpacity>
 
@@ -339,7 +324,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
           ]}
         >
           <Text numberOfLines={1} style={[styles.barBtnText, { color: colors.onAccent || '#FFFFFF' }]}>
-            {t('cookie_accept_all', 'Accept All')}
+            {t('cookie_accept_all')}
           </Text>
         </TouchableOpacity>
       </View>

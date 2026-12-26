@@ -271,15 +271,12 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   const handleDiscardDraft = useCallback(() => {
     lightImpact();
     showAppAlert(
-      t('discardDraftTitle', 'Discard Draft?'),
-      t(
-        'discardDraftDesc',
-        'All unsaved changes for this manual receipt will be cleared.'
-      ),
+      t('discardDraftTitle'),
+      t('discardDraftDesc'),
       [
         { text: t('cancel'), style: 'cancel' },
         {
-          text: t('discardBtn', 'Discard'),
+          text: t('discardBtn'),
           style: 'destructive',
           onPress: () => {
             draftClearedRef.current = true;
@@ -538,7 +535,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
       (p) => toLocaleLower(p.name, language) === toLocaleLower(targetName, language)
     );
     if (exists) {
-      showAppAlert(t('participantExistsTitle'), t('participantExistsBody', { name: targetName }), [{ text: 'OK' }], 'info');
+      showAppAlert(t('participantExistsTitle'), t('participantExistsBody', { name: targetName }), [{ text: t('acknowledge') }], 'info');
       return;
     }
 
@@ -580,7 +577,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     const trimmedName = newItemName.trim();
     const priceNum = parseFloat(newItemPrice.replace(',', '.'));
     if (!trimmedName || isNaN(priceNum) || priceNum <= 0) {
-      showAppAlert(t('appName'), t('enterValidItemError'), [{ text: 'OK' }], 'warning');
+      showAppAlert(t('appName'), t('enterValidItemError'), [{ text: t('acknowledge') }], 'warning');
       return;
     }
 
@@ -683,7 +680,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         successNotification();
       }
     } catch (err: any) {
-      showAppAlert(t('appName'), t('selectImageFailed'), [{ text: 'OK' }], 'warning');
+      showAppAlert(t('appName'), t('selectImageFailed'), [{ text: t('acknowledge') }], 'warning');
     }
   };
 
@@ -808,7 +805,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         splitMode === 'even'
           ? t('enterTotalAmountError')
           : t('addAtLeastOneItemOrEvenError'),
-        [{ text: 'OK' }],
+        [{ text: t('acknowledge') }],
         'warning'
       );
       return;
@@ -1031,7 +1028,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               <TouchableOpacity
                 testID="manual-discard-draft-btn"
                 onPress={handleDiscardDraft}
-                accessibilityLabel={t('discardBtn', 'Discard')}
+                accessibilityLabel={t('discardBtn')}
                 style={[
                   styles.iconButton,
                   { backgroundColor: colors.surfaceElevated, borderColor: colors.border },

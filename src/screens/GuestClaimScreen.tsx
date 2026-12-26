@@ -607,7 +607,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     if (existing) {
       if (isAuthenticated && user?.id) {
         if (existing.userId && existing.userId !== user.id) {
-          showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: 'OK' }], 'warning');
+          showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
           return;
         }
         const res = claimParticipantSlot(bill.id, existing.id, {
@@ -617,7 +617,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
           avatarUrl: user.avatarUrl,
         });
         if (!res.ok) {
-          showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: 'OK' }], 'warning');
+          showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
           return;
         }
       }
@@ -663,7 +663,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
 
     if (isAuthenticated && user?.id) {
       if (chosen.userId && chosen.userId !== user.id) {
-        showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: 'OK' }], 'warning');
+        showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
         return;
       }
       const res = claimParticipantSlot(bill.id, chosen.id, {
@@ -673,7 +673,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         avatarUrl: user.avatarUrl,
       });
       if (!res.ok) {
-        showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: 'OK' }], 'warning');
+        showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
         return;
       }
       autoJoinedBillIdRef.current = bill.id;
@@ -763,13 +763,13 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
             >
               <Smartphone size={14} color={colors.accent} />
               <Text style={[styles.openInAppText, { color: colors.textPrimary }]}>
-                {t('openInAppPill', 'Open in QuotaPay App')}
+                {t('openInAppPill')}
               </Text>
               <ArrowRight size={13} color={colors.accent} />
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => setOpenInAppDismissed(true)}
-              accessibilityLabel={t('close', 'Close')}
+              accessibilityLabel={t('close')}
               style={styles.openInAppCloseBtn}
             >
               <X size={13} color={colors.textTertiary} />
@@ -872,7 +872,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                     setIsReceiptViewerOpen(true);
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={t('billPhotoTitle', 'Receipt Photo')}
+                  accessibilityLabel={t('billPhotoTitle')}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
@@ -887,7 +887,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 >
                   <FileText size={14} color={colors.accent} />
                   <Text style={{ fontSize: 12, fontWeight: '700', color: colors.accent }}>
-                    {t('billPhotoTitle', 'Receipt')}
+                    {t('billPhotoTitle')}
                   </Text>
                 </TouchableOpacity>
               </>
@@ -1373,7 +1373,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                         <>
                           <Clock size={15} color={colors.amber} />
                           <Text style={[styles.equalStatusText, { color: colors.amber }]}>
-                            {t('pendingVerificationStatus', 'Marked Paid — Verify')}
+                            {t('pendingVerificationStatus')}
                           </Text>
                         </>
                       ) : (
@@ -1918,7 +1918,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                                   { color: colors.accent, fontSize: 11 },
                                 ]}
                               >
-                                {t('joinSplitBadge', 'Join Split')}
+                                {t('joinSplitBadge')}
                               </Text>
                             ) : (
                               <Text
@@ -1952,7 +1952,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     onClose={() => setIsReceiptViewerOpen(false)}
     imageUrl={bill.receiptImageUrl}
     aspectRatio={bill.receiptImageAspectRatio}
-    title={t('billPhotoTitle', 'Receipt Photo')}
+    title={t('billPhotoTitle')}
   />
 
   {/* Floating Bottom Settlement Bar (when diner is selected) */}
@@ -2036,7 +2036,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
             >
               <Clock size={18} color={colors.amber} />
               <Text style={[styles.payCtaBtnText, { color: colors.amber }]}>
-                {t('pendingVerificationStatus', 'Marked Paid — Verify')}
+                {t('pendingVerificationStatus')}
               </Text>
             </View>
           ) : (

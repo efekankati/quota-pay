@@ -337,14 +337,14 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
 
   const handleAddDiner = () => {
     if (!isHost) {
-      showAppAlert(t('appName'), t('hostOnlyEditNotice'), [{ text: 'OK' }], 'info');
+      showAppAlert(t('appName'), t('hostOnlyEditNotice'), [{ text: t('acknowledge') }], 'info');
       return;
     }
     if (isOrganizerAlreadySettled) {
       showAppAlert(
         t('appName'),
         t('organizerCannotEditFriends'),
-        [{ text: 'OK' }],
+        [{ text: t('acknowledge') }],
         'info'
       );
       return;
@@ -482,14 +482,14 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
         selectedParticipantId={selectedParticipantId}
         onSelectParticipant={(id) => {
           if (!isHost && myMatchedParticipant && id !== myMatchedParticipant.id) {
-            showAppAlert(t('appName'), t('hostOnlyEditNotice'), [{ text: 'OK' }], 'info');
+            showAppAlert(t('appName'), t('hostOnlyEditNotice'), [{ text: t('acknowledge') }], 'info');
             return;
           }
           if (isOrganizerAlreadySettled && id !== organizerParticipant?.id) {
             showAppAlert(
               t('appName'),
               t('organizerCannotEditFriends'),
-              [{ text: 'OK' }],
+              [{ text: t('acknowledge') }],
               'info'
             );
             return;
@@ -498,14 +498,14 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
         }}
         onAddParticipant={() => {
           if (!isHost) {
-            showAppAlert(t('appName'), t('hostOnlyEditNotice'), [{ text: 'OK' }], 'info');
+            showAppAlert(t('appName'), t('hostOnlyEditNotice'), [{ text: t('acknowledge') }], 'info');
             return;
           }
           if (isOrganizerAlreadySettled) {
             showAppAlert(
               t('appName'),
               t('organizerCannotEditFriends'),
-              [{ text: 'OK' }],
+              [{ text: t('acknowledge') }],
               'info'
             );
             return;
@@ -565,7 +565,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                           showAppAlert(
                             t('equalSplitLockedTitle'),
                             t('equalSplitLockedDesc'),
-                            [{ text: 'OK' }],
+                            [{ text: t('acknowledge') }],
                             'info'
                           );
                           return;
@@ -1102,7 +1102,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                   showAppAlert(
                     t('appName'),
                     t('organizerCannotEditFriends'),
-                    [{ text: 'OK' }],
+                    [{ text: t('acknowledge') }],
                     'info'
                   );
                   return;
@@ -1135,7 +1135,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                   showAppAlert(
                     t('appName'),
                     t('organizerCannotEditFriends'),
-                    [{ text: 'OK' }],
+                    [{ text: t('acknowledge') }],
                     'info'
                   );
                   return;

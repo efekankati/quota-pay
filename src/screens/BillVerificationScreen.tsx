@@ -264,7 +264,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
       showAppAlert(
         t('appName'),
         t('invalidItemError'),
-        [{ text: 'OK' }],
+        [{ text: t('acknowledge') }],
         'warning'
       );
       return;
@@ -296,7 +296,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
       showAppAlert(
         t('appName'),
         t('invalidItemError'),
-        [{ text: 'OK' }],
+        [{ text: t('acknowledge') }],
         'warning'
       );
       return;
@@ -376,7 +376,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
       showAppAlert(
         t('appName'),
         t('addAtLeastOneItemPrompt'),
-        [{ text: 'OK' }],
+        [{ text: t('acknowledge') }],
         'warning'
       );
       return;

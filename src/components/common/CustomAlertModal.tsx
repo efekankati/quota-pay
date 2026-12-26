@@ -1,3 +1,4 @@
+import { useLanguageStore } from '../../store/useLanguageStore';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -26,6 +27,7 @@ import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../confi
 import { useHaptics } from '../../hooks/useHaptics';
 
 export const CustomAlertModal: React.FC = () => {
+  const { t } = useLanguageStore();
   const { isVisible, options, hideAlert } = useAlertStore();
   const { colors, shadows, mode, isChristmasActive } = useThemeStore();
   const { lightImpact } = useHaptics();
@@ -147,7 +149,7 @@ export const CustomAlertModal: React.FC = () => {
   const buttons =
     activeOptions?.buttons && activeOptions.buttons.length > 0
       ? activeOptions.buttons
-      : [{ text: 'OK' }];
+      : [{ text: t('acknowledge') }];
 
   const inlineActions = buttons.length === 2 && width >= 400 && buttons.every(btn => btn.text.length <= 14);
 

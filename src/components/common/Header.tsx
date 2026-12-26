@@ -108,7 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
               }}
               style={[styles.iconButton, { backgroundColor: colors.glass, borderColor: colors.border }]}
               accessibilityRole="button"
-              accessibilityLabel={t('backButtonLabel', 'Back')}
+              accessibilityLabel={t('backButtonLabel')}
             >
               <ChevronLeft size={22} color={colors.textPrimary} aria-hidden={true} />
             </TouchableOpacity>
