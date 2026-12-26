@@ -26,6 +26,8 @@ import {
   Smartphone,
   FileText,
   X,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react-native';
 import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
@@ -45,10 +47,13 @@ import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { showAppAlert } from '../store/useAlertStore';
 import {
   findMatchingUserParticipant,
+  getEffectiveBillDiscountTotal,
   getUnclaimedManualPlaceholders,
   isBillHost,
+  isOrganizerParticipant,
   isParticipantEffectivelySettled,
 } from '../utils/settlementIntegrity';
+import { resolveBillReceiptCategory } from '../utils/receiptEngine';
 import { RADIUS, SHADOWS, SPACING } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -270,6 +275,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   const [openInAppDismissed, setOpenInAppDismissed] = useState(false);
   const [isManualClaimPromptActive, setIsManualClaimPromptActive] = useState(false);
   const [hasExplicitlyLeft, setHasExplicitlyLeft] = useState(false);
+  const [showEvenReadOnlyItems, setShowEvenReadOnlyItems] = useState(false);
   const autoJoinedBillIdRef = useRef<string | null>(null);
 
   const isMobileWebBrowser = useMemo(() => {
@@ -454,7 +460,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         <Header
           title="Quota Web"
-          showBack={canShowBackToApp}
+          showBack={Platform.OS === 'web' && canShowBackToApp}
           onBack={canShowBackToApp ? handleGoHome : undefined}
           rightAction={
             isAuthenticated ? (
@@ -505,7 +511,22 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   // Breakdown for current guest
   const shareBreakdown = selectedGuestId
     ? getBillShareBreakdown(bill.id, selectedGuestId)
-    : { itemsShare: 0, copertoShare: 0, vatShare: 0, tipShare: 0, totalDue: 0, claimedItemCount: 0 };
+    : { itemsShare: 0, copertoShare: 0, discountShare: 0, vatShare: 0, tipShare: 0, totalDue: 0, claimedItemCount: 0 };
+  const billCurrency = bill.currency || 'EUR';
+  const effectiveCategory = resolveBillReceiptCategory(bill);
+  const isRestaurantBill = effectiveCategory === 'restaurant';
+  const showCopertoNotice =
+    isRestaurantBill &&
+    ((bill.taxSummary?.copertoTotal || 0) > 0 || (bill.copertoPerPerson || 0) > 0);
+  const effectiveBillDiscountTotal = getEffectiveBillDiscountTotal(bill);
+  const includedIds =
+    bill.includedParticipantIds && bill.includedParticipantIds.length > 0
+      ? bill.includedParticipantIds
+      : bill.participants.map((p) => p.id);
+  const nonCopertoItems = bill.items.filter((it) => !it.isCoperto);
+  const displayedTotalDue = Math.max(0, shareBreakdown.totalDue);
+  const myDiscountShare = Math.max(0, shareBreakdown.discountShare || 0);
+  const showFooterCoperto = isRestaurantBill && shareBreakdown.copertoShare > 0;
 
   const handleJoinAsNewSignedInPerson = () => {
     if (!isAuthenticated || !user?.id) return;
@@ -681,7 +702,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       <Header
         title={bill.restaurantName}
         subtitle={t('guestClaimTitle')}
-        showBack={canShowBackToApp}
+        showBack={Platform.OS === 'web' && canShowBackToApp}
         onBack={canShowBackToApp ? handleGoHome : undefined}
         rightAction={
           isAuthenticated ? (
@@ -1191,15 +1212,137 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                       {t('yourCalculatedShareLabel')}
                     </Text>
                     <Text style={[styles.equalSplitAmountNumber, { color: colors.accent }]}>
-                      {formatCurrency(shareBreakdown.totalDue, bill.currency || 'EUR')}
+                      {formatCurrency(displayedTotalDue, billCurrency)}
                     </Text>
                     <Text style={[styles.equalSplitDetailText, { color: colors.textTertiary }]}>
                       {t('totalTableBillMeta', {
                         total: formatAmount(grandTotal),
-                        count: bill.participants.length,
+                        count: includedIds.length,
                       })}
                     </Text>
                   </View>
+
+                  {/* Live Participant List for Equal Split */}
+                  <View testID="guest-even-split-participants" style={{ gap: 6 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textPrimary, flex: 1 }}>
+                        {t('evenSplitParticipantsTitle')}
+                      </Text>
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.accent }}>
+                        {includedIds.length}/{bill.participants.length}
+                      </Text>
+                    </View>
+                    {bill.participants.map((p) => {
+                      const isInc = includedIds.includes(p.id);
+                      const isMe = p.id === currentDiner.id;
+                      const isOrg = isOrganizerParticipant(bill, p);
+                      const pShare = getBillShareBreakdown(bill.id, p.id);
+                      return (
+                        <View
+                          key={p.id}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            paddingVertical: 9,
+                            paddingHorizontal: 10,
+                            borderRadius: RADIUS.md,
+                            backgroundColor: isMe ? colors.accentLight : colors.surfaceElevated,
+                            borderWidth: 1,
+                            borderColor: isMe ? colors.accent : colors.borderSubtle,
+                            gap: 10,
+                          }}
+                        >
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
+                            <Avatar name={p.name} size={26} isSelected={isMe} status={p.status} />
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              <Text
+                                numberOfLines={1}
+                                style={{ fontSize: 13.5, fontWeight: isMe ? '700' : '600', color: colors.textPrimary }}
+                              >
+                                {p.name}
+                              </Text>
+                              {isOrg && (
+                                <Text style={{ fontSize: 10.5, fontWeight: '500', color: colors.textTertiary }}>
+                                  {t('organizerBadge')}
+                                </Text>
+                              )}
+                            </View>
+                          </View>
+                          <Text
+                            style={{
+                              fontSize: 13.5,
+                              fontWeight: '700',
+                              color: isInc ? colors.accent : colors.textTertiary,
+                              flexShrink: 0,
+                            }}
+                          >
+                            {formatCurrency(Math.max(0, pShare.totalDue), billCurrency)}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+
+                  {nonCopertoItems.length > 0 && (
+                    <View style={{ borderTopWidth: 1, borderTopColor: colors.borderSubtle, paddingTop: 8 }}>
+                      <TouchableOpacity
+                        testID="guest-even-readonly-items-toggle"
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          lightImpact();
+                          setShowEvenReadOnlyItems((prev) => !prev);
+                        }}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          paddingVertical: 4,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.textSecondary }}>
+                          {showEvenReadOnlyItems
+                            ? t('hideReceiptItemsReadOnly')
+                            : t('showReceiptItemsReadOnly', { count: nonCopertoItems.length })}
+                        </Text>
+                        {showEvenReadOnlyItems ? (
+                          <ChevronUp size={15} color={colors.textSecondary} />
+                        ) : (
+                          <ChevronDown size={15} color={colors.textSecondary} />
+                        )}
+                      </TouchableOpacity>
+                      {showEvenReadOnlyItems && (
+                        <View style={{ gap: 6, marginTop: 6 }}>
+                          {nonCopertoItems.map((it) => (
+                            <View
+                              key={it.id}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                paddingVertical: 6,
+                                paddingHorizontal: 10,
+                                borderRadius: RADIUS.sm,
+                                backgroundColor: colors.surfaceElevated,
+                                gap: 8,
+                              }}
+                            >
+                              <Text
+                                numberOfLines={2}
+                                style={{ flex: 1, fontSize: 12.5, fontWeight: '500', color: colors.textPrimary }}
+                              >
+                                {it.quantity > 1 ? `${it.quantity}x ` : ''}
+                                {it.name}
+                              </Text>
+                              <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.textSecondary, flexShrink: 0 }}>
+                                {formatCurrency(it.totalPrice, billCurrency)}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+                      )}
+                    </View>
+                  )}
 
                   {/* Payment Status Pill */}
                   <View style={styles.equalStatusRow}>
@@ -1245,108 +1388,140 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
             ) : (
               /* ITEMIZED MODE FOR GUEST */
               <>
-                {/* Automatic Italian Coperto Card */}
-                <View
-                  style={[
-                    styles.copertoNoticeCard,
-                    { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
-                  ]}
-                >
-                  <View style={styles.copertoNoticeRow}>
-                    <UtensilsCrossed size={16} color={colors.accent} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.copertoNoticeTitle, { color: colors.textPrimary }]}>
-                        {t('restaurantCoverCharge')}
-                      </Text>
-                      <Text style={[styles.copertoNoticeSubtitle, { color: colors.textSecondary }]}>
-                        {t('guestCopertoIncludedNote', {
-                          coperto: formatCurrency(bill.copertoPerPerson, bill.currency || 'EUR'),
-                        })}
+                {/* Automatic Italian Coperto Card (Dining receipts with coperto > 0 only) */}
+                {showCopertoNotice && (
+                  <View
+                    style={[
+                      styles.copertoNoticeCard,
+                      { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+                    ]}
+                  >
+                    <View style={styles.copertoNoticeRow}>
+                      <UtensilsCrossed size={16} color={colors.accent} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.copertoNoticeTitle, { color: colors.textPrimary }]}>
+                          {t('restaurantCoverCharge')}
+                        </Text>
+                        <Text style={[styles.copertoNoticeSubtitle, { color: colors.textSecondary }]}>
+                          {t('guestCopertoIncludedNote', {
+                            coperto: formatCurrency(bill.copertoPerPerson, billCurrency),
+                          })}
+                        </Text>
+                      </View>
+                      <Text testID="guest-coperto-amount" style={[styles.copertoPricePill, { color: colors.accent }]}>
+                        {formatCurrency(bill.copertoPerPerson, billCurrency)}
                       </Text>
                     </View>
-                    <Text testID="guest-coperto-amount" style={[styles.copertoPricePill, { color: colors.accent }]}>
-                      {formatCurrency(bill.copertoPerPerson, bill.currency || 'EUR')}
+                  </View>
+                )}
+
+                {/* Bill-Wide Discount Info Banner */}
+                {effectiveBillDiscountTotal > 0 && (
+                  <View
+                    testID="guest-bill-discount-banner"
+                    style={{
+                      marginBottom: SPACING.md,
+                      paddingVertical: 8,
+                      paddingHorizontal: 12,
+                      borderRadius: RADIUS.md,
+                      backgroundColor: colors.accentLight,
+                      borderWidth: 1,
+                      borderColor: colors.accent,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.accent }}>
+                      {t('billDiscountAppliedBanner', {
+                        amount: `-${formatCurrency(effectiveBillDiscountTotal, billCurrency)}`,
+                      })}
                     </Text>
                   </View>
-                </View>
+                )}
 
-                {/* Filter Tabs */}
-                <View style={[styles.filterBar, { borderBottomColor: colors.borderSubtle }]}>
-              <TouchableOpacity
-                testID="guest-filter-all"
-                activeOpacity={0.7}
-                onPress={() => {
-                  lightImpact();
-                  setActiveFilter('all');
-                }}
-                style={[
-                  styles.filterChip,
-                  activeFilter === 'all' && [
-                    styles.filterChipActive,
-                    { backgroundColor: colors.accentLight, borderColor: colors.accent },
-                  ],
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    { color: activeFilter === 'all' ? colors.accent : colors.textSecondary },
-                  ]}
+                {/* Filter Tabs (horizontally scrollable so pills never clip on narrow screens) */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={[styles.filterBarScroll, { borderBottomColor: colors.borderSubtle }]}
+                  contentContainerStyle={styles.filterBarContent}
                 >
-                  {t('filterAll')}
-                </Text>
-              </TouchableOpacity>
+                  <TouchableOpacity
+                    testID="guest-filter-all"
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      lightImpact();
+                      setActiveFilter('all');
+                    }}
+                    style={[
+                      styles.filterChip,
+                      activeFilter === 'all' && [
+                        styles.filterChipActive,
+                        { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                      ],
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.filterChipText,
+                        { color: activeFilter === 'all' ? colors.accent : colors.textSecondary },
+                      ]}
+                    >
+                      {t('filterAll')}
+                    </Text>
+                  </TouchableOpacity>
 
-              <TouchableOpacity
-                testID="guest-filter-available"
-                activeOpacity={0.7}
-                onPress={() => {
-                  lightImpact();
-                  setActiveFilter('available');
-                }}
-                style={[
-                  styles.filterChip,
-                  activeFilter === 'available' && [
-                    styles.filterChipActive,
-                    { backgroundColor: colors.accentLight, borderColor: colors.accent },
-                  ],
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    { color: activeFilter === 'available' ? colors.accent : colors.textSecondary },
-                  ]}
-                >
-                  {t('filterRemaining')}
-                </Text>
-              </TouchableOpacity>
+                  <TouchableOpacity
+                    testID="guest-filter-available"
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      lightImpact();
+                      setActiveFilter('available');
+                    }}
+                    style={[
+                      styles.filterChip,
+                      activeFilter === 'available' && [
+                        styles.filterChipActive,
+                        { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                      ],
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.filterChipText,
+                        { color: activeFilter === 'available' ? colors.accent : colors.textSecondary },
+                      ]}
+                    >
+                      {t('filterRemaining')}
+                    </Text>
+                  </TouchableOpacity>
 
-              <TouchableOpacity
-                testID="guest-filter-mine"
-                activeOpacity={0.7}
-                onPress={() => {
-                  lightImpact();
-                  setActiveFilter('mine');
-                }}
-                style={[
-                  styles.filterChip,
-                  activeFilter === 'mine' && [
-                    styles.filterChipActive,
-                    { backgroundColor: colors.accentLight, borderColor: colors.accent },
-                  ],
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    { color: activeFilter === 'mine' ? colors.accent : colors.textSecondary },
-                  ]}
-                >
-                  {t('filterMine')} ({shareBreakdown.claimedItemCount})
-                </Text>
-              </TouchableOpacity>
-            </View>
+                  <TouchableOpacity
+                    testID="guest-filter-mine"
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      lightImpact();
+                      setActiveFilter('mine');
+                    }}
+                    style={[
+                      styles.filterChip,
+                      activeFilter === 'mine' && [
+                        styles.filterChipActive,
+                        { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                      ],
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.filterChipText,
+                        { color: activeFilter === 'mine' ? colors.accent : colors.textSecondary },
+                      ]}
+                    >
+                      {t('filterMine')} ({shareBreakdown.claimedItemCount})
+                    </Text>
+                  </TouchableOpacity>
+                </ScrollView>
 
             {/* Items List */}
             <View style={styles.itemsList}>
@@ -1479,9 +1654,10 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                     ]}
                   >
                     <View style={styles.itemHeaderRow}>
-                      <View style={{ flex: 1, paddingRight: SPACING.sm }}>
+                      <View style={{ flex: 1, minWidth: 0, paddingRight: SPACING.sm }}>
                         <Text
                           testID={`guest-item-name-${idx}`}
+                          numberOfLines={2}
                           style={[
                             styles.itemName,
                             { color: isClaimedByMe ? colors.textPrimary : colors.textPrimary },
@@ -1490,6 +1666,37 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                           {item.quantity > 1 ? `${item.quantity}x ` : ''}
                           {item.name}
                         </Text>
+
+                        {item.discountAmount !== undefined && item.discountAmount > 0 && (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                            {item.originalPrice !== undefined && item.originalPrice > item.totalPrice && (
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: '600',
+                                  color: colors.textTertiary,
+                                  textDecorationLine: 'line-through',
+                                }}
+                              >
+                                {formatCurrency(item.originalPrice, billCurrency)}
+                              </Text>
+                            )}
+                            <View
+                              style={{
+                                paddingHorizontal: 5,
+                                paddingVertical: 1,
+                                borderRadius: RADIUS.xs,
+                                backgroundColor: colors.accentLight,
+                                borderWidth: 1,
+                                borderColor: colors.accent,
+                              }}
+                            >
+                              <Text style={{ fontSize: 10, fontWeight: '700', color: colors.accent }}>
+                                -{formatCurrency(item.discountAmount, billCurrency)}
+                              </Text>
+                            </View>
+                          </View>
+                        )}
 
                         {/* Partial other diners claim status */}
                         {hasPartialOtherClaims && (
@@ -1764,14 +1971,29 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       >
       <View style={styles.bottomInfo}>
         <Text testID="guest-share-total-text" style={[styles.bottomLabel, { color: colors.textSecondary }]} numberOfLines={1}>
-          {t('guestYourShareBreakdown', { total: formatCurrency(shareBreakdown.totalDue, bill.currency || 'EUR') })}
+          {t('guestYourShareBreakdown', { total: formatCurrency(displayedTotalDue, billCurrency) })}
         </Text>
         <Text testID="guest-share-breakdown-text" style={[styles.bottomSubtext, { color: colors.textTertiary }]} numberOfLines={1}>
           {bill.splitMode === 'even'
             ? t('dividedEvenlySubtext')
-            : t('itemizerBreakdownSubtitle', {
-                items: formatCurrency(shareBreakdown.itemsShare, bill.currency || 'EUR'),
-                coperto: formatCurrency(shareBreakdown.copertoShare, bill.currency || 'EUR'),
+            : showFooterCoperto && myDiscountShare > 0
+            ? t('itemizerBreakdownFullSubtitle', {
+                items: formatCurrency(shareBreakdown.itemsShare, billCurrency),
+                coperto: formatCurrency(shareBreakdown.copertoShare, billCurrency),
+                discount: formatCurrency(myDiscountShare, billCurrency),
+              })
+            : showFooterCoperto
+            ? t('itemizerBreakdownSubtitle', {
+                items: formatCurrency(shareBreakdown.itemsShare, billCurrency),
+                coperto: formatCurrency(shareBreakdown.copertoShare, billCurrency),
+              })
+            : myDiscountShare > 0
+            ? t('itemizerBreakdownDiscountSubtitle', {
+                items: formatCurrency(shareBreakdown.itemsShare, billCurrency),
+                discount: formatCurrency(myDiscountShare, billCurrency),
+              })
+            : t('itemsSubtotalOnlySubtitle', {
+                items: formatCurrency(shareBreakdown.itemsShare, billCurrency),
               })}
         </Text>
       </View>
@@ -1820,31 +2042,31 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 lightImpact();
                 onProceedToPayment(bill.id, currentDiner.id);
               }}
-              disabled={shareBreakdown.totalDue <= 0}
+              disabled={displayedTotalDue <= 0}
               style={[
                 styles.payCtaBtn,
                 isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
                 {
                   backgroundColor:
-                    shareBreakdown.totalDue > 0 ? colors.accent : colors.surfaceMuted,
-                  opacity: shareBreakdown.totalDue > 0 ? 1 : 0.6,
+                    displayedTotalDue > 0 ? colors.accent : colors.surfaceMuted,
+                  opacity: displayedTotalDue > 0 ? 1 : 0.6,
                 },
               ]}
             >
               <Text
                 style={[
                   styles.payCtaBtnText,
-                  { color: shareBreakdown.totalDue > 0 ? '#FFFFFF' : colors.textTertiary },
+                  { color: displayedTotalDue > 0 ? '#FFFFFF' : colors.textTertiary },
                 ]}
                 numberOfLines={1}
               >
-                {shareBreakdown.totalDue > 0
-                  ? t('guestClaimCta', { amount: formatCurrency(shareBreakdown.totalDue, bill.currency || 'EUR') })
+                {displayedTotalDue > 0
+                  ? t('guestClaimCta', { amount: formatCurrency(displayedTotalDue, billCurrency) })
                   : t('guestChoosePromptCta')}
               </Text>
               <ArrowRight
                 size={18}
-                color={shareBreakdown.totalDue > 0 ? '#FFFFFF' : colors.textTertiary}
+                color={displayedTotalDue > 0 ? '#FFFFFF' : colors.textTertiary}
                 strokeWidth={2.5}
               />
             </TouchableOpacity>
@@ -2092,11 +2314,16 @@ const styles = StyleSheet.create({
   },
 
   /* Filter Bar */
-  filterBar: {
+  filterBarScroll: {
+    flexGrow: 0,
+    marginBottom: SPACING.md,
+  },
+  filterBarContent: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: SPACING.sm,
     paddingBottom: SPACING.xs,
-    marginBottom: SPACING.md,
+    paddingRight: SPACING.lg,
   },
   filterChip: {
     paddingHorizontal: SPACING.md,
@@ -2104,6 +2331,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
     borderWidth: 1,
     borderColor: 'transparent',
+    flexShrink: 0,
   },
   filterChipActive: {
     borderWidth: 1,
@@ -2132,8 +2360,10 @@ const styles = StyleSheet.create({
   },
   itemName: {
     fontSize: 15,
+    lineHeight: 20,
     fontWeight: '600',
     marginBottom: 2,
+    flexShrink: 1,
   },
   lockedBadgeRow: {
     flexDirection: 'row',
