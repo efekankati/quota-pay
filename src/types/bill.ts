@@ -35,6 +35,10 @@ export interface Participant {
   /** Manual organizer allocation, distinct from a recorded payment. */
   autoCovered?: boolean;
   seatKeyHash?: string;
+  /** Server-assigned seat generation and last claim revision. */
+  membershipId?: string;
+  claimRevision?: number;
+  openSeat?: boolean;
   paidAt?: string;
   previouslyPaidAmount?: number;
   /** ISO 4217 currency code of `previouslyPaidAmount`. */
@@ -91,6 +95,12 @@ export interface BillGroup {
 }
 
 export interface BillSession {
+  /** Monotonic CAS counters. Device timestamps never confer membership. */
+  syncRevision?: number;
+  hostRevision?: number;
+  hostWriteId?: string;
+  /** Returned only by the invitation endpoint, never stored in the shared parent. */
+  viewer?: { role: 'guest' | 'unbound'; participantId?: string; account: string | null };
   id: string;
   title: string; // e.g. "Osteria da Fortunata - Roma"
   restaurantName: string;

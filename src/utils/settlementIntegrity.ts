@@ -119,20 +119,9 @@ export function isBillHost(
   user: UserIdentityLike | null | undefined,
   isGuestFlag = false
 ): boolean {
-  if (isGuestFlag || !bill) return false;
+  if (isGuestFlag || !bill || bill.viewer) return false;
   const userId = user?.id?.trim();
-  const normEmail = user?.email?.trim().toLowerCase();
-  const billEmail = (bill as BillSession & { organizerEmail?: string }).organizerEmail
-    ?.trim()
-    .toLowerCase();
-
-  if (userId) {
-    if (bill.organizerId === userId) return true;
-    if (normEmail && billEmail && billEmail === normEmail) return true;
-    return false;
-  }
-
-  return bill.organizerId === 'user_me';
+  return userId ? bill.organizerId === userId : bill.organizerId === 'user_me';
 }
 
 /**
@@ -205,6 +194,7 @@ export function getUnclaimedManualPlaceholders(
   if (!bill || !bill.isManual) return [];
   return (bill.participants || []).filter((p) => {
     if (isOrganizerParticipant(bill, p)) return false;
+    if (bill.viewer) return p.openSeat === true;
     const hasLinkedUser = Boolean(p.userId && p.userId.trim().length > 0);
     const hasLinkedEmail = Boolean(p.email && p.email.trim().length > 0);
     return !hasLinkedUser && !hasLinkedEmail;
