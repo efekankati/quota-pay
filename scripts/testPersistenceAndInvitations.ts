@@ -35,7 +35,7 @@ function account(id: string) {
   store.setState({ ownerUserId: id });
 }
 function create() {
-  const id = state().createBill('Offline', 'Test', { id: A, name: 'Owner', isOrganizer: true },
+  const id = state().createBill('Offline', 'Test', { id: A, name: 'Owner', isOrganizer: true, status: 'paid' },
     { initialAmount: 30, initialParticipants: ['Guest', 'Other'] });
   return state().bills.find(b => b.id === id)!;
 }
@@ -222,7 +222,7 @@ test('D01/D02 proven offline creation rebinds after restart, ambiguous aliases n
   await state().hydrateForUser(A);
   assert.equal(state().bills[0].organizerId, A);
   assert.equal(retry.mock.callCount(), 1);
-  assert.equal(retry.mock.calls[0].arguments[0].id, bill.id);
+  assert.equal(retry.mock.calls[0].arguments[0]?.id, bill.id);
   assert.equal(retry.mock.calls[0].arguments[2]?.create, true);
   test.mock.method(sync, 'fetchUserCloudSnapshot', async () => snapshot([], [bill.id]));
   await state().syncFromCloud();
@@ -466,8 +466,8 @@ test('D03 unauthorized or stale reports do not leave a phantom payment in the ou
   const guest = { ...bill, organizerId: B, participants: bill.participants.map(p =>
     p === seat ? { ...p, userId: A } : p) };
   store.setState({ bills: [guest], pendingWrites: {}, pendingUpsertIds: [] });
-  const save = test.mock.method(sync, 'saveBillToCloud', async (_b, _actor, options) => {
-    options?.onRejected?.(422);
+  const save = test.mock.method(sync, 'saveBillToCloud', async (...args: Parameters<typeof sync.saveBillToCloud>) => {
+    args[2]?.onRejected?.(422);
     return false;
   });
   test.mock.method(sync, 'fetchBillFromCloud', async () => guest);
