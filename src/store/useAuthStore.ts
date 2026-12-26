@@ -19,6 +19,7 @@ import {
 } from '../services/storage/persistentStorage';
 import { reconcileAvatarState } from '../utils/avatarUtils';
 
+let logoutTask: Promise<void> | undefined;
 let authSwitchEpoch = 0;
 let isAuthSwitchInFlight = false;
 
@@ -36,7 +37,16 @@ async function prepareAtomicAccountSwitch(): Promise<number> {
   isAuthSwitchInFlight = true;
   teardownRealtimeAndAccountSync();
   syncUserScopedStores(null);
-  await AuthService.teardownActiveSessionBeforeSwitch();
+  try {
+    await AuthService.teardownActiveSessionBeforeSwitch();
+  } catch (error) {
+    useAuthStore.setState({
+      isAuthenticated: false, user: null, session: null, isLoading: false, isResolvingSession: false,
+      error: error instanceof Error ? error.message : null,
+    });
+    finishAtomicAccountSwitch(myEpoch);
+    throw error;
+  }
   return myEpoch;
 }
 
@@ -396,8 +406,10 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       signInWithEmail: async (email: string, pass: string) => {
+        if (isAuthSwitchInFlight) return { success: false };
         set({ isLoading: true, error: null });
-        const myEpoch = await prepareAtomicAccountSwitch();
+        const myEpoch = await prepareAtomicAccountSwitch().catch(() => null);
+        if (myEpoch === null) return { success: false, error: get().error || undefined };
         try {
           const response = await AuthService.signInWithEmail({ email, password: pass });
           if (myEpoch !== authSwitchEpoch) {
@@ -435,8 +447,10 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       signUpWithEmail: async (email: string, pass: string, fullName?: string, phone?: string) => {
+        if (isAuthSwitchInFlight) return { success: false };
         set({ isLoading: true, error: null });
-        const myEpoch = await prepareAtomicAccountSwitch();
+        const myEpoch = await prepareAtomicAccountSwitch().catch(() => null);
+        if (myEpoch === null) return { success: false, error: get().error || undefined };
         try {
           const response = await AuthService.signUpWithEmail({
             email,
@@ -499,8 +513,10 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       verifyEmailOtpCode: async (email: string, code: string) => {
+        if (isAuthSwitchInFlight) return { success: false };
         set({ isLoading: true, isResolvingSession: true, error: null });
-        const myEpoch = await prepareAtomicAccountSwitch();
+        const myEpoch = await prepareAtomicAccountSwitch().catch(() => null);
+        if (myEpoch === null) return { success: false, error: get().error || undefined };
         try {
           const response = await AuthService.verifyEmailOtpCode(email, code);
           if (myEpoch !== authSwitchEpoch) {
@@ -554,11 +570,13 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       verifyOtp: async (code: string) => {
+        if (isAuthSwitchInFlight) return false;
         set({ isLoading: true, error: null });
         const pendingPhone = get().phonePending || '+39 347 1234567';
+        const epoch = authSwitchEpoch;
         const response = await AuthService.verifyPhoneOtp(pendingPhone, code);
+        if (isAuthSwitchInFlight || epoch !== authSwitchEpoch) return false;
         if (response.success && response.user) {
-          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'phone');
           set({
             isAuthenticated: true,
@@ -570,6 +588,7 @@ export const useAuthStore = create<AuthStoreState>()(
             isLoading: false,
             error: null,
           });
+          syncUserScopedStores(response.user.id);
           return true;
         }
         set({
@@ -580,10 +599,12 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       signInWithApple: async () => {
+        if (isAuthSwitchInFlight) return false;
         set({ isLoading: true, error: null });
+        const epoch = authSwitchEpoch;
         const response = await AuthService.signInWithApple();
+        if (isAuthSwitchInFlight || epoch !== authSwitchEpoch) return false;
         if (response.success && response.user) {
-          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'apple');
           set({
             isAuthenticated: true,
@@ -592,6 +613,7 @@ export const useAuthStore = create<AuthStoreState>()(
             schemaVersion: AUTH_SCHEMA_VERSION,
             isLoading: false,
           });
+          syncUserScopedStores(response.user.id);
           return true;
         }
         set({ isLoading: false });
@@ -599,6 +621,7 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       signInWithGoogle: async () => {
+        if (isAuthSwitchInFlight) return { success: false };
         set({ isLoading: true, error: null });
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
           try {
@@ -607,7 +630,8 @@ export const useAuthStore = create<AuthStoreState>()(
             }
           } catch {}
         }
-        const myEpoch = await prepareAtomicAccountSwitch();
+        const myEpoch = await prepareAtomicAccountSwitch().catch(() => null);
+        if (myEpoch === null) return { success: false, error: get().error || undefined };
         try {
           const response = await AuthService.signInWithGoogle();
           if (myEpoch !== authSwitchEpoch) {
@@ -657,10 +681,12 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       completeOAuthFromUrl: async (url: string) => {
+        if (isAuthSwitchInFlight) return { success: false };
         set({ isLoading: true, isResolvingSession: true, error: null });
+        const epoch = authSwitchEpoch;
         const response = await AuthService.completeOAuthFromUrl(url);
+        if (isAuthSwitchInFlight || epoch !== authSwitchEpoch) return { success: false };
         if (response.success && response.user) {
-          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'google');
           set({
             isAuthenticated: true,
@@ -672,6 +698,7 @@ export const useAuthStore = create<AuthStoreState>()(
             needsReauth: false,
             error: null,
           });
+          syncUserScopedStores(response.user.id);
           return { success: true };
         }
         set({ isLoading: false, isResolvingSession: false, error: response.error || null });
@@ -679,8 +706,10 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       verifyEmailConfirmation: async (tokenHash: string, type?: string | null) => {
+        if (isAuthSwitchInFlight) return { success: false };
         set({ isLoading: true, isResolvingSession: true, error: null });
-        const myEpoch = await prepareAtomicAccountSwitch();
+        const myEpoch = await prepareAtomicAccountSwitch().catch(() => null);
+        if (myEpoch === null) return { success: false, error: get().error || undefined };
         try {
           const response = await AuthService.verifyEmailTokenHash(tokenHash, type);
           if (myEpoch !== authSwitchEpoch) {
@@ -1240,22 +1269,22 @@ export const useAuthStore = create<AuthStoreState>()(
         set(reconciled);
       },
 
-      logout: async () => {
-        const myEpoch = await prepareAtomicAccountSwitch();
-        try {
-          set({
-            isAuthenticated: false,
-            user: null,
-            session: null,
-            otpSent: false,
-            phonePending: null,
-            needsReauth: false,
-            error: null,
-            schemaVersion: AUTH_SCHEMA_VERSION,
-          });
-        } finally {
-          finishAtomicAccountSwitch(myEpoch);
-        }
+      logout: () => {
+        if (logoutTask) return logoutTask;
+        if (isAuthSwitchInFlight) return Promise.reject(new Error('Account switch interrupted.'));
+        logoutTask = (async () => {
+          const epoch = await prepareAtomicAccountSwitch();
+          try {
+            set({
+              isAuthenticated: false, user: null, session: null, otpSent: false,
+              phonePending: null, needsReauth: false, error: null,
+              isLoading: false, isResolvingSession: false, schemaVersion: AUTH_SCHEMA_VERSION,
+            });
+          } finally {
+            finishAtomicAccountSwitch(epoch);
+          }
+        })().finally(() => { logoutTask = undefined; });
+        return logoutTask;
       },
 
       switchAccount: async () => {

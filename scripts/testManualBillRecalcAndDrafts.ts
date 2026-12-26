@@ -215,6 +215,13 @@ async function runSuite(): Promise<void> {
     assertClose(mergedOrg.paidAmount || 0, 40000, 'Merged org paidAmount must be 40000');
     console.log('  ✅ PASSED!\n');
 
+    assert(bill.participants.slice(1).every(p => p.status !== 'paid'), 'Only organizer auto-covered');
+    useBillStore.getState().markParticipantPaid(billId, marcoId, 'cash', 26.67);
+    const changed = useBillStore.getState().regenerateManualBill(billId, { manualTotalAmount: 120 })!;
+    const adjusted = changed.participants.find(p => p.id === marcoId)!;
+    assert(adjusted.needsAdjustment && adjusted.status === 'pending', 'Real payment requires review');
+    assertClose(adjusted.previouslyPaidAmount || 0, 26.67, 'Do not rewrite actual payment');
+
     // [TEST 4] Atomic, versioned, crash-safe draft round-trip & .bak recovery
     console.log('[TEST 4] Atomic versioned draft save, restore, .bak recovery & clear...');
     const draftPayload = {

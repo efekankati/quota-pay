@@ -94,7 +94,12 @@ export default function App() {
       void useBillStore
         .getState()
         .hydrateForUser(activeUserId)
-        .then(() => AccountSyncService.syncAllFromCloud());
+        .then(() => {
+          if (useAuthStore.getState().user?.id === activeUserId &&
+              useBillStore.getState().ownerUserId === activeUserId) {
+            return AccountSyncService.syncAllFromCloud();
+          }
+        });
     } else {
       void AccountSyncService.syncAllFromCloud();
     }

@@ -1,12 +1,11 @@
 import { create } from 'zustand';
 import { Platform } from 'react-native';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
 import {
   BillDiscount,
   BillGroup,
   BillSession,
   LineItem,
-  P2PPaymentMethod,
   Participant,
   ReceiptCategory,
   UserShareBreakdown,
@@ -22,13 +21,13 @@ import { PaymentHandles } from '../types/user';
 import {
   BillSyncService,
   SyncableBillSession,
+  isLiveInvitation,
   isBillOrganizedByUser,
   isBillOwnedByUser,
 } from '../services/sync/BillSyncService';
 import {
   applySettlementInvalidation,
   calculateParticipantShare,
-  clearRejoinRemovalFlags,
   getEffectiveBillDiscountTotal,
   isBillHost,
   isOrganizerParticipant,
@@ -43,13 +42,12 @@ import {
   sanitizeReceiptUrlForPersistence,
 } from '../utils/imageMemoryManager';
 import {
-  createUserScopedStateStorage,
+  setPersistentItemSync,
   getPersistentItemSync,
   getUserScopedStorageKey,
   removePersistentItemSync,
   setActiveStorageUserId,
 } from '../services/storage/persistentStorage';
-import { clearManualBillDraft } from '../services/storage/manualBillDraft';
 import { convertBillAmounts } from '../services/currency/ExchangeRateService';
 import { organizerPayoutFields, payoutOrganizerId } from '../services/payment/organizerPayout';
 import { normalizeCurrencyCode } from '../utils/currencyDetection';
@@ -151,7 +149,7 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
       ...p,
       owedAmount: freshOwed,
       // Refresh organizer paidAmount on manual bills so creation-time shares never stay stale
-      ...(isOrg && bill.isManual && p.status === 'paid' ? { paidAmount: freshOwed } : {}),
+      ...(isOrg && bill.isManual && p.autoCovered && p.status === 'paid' ? { paidAmount: freshOwed } : {}),
     };
   });
 
@@ -178,7 +176,65 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
 
 export const BILL_STORAGE_BASE_KEY = 'quota_bills_v2';
 
+interface PendingWrite {
+  actor?: string;
+  create?: boolean;
+  revision: number;
+}
+
+let scope = 0;
+let readSequence = 0;
+let invitationSequence = 0;
+
+function withoutWrite(state: BillStoreState, id: string) {
+  const pendingWrites = { ...state.pendingWrites };
+  delete pendingWrites[id];
+  return { pendingWrites, pendingUpsertIds: state.pendingUpsertIds.filter(key => key !== id) };
+}
+
+const guestReportKey = (id: string) => `quota_guest_report_${id}`;
+
+async function sendWrite(get: () => BillStoreState, id: string): Promise<boolean> {
+  const { ownerUserId, pendingWrites, bills, pendingDeleteIds, deletedBillIds } = get();
+  const write = pendingWrites[id];
+  const bill = bills.find(b => b.id === id);
+  const epoch = scope;
+  if (!write || !bill || pendingDeleteIds.includes(id) || deletedBillIds[id]) return false;
+  const current = () => epoch === scope && get().ownerUserId === ownerUserId && get().pendingWrites[id] === write;
+  const seat = bill.participants.find(p => p.id === write.actor);
+  const report = seat?.status === 'pending_confirmation';
+  if (!ownerUserId && report) {
+    // Anonymous clients retain only the intent. Reload requires a verified live link.
+    setPersistentItemSync(guestReportKey(id), JSON.stringify({
+      actor: seat.id, amount: seat.paidAmount, method: seat.paymentMethodUsed || seat.paymentMethod,
+      currency: bill.currency, structuralUpdatedAt: bill.structuralUpdatedAt,
+    }));
+  }
+  let rejected = 0;
+  const ok = await BillSyncService.saveBillToCloud(bill, write.actor, {
+    account: ownerUserId, create: write.create && bill.organizerId === ownerUserId,
+    onRejected: status => { rejected = status; },
+  }).catch(() => false);
+  if (!current()) return false;
+  if (ok || rejected) {
+    if (!ownerUserId && report) removePersistentItemSync(guestReportKey(id));
+    if (rejected) {
+      const fresh = rejected === 403 || rejected === 404 ? null :
+        await BillSyncService.fetchBillFromCloud(id).catch(() => null);
+      if (!current()) return false;
+      useBillStore.setState({
+        ...withoutWrite(get(), id),
+        bills: fresh ? get().bills.map(b => b.id === id ? fresh : b) : get().bills.filter(b => b.id !== id),
+      });
+    } else {
+      useBillStore.setState(withoutWrite(get(), id));
+    }
+  }
+  return ok;
+}
+
 interface BillStoreState {
+  pendingWrites: Record<string, PendingWrite>;
   bills: BillSession[];
   groups: BillGroup[];
   activeBillId: string | null;
@@ -229,7 +285,7 @@ interface BillStoreState {
   clearBillDeletionTombstone: (billId: string) => void;
   rejoinBill: (
     billId: string,
-    options?: { fallbackBill?: BillSession | null }
+    options?: { host?: boolean; current?: () => boolean; participantId?: string | null; splitId?: string }
   ) => Promise<BillSession | null>;
   setItems: (
     billId: string,
@@ -279,9 +335,10 @@ interface BillStoreState {
   markParticipantPendingConfirmation: (
     billId: string,
     participantId: string,
-    methodUsed: P2PPaymentMethod,
+    methodUsed: NonNullable<Participant['paymentMethod']>,
     amount: number
-  ) => void;
+  ) => Promise<boolean>;
+  retryBill: (id: string) => Promise<boolean>;
   confirmParticipantPaid: (
     billId: string,
     participantId: string,
@@ -334,7 +391,6 @@ interface BillStoreState {
   getActiveBill: () => BillSession | null;
   getTotalBalances: () => { toCollect: number; settled: number; totalVolume: number };
   upsertBill: (bill: BillSession) => void;
-  ensureBillExists: (billId: string) => BillSession;
   createGroup: (name: string, emoji?: string) => string;
   renameGroup: (groupId: string, newName: string) => void;
   deleteGroup: (groupId: string) => Promise<{ success: boolean; queued?: boolean; error?: string }>;
@@ -348,49 +404,48 @@ interface BillStoreState {
   resetStore: () => void;
   hydrateForUser: (userId: string | null) => Promise<void>;
   syncFromCloud: () => Promise<void>;
-  enqueueBillSave: (bill: BillSession, actorParticipantId?: string) => void;
+  enqueueBillSave: (bill: BillSession, actorParticipantId?: string, create?: boolean) => Promise<boolean>;
 }
 
 // Clean initial dining sessions: start fresh for genuine user receipts
 const INITIAL_BILLS: BillSession[] = [];
 
 export const useBillStore = create<BillStoreState>()(
-  persist(
+  persist<BillStoreState, [], [], Partial<BillStoreState>>(
     (set, get) => ({
       bills: INITIAL_BILLS,
       groups: [],
       activeBillId: null,
       ownerUserId: null,
+      pendingWrites: {},
       pendingUpsertIds: [],
       pendingDeleteIds: [],
       deletedBillIds: {},
       deletedGroupIds: {},
       pendingGroupSync: false,
 
-  enqueueBillSave: (bill, actorParticipantId) => {
-    if (!bill?.id) return;
+  retryBill: id => sendWrite(get, id),
+
+  enqueueBillSave: (bill, actorParticipantId, create = false) => {
     const state = get();
-    if (state.deletedBillIds[bill.id] || state.pendingDeleteIds.includes(bill.id)) {
-      return;
-    }
-    const nowIso = new Date().toISOString();
-    const stampedBill: SyncableBillSession = {
-      ...(bill as SyncableBillSession),
-      updatedAt: nowIso,
-    };
-    set((s) => ({
-      bills: s.bills.map((b) => (b.id === bill.id ? stampedBill : b)),
-      pendingUpsertIds: s.pendingUpsertIds.includes(bill.id)
-        ? s.pendingUpsertIds
-        : [...s.pendingUpsertIds, bill.id],
-    }));
-    void BillSyncService.saveBillToCloud(stampedBill, actorParticipantId).then((ok) => {
-      if (ok) {
-        set((s) => ({
-          pendingUpsertIds: s.pendingUpsertIds.filter((id) => id !== bill.id),
-        }));
-      }
+    if (!bill?.id || !state.bills.includes(bill) || (bill as SyncableBillSession).deletedAt ||
+        state.deletedBillIds[bill.id] || state.pendingDeleteIds.includes(bill.id)) return Promise.resolve(false);
+    const owner = state.ownerUserId;
+    const user = useAuthStore.getState().user;
+    if (owner && user?.id !== owner) return Promise.resolve(false);
+    const previous = state.pendingWrites[bill.id];
+    const actor = actorParticipantId ?? previous?.actor;
+    if (owner && bill.organizerId !== owner && (!actor || !bill.participants.some(p =>
+        p.id === actor && (p.userId || p.id) === owner))) return Promise.resolve(false);
+    if (!owner && !actor) return Promise.resolve(false);
+    const revision = Math.max(Date.now(), (previous?.revision || 0) + 1);
+    const stampedBill = { ...bill, updatedAt: new Date(revision).toISOString() };
+    set({
+      bills: state.bills.map(b => b === bill ? stampedBill : b),
+      pendingUpsertIds: [...new Set([...state.pendingUpsertIds, bill.id])],
+      pendingWrites: { ...state.pendingWrites, [bill.id]: { actor, revision, create: create || previous?.create } },
     });
+    return sendWrite(get, bill.id);
   },
 
   setActiveBill: (billId) => set({ activeBillId: billId }),
@@ -417,12 +472,9 @@ export const useBillStore = create<BillStoreState>()(
       ...organizer,
       isOrganizer: true,
       status: initialOrgStatus,
-      paymentMethod: organizer.paymentMethod || 'card',
-      paidAt:
-        initialOrgStatus === 'paid'
-          ? organizer.paidAt || new Date().toISOString()
-          : undefined,
-      paidAmount: initialOrgStatus === 'paid' ? organizerShareCents / 100 : 0,
+      autoCovered: !isScannedReceipt && initialOrgStatus === 'paid' &&
+        !organizer.paidAt && !organizer.paid && !organizer.paymentMethodUsed && !organizer.paidAmount,
+      paidAmount: initialOrgStatus === 'paid' ? organizer.paidAmount ?? organizerShareCents / 100 : 0,
       splitId: organizerSplitId,
     };
 
@@ -583,7 +635,8 @@ export const useBillStore = create<BillStoreState>()(
     });
 
     const nowIso = new Date().toISOString();
-    const canonicalOrgId = organizer.userId || organizer.id;
+    const canonicalOrgId = organizer.userId ||
+      (organizer.id === 'user_me' && get().ownerUserId ? get().ownerUserId! : organizer.id);
     const owner = isAuthenticated && currentUser?.id === canonicalOrgId && canonicalOrgId !== 'user_me'
       ? currentUser
       : undefined;
@@ -629,9 +682,15 @@ export const useBillStore = create<BillStoreState>()(
 
     set((state) => ({
       bills: [newBill, ...state.bills],
+      // Persist creation provenance with the first snapshot, even if the
+      // process exits between publishing the bill and dispatching the save.
+      ...(state.ownerUserId && state.ownerUserId === newBill.organizerId ? {
+        pendingWrites: { ...state.pendingWrites, [newId]: { create: true, revision: Date.now() } },
+        pendingUpsertIds: [...state.pendingUpsertIds, newId],
+      } : {}),
       activeBillId: newId,
     }));
-    get().enqueueBillSave(newBill);
+    get().enqueueBillSave(newBill, undefined, true);
     return newId;
   },
 
@@ -650,10 +709,9 @@ export const useBillStore = create<BillStoreState>()(
     }
     const currentUser = useAuthStore.getState().user;
     const targetBill = get().bills.find((b) => b.id === billId);
-    const shouldDeleteRemotely =
-      !currentUser?.id ||
-      !targetBill ||
-      isBillHost(targetBill, currentUser, false);
+    if (!targetBill) return;
+    const shouldDeleteRemotely = !!currentUser?.id && currentUser.id === get().ownerUserId &&
+      targetBill.organizerId === currentUser.id;
 
     set((state) => {
       const target = state.bills.find((b) => b.id === billId);
@@ -668,7 +726,7 @@ export const useBillStore = create<BillStoreState>()(
       return {
         bills: remaining,
         activeBillId: nextActiveId,
-        pendingUpsertIds: state.pendingUpsertIds.filter((id) => id !== billId),
+        ...withoutWrite(state, billId),
         pendingDeleteIds: shouldDeleteRemotely
           ? state.pendingDeleteIds.includes(billId)
             ? state.pendingDeleteIds
@@ -681,13 +739,14 @@ export const useBillStore = create<BillStoreState>()(
       };
     });
 
+    const epoch = scope;
     if (shouldDeleteRemotely) {
       void BillSyncService.deleteBillInCloud(
         billId,
         get().ownerUserId,
         currentUser?.email
       ).then((ok) => {
-        if (ok) {
+        if (ok && epoch === scope && get().pendingDeleteIds.includes(billId)) {
           set((s) => ({
             pendingDeleteIds: s.pendingDeleteIds.filter((id) => id !== billId),
           }));
@@ -712,52 +771,45 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   rejoinBill: async (billId, options) => {
-    if (!billId) return null;
+    const sequence = ++invitationSequence;
+    const epoch = scope;
+    const user = useAuthStore.getState().user?.id;
+    const current = () => sequence === invitationSequence && epoch === scope &&
+      user === useAuthStore.getState().user?.id && (options?.current?.() ?? true);
+    if (!billId || get().pendingDeleteIds.includes(billId)) return null;
+    const bill = await BillSyncService.fetchBillFromCloud(billId).catch(() => null);
+    if (!current() || !isLiveInvitation(bill, billId) || get().pendingDeleteIds.includes(billId)) return null;
+    if (options?.host && (!user || bill.organizerId !== user)) return null;
+    if (user && bill.removedParticipantIds?.[user]) return null;
+    if (options?.participantId && !bill.participants.some(p =>
+        p.id === options.participantId && !bill.removedParticipantIds?.[p.id] &&
+        (!options.splitId || (p.splitId || `split_${billId.replace(/^bill_/, '')}_${p.id.replace(/^part_/, '')}`) === options.splitId) &&
+        (!p.userId || p.userId === user))) return null;
+    // A verified live link can undo a guest's local removal. A URL snapshot
+    // cannot authorize access, erase a server deletion or restore a host bill.
     get().clearBillDeletionTombstone(billId);
-
-    const currentUser = useAuthStore.getState().user;
-    let restored: BillSession | null = null;
-
-    try {
-      const cloudBill = await BillSyncService.fetchBillFromCloud(billId, {
-        includeDeleted: true,
-      });
-      if (cloudBill) {
-        const asSyncable = cloudBill as SyncableBillSession;
-        if (asSyncable.deletedAt) {
-          restored = await BillSyncService.restoreDeletedBillInCloud(
-            billId,
-            currentUser?.id,
-            currentUser?.email,
-            options?.fallbackBill || cloudBill
-          );
-        } else {
-          const normEmail = currentUser?.email?.trim().toLowerCase();
-          const rejoiningIds = (cloudBill.participants || [])
-            .filter(
-              (p) =>
-                (currentUser?.id && (p.id === currentUser.id || p.userId === currentUser.id)) ||
-                (normEmail && p.email?.trim().toLowerCase() === normEmail)
-            )
-            .map((p) => p.id);
-          if (currentUser?.id) rejoiningIds.push(currentUser.id);
-          restored = clearRejoinRemovalFlags(cloudBill, rejoiningIds);
-        }
-      } else if (options?.fallbackBill) {
-        restored = clearRejoinRemovalFlags(options.fallbackBill);
-      }
-    } catch (err) {
-      console.warn('[BillStore] rejoinBill failed:', err);
-      if (options?.fallbackBill) {
-        restored = clearRejoinRemovalFlags(options.fallbackBill);
+    const pending = get().pendingWrites[billId];
+    if (pending && bill.organizerId !== user && pending.actor &&
+        bill.participants.some(p => p.id === pending.actor && p.userId && p.userId !== user)) return null;
+    if (!pending) {
+      set({ bills: [bill, ...get().bills.filter(b => b.id !== billId)] });
+    }
+    set({ activeBillId: billId });
+    if (!user && !get().pendingWrites[billId]) {
+      const raw = getPersistentItemSync(guestReportKey(billId));
+      if (raw) {
+        try {
+          const saved = JSON.parse(raw);
+          const seat = bill.participants.find(p => p.id === saved.actor);
+          if (seat && saved.currency === bill.currency && saved.structuralUpdatedAt === bill.structuralUpdatedAt &&
+              saved.amount === calculateParticipantShare(bill, seat.id).totalDue && seat.status !== 'paid') {
+            if (seat.status === 'pending_confirmation') void get().enqueueBillSave(bill, seat.id);
+            else void get().markParticipantPendingConfirmation(billId, seat.id, saved.method, saved.amount);
+          } else removePersistentItemSync(guestReportKey(billId));
+        } catch { removePersistentItemSync(guestReportKey(billId)); }
       }
     }
-
-    if (restored) {
-      get().upsertBill(restored);
-      set({ activeBillId: restored.id });
-    }
-    return restored || get().bills.find((b) => b.id === billId) || null;
+    return bill;
   },
 
   updateBillMetadata: (billId, data) => {
@@ -943,7 +995,9 @@ export const useBillStore = create<BillStoreState>()(
             : {}),
           updatedAt: nowIso,
         };
-        regenerated = recomputeManualBillDerivedState(merged) as SyncableBillSession;
+        regenerated = applySettlementInvalidation(bill, recomputeManualBillDerivedState(merged), {
+          reason: 'bill_modified', nowIso, markStructuralChange: true,
+        }).bill;
         return regenerated;
       }),
     }));
@@ -1424,7 +1478,9 @@ export const useBillStore = create<BillStoreState>()(
       markStructuralChange: true,
     });
 
-    await BillSyncService.saveBillToCloud(updatedBill);
+    const epoch = scope;
+    await BillSyncService.saveBillToCloud(updatedBill, participantId, { account: get().ownerUserId });
+    if (epoch !== scope) return;
 
     const currentUser = useAuthStore.getState().user;
     if (currentUser?.id && !isBillHost(targetBill, currentUser, false)) {
@@ -1433,7 +1489,7 @@ export const useBillStore = create<BillStoreState>()(
         return {
           bills: remaining,
           activeBillId: state.activeBillId === billId ? remaining[0]?.id || null : state.activeBillId,
-          pendingUpsertIds: state.pendingUpsertIds.filter((id) => id !== billId),
+          ...withoutWrite(state, billId),
           deletedBillIds: {
             ...state.deletedBillIds,
             [billId]: Date.now(),
@@ -2092,6 +2148,8 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   markParticipantPaid: (billId, participantId, method, amount) => {
+    const owner = get().ownerUserId;
+    if (owner && !get().bills.some(b => b.id === billId && b.organizerId === owner)) return;
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
@@ -2101,6 +2159,7 @@ export const useBillStore = create<BillStoreState>()(
             ...p,
             status: 'paid' as const,
             paid: true,
+            autoCovered: false,
             paidAmount: amount,
             owedAmount: amount,
             paidAt: new Date().toISOString(),
@@ -2142,7 +2201,15 @@ export const useBillStore = create<BillStoreState>()(
     }
   },
 
-  markParticipantPendingConfirmation: (billId, participantId, methodUsed, amount) => {
+  markParticipantPendingConfirmation: async (billId, participantId, methodUsed, amount) => {
+    const target = get().bills.find(b => b.id === billId);
+    const seat = target?.participants.find(p => p.id === participantId);
+    const owner = get().ownerUserId;
+    if (owner && target?.organizerId !== owner && seat && !seat.userId && seat.id !== owner) return false;
+    if (!target || !seat || isParticipantEffectivelySettled(seat) || seat.status === 'pending_confirmation' ||
+        target.status === 'settled' || !Number.isFinite(amount) || amount <= 0 ||
+        amount !== calculateParticipantShare(target, participantId).totalDue ||
+        (seat.userId && owner !== seat.userId && owner !== target.organizerId)) return false;
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
@@ -2153,11 +2220,13 @@ export const useBillStore = create<BillStoreState>()(
             ...p,
             status: 'pending_confirmation' as const,
             paid: false,
+            autoCovered: false,
             paidAmount: amount,
             owedAmount: amount,
             paidAt: new Date().toISOString(),
             paymentMethod: methodUsed,
-            paymentMethodUsed: methodUsed,
+            paymentMethodUsed: methodUsed === 'cash' || methodUsed === 'sepa' || methodUsed === 'paypal' ||
+              methodUsed === 'wise' || methodUsed === 'revolut' ? methodUsed : undefined,
             needsAdjustment: false,
             adjustmentReason: undefined,
           };
@@ -2171,12 +2240,12 @@ export const useBillStore = create<BillStoreState>()(
       return { bills };
     });
     const updated = get().bills.find((b) => b.id === billId);
-    if (updated) {
-      get().enqueueBillSave(updated, participantId);
-    }
+    return updated ? get().enqueueBillSave(updated, participantId) : false;
   },
 
   confirmParticipantPaid: (billId, participantId, amount) => {
+    const owner = get().ownerUserId;
+    if (owner && !get().bills.some(b => b.id === billId && b.organizerId === owner)) return;
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
@@ -2193,6 +2262,7 @@ export const useBillStore = create<BillStoreState>()(
             ...p,
             status: 'paid' as const,
             paid: true,
+            autoCovered: false,
             paidAmount: resolvedAmount,
             owedAmount: resolvedAmount,
             paidAt: p.paidAt || new Date().toISOString(),
@@ -2239,7 +2309,7 @@ export const useBillStore = create<BillStoreState>()(
 
   getActiveBill: () => {
     const { bills, activeBillId } = get();
-    return bills.find((b) => b.id === activeBillId) || bills[0] || null;
+    return (activeBillId ? bills.find(b => b.id === activeBillId) : bills[0]) ?? null;
   },
 
   getTotalBalances: () => {
@@ -2310,8 +2380,15 @@ export const useBillStore = create<BillStoreState>()(
 
   upsertBill: (incomingBill) => {
     const asSyncable = incomingBill as SyncableBillSession;
-    if (asSyncable?.deletedAt) {
+    const { ownerUserId, bills } = get();
+    const previous = bills.find(b => b.id === incomingBill.id);
+    const lostAccess = ownerUserId && previous && previous.organizerId !== ownerUserId &&
+      isBillOwnedByUser(previous, ownerUserId) && !isBillOwnedByUser(incomingBill, ownerUserId) &&
+      !get().pendingWrites[incomingBill.id];
+    if (asSyncable?.deletedAt || lostAccess) {
       set((state) => ({
+        ...withoutWrite(state, incomingBill.id),
+        deletedBillIds: { ...state.deletedBillIds, [incomingBill.id]: Date.now() },
         bills: state.bills.filter((b) => b.id !== incomingBill.id),
         activeBillId:
           state.activeBillId === incomingBill.id
@@ -2321,6 +2398,7 @@ export const useBillStore = create<BillStoreState>()(
       return;
     }
     set((state) => {
+      if (state.deletedBillIds[incomingBill.id] || state.pendingDeleteIds.includes(incomingBill.id)) return state;
       const effectiveIncoming = BillSyncService.applyPendingLocalActor(incomingBill);
       const existingIndex = state.bills.findIndex((b) => b.id === effectiveIncoming.id);
       if (existingIndex !== -1) {
@@ -2357,179 +2435,6 @@ export const useBillStore = create<BillStoreState>()(
     });
   },
 
-  ensureBillExists: (billId: string) => {
-    const existing = get().bills.find((b) => b.id === billId);
-    if (existing) return existing;
-
-    // Auto-create a realistic active dining session for this billId so guest diner links work instantly
-    const fallbackBill: BillSession = {
-      id: billId,
-      title: 'Dinner at Enzo',
-      restaurantName: 'Trattoria Da Enzo al 29',
-      createdAt: new Date().toISOString(),
-      currency: 'EUR',
-      status: 'collecting',
-      organizerId: 'user_me',
-      copertoPerPerson: 2.5,
-      tipPercentage: 0,
-      participants: [
-        {
-          id: 'user_me',
-          name: 'Quota Organizer',
-          isOrganizer: true,
-          status: 'paid',
-          paidAmount: 22.5,
-          paymentMethod: 'apple_pay',
-        },
-      ],
-      items: [
-        {
-          id: 'item_1',
-          name: 'Carbonara Classica',
-          rawText: 'Carbonara Classica',
-          quantity: 3,
-          unitPrice: 14.0,
-          totalPrice: 42.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: ['user_me'],
-          claimedQuantities: { user_me: 1 },
-        },
-        {
-          id: 'item_2',
-          name: 'Cacio e Pepe con Fiori di Zucca',
-          rawText: 'Cacio e Pepe con Fiori di Zucca',
-          quantity: 2,
-          unitPrice: 13.5,
-          totalPrice: 27.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_3',
-          name: 'Amatriciana Tradizionale',
-          rawText: 'Amatriciana Tradizionale',
-          quantity: 3,
-          unitPrice: 13.5,
-          totalPrice: 40.5,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_4',
-          name: 'Saltimbocca alla Romana',
-          rawText: 'Saltimbocca alla Romana',
-          quantity: 2,
-          unitPrice: 18.0,
-          totalPrice: 36.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_5',
-          name: 'Carciofi alla Giudia',
-          rawText: 'Carciofi alla Giudia',
-          quantity: 4,
-          unitPrice: 7.0,
-          totalPrice: 28.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_6',
-          name: 'Tiramisù Tradizionale',
-          rawText: 'Tiramisù Tradizionale',
-          quantity: 5,
-          unitPrice: 6.0,
-          totalPrice: 30.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: ['user_me'],
-          claimedQuantities: { user_me: 1 },
-        },
-        {
-          id: 'item_7',
-          name: 'Vino Rosso della Casa (Caraffa 1L)',
-          rawText: 'Vino Rosso della Casa (Caraffa 1L)',
-          quantity: 2,
-          unitPrice: 16.0,
-          totalPrice: 32.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_8',
-          name: 'Acqua Minerale Naturale e Frizzante 1L',
-          rawText: 'Acqua Minerale Naturale e Frizzante 1L',
-          quantity: 4,
-          unitPrice: 3.0,
-          totalPrice: 12.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_9',
-          name: 'Caffè Espresso',
-          rawText: 'Caffè Espresso',
-          quantity: 7,
-          unitPrice: 1.5,
-          totalPrice: 10.5,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_10',
-          name: 'Limoncello di Sorrento',
-          rawText: 'Limoncello di Sorrento',
-          quantity: 6,
-          unitPrice: 3.5,
-          totalPrice: 21.0,
-          vatRate: 10,
-          isCoperto: false,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-        {
-          id: 'item_coperto',
-          name: 'Coperto & Pane Casereccio (10 persone)',
-          rawText: 'Coperto & Pane Casereccio (10 persone)',
-          quantity: 10,
-          unitPrice: 2.5,
-          totalPrice: 25.0,
-          vatRate: 10,
-          isCoperto: true,
-          assignedParticipantIds: [],
-          claimedQuantities: {},
-        },
-      ],
-      taxSummary: {
-        subtotal: 280.45,
-        copertoTotal: 25.0,
-        totalVat: 28.05,
-        serviceCharge: 0,
-        discount: 0,
-        grandTotal: 308.5,
-      },
-    };
-
-    get().upsertBill(fallbackBill);
-    return fallbackBill;
-  },
-
   createGroup: (name, emoji) => {
     const cleanName = name.trim();
     const newId = `grp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -2545,13 +2450,14 @@ export const useBillStore = create<BillStoreState>()(
     }));
     const ownerId = get().ownerUserId;
     if (ownerId) {
+      const groups = get().groups;
       void BillSyncService.saveUserGroupsToCloud(
         ownerId,
         get().groups,
         useAuthStore.getState().user?.email,
         get().deletedGroupIds
       ).then((ok) => {
-        if (ok) set({ pendingGroupSync: false });
+        if (ok && groups === get().groups && ownerId === get().ownerUserId) set({ pendingGroupSync: false });
       });
     }
     return newId;
@@ -2577,13 +2483,14 @@ export const useBillStore = create<BillStoreState>()(
     }));
     const ownerId = get().ownerUserId;
     if (ownerId) {
+      const groups = get().groups;
       void BillSyncService.saveUserGroupsToCloud(
         ownerId,
         get().groups,
         useAuthStore.getState().user?.email,
         get().deletedGroupIds
       ).then((ok) => {
-        if (ok) set({ pendingGroupSync: false });
+        if (ok && groups === get().groups && ownerId === get().ownerUserId) set({ pendingGroupSync: false });
       });
     }
     affectedIds.forEach((bId) => {
@@ -2627,6 +2534,7 @@ export const useBillStore = create<BillStoreState>()(
       return { success: true, queued: true };
     }
 
+    const groups = get().groups;
     const ok = await BillSyncService.saveUserGroupsToCloud(
       ownerId,
       get().groups,
@@ -2634,7 +2542,7 @@ export const useBillStore = create<BillStoreState>()(
       get().deletedGroupIds
     );
     if (ok) {
-      set({ pendingGroupSync: false });
+      if (groups === get().groups && ownerId === get().ownerUserId) set({ pendingGroupSync: false });
       return { success: true };
     }
 
@@ -2714,7 +2622,7 @@ export const useBillStore = create<BillStoreState>()(
 
   resetStore: () => {
     const currentBills = get().bills;
-    const prevOwner = get().ownerUserId;
+    scope++;
     currentBills.forEach((b) => {
       if (b.receiptImageUrl) {
         revokeBlobUrl(b.receiptImageUrl);
@@ -2726,24 +2634,23 @@ export const useBillStore = create<BillStoreState>()(
       groups: [],
       activeBillId: null,
       ownerUserId: null,
+      pendingWrites: {},
       pendingUpsertIds: [],
       pendingDeleteIds: [],
       deletedBillIds: {},
       deletedGroupIds: {},
       pendingGroupSync: false,
     });
-    if (prevOwner) {
-      removePersistentItemSync(getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, prevOwner));
-    }
-    clearManualBillDraft(prevOwner);
     removePersistentItemSync('quota_bills_storage');
   },
 
   hydrateForUser: async (userId: string | null) => {
     const normalizedId = userId && userId.trim().length > 0 ? userId.trim() : null;
     const currentOwner = get().ownerUserId;
+    if (normalizedId && useAuthStore.getState().user?.id !== normalizedId) return;
 
     if (currentOwner !== normalizedId) {
+      scope++;
       // Immediately clear in-memory bills & sync queues BEFORE switching storage scope or fetching
       get().bills.forEach((b) => {
         if (b.receiptImageUrl) revokeBlobUrl(b.receiptImageUrl);
@@ -2754,6 +2661,7 @@ export const useBillStore = create<BillStoreState>()(
         groups: [],
         activeBillId: null,
         ownerUserId: null,
+        pendingWrites: {},
         pendingUpsertIds: [],
         pendingDeleteIds: [],
         deletedBillIds: {},
@@ -2770,6 +2678,7 @@ export const useBillStore = create<BillStoreState>()(
     }
 
     const userEmail = useAuthStore.getState().user?.email;
+    let writes: Record<string, PendingWrite> = {};
 
     // Hydrate strictly from this user's namespaced local storage key
     let localBills: BillSession[] = [];
@@ -2786,10 +2695,19 @@ export const useBillStore = create<BillStoreState>()(
       );
       if (raw) {
         const parsed = JSON.parse(raw);
-        const candidateBills = Array.isArray(parsed?.state?.bills) ? parsed.state.bills : [];
-        localBills = candidateBills.filter((b: BillSession) =>
-          isBillOwnedByUser(b, normalizedId, userEmail)
-        );
+        if (parsed.state.ownerUserId && parsed.state.ownerUserId !== normalizedId) return;
+        writes = parsed.state.pendingWrites || {};
+        const candidateBills: SyncableBillSession[] = Array.isArray(parsed.state.bills) ? parsed.state.bills : [];
+        localBills = candidateBills.map(bill => {
+          // A legacy alias alone proves nothing. Require a bound organizer or a
+          // locally created record from this exact account namespace.
+          const org = bill.participants?.find(p => p.isOrganizer);
+          if (bill.organizerId === 'user_me' && (org?.userId === normalizedId ||
+              (!org?.userId && parsed.state.ownerUserId === normalizedId && writes[bill.id]?.create))) {
+            return { ...bill, organizerId: normalizedId };
+          }
+          return bill;
+        }).filter(bill => !bill.deletedAt && isBillOwnedByUser(bill, normalizedId, userEmail));
         if (parsed?.state?.deletedGroupIds && typeof parsed.state.deletedGroupIds === 'object') {
           localDeletedGroupIds = parsed.state.deletedGroupIds;
         }
@@ -2812,12 +2730,22 @@ export const useBillStore = create<BillStoreState>()(
       }
     } catch {}
 
+    localBills = localBills.filter(b => !localDeletedIds[b.id] && !localPendingDeletes.includes(b.id));
+    const pendingWrites: Record<string, PendingWrite> = {};
+    for (const bill of localBills) {
+      if (!localPendingUpserts.includes(bill.id) && !writes[bill.id]?.create) continue;
+      const actor = writes[bill.id]?.actor || bill.participants.find(p => p.userId === normalizedId)?.id;
+      if (bill.organizerId !== normalizedId && (!actor || !bill.participants.some(p =>
+          p.id === actor && (p.userId || p.id) === normalizedId))) continue;
+      pendingWrites[bill.id] = writes[bill.id] || { actor, revision: 1 };
+    }
     set({
+      pendingWrites,
       bills: localBills,
       groups: localGroups,
       activeBillId: localActiveId,
       ownerUserId: normalizedId,
-      pendingUpsertIds: localPendingUpserts,
+      pendingUpsertIds: Object.keys(pendingWrites),
       pendingDeleteIds: localPendingDeletes,
       deletedBillIds: localDeletedIds,
       deletedGroupIds: localDeletedGroupIds,
@@ -2830,65 +2758,32 @@ export const useBillStore = create<BillStoreState>()(
 
   syncFromCloud: async () => {
     const ownerId = get().ownerUserId;
-    if (!ownerId) return;
+    if (!ownerId || useAuthStore.getState().user?.id !== ownerId) return;
     const userEmail = useAuthStore.getState().user?.email;
 
     try {
-      // 1. Flush-Before-Pull: drain in-flight saves, pending deletions, pending group changes, and pending upserts first
+      const epoch = scope;
+      const sequence = ++readSequence;
+      const current = () => scope === epoch && get().ownerUserId === ownerId && sequence === readSequence;
       await BillSyncService.waitForPendingSaves();
-      if (get().ownerUserId !== ownerId) return;
-
+      if (!current()) return;
       if (get().pendingGroupSync) {
-        const groupOk = await BillSyncService.saveUserGroupsToCloud(
-          ownerId,
-          get().groups,
-          userEmail,
-          get().deletedGroupIds
-        );
-        if (groupOk) {
-          set({ pendingGroupSync: false });
-        }
+        const groups = get().groups;
+        const ok = await BillSyncService.saveUserGroupsToCloud(ownerId, groups, userEmail, get().deletedGroupIds);
+        if (!current()) return;
+        if (ok && get().groups === groups) set({ pendingGroupSync: false });
       }
-
-      const pendingDeletes = [...get().pendingDeleteIds];
-      for (const delId of pendingDeletes) {
-        const ok = await BillSyncService.deleteBillInCloud(delId, ownerId, userEmail);
-        if (ok) {
-          set((s) => ({
-            pendingDeleteIds: s.pendingDeleteIds.filter((id) => id !== delId),
-          }));
-        }
+      for (const id of [...get().pendingDeleteIds]) {
+        const ok = await BillSyncService.deleteBillInCloud(id, ownerId, userEmail);
+        if (!current()) return;
+        if (ok) set({ pendingDeleteIds: get().pendingDeleteIds.filter(key => key !== id) });
       }
-
-      const pendingUpserts = [...get().pendingUpsertIds];
-      for (const upId of pendingUpserts) {
-        if (get().deletedBillIds[upId] || get().pendingDeleteIds.includes(upId)) {
-          set((s) => ({
-            pendingUpsertIds: s.pendingUpsertIds.filter((id) => id !== upId),
-          }));
-          continue;
-        }
-        const localTarget = get().bills.find((b) => b.id === upId);
-        if (!localTarget) {
-          set((s) => ({
-            pendingUpsertIds: s.pendingUpsertIds.filter((id) => id !== upId),
-          }));
-          continue;
-        }
-        const ok = await BillSyncService.saveBillToCloud(localTarget);
-        if (ok) {
-          set((s) => ({
-            pendingUpsertIds: s.pendingUpsertIds.filter((id) => id !== upId),
-          }));
-        }
-      }
-
-      if (get().ownerUserId !== ownerId) return;
-
-      // 2. Pull authoritative cloud snapshot
-      const snapshot = await BillSyncService.fetchUserCloudSnapshot(ownerId, userEmail);
-      if (get().ownerUserId !== ownerId) return; // User switched mid-fetch
-      if (snapshot.error) return;
+      // Pull before retry so authoritative tombstones always outrank the outbox.
+      const guests = get().bills.filter(b => b.organizerId !== ownerId &&
+        isBillOwnedByUser(b, ownerId, userEmail) && !get().pendingWrites[b.id]);
+      const beforeRead = new Map(get().bills.map(b => [b.id, b]));
+      const snapshot = await BillSyncService.fetchUserCloudSnapshot(ownerId, userEmail, guests.map(b => b.id));
+      if (!current() || snapshot.error) return;
 
       const cloudById = new Map<string, SyncableBillSession>();
       snapshot.bills.forEach((b) => cloudById.set(b.id, b));
@@ -2896,23 +2791,21 @@ export const useBillStore = create<BillStoreState>()(
       const stillPendingUpserts = new Set(get().pendingUpsertIds);
       const stillPendingDeletes = new Set(get().pendingDeleteIds);
       const localTombstones = { ...get().deletedBillIds };
-      snapshot.deletedIds.forEach((id) => {
+      [...snapshot.deletedIds, ...(snapshot.revokedIds || [])].forEach((id) => {
         if (!localTombstones[id]) localTombstones[id] = Date.now();
       });
 
       const currentLocal = get().bills as SyncableBillSession[];
       const mergedMap = new Map<string, SyncableBillSession>();
 
-      // 3. Authoritative Reconcile:
-      //    - Drop any local bill missing from cloud unless it is genuinely in `pendingUpsertIds`
-      //    - Never resurrect any bill in `deletedBillIds` or `pendingDeleteIds`
+      // Absence from a page is not a deletion or evidence of an unsent create.
       for (const localBill of currentLocal) {
         if (localTombstones[localBill.id] || stillPendingDeletes.has(localBill.id)) {
           if (localBill.receiptImageUrl) revokeBlobUrl(localBill.receiptImageUrl);
           continue;
         }
         const cloudBill = cloudById.get(localBill.id);
-        if (cloudBill) {
+        if (cloudBill && !stillPendingUpserts.has(localBill.id) && beforeRead.get(localBill.id) === localBill) {
           const localTs = localBill.updatedAt
             ? Date.parse(localBill.updatedAt)
             : Date.parse(localBill.createdAt || '0');
@@ -2925,11 +2818,10 @@ export const useBillStore = create<BillStoreState>()(
               : BillSyncService.mergeBillSessions(cloudBill, localBill);
           mergedMap.set(localBill.id, resolved);
           cloudById.delete(localBill.id);
-        } else if (stillPendingUpserts.has(localBill.id) && isBillOwnedByUser(localBill, ownerId, userEmail)) {
-          // Offline-created bill not yet uploaded to cloud
+        } else if (isBillOwnedByUser(localBill, ownerId, userEmail)) {
+          cloudById.delete(localBill.id);
           mergedMap.set(localBill.id, localBill);
         } else {
-          // Authoritatively deleted on another device
           if (localBill.receiptImageUrl) revokeBlobUrl(localBill.receiptImageUrl);
         }
       }
@@ -3010,13 +2902,21 @@ export const useBillStore = create<BillStoreState>()(
           ? prevActiveId
           : sanitizedBills[0]?.id || null;
 
+      const pendingWrites = Object.fromEntries(Object.entries(get().pendingWrites)
+        .filter(([id]) => mergedMap.has(id) && !localTombstones[id] && !stillPendingDeletes.has(id)));
       set({
+        pendingWrites,
+        pendingUpsertIds: Object.keys(pendingWrites),
         bills: sanitizedBills,
         groups: Array.from(groupMap.values()),
         activeBillId: nextActiveId,
         deletedBillIds: localTombstones,
         deletedGroupIds: mergedDeletedGroupIds,
       });
+      for (const id of Object.keys(pendingWrites)) {
+        if (!current()) return;
+        if (pendingWrites[id] === get().pendingWrites[id]) await sendWrite(get, id);
+      }
     } catch (err) {
       console.warn('[BillStore] syncFromCloud failed:', err);
     }
@@ -3025,9 +2925,20 @@ export const useBillStore = create<BillStoreState>()(
     {
       name: BILL_STORAGE_BASE_KEY,
       version: 2,
-      storage: createJSONStorage(() => createUserScopedStateStorage(BILL_STORAGE_BASE_KEY)),
+      // Namespace from the serialized state itself. A logout/reset must never
+      // overwrite the previous user's durable outbox with the empty next state.
+      skipHydration: true,
+      storage: {
+        getItem: () => null, // hydrateForUser reads after identity resolution
+        removeItem: () => {},
+        setItem: (_, value) => {
+          const owner = value.state.ownerUserId;
+          if (owner) setPersistentItemSync(getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, owner), JSON.stringify(value));
+        },
+      },
       partialize: (state) => ({
-        bills: state.bills.slice(0, 25).map((b) => ({
+        pendingWrites: state.pendingWrites,
+        bills: state.bills.map((b) => ({
           ...b,
           receiptImageUrl: sanitizeReceiptUrlForPersistence(b.receiptImageUrl),
         })),
@@ -3040,41 +2951,6 @@ export const useBillStore = create<BillStoreState>()(
         deletedGroupIds: state.deletedGroupIds || {},
         pendingGroupSync: state.pendingGroupSync || false,
       }),
-      migrate: (persistedState: any) =>
-        persistedState
-          ? {
-              groups: [],
-              pendingUpsertIds: [],
-              pendingDeleteIds: [],
-              deletedBillIds: {},
-              deletedGroupIds: {},
-              pendingGroupSync: false,
-              ...persistedState,
-            }
-          : {
-              bills: [],
-              groups: [],
-              activeBillId: null,
-              pendingUpsertIds: [],
-              pendingDeleteIds: [],
-              deletedBillIds: {},
-              deletedGroupIds: {},
-              pendingGroupSync: false,
-            },
-      onRehydrateStorage: () => (state) => {
-        if (!state?.bills) return;
-        state.bills = state.bills.slice(0, 25).map((bill) => {
-          const isScannedReceipt =
-            !bill.isManual && Array.isArray(bill.items) && bill.items.length > 0;
-
-          return {
-            ...bill,
-            receiptImageUrl: sanitizeReceiptUrlForPersistence(bill.receiptImageUrl),
-            splitMode: isScannedReceipt ? 'by_item' : bill.splitMode,
-            manualTotalAmount: isScannedReceipt ? undefined : bill.manualTotalAmount,
-          };
-        });
-      },
     }
   )
 );

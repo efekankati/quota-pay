@@ -136,7 +136,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
           window.location?.pathname?.includes('/pay/')
       ));
 
-  const bill = bills.find((b) => b.id === billId) || bills[0];
+  const bill = bills.find((b) => b.id === billId);
   const isHost = isBillHost(bill, user, isGuestBrowser);
   const currentUserParticipant = findMatchingUserParticipant(bill, user);
   const canLeaveTable = Boolean(
@@ -238,18 +238,8 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 
     const unsubscribeSplits = BillSyncService.subscribeToBillSplits(targetId, (splitRow) => {
       if (splitRow && splitRow.bill_id === targetId && isMounted) {
-        if (splitRow.status === 'paid') {
-          const latestBill = useBillStore.getState().bills.find((b) => b.id === targetId);
-          const matched = latestBill?.participants.find(
-            (p) => p.id === splitRow.participant_id || p.splitId === splitRow.id
-          );
-          if (matched && matched.status !== 'paid') {
-            const method = (splitRow.payment_method || 'other') as NonNullable<Participant['paymentMethod']>;
-            const amount = Number(splitRow.owed_amount) || 0;
-            markParticipantPaid(targetId, matched.id, method, amount);
-            successNotification();
-          }
-        }
+        // Child rows are projections. Only the canonical bill can confirm a report.
+        void pullFromCloud();
       }
     });
 

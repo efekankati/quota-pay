@@ -119,7 +119,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     getBillShareBreakdown,
   } = useBillStore();
 
-  const bill = bills.find((b) => b.id === billId) || bills[0];
+  const bill = bills.find((b) => b.id === billId);
 
   // Attempt synchronous restoration of any crash-safe atomic draft for this bill
   const initialDraftRef = useRef(

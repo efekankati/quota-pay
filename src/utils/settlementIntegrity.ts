@@ -577,6 +577,7 @@ export function getAffectedSettledParticipants(
     if (!includeOrganizer && isOrganizerParticipant(prevBill, prevP)) {
       continue;
     }
+    if (prevBill.isManual && prevP.autoCovered && isOrganizerParticipant(prevBill, prevP)) continue;
     if (prevP.needsAdjustment) {
       continue;
     }
@@ -679,6 +680,9 @@ export function applySettlementInvalidation<T extends BillSession>(
 
   const updatedParticipants: Participant[] = nextBill.participants.map((p) => {
     const newDue = calculateParticipantShare(nextBill, p.id).totalDue;
+    if (nextBill.isManual && p.autoCovered && p.status === 'paid' && isOrganizerParticipant(nextBill, p)) {
+      return { ...p, owedAmount: newDue, paidAmount: newDue };
+    }
     const hit = invalidatedById.get(p.id);
     if (hit) {
       return {

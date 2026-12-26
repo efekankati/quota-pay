@@ -82,6 +82,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
     upsertBill,
     getBillShareBreakdown,
     markParticipantPendingConfirmation,
+    pendingWrites, retryBill,
   } = useBillStore();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const { isVisible: isAlertVisible } = useAlertStore();
@@ -248,17 +249,24 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
     else showToast(t('paymentOpenFailed'));
   };
 
-  const handleMarkSent = () => {
+  const unsynced = pendingWrites[billId]?.actor === participantId;
+  const handleMarkSent = async () => {
     if (!canReport || !selectedMethodUsed) return;
     setIsSubmittingSent(true);
-    successNotification();
-    markParticipantPendingConfirmation(
+    const signal = paymentAction.current?.signal;
+    const saved = await markParticipantPendingConfirmation(
       billId,
       participantId,
       selectedMethodUsed,
       share.totalDue
     );
+    if (signal?.aborted) return;
     setIsSubmittingSent(false);
+    if (!saved) {
+      showToast(t('syncErrorShort'));
+      return;
+    }
+    successNotification();
     showAppAlert(
       t('pendingVerificationStatus'),
       t('waitingOrganizerConfirm'),
@@ -621,14 +629,20 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                       {t('pendingVerificationStatus')}
                     </Text>
                     <Text style={[styles.pendingConfirmSub, { color: colors.textSecondary }]}>
-                      {t('waitingOrganizerConfirm')}
+                      {unsynced ? t('syncErrorShort') : t('waitingOrganizerConfirm')}
                     </Text>
                   </View>
                   <TouchableOpacity
-                    onPress={() => onPaymentSuccess(billId)}
+                    disabled={isSubmittingSent}
+                    onPress={async () => {
+                      if (!unsynced) return onPaymentSuccess(billId);
+                      setIsSubmittingSent(true);
+                      if (!await retryBill(billId)) showToast(t('syncErrorShort'));
+                      setIsSubmittingSent(false);
+                    }}
                     style={[styles.viewSummarySmallBtn, { backgroundColor: colors.amber }]}
                   >
-                    <Text style={styles.viewSummarySmallBtnText}>{t('acknowledge')}</Text>
+                    <Text style={styles.viewSummarySmallBtnText}>{unsynced ? t('tryAgainBtn') : t('acknowledge')}</Text>
                   </TouchableOpacity>
                 </View>
               ) : (

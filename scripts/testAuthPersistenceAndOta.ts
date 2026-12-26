@@ -209,7 +209,7 @@ async function runSuite(): Promise<void> {
 
     // [TEST 6] Explicit Logout + Wrong Password Rejection + Encrypted DB Re-Login
     console.log('[TEST 6] Logout clears session, rejects wrong password & verifies encrypted hash...');
-    useAuthStore.getState().logout();
+    await useAuthStore.getState().logout();
     storageMod.clearMemoryStorageCacheForTests();
     assertCondition(
       useAuthStore.getState().isAuthenticated === false &&
@@ -217,6 +217,26 @@ async function runSuite(): Promise<void> {
       'Logout must clear active session'
     );
 
+    await useAuthStore.persist.rehydrate();
+    assertCondition(!useAuthStore.getState().user, 'Restart after logout stays signed out');
+    const originalTeardown = authServiceMod.AuthService.teardownActiveSessionBeforeSwitch;
+    try {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      let calls = 0;
+      authServiceMod.AuthService.teardownActiveSessionBeforeSwitch = async () => { calls++; await gate; };
+      const first = useAuthStore.getState().switchAccount();
+      const second = useAuthStore.getState().logout();
+      release();
+      await Promise.all([first, second]);
+      assertCondition(calls === 1, 'Double tap must share one teardown');
+      authServiceMod.AuthService.teardownActiveSessionBeforeSwitch = async () => { throw new Error('offline'); };
+      let rejected = false;
+      try { await useAuthStore.getState().switchAccount(); } catch { rejected = true; }
+      assertCondition(rejected && !useAuthStore.getState().isAuthenticated, 'Failed switch fails closed');
+    } finally {
+      authServiceMod.AuthService.teardownActiveSessionBeforeSwitch = originalTeardown;
+    }
     const badLogin = await useAuthStore
       .getState()
       .signInWithEmail('efekan@quotapay.me', 'WrongPassword123!');
@@ -230,7 +250,7 @@ async function runSuite(): Promise<void> {
         useAuthStore.getState().user?.bankAccount?.iban === 'IT60X0542811101000000999888',
       'Correct password must verify against PBKDF2 hash and decrypt saved IBAN'
     );
-    useAuthStore.getState().logout();
+    await useAuthStore.getState().logout();
     console.log('  ✅ PASSED!\n');
 
     // [TEST 7] Instant UI / E2E Test Bypass Flag (`EXPO_PUBLIC_BYPASS_AUTH` & `quota_bypass_auth.flag`)
@@ -321,6 +341,7 @@ async function runSuite(): Promise<void> {
     const hydratedGoogle = await AuthService.syncSupabaseUserToQuotaAccount(
       {
         id: 'google_uid_42',
+        app_metadata: { provider: 'google' },
         email: 'Efekan.Google@gmail.com',
         created_at: '2026-12-08T00:00:00.000Z',
         user_metadata: {
@@ -351,7 +372,7 @@ async function runSuite(): Promise<void> {
         useAuthStore.getState().session?.provider === 'google',
       'Google-authenticated user must persist across app reloads'
     );
-    useAuthStore.getState().logout();
+    await useAuthStore.getState().logout();
     console.log('  ✅ PASSED!\n');
 
     console.log('🎉 ALL 8 ENCRYPTED CREDENTIALS, GOOGLE OAUTH, SESSION & BYPASS TESTS PASSED!');

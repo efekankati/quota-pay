@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { View, StyleSheet, BackHandler, Platform, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, BackHandler, Platform, ActivityIndicator, Text, Pressable } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useBillStore } from '../store/useBillStore';
 import {
@@ -12,7 +12,7 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
-import { BillSyncService } from '../services/sync/BillSyncService';
+import { BillSyncService, isBillOwnedByUser } from '../services/sync/BillSyncService';
 import { isBillHost } from '../utils/settlementIntegrity';
 import { subscribeToNotificationResponses } from '../services/notifications';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
@@ -166,8 +166,9 @@ const SCREEN_TO_WEB_TITLE: Partial<Record<ScreenType, string>> = {
 export const RootNavigator: React.FC = () => {
   const { isAuthenticated, isResolvingSession, user } = useAuthStore();
   const { colors } = useThemeStore();
+  const t = useLanguageStore(s => s.t);
   const { isWideWeb, isDesktopWeb } = useResponsiveLayout();
-  const { setActiveBill, bills, upsertBill } = useBillStore();
+  const { setActiveBill, bills } = useBillStore();
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
   const linkSequence = useRef(0);
   const pendingDeepLinkUrlRef = useRef<string | null>(null);
@@ -373,7 +374,7 @@ export const RootNavigator: React.FC = () => {
       (Platform.OS === 'web' && typeof window !== 'undefined'
         ? parseBillIdFromPath(window.location?.pathname)
         : null) ||
-      bills[0]?.id ||
+      (!initialUrlInfo?.claimId && !initialUrlInfo?.billId ? bills[0]?.id : '') ||
       ''
   );
   const [activeParticipantId, setActiveParticipantId] = useState<string>(
@@ -382,45 +383,70 @@ export const RootNavigator: React.FC = () => {
   const [openIbanTrigger, setOpenIbanTrigger] = useState(0);
   const [pendingHomeAction, setPendingHomeAction] = useState<'manual' | 'gallery' | null>(null);
 
-  // A split ID is not a participant ID. Resolve it before showing checkout.
-  const openSplit = useCallback(async (splitId: string, sequence: number) => {
-    const { bill, participantId } = await BillSyncService.fetchBillBySplitId(splitId)
-      .catch(() => ({ bill: null, participantId: null }));
-    if (linkSequence.current !== sequence) return;
-    const seat = bill?.participants.find((p) => p.id === participantId);
-    if (!bill?.id || !seat || (seat.splitId && seat.splitId !== splitId)) return;
-    useBillStore.getState().clearBillDeletionTombstone(bill.id);
-    upsertBill(bill);
-    setActiveBillId(bill.id);
-    setActiveBill(bill.id);
-    setActiveParticipantId(seat.id);
-    setIsGuestSession(true);
-    setHistory([]);
-    setCurrentScreen('payment');
-  }, [setActiveBill, upsertBill]);
+  type Invitation = { id?: string; split?: string; seat?: string; host?: boolean };
+  const [invitation, setInvitation] = useState<Invitation | null>(() => {
+    if (initialUrlInfo?.billId) return {
+      id: initialUrlInfo.billId, host: !initialUrlInfo.isGuest && !initialUrlInfo.claimId,
+      seat: initialUrlInfo.claimId || (savedGuestTabSession.screen === 'payment'
+        ? savedGuestTabSession.participantId || undefined : undefined),
+    };
+    if (initialUrlInfo?.claimId) return { split: initialUrlInfo.claimId };
+    if (Platform.OS === 'web' && typeof window !== 'undefined' &&
+        /[?&](bill|claim|split)=|\/(bill|pay|join)\//i.test(window.location.href)) return {};
+    return null;
+  });
+  const [linkFailed, setLinkFailed] = useState(false);
+  const requestInvitation = useCallback((target: Invitation | null) => {
+    linkSequence.current++;
+    setLinkFailed(false);
+    setInvitation(target);
+  }, []);
 
   useEffect(() => {
-    if (initialUrlInfo?.claimId && !initialUrlInfo.billId) {
-      void openSplit(initialUrlInfo.claimId, ++linkSequence.current);
-    }
-    return () => { linkSequence.current++; };
-  }, [initialUrlInfo, openSplit]);
-
-  // GuestClaimScreen owns its initial rejoin. Other web entry points restore once.
-  useEffect(() => {
-    if (initialUrlInfo?.billId && (initialUrlInfo.claimId || !initialUrlInfo.isGuest || savedGuestTabSession.screen === 'summary' || savedGuestTabSession.screen === 'payment')) {
-      void useBillStore.getState().rejoinBill(initialUrlInfo.billId, {
-        fallbackBill: initialUrlInfo.billData || null,
+    if (isResolvingSession || !invitation) return;
+    const sequence = linkSequence.current;
+    let mounted = true;
+    const current = () => mounted && linkSequence.current === sequence;
+    const resolve = async () => {
+      let { id, seat } = invitation;
+      if (invitation.split) {
+        const match = await BillSyncService.fetchBillBySplitId(invitation.split);
+        if (!current()) return;
+        id = match.bill?.id;
+        seat = match.participantId || undefined;
+        if (!id || !seat) return setLinkFailed(true);
+      }
+      const bill = id && await useBillStore.getState().rejoinBill(id, {
+        host: invitation.host, participantId: seat, splitId: invitation.split, current,
       });
-    }
-  }, [initialUrlInfo, savedGuestTabSession.screen]);
+      if (!current()) return;
+      if (!bill) return setLinkFailed(true);
+      setActiveBillId(bill.id);
+      if (seat) setActiveParticipantId(seat);
+      const participant = bill.participants.find(p => p.id === seat);
+      if (participant && !participant.isOrganizer && !participant.userId && !participant.seatKeyHash &&
+          participant.id !== user?.id && participant.status !== 'paid') {
+        // An open placeholder needs a seat claim before it can report payment.
+        setIsGuestSession(true);
+        setActiveParticipantId('user_me');
+        setCurrentScreen('guest_claim');
+      } else if (invitation.split) {
+        setIsGuestSession(true);
+        setHistory([]);
+        setCurrentScreen('payment');
+      }
+      setInvitation(null);
+    };
+    void resolve().catch(() => { if (current()) setLinkFailed(true); });
+    return () => { mounted = false; };
+  }, [invitation, isResolvingSession, user?.id]);
 
   useEffect(() => {
     let isMounted = true;
-    if (activeBillId && !isGuestSession && activeBillId !== initialUrlInfo?.billId) {
+    if (!invitation && activeBillId && !isGuestSession && activeBillId !== initialUrlInfo?.billId) {
       BillSyncService.fetchBillFromCloud(activeBillId)
         .then((bill) => {
-          if (isMounted && bill?.id === activeBillId) useBillStore.getState().upsertBill(bill);
+          if (isMounted && bill?.id === activeBillId && isBillOwnedByUser(bill, user?.id, user?.email)) useBillStore.getState().upsertBill(bill);
         })
         .catch(() => {});
     }
@@ -428,17 +454,7 @@ export const RootNavigator: React.FC = () => {
     const unsubscribeRealtime = BillSyncService.subscribeToBillUpdates((cloudBill) => {
       if (!isMounted || !cloudBill || !cloudBill.id) return;
       const existing = useBillStore.getState().bills.find((b) => b.id === cloudBill.id);
-      if (!existing) {
-        useBillStore.getState().upsertBill(cloudBill);
-        return;
-      }
-      if (
-        existing.items &&
-        existing.items.length > 0 &&
-        (!cloudBill.items || cloudBill.items.length === 0)
-      ) {
-        return;
-      }
+      if (!existing || cloudBill.id !== activeBillId || invitation) return;
       useBillStore.getState().upsertBill(cloudBill);
     });
 
@@ -446,7 +462,7 @@ export const RootNavigator: React.FC = () => {
       isMounted = false;
       unsubscribeRealtime();
     };
-  }, [initialUrlInfo?.billId, activeBillId, isGuestSession]);
+  }, [initialUrlInfo?.billId, activeBillId, isGuestSession, invitation, user?.id, user?.email]);
 
   // Push navigation (redirects any legacy 'verification' target directly to 'itemizer')
   const navigateTo = useCallback(
@@ -553,10 +569,17 @@ export const RootNavigator: React.FC = () => {
       const pathname = window.location?.pathname;
       const legalRoute = parseLegalPath(pathname);
       const internalRoute = parseInternalWebPath(pathname);
-      const pathBillId = parseBillIdFromPath(pathname);
-      if (pathBillId) {
-        setActiveBillId(pathBillId);
+      const link = DeepLinkService.parseBillUrl(window.location.href);
+      if (link.billId || link.claimId) {
+        const host = !link.isGuest && !link.claimId;
+        setIsGuestSession(!host);
+        setCurrentScreen(link.claimId ? 'payment' : host ? 'summary' : 'guest_claim');
+        requestInvitation(link.billId
+          ? { id: link.billId, host, seat: link.claimId || undefined }
+          : { split: link.claimId! });
+        return;
       }
+      requestInvitation(/\/(bill|pay|join)\//i.test(pathname) ? {} : null);
       if (legalRoute) {
         setCurrentScreen(legalRoute);
       } else if (!isAuthenticated && isWebLoginPath(pathname)) {
@@ -801,7 +824,7 @@ export const RootNavigator: React.FC = () => {
   const processIncomingDeepLinkUrl = useCallback(
     (url: string, isInitialLaunch = false) => {
       if (!DeepLinkService.shouldHandleIncomingUrl(url, isInitialLaunch)) return;
-      const sequence = ++linkSequence.current;
+      requestInvitation(null);
       pendingDeepLinkUrlRef.current = null;
       if (DeepLinkService.isAuthConfirmUrl(url)) {
         DeepLinkService.markUrlHandled(url, isInitialLaunch);
@@ -827,22 +850,16 @@ export const RootNavigator: React.FC = () => {
 
       DeepLinkService.markUrlHandled(url, isInitialLaunch);
 
-      const { billId, claimId, isGuest, billData, lang } = DeepLinkService.parseBillUrl(url);
+      const { billId, claimId, isGuest, lang } = DeepLinkService.parseBillUrl(url);
       if (lang) {
         useLanguageStore.getState().setLanguage(lang);
       }
       if (!billId && claimId) {
-        void openSplit(claimId, sequence);
+        requestInvitation({ split: claimId });
         return;
       }
       if (billId) {
-        if (claimId || !isGuest) {
-          void useBillStore.getState().rejoinBill(billId, { fallbackBill: billData || null });
-        } else if (billData) {
-          upsertBill(billData);
-        }
-        setActiveBillId(billId);
-        setActiveBill(billId);
+        requestInvitation({ id: billId, host: !isGuest && !claimId, seat: claimId || undefined });
         const prev = currentScreenRef.current;
         if (claimId) {
           setIsGuestSession(true);
@@ -874,9 +891,11 @@ export const RootNavigator: React.FC = () => {
           currentScreenRef.current = 'itemizer';
           setCurrentScreen('itemizer');
         }
+      } else if (/[?&](bill|claim|split)=|\/(bill|pay|join)\//i.test(url)) {
+        requestInvitation({});
       }
     },
-    [setActiveBill, upsertBill, openSplit]
+    [requestInvitation]
   );
 
   // Flush any cold-start deep link once auth session hydration completes
@@ -915,6 +934,32 @@ export const RootNavigator: React.FC = () => {
       unsubscribeNotifications();
     };
   }, [processIncomingDeepLinkUrl]);
+
+  const detail = ['itemizer', 'verification', 'manual_builder', 'payment', 'summary'].includes(currentScreen);
+  const target = bills.find(b => b.id === activeBillId);
+  const missingTarget = detail && (!target ||
+    (!isGuestSession && !isBillOwnedByUser(target, user?.id, user?.email)) ||
+    (currentScreen === 'payment' && !target.participants.some(p => p.id === activeParticipantId)));
+  if (invitation || (missingTarget && !isResolvingSession)) {
+    return (
+      <View style={[styles.resolvingShell, { backgroundColor: colors.background }]}>
+        {invitation && !linkFailed ? <ActivityIndicator color={colors.accent} /> : (
+          <>
+            <Text style={{ color: colors.textPrimary }}>{t('invitationUnavailable')}</Text>
+            <Pressable onPress={() => requestInvitation(invitation ? { ...invitation } : {
+              id: activeBillId, host: !isGuestSession,
+              seat: currentScreen === 'payment' ? activeParticipantId : undefined,
+            })}>
+              <Text style={{ color: colors.accent, padding: 16 }}>{t('tryAgainBtn')}</Text>
+            </Pressable>
+          </>
+        )}
+        <Pressable onPress={() => { requestInvitation(null); exitGuestToHome(); }}>
+          <Text style={{ color: colors.accent, padding: 16 }}>{t('cancel')}</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   // Seamless hue-matched transition shell while web session / OAuth redirect resolves (never flashes WebLandingScreen)
   if (
@@ -1104,6 +1149,7 @@ export const RootNavigator: React.FC = () => {
 
         {(currentScreen === 'itemizer' || currentScreen === 'verification') && (
           <ItemizerScreen
+            key={activeBillId}
             billId={activeBillId}
             onBack={goToHome}
             onProceedToPayment={(bId, pId) => {
@@ -1133,6 +1179,7 @@ export const RootNavigator: React.FC = () => {
 
         {currentScreen === 'manual_builder' && (
           <ManualBillBuilderScreen
+            key={activeBillId}
             billId={activeBillId}
             onBack={goToHome}
             onProceedToSummary={(bId) => {
@@ -1173,6 +1220,7 @@ export const RootNavigator: React.FC = () => {
 
         {currentScreen === 'summary' && (
           <SessionSummaryScreen
+            key={activeBillId}
             billId={activeBillId}
             isGuest={isGuestSession}
             onBack={goToHome}

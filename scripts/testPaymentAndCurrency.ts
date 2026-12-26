@@ -94,7 +94,7 @@ test.beforeEach(() => {
   queued.length = links.length = clipboard.length = 0;
   client = copyDelay = undefined;
   sync.resetSyncState();
-  bills.setState({ bills: [], enqueueBillSave: (bill) => queued.push(bill) });
+  bills.setState({ bills: [], enqueueBillSave: async (bill) => { queued.push(bill); return true; } });
   signIn(host);
 });
 
@@ -114,9 +114,11 @@ test('P01 empty host and a payer with bank details never manufacture a destinati
     assert.equal(current.available('sepa'), false);
   }
   assert.equal(create().organizerIban, undefined, 'A different current user is not the creating organizer');
-  const missing = bills.getState().ensureBillExists('missing');
-  assert.equal(missing.organizerIban, undefined);
-  assert.equal(missing.organizerPaypalUsername, undefined);
+  bills.getState().setActiveBill('missing');
+  const missing = bills.getState().getActiveBill();
+  assert.equal(missing?.organizerIban, undefined);
+  assert.equal(missing?.organizerPaypalUsername, undefined);
+  assert.equal(missing, null);
   assert.equal(resolveCheckout(undefined, id, 10, false, null).transfer, null);
 });
 

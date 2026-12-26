@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { StripeService } from '../services/payment/StripeService';
-import { BillSyncService } from '../services/sync/BillSyncService';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
@@ -10,7 +9,7 @@ import { useHaptics } from './useHaptics';
 export function usePaymentSheet(billId: string, participantId: string) {
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const { markParticipantPaid, getBillShareBreakdown, bills } = useBillStore();
+  const { markParticipantPendingConfirmation, getBillShareBreakdown, bills } = useBillStore();
   const { t } = useLanguageStore();
   const { successNotification, errorNotification, heavyImpact } = useHaptics();
 
@@ -71,19 +70,11 @@ export function usePaymentSheet(billId: string, participantId: string) {
 
       if (current.current !== checkout) return false;
       if (sheetResult.success) {
-        const participant = bill?.participants.find((p) => p.id === participantId);
         DeepLinkService.saveGuestTabSession(billId, {
           participantId,
           screen: 'summary',
         });
-        markParticipantPaid(billId, participantId, 'apple_pay', share.totalDue);
-        BillSyncService.markSplitPaidInCloud(
-          billId,
-          participantId,
-          participant?.splitId || '',
-          share.totalDue,
-          'apple_pay'
-        ).catch(() => {});
+        if (!await markParticipantPendingConfirmation(billId, participantId, 'apple_pay', share.totalDue)) throw new Error(t('syncErrorShort'));
         successNotification();
         return true;
       } else {
@@ -137,19 +128,11 @@ export function usePaymentSheet(billId: string, participantId: string) {
 
       if (current.current !== checkout) return false;
       if (sheetResult.success) {
-        const participant = bill?.participants.find((p) => p.id === participantId);
         DeepLinkService.saveGuestTabSession(billId, {
           participantId,
           screen: 'summary',
         });
-        markParticipantPaid(billId, participantId, 'google_pay', share.totalDue);
-        BillSyncService.markSplitPaidInCloud(
-          billId,
-          participantId,
-          participant?.splitId || '',
-          share.totalDue,
-          'google_pay'
-        ).catch(() => {});
+        if (!await markParticipantPendingConfirmation(billId, participantId, 'google_pay', share.totalDue)) throw new Error(t('syncErrorShort'));
         successNotification();
         return true;
       } else {
@@ -183,19 +166,11 @@ export function usePaymentSheet(billId: string, participantId: string) {
       requireTransfer();
       await new Promise((resolve) => setTimeout(resolve, 150));
       requireTransfer();
-      const participant = bill?.participants.find((p) => p.id === participantId);
       DeepLinkService.saveGuestTabSession(billId, {
         participantId,
         screen: 'summary',
       });
-      markParticipantPaid(billId, participantId, 'sepa_iban', share.totalDue);
-      BillSyncService.markSplitPaidInCloud(
-        billId,
-        participantId,
-        participant?.splitId || '',
-        share.totalDue,
-        'sepa_iban'
-      ).catch(() => {});
+      if (!await markParticipantPendingConfirmation(billId, participantId, 'sepa_iban', share.totalDue)) throw new Error(t('syncErrorShort'));
       successNotification();
       return true;
     } catch (error: any) {
