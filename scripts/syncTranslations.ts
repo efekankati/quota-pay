@@ -1,13 +1,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { TRANSLATIONS, SupportedLanguage } from '../src/i18n/translations';
+import { TRANSLATIONS, SUPPORTED_LANGUAGES, type SupportedLanguage } from '../src/i18n/translations';
 
 const ROOT = path.resolve(__dirname, '..');
 const SRC_DIR = path.join(ROOT, 'src');
 const CHECK_MODE = process.argv.includes('--check');
 
 const CANONICAL_LANG: SupportedLanguage = 'en';
-const SUPPORTED_LANGS: SupportedLanguage[] = ['en', 'it', 'tr', 'es', 'de', 'fr'];
+const SUPPORTED_LANGS: SupportedLanguage[] = SUPPORTED_LANGUAGES.map(({ code }) => code);
 
 /**
  * Explicit allowlist of intentional brand names, acronyms, template placeholders,
@@ -158,7 +158,7 @@ function runParityCheck(): { errors: string[]; summary: string } {
           !ALLOWED_IDENTICAL_TO_EN.has(k) &&
           typeof dict[k] === 'string' &&
           dict[k].trim().length > 0 &&
-          dict[k] === enDict[k]
+          dict[k].normalize('NFC').trim() === enDict[k].normalize('NFC').trim()
       );
       if (identical.length > 0) {
         errors.push(
@@ -234,7 +234,7 @@ function main() {
     process.exit(1);
   }
 
-  console.log('All supported locales (en, it, tr, es, de, fr) are at 100% parity with zero missing keys.');
+  console.log('All supported locales are at 100% parity with zero missing keys.');
 }
 
 main();

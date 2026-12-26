@@ -1,3 +1,4 @@
+import { useLanguageStore } from '../store/useLanguageStore';
 import React, { useRef, useState } from 'react';
 import {
   Image,
@@ -31,23 +32,20 @@ interface WebLandingScreenProps {
 const STEPS = [
   {
     step: '01',
-    title: 'Scan',
-    description:
-      'Snap or upload any restaurant receipt and let AI OCR extract every dish, quantity, price, and tax line.',
+    title: 'landingRead',
+    description: 'landingReadDesc',
     Icon: Receipt,
   },
   {
     step: '02',
-    title: 'Split',
-    description:
-      'Assign dishes to friends and divide Italian coperto, service charges, and VAT fairly without mental math.',
+    title: 'landingSelect',
+    description: 'landingSelectDesc',
     Icon: Users,
   },
   {
     step: '03',
-    title: 'Settle',
-    description:
-      'Share a live table link so every diner sees their exact total and settles up immediately.',
+    title: 'landingSend',
+    description: 'landingSendDesc',
     Icon: Share2,
   },
 ] as const;
@@ -69,6 +67,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
   onSignIn,
   onOpenLegal,
 }) => {
+  const { t } = useLanguageStore();
   const { colors, mode } = useThemeStore();
   const isDark = mode === 'dark';
   const accentFg = colors.onAccent;
@@ -135,12 +134,12 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
             <View style={styles.navActions}>
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel="How it works"
+                accessibilityLabel={t('landingHow')}
                 onPress={scrollToHowItWorks}
                 style={styles.navLink}
               >
                 <Text numberOfLines={1} style={[styles.navLinkText, { color: colors.textSecondary }]}>
-                  How it works
+                  {t('landingHow')}
                 </Text>
               </TouchableOpacity>
 
@@ -151,7 +150,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 style={styles.navLink}
               >
                 <Text numberOfLines={1} style={[styles.navLinkText, { color: colors.textSecondary }]}>
-                  Privacy Policy
+                  {t('legal_privacy')}
                 </Text>
               </TouchableOpacity>
 
@@ -162,18 +161,18 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 style={styles.navLink}
               >
                 <Text numberOfLines={1} style={[styles.navLinkText, { color: colors.textSecondary }]}>
-                  Terms
+                  {t('legal_terms')}
                 </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 testID="landing-signin-btn"
                 accessibilityRole="button"
-                accessibilityLabel="Sign In"
+                accessibilityLabel={t('authTabSignIn')}
                 onPress={onSignIn}
                 style={[styles.signInBtn, { backgroundColor: colors.accent }]}
               >
-                <Text numberOfLines={1} style={[styles.signInBtnText, { color: accentFg }]}>Sign In</Text>
+                <Text numberOfLines={1} style={[styles.signInBtnText, { color: accentFg }]}>{t('authTabSignIn')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -198,7 +197,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 >
                   <Sparkles size={13} color={colors.accent} aria-hidden={true} />
                   <Text style={[styles.heroPillText, { color: colors.accent }]}>
-                    AI RECEIPT OCR · BUILT FOR GROUP DINNERS
+                    {t('landingOcr')}
                   </Text>
                 </View>
 
@@ -210,30 +209,28 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     { color: colors.textPrimary },
                   ]}
                 >
-                  Split restaurant bills fairly, down to the coperto.
+                  {t('landingSplit')}
                 </Text>
 
                 <Text style={[styles.heroSubtitle, { color: colors.textSecondary }]}>
-                  Quota Pay scans restaurant receipts with AI OCR, splits dishes and
-                  Italian coperto accurately, and shares a live table link so everyone
-                  settles their exact share.
+                  {t('landingIntro')}
                 </Text>
 
                 <View style={styles.heroActions}>
                   <TouchableOpacity
                     testID="landing-get-started-btn"
                     accessibilityRole="button"
-                    accessibilityLabel="Get Started"
+                    accessibilityLabel={t('landingStart')}
                     onPress={onSignIn}
                     style={[styles.primaryCta, { backgroundColor: colors.accent }]}
                   >
-                    <Text numberOfLines={1} style={[styles.primaryCtaText, { color: accentFg }]}>Split a Bill Now</Text>
+                    <Text numberOfLines={1} style={[styles.primaryCtaText, { color: accentFg }]}>{t('landingStart')}</Text>
                     <ArrowRight size={16} color={accentFg} strokeWidth={2.5} aria-hidden={true} />
                   </TouchableOpacity>
 
                   <TouchableOpacity
                     accessibilityRole="button"
-                    accessibilityLabel="How it works"
+                    accessibilityLabel={t('landingHow')}
                     onPress={scrollToHowItWorks}
                     style={[
                       styles.secondaryCta,
@@ -244,7 +241,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     ]}
                   >
                     <Text numberOfLines={1} style={[styles.secondaryCtaText, { color: colors.textPrimary }]}>
-                      How it works
+                      {t('landingHow')}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -296,7 +293,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                           Trattoria Da Mario
                         </Text>
                         <Text style={[styles.previewMetaText, { color: colors.textSecondary }]}>
-                          Table for 3 · Itemized split
+                          {t('landingExample')}
                         </Text>
                       </View>
                     </View>
@@ -312,7 +309,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                         ]}
                       >
                         <Text style={[styles.statusBadgeText, { color: colors.coral }]}>
-                          IN PROGRESS
+                          {t('landingProgress')}
                         </Text>
                       </View>
                     </View>
@@ -339,7 +336,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                               ]}
                             >
                               <Text style={[styles.copertoTagText, { color: colors.textSecondary }]}>
-                                COPERTO
+                                {t('coperto')}
                               </Text>
                             </View>
                           )}
@@ -382,7 +379,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     </View>
 
                     <Text style={[styles.settledLabel, { color: colors.textSecondary }]}>
-                      2 of 3 settled
+                      2/3 · {t('settled')}
                     </Text>
                   </View>
 
@@ -405,7 +402,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                     >
                       <Sparkles size={12} color={colors.accent} aria-hidden={true} />
                       <Text style={[styles.scanMiniPillText, { color: colors.textSecondary }]}>
-                        Receipt scanned in 2.4s
+                        {t('landingBadge')}
                       </Text>
                     </View>
                   </View>
@@ -419,10 +416,10 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
               style={styles.howItWorksSection}
             >
               <Text style={[styles.sectionEyebrow, { color: colors.coral }]}>
-                HOW QUOTA PAY WORKS
+                {t('landingHow')}
               </Text>
               <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-                From paper receipt to settled shares in three steps
+                {t('landingThree')}
               </Text>
 
               <View
@@ -454,10 +451,10 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                       </Text>
                     </View>
                     <Text style={[styles.stepTitle, { color: colors.textPrimary }]}>
-                      {title}
+                      {t(title)}
                     </Text>
                     <Text style={[styles.stepDesc, { color: colors.textSecondary }]}>
-                      {description}
+                      {t(description)}
                     </Text>
                   </View>
                 ))}
@@ -482,9 +479,9 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 </View>
                 <Text style={[styles.trustBannerText, { color: colors.textSecondary }]}>
                   <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>
-                    Optional Google Sign-In:
+                    {t('landingGoogle')}
                   </Text>{' '}
-                  used strictly for account authentication and syncing saved sessions—never sold or shared with advertisers. Quota Pay is strictly a restaurant receipt bill-splitting tool. It does not generate, alter, or process images of people, and it does not use Google APIs for AI-generated Non-Consensual Intimate Imagery (AI NCII) or AI/ML model training.
+                  {t('landingGoogleInfo')}
                 </Text>
               </View>
 
@@ -495,7 +492,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                 style={styles.trustLinkBtn}
               >
                 <Text style={[styles.trustLinkText, { color: colors.accent }]}>
-                  Privacy Policy →
+                  {t('legal_privacy')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -515,7 +512,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                   style={styles.footerLinkBtn}
                 >
                   <Text style={[styles.footerLinkText, { color: colors.textSecondary }]}>
-                    Privacy Policy
+                    {t('legal_privacy')}
                   </Text>
                 </TouchableOpacity>
 
@@ -526,7 +523,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                   style={styles.footerLinkBtn}
                 >
                   <Text style={[styles.footerLinkText, { color: colors.textSecondary }]}>
-                    Terms of Service
+                    {t('legal_terms')}
                   </Text>
                 </TouchableOpacity>
               </View>

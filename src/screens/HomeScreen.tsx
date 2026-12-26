@@ -576,7 +576,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       console.error('Gallery picker error:', err);
       showAppAlert(
         t('aiErrorTitle'),
-        err?.message || 'Errore durante l\'apertura della galleria.',
+        t('galleryOpenFailed'),
         [{ text: 'OK' }],
         'warning'
       );

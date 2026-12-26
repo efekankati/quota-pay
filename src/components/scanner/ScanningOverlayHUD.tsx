@@ -1398,7 +1398,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                     {hasServiceFee && (
                       <View style={styles.reviewSubRow}>
                         <Text style={[styles.reviewSubLabel, { color: colors.textSecondary }]}>
-                          Service
+                          {t('serviceFeeLabel')}
                         </Text>
                         <Text style={[styles.reviewSubVal, { color: colors.textSecondary }]}>
                           {formatCurrencyAmount(liveServiceFee, currency)}

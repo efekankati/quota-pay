@@ -835,7 +835,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                         ? ({
                             title: groupSummaryCopied
                               ? t('groupSummaryCopied', 'Group summary copied!')
-                              : 'Copy Group Summary',
+                              : t('copyGroupSummaryBtn'),
                           } as any)
                         : {})}
                       style={({ pressed }) => [

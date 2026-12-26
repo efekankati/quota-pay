@@ -199,7 +199,7 @@ export const GeminiApiKeyModal: React.FC<GeminiApiKeyModalProps> = ({
                 styles.pastePill,
                 { backgroundColor: colors.accentLight },
               ]}
-              accessibilityLabel="Paste"
+              accessibilityLabel={t('paste')}
             >
               <ClipboardIcon size={14} color={colors.accent} />
               <Text style={[styles.pasteText, { color: colors.accent }]}>

@@ -1341,9 +1341,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           { borderTopColor: colors.borderSubtle },
         ]}
       >
-        <Text style={[styles.diagKey, { color: colors.textTertiary }]}>VERSION</Text>
+        <Text style={[styles.diagKey, { color: colors.textTertiary }]}>{t('versionLabel')}</Text>
         <Text style={[styles.diagVal, { color: colors.textPrimary }]} numberOfLines={1}>
-          v{otaDiag.appVersion} (build {otaDiag.nativeBuildVersion})
+          v{otaDiag.appVersion} ({otaDiag.nativeBuildVersion})
         </Text>
       </View>
       <View
@@ -1353,7 +1353,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           { borderTopColor: colors.borderSubtle },
         ]}
       >
-        <Text style={[styles.diagKey, { color: colors.textTertiary }]}>CHANNEL &amp; RUNTIME</Text>
+        <Text style={[styles.diagKey, { color: colors.textTertiary }]}>{t('channelLabel')}</Text>
         <Text style={[styles.diagVal, { color: colors.textPrimary }]} numberOfLines={1}>
           {otaDiag.channel} · {otaDiag.runtimeVersion}
         </Text>
@@ -1365,7 +1365,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           { borderTopColor: colors.borderSubtle },
         ]}
       >
-        <Text style={[styles.diagKey, { color: colors.textTertiary }]}>BUNDLE</Text>
+        <Text style={[styles.diagKey, { color: colors.textTertiary }]}>{t('bundleLabel')}</Text>
         <Text style={[styles.diagVal, { color: colors.textSecondary }]} numberOfLines={1}>
           {otaDiag.updateId} ({otaDiag.isEmbeddedLaunch ? 'embedded' : 'ota'})
         </Text>
