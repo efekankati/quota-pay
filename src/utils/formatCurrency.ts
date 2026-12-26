@@ -140,6 +140,26 @@ export function isSafeMinorUnitInteger(minor: number): boolean {
 }
 
 /**
+ * Round a decimal factor times an integer ratio, halfway away from zero.
+ * Use the decimal representation including its exponent so FX rates keep all
+ * supplied digits and binary floating point never decides a half-unit tie.
+ */
+export function roundDecimalRatio(factor: number, numerator: number, denominator = 1): number {
+  if (!Number.isFinite(factor) || !Number.isSafeInteger(numerator) ||
+      !Number.isSafeInteger(denominator) || denominator <= 0) {
+    throw new RangeError('Invalid decimal ratio.');
+  }
+  const [mantissa, exponent = '0'] = Math.abs(factor).toString().split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  const power = Number(exponent) - fraction.length;
+  const product = BigInt(whole + fraction) * BigInt(Math.abs(numerator)) * 10n ** BigInt(Math.max(power, 0));
+  const divisor = BigInt(denominator) * 10n ** BigInt(Math.max(-power, 0));
+  const result = Number((product + divisor / 2n) / divisor);
+  if (!isSafeMinorUnitInteger(result)) throw new RangeError('Amount exceeds safe minor-unit bounds.');
+  return result && (factor < 0) !== (numerator < 0) ? -result : result;
+}
+
+/**
  * Converts a major-unit monetary value into exact integer minor units for
  * `currency` using deterministic half-away-from-zero rounding.
  * Clamps invalid/non-finite inputs to 0; throws RangeError if out of safe bounds.
@@ -155,7 +175,7 @@ export function toScaledMinorUnits(
   if (!Number.isFinite(absScaled) || absScaled > MAX_SAFE_MINOR_UNITS + 0.5) {
     throw new RangeError(`Amount out of safe minor-unit bounds for ${currency || 'EUR'}.`);
   }
-  const roundedAbs = Math.round(absScaled + 1e-9);
+  const roundedAbs = Number.isInteger(absScaled) ? absScaled : roundDecimalRatio(Math.abs(amount), scale);
   if (!isSafeMinorUnitInteger(roundedAbs)) {
     throw new RangeError(`Amount out of safe minor-unit bounds for ${currency || 'EUR'}.`);
   }
@@ -191,6 +211,35 @@ export function roundToCurrency(
   currency?: string | null
 ): number {
   return fromScaledMinorUnits(toScaledMinorUnits(amount, currency), currency);
+}
+
+function normalizeSupportedCurrency(currency?: string | null): string | null {
+  if (typeof currency !== 'string') return null;
+  const clean = currency.trim().toUpperCase();
+  return isSupportedCurrencyCode(clean) ? clean : null;
+}
+
+export function validateExactMinorUnits(amount: number, currency?: string | null): {
+  currency: string;
+  minor: number;
+  decimals: 0 | 2 | 3;
+} | null {
+  const cleanCurrency = normalizeSupportedCurrency(currency);
+  if (!cleanCurrency) return null;
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return null;
+  const decimals = getCurrencyDecimals(cleanCurrency);
+  const scale = getCurrencyScale(cleanCurrency);
+  const scaled = amount * scale;
+  if (!Number.isFinite(scaled) || scaled > MAX_SAFE_MINOR_UNITS) return null;
+  const minor = Math.round(scaled);
+  if (minor <= 0 || !isSafeMinorUnitInteger(minor)) return null;
+  if (Number((minor / scale).toFixed(decimals)) !== amount) return null;
+  return { currency: cleanCurrency, minor, decimals };
+}
+
+/** Never round a different payable amount into a checkout instruction. */
+export function isExactPaymentAmount(amount: number, currency: string): boolean {
+  return validateExactMinorUnits(amount, currency) !== null;
 }
 
 /**

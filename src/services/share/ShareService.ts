@@ -4,7 +4,7 @@ import { BillSession, UserShareBreakdown } from '../../types/bill';
 import { BillSyncService } from '../sync/BillSyncService';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { formatCurrency } from '../../utils/formatCurrency';
-import { calculateBillAllocation, calculateParticipantShare, isParticipantSettledInCurrency } from '../../utils/settlementIntegrity';
+import { calculateBillAllocation } from '../../utils/settlementIntegrity';
 
 export class ShareService {
   /**
@@ -45,12 +45,10 @@ export class ShareService {
     const lines: string[] = [headerLabel, ''];
 
     bill.participants.forEach((p) => {
-      const bd = breakdowns?.[p.id] || calculateParticipantShare(bill, p.id);
-      const isSettled = !p.needsAdjustment && isParticipantSettledInCurrency(p, billCurrency);
-      const amount =
-        isSettled && p.paidAmount !== undefined && p.paidAmount > 0
-          ? p.paidAmount
-          : bd.totalDue;
+      const bd = breakdowns?.[p.id] || allocation.byParticipantId[p.id];
+      const entry = allocation.byParticipantId[p.id];
+      const isSettled = entry.isSettledInBillCurrency;
+      const amount = isSettled ? bd.totalDue : entry.remainingDue;
 
       const statusIcon = isSettled
         ? '✅'

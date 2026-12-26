@@ -8,11 +8,9 @@ import {
 import { generateQrMatrix } from '../../utils/qrCodeGenerator';
 import {
   formatRawDecimal,
-  getCurrencyDecimals,
   getCurrencyScale,
-  isSafeMinorUnitInteger,
-  isSupportedCurrencyCode,
-  MAX_SAFE_MINOR_UNITS,
+  validateExactMinorUnits,
+  isExactPaymentAmount,
 } from '../../utils/formatCurrency';
 import { organizerIban } from './SepaPayoutService';
 
@@ -73,31 +71,6 @@ function truncateToUtf8Bytes(str: string, maxBytes: number): string {
   return result;
 }
 
-function normalizeSupportedCurrency(currency?: string | null): string | null {
-  if (typeof currency !== 'string') return null;
-  const clean = currency.trim().toUpperCase();
-  return isSupportedCurrencyCode(clean) ? clean : null;
-}
-
-function validateExactMinorUnits(amount: number, currency?: string | null): {
-  currency: string;
-  minor: number;
-  decimals: 0 | 2 | 3;
-} | null {
-  const cleanCurrency = normalizeSupportedCurrency(currency);
-  if (!cleanCurrency) return null;
-  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return null;
-  const decimals = getCurrencyDecimals(cleanCurrency);
-  const scale = getCurrencyScale(cleanCurrency);
-  const scaled = amount * scale;
-  if (!Number.isFinite(scaled) || scaled > MAX_SAFE_MINOR_UNITS) return null;
-  const minor = Math.round(scaled);
-  if (minor <= 0 || !isSafeMinorUnitInteger(minor)) return null;
-  if (Math.abs(scaled - minor) > 1e-6) return null;
-  if (Number((minor / scale).toFixed(decimals)) !== amount) return null;
-  return { currency: cleanCurrency, minor, decimals };
-}
-
 /**
  * Formats an amount in exact integer minor units for APIs like Revolut.me:
  * - Zero-decimal currencies (JPY, KRW, ...): integer string (e.g. "2790")
@@ -134,10 +107,7 @@ export function toDecimalUnits(amount: number, currency = 'EUR'): string {
   return formatRawDecimal(validated.minor / getCurrencyScale(validated.currency), validated.decimals);
 }
 
-/** Never round a different payable amount into a checkout instruction. */
-export function isExactPaymentAmount(amount: number, currency: string): boolean {
-  return validateExactMinorUnits(amount, currency) !== null;
-}
+export { isExactPaymentAmount };
 
 /** Copy and EPC both use the same validated, unformatted transfer fields. */
 export function sepaInstructions(params: SepaEpcQrParams) {

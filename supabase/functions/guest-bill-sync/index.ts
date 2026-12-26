@@ -1,6 +1,6 @@
 import type { BillSession, Participant } from '../../../src/types/bill.ts';
 import { applySettlementInvalidation, calculateBillAllocation, isOrganizerParticipant,
-  isParticipantEffectivelySettled } from '../../../src/utils/settlementIntegrity.ts';
+  isParticipantEffectivelySettled, isParticipantSettledInCurrency } from '../../../src/utils/settlementIntegrity.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const corsHeaders = {
@@ -266,7 +266,8 @@ async function handleRequest(req: Request) {
       const isReport = next.participants.some(p => p.id === reportedId && p.status === 'pending_confirmation');
       const nextAllocation = calculateBillAllocation(next);
       const rows = next.participants.filter(p => !isReport || p.id === reportedId).map(p => {
-        const settled = isParticipantEffectivelySettled(p);
+        const settled = isParticipantSettledInCurrency(p, nextAllocation.currency) &&
+          nextAllocation.byParticipantId[p.id].remainingDueMinor === 0;
         return {
           id: splitIdForSeat(next, p), bill_id: billId, organizer_id: next.organizerId,
           participant_id: p.id, participant_name: p.name,

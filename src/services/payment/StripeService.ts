@@ -1,3 +1,4 @@
+import { isExactPaymentAmount, toDecimalUnits, toMinorUnits } from './P2PPaymentService';
 import { Platform } from 'react-native';
 import { loadStripe, Stripe } from '@stripe/stripe-js';
 import { ENV } from '../../config/env';
@@ -85,7 +86,7 @@ export class StripeService {
         currency: 'eur',
         total: {
           label: 'Quota Test Readiness',
-          amount: Math.max(1, Math.round(amountInEuros * 100)),
+          amount: Number(toMinorUnits(amountInEuros, 'EUR')),
         },
         requestPayerName: true,
         requestPayerEmail: true,
@@ -159,7 +160,7 @@ export class StripeService {
       summaryItems: [
         {
           label: billTitle,
-          amount: amountInEuros.toFixed(2),
+          amount: toDecimalUnits(amountInEuros, 'EUR'),
           type: 'final',
         },
       ],
@@ -192,9 +193,7 @@ export class StripeService {
     preferredMethod: 'apple_pay' | 'google_pay' = 'apple_pay'
   ): Promise<PaymentSheetResult> {
     const amount = Number(applePayConfig.summaryItems[0]?.amount);
-    const totalAmount = Math.round(amount * 100);
-    if (applePayConfig.currencyCode !== 'EUR' || !Number.isSafeInteger(totalAmount) ||
-        totalAmount <= 0 || totalAmount / 100 !== amount) {
+    if (applePayConfig.currencyCode !== 'EUR' || !isExactPaymentAmount(amount, 'EUR')) {
       return {
         success: false,
         error: { code: 'invalid_payment_amount', message: 'Expected an exact payment amount in EUR.' },
@@ -225,7 +224,7 @@ export class StripeService {
           currency: 'eur',
           total: {
             label: applePayConfig.summaryItems[0]?.label || 'Quota Bill Share',
-            amount: totalAmount,
+            amount: Number(toMinorUnits(amount, 'EUR')),
           },
           requestPayerName: true,
           requestPayerEmail: true,

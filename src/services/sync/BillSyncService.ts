@@ -5,9 +5,10 @@ import { sanitizeReceiptUrlForPersistence } from '../../utils/imageMemoryManager
 import {
   calculateBillAllocation,
   clearRejoinRemovalFlags,
-  isParticipantEffectivelySettled,
+  isParticipantSettledInCurrency,
 } from '../../utils/settlementIntegrity';
 
+import { roundToCurrency } from '../../utils/formatCurrency';
 import { getPersistentItemSync, setPersistentItemSync } from '../storage/persistentStorage';
 
 function guestSeatKey(billId: string, actor?: string) {
@@ -689,7 +690,7 @@ export class BillSyncServiceImpl {
     const copertoTotal =
       winningTaxSummary?.copertoTotal ?? (copertoItem ? copertoItem.totalPrice : 0);
     const copertoPerPerson =
-      copertoTotal > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
+      copertoTotal > 0 ? roundToCurrency(copertoTotal / coversCount, winningCurrency) : 0;
 
     const winningAllocation = calculateBillAllocation({
       ...cloudBill,
@@ -1103,11 +1104,8 @@ export class BillSyncServiceImpl {
 
         const payloadStr = JSON.stringify({ q_id: cloudSafeBill.id, bill: cloudSafeBill });
         const canonicalAllocation = calculateBillAllocation(cloudSafeBill);
-        const grandTotal =
-          canonicalAllocation.payableTotal > 0
-            ? canonicalAllocation.payableTotal
-            : cloudSafeBill.taxSummary?.grandTotal || cloudSafeBill.manualTotalAmount || 0;
-        const status = cloudSafeBill.status === 'settled' ? 'completed' : 'pending';
+        const grandTotal = canonicalAllocation.payableTotal;
+        const status = canonicalAllocation.isFullySettled ? 'completed' : 'pending';
 
         if (rowId !== null) {
           if (existingTitle === payloadStr) {
@@ -1194,7 +1192,8 @@ export class BillSyncServiceImpl {
         const splitId =
           p.splitId ||
           `split_${cloudSafeBill.id.replace(/^bill_/, '')}_${p.id.replace(/^part_/, '')}`;
-        const isSettled = isParticipantEffectivelySettled(p);
+        const isSettled = isParticipantSettledInCurrency(p, finalAllocation.currency) &&
+          finalAllocation.byParticipantId[p.id].remainingDueMinor === 0;
         const resolvedOwedAmount = finalAllocation.byParticipantId[p.id]?.totalDue ?? 0;
 
         return {
@@ -1748,9 +1747,9 @@ export class BillSyncServiceImpl {
 
       if (isDeleted) {
         const payloadStr = JSON.stringify({ q_id: billId, bill: restoredBill });
-        const grandTotal =
-          restoredBill.taxSummary?.grandTotal || restoredBill.manualTotalAmount || 0;
-        const status = restoredBill.status === 'settled' ? 'completed' : 'pending';
+        const allocation = calculateBillAllocation(restoredBill);
+        const grandTotal = allocation.payableTotal;
+        const status = allocation.isFullySettled ? 'completed' : 'pending';
         this.recordWrittenPayload(billId, payloadStr);
         const { data: restored, error: updErr } = await supabase
           .from('bills')

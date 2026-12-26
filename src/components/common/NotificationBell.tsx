@@ -28,13 +28,8 @@ import { useLanguageStore } from '../../store/useLanguageStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
 import { useHaptics } from '../../hooks/useHaptics';
 import { ActionTooltip } from './ActionTooltip';
-import { formatCurrency, fromScaledMinorUnits, toScaledMinorUnits } from '../../utils/formatCurrency';
-import {
-  calculateBillAllocation,
-  isOrganizerAutoSettled,
-  isOrganizerParticipant,
-  isParticipantSettledInCurrency,
-} from '../../utils/settlementIntegrity';
+import { buildBillActivity, type ActivityNotificationItem } from '../../services/notification/billActivity';
+export type { ActivityNotificationItem } from '../../services/notification/billActivity';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
 interface NotificationBellProps {
@@ -51,19 +46,9 @@ export interface SetupAlertItem {
   actionType: 'iban' | 'profile';
 }
 
-export interface ActivityNotificationItem {
-  id: string;
-  kind: 'settled' | 'paid' | 'pending';
-  billId: string;
-  title: string;
-  description: string;
-  isRead: boolean;
-  timestampMs: number;
-}
-
 export function useNotificationSummary() {
   const { user } = useAuthStore();
-  const { bills, getBillShareBreakdown } = useBillStore();
+  const { bills } = useBillStore();
   const { t } = useLanguageStore();
   const { readIds, markAsRead, markAllAsRead } = useNotificationStore();
 
@@ -92,114 +77,7 @@ export function useNotificationSummary() {
     return items;
   }, [user?.bankAccount?.iban, user?.fullName, t]);
 
-  const activityItems = useMemo<ActivityNotificationItem[]>(() => {
-    const list: ActivityNotificationItem[] = [];
-    const validBills = bills.filter(
-      (b) =>
-        (b.items && b.items.length > 0) ||
-        (b.taxSummary && b.taxSummary.grandTotal > 0) ||
-        (b.manualTotalAmount && b.manualTotalAmount > 0)
-    );
-
-    for (const bill of validBills) {
-      const restaurant = bill.restaurantName || bill.title || 'Quota Pay';
-      const baseTime = new Date(bill.createdAt || 0).getTime() || 0;
-
-      const nonOrgParticipants = bill.participants.filter(
-        (p) => !p.isOrganizer && p.id !== 'user_me' && p.id !== bill.organizerId
-      );
-
-      const billCurrency = bill.currency || 'EUR';
-      const allocation = calculateBillAllocation(bill);
-      const grandTotal = allocation.payableTotal;
-      let unpaidCount = 0;
-      let paidSumMinor = 0;
-
-      for (const p of bill.participants) {
-        const isOrg = isOrganizerParticipant(bill, p);
-        const dueMinor = allocation.byParticipantId[p.id]?.totalDueMinor ?? 0;
-        const isSettled =
-          !p.needsAdjustment &&
-          (isParticipantSettledInCurrency(p, billCurrency) || isOrganizerAutoSettled(bill, p));
-        if (isSettled) {
-          const recordedMinor =
-            p.paidAmount !== undefined ? toScaledMinorUnits(p.paidAmount, billCurrency) : dueMinor;
-          paidSumMinor += isOrg
-            ? bill.isManual
-              ? dueMinor > 0
-                ? dueMinor
-                : recordedMinor
-              : dueMinor
-            : recordedMinor;
-        }
-        if (!isOrg) {
-          if (isSettled) {
-            const paidAmount =
-              p.paidAmount !== undefined && p.paidAmount > 0
-                ? p.paidAmount
-                : fromScaledMinorUnits(dueMinor, billCurrency);
-            const paidId = `paid_${bill.id}_${p.id}`;
-            list.push({
-              id: paidId,
-              kind: 'paid',
-              billId: bill.id,
-              title: t('notifParticipantPaidTitle', {
-                name: p.name,
-              }),
-              description: t('notifParticipantPaidDesc', {
-                restaurant,
-                amount: formatCurrency(paidAmount, billCurrency),
-              }),
-              isRead: readIds.includes(paidId),
-              timestampMs: new Date(p.paidAt || bill.createdAt || 0).getTime() || baseTime,
-            });
-          } else {
-            unpaidCount += 1;
-          }
-        }
-      }
-
-      const isSettled = allocation.isFullySettled;
-
-      if (isSettled) {
-        const settledId = `settled_${bill.id}`;
-        list.push({
-          id: settledId,
-          kind: 'settled',
-          billId: bill.id,
-          title: t('notifBillSettledTitle'),
-          description: t('notifBillSettledDesc', {
-            restaurant,
-            amount: formatCurrency(grandTotal, billCurrency),
-          }),
-          isRead: readIds.includes(settledId),
-          timestampMs: baseTime + 1,
-        });
-      } else if (unpaidCount > 0 && allocation.payableTotalMinor - paidSumMinor > 0) {
-        const remaining = fromScaledMinorUnits(
-          Math.max(0, allocation.payableTotalMinor - paidSumMinor),
-          billCurrency
-        );
-        const pendingId = `pending_${bill.id}`;
-        list.push({
-          id: pendingId,
-          kind: 'pending',
-          billId: bill.id,
-          title: t('notifPendingBalanceTitle', {
-            amount: formatCurrency(remaining, billCurrency),
-          }),
-          description: t(
-            'notifPendingBalanceDesc',
-            { restaurant, count: unpaidCount }
-          ),
-          isRead: readIds.includes(pendingId),
-          timestampMs: baseTime,
-        });
-      }
-    }
-
-    return list.sort((a, b) => b.timestampMs - a.timestampMs).slice(0, 12);
-  }, [bills, getBillShareBreakdown, readIds, t]);
+  const activityItems = useMemo(() => buildBillActivity(bills, readIds, t), [bills, readIds, t]);
 
   const unreadActivityIds = useMemo(
     () => activityItems.filter((item) => !item.isRead).map((item) => item.id),

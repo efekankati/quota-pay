@@ -8,6 +8,7 @@ import {
 import {
   fromScaledMinorUnits,
   roundToCurrency,
+  roundDecimalRatio,
   toScaledMinorUnits,
 } from './formatCurrency';
 import { allocateProportionalMinorUnits } from './receiptEngine';
@@ -227,10 +228,10 @@ export function getNetLineTotalMinor(
     if (typeof item.originalPrice === 'number' && Number.isFinite(item.originalPrice) && item.originalPrice > 0) {
       const grossMinor = Math.max(0, toScaledMinorUnits(item.originalPrice, currency));
       const expectedNetMinor = Math.max(0, grossMinor - discMinor);
-      if (Math.abs(rawTotalMinor - expectedNetMinor) <= 1) {
+      if (rawTotalMinor === expectedNetMinor) {
         return rawTotalMinor;
       }
-      if (Math.abs(rawTotalMinor - grossMinor) <= 1) {
+      if (rawTotalMinor === grossMinor) {
         return expectedNetMinor;
       }
     } else if (
@@ -240,16 +241,16 @@ export function getNetLineTotalMinor(
     ) {
       const grossMinor = Math.max(0, toScaledMinorUnits(item.originalUnitPrice, currency) * qty);
       const expectedNetMinor = Math.max(0, grossMinor - discMinor);
-      if (Math.abs(rawTotalMinor - expectedNetMinor) <= 1) {
+      if (rawTotalMinor === expectedNetMinor) {
         return rawTotalMinor;
       }
-      if (Math.abs(rawTotalMinor - grossMinor) <= 1) {
+      if (rawTotalMinor === grossMinor) {
         return expectedNetMinor;
       }
     }
   }
 
-  if (rawTotalMinor > 0) return rawTotalMinor;
+  if (Number.isFinite(item.totalPrice)) return rawTotalMinor;
   return Math.max(0, rawUnitMinor * qty);
 }
 
@@ -299,7 +300,7 @@ function getEffectiveBillDiscountMinor(
     0,
     toScaledMinorUnits(getEffectiveBillDiscountTotal(bill), currency)
   );
-  if (explicitMinor > 0) return explicitMinor;
+  if (explicitMinor > 0) return Math.min(explicitMinor, itemsNetMinor + serviceMinor);
   if (
     !bill.isManual &&
     bill.splitMode !== 'even' &&
@@ -487,6 +488,7 @@ function computeOrganizerTipMinor(
   organizerEligibleBaseMinor: number,
   currency: string
 ): number {
+  if (organizerEligibleBaseMinor <= 0) return 0;
   if (bill.tipCustomAmount !== undefined && Number.isFinite(bill.tipCustomAmount)) {
     const customMinor = Math.max(0, toScaledMinorUnits(bill.tipCustomAmount, currency));
     if (customMinor > 0) return customMinor;
@@ -494,9 +496,52 @@ function computeOrganizerTipMinor(
   const pct = Number(bill.tipPercentage);
   if (Number.isFinite(pct) && pct > 0 && organizerEligibleBaseMinor > 0) {
     const cappedPct = Math.min(100, pct);
-    return Math.round((organizerEligibleBaseMinor * cappedPct) / 100 + 1e-9);
+    return roundDecimalRatio(cappedPct, organizerEligibleBaseMinor, 100);
   }
   return 0;
+}
+
+function settleShares(
+  bill: BillSession,
+  currency: string,
+  canonicalParticipants: Participant[],
+  byParticipantId: Record<string, ParticipantAllocation>,
+  unallocatedPreTipMinor: number,
+  payableTotalMinor: number
+) {
+  let totalSettledMinor = 0;
+  let totalOutstandingMinor = unallocatedPreTipMinor;
+
+  for (const p of canonicalParticipants) {
+    const entry = byParticipantId[p.id];
+    entry.totalDueMinor = Math.max(0, entry.netPreTipMinor + entry.tipMinor);
+    entry.itemsShare = fromScaledMinorUnits(entry.itemsMinor, currency);
+    entry.copertoShare = fromScaledMinorUnits(entry.copertoMinor, currency);
+    entry.discountShare = fromScaledMinorUnits(entry.discountMinor, currency);
+    entry.vatShare = fromScaledMinorUnits(entry.vatMinor, currency);
+    entry.tipShare = fromScaledMinorUnits(entry.tipMinor, currency);
+    entry.netPreTip = fromScaledMinorUnits(entry.netPreTipMinor, currency);
+    entry.totalDue = fromScaledMinorUnits(entry.totalDueMinor, currency);
+
+    const automatic = (p.autoCovered && isOrganizerParticipant(bill, p)) ||
+      (isOrganizerAutoSettled(bill, p) && !isParticipantEffectivelySettled(p));
+    const paid = isParticipantSettledInCurrency(p, currency);
+    const covered = !p.needsAdjustment && (automatic || paid);
+    entry.settledMinor = covered
+      ? automatic || p.paidAmount === undefined
+        ? entry.totalDueMinor
+        : Math.max(0, toScaledMinorUnits(p.paidAmount, currency))
+      : 0;
+    entry.remainingDueMinor = Math.max(0, entry.totalDueMinor - entry.settledMinor);
+    entry.isSettledInBillCurrency = covered && entry.remainingDueMinor === 0;
+    totalSettledMinor += entry.settledMinor;
+    totalOutstandingMinor += entry.remainingDueMinor;
+    entry.remainingDue = fromScaledMinorUnits(entry.remainingDueMinor, currency);
+  }
+
+  // Overpayment on one seat cannot settle a different seat.
+  const isFullySettled = payableTotalMinor > 0 && totalOutstandingMinor === 0;
+  return { totalSettledMinor, totalOutstandingMinor, isFullySettled };
 }
 
 /**
@@ -537,7 +582,6 @@ export function calculateBillAllocation(
 
   const currency = normalizeBillCurrency(bill.currency);
   const canonicalParticipants = getCanonicalParticipantOrder(bill);
-  const participantIdSet = new Set(canonicalParticipants.map((p) => p.id));
   const organizerParticipant = canonicalParticipants.find((p) => isOrganizerParticipant(bill, p));
 
   const byParticipantId: Record<string, ParticipantAllocation> = {};
@@ -558,13 +602,8 @@ export function calculateBillAllocation(
 
   // --- Mode 1: Equal Split Mode (`even`) ---
   if (bill.splitMode === 'even') {
-    const includedIds =
-      bill.includedParticipantIds !== undefined
-        ? Array.from(
-            new Set(bill.includedParticipantIds.filter((id) => participantIdSet.has(id)))
-          )
-        : canonicalParticipants.map((p) => p.id);
-
+    const inclusion = bill.includedParticipantIds && new Set(bill.includedParticipantIds);
+    const includedIds = canonicalParticipants.map(p => p.id).filter(id => !inclusion || inclusion.has(id));
     const explicitDiscountMinor = Math.max(
       0,
       toScaledMinorUnits(getEffectiveBillDiscountTotal(bill), currency)
@@ -662,57 +701,9 @@ export function calculateBillAllocation(
     }
 
     const payableTotalMinor = receiptTotalMinor + totalTipMinor;
-    let totalSettledMinor = 0;
-    let totalOutstandingMinor = unallocatedPreTipMinor;
-    let allActiveSettled = canonicalParticipants.length > 0;
-
-    for (const p of canonicalParticipants) {
-      const entry = byParticipantId[p.id];
-      entry.totalDueMinor = Math.max(0, entry.netPreTipMinor + entry.tipMinor);
-      entry.itemsShare = fromScaledMinorUnits(entry.itemsMinor, currency);
-      entry.copertoShare = 0;
-      entry.discountShare = fromScaledMinorUnits(entry.discountMinor, currency);
-      entry.vatShare = fromScaledMinorUnits(entry.vatMinor, currency);
-      entry.tipShare = fromScaledMinorUnits(entry.tipMinor, currency);
-      entry.netPreTip = fromScaledMinorUnits(entry.netPreTipMinor, currency);
-      entry.totalDue = fromScaledMinorUnits(entry.totalDueMinor, currency);
-
-      const isOrg = isOrganizerParticipant(bill, p);
-      const settled =
-        !p.needsAdjustment &&
-        (isParticipantSettledInCurrency(p, currency) || isOrganizerAutoSettled(bill, p));
-      entry.isSettledInBillCurrency = settled;
-
-      if (settled) {
-        const paidMinor =
-          isOrg && !bill.isManual
-            ? entry.totalDueMinor
-            : p.paidAmount !== undefined && p.paidAmount > 0
-            ? toScaledMinorUnits(p.paidAmount, currency)
-            : entry.totalDueMinor;
-        entry.settledMinor = paidMinor;
-        entry.remainingDueMinor = Math.max(0, entry.totalDueMinor - paidMinor);
-        totalSettledMinor += paidMinor;
-        totalOutstandingMinor += entry.remainingDueMinor;
-      } else {
-        entry.settledMinor = 0;
-        entry.remainingDueMinor = entry.totalDueMinor;
-        totalOutstandingMinor += entry.totalDueMinor;
-        if (entry.totalDueMinor > 0 || !includedIds.includes(p.id)) {
-          if (includedIds.includes(p.id) || entry.totalDueMinor > 0) {
-            allActiveSettled = false;
-          }
-        }
-      }
-      entry.remainingDue = fromScaledMinorUnits(entry.remainingDueMinor, currency);
-    }
-
-    const isFullySettled =
-      payableTotalMinor > 0 &&
-      allActiveSettled &&
-      unallocatedPreTipMinor === 0 &&
-      totalSettledMinor >= payableTotalMinor;
-
+    const { totalSettledMinor, totalOutstandingMinor, isFullySettled } = settleShares(
+      bill, currency, canonicalParticipants, byParticipantId, unallocatedPreTipMinor, payableTotalMinor
+    );
     return {
       currency,
       byParticipantId,
@@ -747,12 +738,10 @@ export function calculateBillAllocation(
   let hasCopertoLineItem = false;
 
   for (const item of items) {
-    if (item.isCoperto) {
+    if (item.isCoperto && allowCoperto) {
       hasCopertoLineItem = true;
-      if (allowCoperto) {
-        copertoTotalMinor += getNetLineTotalMinor(item, currency);
-        copertoTotalQty += Math.max(1, Math.round(Number(item.quantity) || 1));
-      }
+      copertoTotalMinor += getNetLineTotalMinor(item, currency);
+      copertoTotalQty += Math.max(1, Math.round(Number(item.quantity) || 1));
       continue;
     }
 
@@ -959,53 +948,9 @@ export function calculateBillAllocation(
   }
 
   const payableTotalMinor = receiptTotalMinor + totalTipMinor;
-  let totalSettledMinor = 0;
-  let totalOutstandingMinor = unallocatedPreTipMinor;
-  let allParticipantsSettled = canonicalParticipants.length > 0;
-
-  for (const p of canonicalParticipants) {
-    const entry = byParticipantId[p.id];
-    entry.totalDueMinor = Math.max(0, entry.netPreTipMinor + entry.tipMinor);
-    entry.itemsShare = fromScaledMinorUnits(entry.itemsMinor, currency);
-    entry.copertoShare = fromScaledMinorUnits(entry.copertoMinor, currency);
-    entry.discountShare = fromScaledMinorUnits(entry.discountMinor, currency);
-    entry.vatShare = fromScaledMinorUnits(entry.vatMinor, currency);
-    entry.tipShare = fromScaledMinorUnits(entry.tipMinor, currency);
-    entry.netPreTip = fromScaledMinorUnits(entry.netPreTipMinor, currency);
-    entry.totalDue = fromScaledMinorUnits(entry.totalDueMinor, currency);
-
-    const isOrg = isOrganizerParticipant(bill, p);
-    const settled =
-      !p.needsAdjustment &&
-      (isParticipantSettledInCurrency(p, currency) || isOrganizerAutoSettled(bill, p));
-    entry.isSettledInBillCurrency = settled;
-
-    if (settled) {
-      const paidMinor =
-        isOrg && !bill.isManual
-          ? entry.totalDueMinor
-          : p.paidAmount !== undefined && p.paidAmount > 0
-          ? toScaledMinorUnits(p.paidAmount, currency)
-          : entry.totalDueMinor;
-      entry.settledMinor = paidMinor;
-      entry.remainingDueMinor = Math.max(0, entry.totalDueMinor - paidMinor);
-      totalSettledMinor += paidMinor;
-      totalOutstandingMinor += entry.remainingDueMinor;
-    } else {
-      entry.settledMinor = 0;
-      entry.remainingDueMinor = entry.totalDueMinor;
-      totalOutstandingMinor += entry.totalDueMinor;
-      allParticipantsSettled = false;
-    }
-    entry.remainingDue = fromScaledMinorUnits(entry.remainingDueMinor, currency);
-  }
-
-  const isFullySettled =
-    payableTotalMinor > 0 &&
-    allParticipantsSettled &&
-    unallocatedPreTipMinor === 0 &&
-    totalSettledMinor >= payableTotalMinor;
-
+  const { totalSettledMinor, totalOutstandingMinor, isFullySettled } = settleShares(
+    bill, currency, canonicalParticipants, byParticipantId, unallocatedPreTipMinor, payableTotalMinor
+  );
   return {
     currency,
     byParticipantId,
@@ -1108,10 +1053,8 @@ export function recalculateBillTotalsFromItems(
     0,
     toScaledMinorUnits(bill.taxSummary?.serviceCharge || 0, currency)
   );
-  const discountMinor = Math.max(
-    0,
-    toScaledMinorUnits(getEffectiveBillDiscountTotal(bill), currency)
-  );
+  const previousItemsMinor = bill.items.reduce((sum, item) => sum + getNetLineTotalMinor(item, currency), 0);
+  const discountMinor = getEffectiveBillDiscountMinor(bill, previousItemsMinor, serviceChargeMinor, currency);
   const grandTotalMinor = Math.max(0, itemsTotalMinor + serviceChargeMinor - discountMinor);
 
   const pCount = participantCountOverride ?? bill.participants.length;
@@ -1167,7 +1110,12 @@ export function getAffectedSettledParticipants(
   const nextCurrency = normalizeBillCurrency(nextBill.currency);
   const currencyChanged = prevCurrency !== nextCurrency;
   const prevAlloc = calculateBillAllocation(prevBill);
-  const nextAlloc = calculateBillAllocation(nextBill);
+  // Price-edit previews can still carry the previous printed total. Carry
+  // forward the original discount instead of inferring one from a price rise.
+  const nextAlloc = nextBill.items !== prevBill.items && nextBill.taxSummary === prevBill.taxSummary &&
+    nextBill.splitMode !== 'even' && !nextBill.isManual
+    ? calculateBillAllocation({ ...nextBill, ...recalculateBillTotalsFromItems(prevBill, nextBill.items) })
+    : calculateBillAllocation(nextBill);
   const affected: AffectedSettlement[] = [];
 
   for (const prevP of prevBill.participants || []) {
@@ -1194,7 +1142,7 @@ export function getAffectedSettledParticipants(
         ? roundToCurrency(prevP.paidAmount, prevPaidCurrency)
         : prevDue;
 
-    if (removedSet.has(prevP.id)) {
+    if (removedSet.has(prevP.id) || !nextBill.participants.some(p => p.id === prevP.id)) {
       affected.push({
         id: prevP.id,
         name: prevP.name,
@@ -1206,21 +1154,10 @@ export function getAffectedSettledParticipants(
       continue;
     }
 
-    const nextP = nextBill.participants.find((p) => p.id === prevP.id);
-    if (!nextP) continue;
-
     const nextDueMinor = nextAlloc.byParticipantId[prevP.id]?.totalDueMinor ?? 0;
     const nextDue = fromScaledMinorUnits(nextDueMinor, nextCurrency);
-    const settledMinorInPrev = toScaledMinorUnits(settledBasis, prevPaidCurrency);
-    const deltaVsPrevDue = Math.abs(nextDueMinor - prevDueMinor);
-    const deltaVsSettled = Math.abs(nextDueMinor - settledMinorInPrev);
-    const participantCurrencyMismatch = currencyChanged || prevPaidCurrency !== nextCurrency;
-
-    const didChange = participantCurrencyMismatch
-      ? true
-      : includeOrganizer
-      ? deltaVsPrevDue >= 1 || deltaVsSettled >= 1
-      : deltaVsPrevDue >= 1;
+    const didChange = currencyChanged || prevPaidCurrency !== nextCurrency ||
+      nextDueMinor !== prevDueMinor;
 
     if (options?.forceAll || didChange) {
       affected.push({

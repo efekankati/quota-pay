@@ -2,13 +2,11 @@ import { BillSession, Participant } from '../types/bill';
 import {
   formatCurrency,
   fromScaledMinorUnits,
-  getCurrencyDecimals,
   toScaledMinorUnits,
 } from './formatCurrency';
 import {
   calculateBillAllocation,
   isOrganizerParticipant,
-  isParticipantSettledInCurrency,
 } from './settlementIntegrity';
 
 export interface SimplifiedTransfer {
@@ -18,7 +16,6 @@ export interface SimplifiedTransfer {
   toKey: string;
   currency: string;
   amount: number;
-  amountCents: number;
   amountMinor: number;
 }
 
@@ -27,7 +24,6 @@ export interface PersonNetBalance {
   name: string;
   currency: string;
   netAmount: number;
-  netCents: number;
   netMinor: number;
 }
 
@@ -43,9 +39,6 @@ export interface GroupDebtSummary {
   currencies: string[];
   byCurrency: Record<string, CurrencyGroupDebtSummary>;
   currencySummaries: CurrencyGroupDebtSummary[];
-  /** Primary currency total (kept for backwards compatibility; prefer `byCurrency`). */
-  totalSpend: number;
-  totalSpendCents: number;
   balances: PersonNetBalance[];
   transfers: SimplifiedTransfer[];
 }
@@ -107,7 +100,6 @@ export function simplifyGroupDebts(
 
   for (const currency of orderedCurrencies) {
     const currencyBills = billsByCurrency.get(currency) || [];
-    const decimals = getCurrencyDecimals(currency);
     const netMinorMap = new Map<string, number>();
     const displayNameMap = new Map<string, string>();
     const keyByUniqueNameAcrossBills = new Map<string, string>();
@@ -188,12 +180,10 @@ export function simplifyGroupDebts(
       for (const p of bill.participants) {
         const pKey = ensurePerson(bill, p, collisionIds);
         if (p.id === payer.id || pKey === payerKey) continue;
-        if (!p.needsAdjustment && isParticipantSettledInCurrency(p, currency)) continue;
-
-        const shareAmount = getShareAmount
-          ? getShareAmount(bill, p.id)
-          : allocation.byParticipantId[p.id]?.totalDue ?? 0;
-        const shareMinor = Math.max(0, toScaledMinorUnits(shareAmount, currency));
+        const entry = allocation.byParticipantId[p.id];
+        const shareMinor = getShareAmount
+          ? Math.max(0, toScaledMinorUnits(getShareAmount(bill, p.id), currency) - entry.settledMinor)
+          : entry.remainingDueMinor;
 
         if (shareMinor > 0) {
           netMinorMap.set(pKey, (netMinorMap.get(pKey) || 0) - shareMinor);
@@ -208,7 +198,6 @@ export function simplifyGroupDebts(
         name: displayNameMap.get(key) || key,
         currency,
         netAmount: fromScaledMinorUnits(netMinor, currency),
-        netCents: decimals === 2 ? netMinor : Math.round(fromScaledMinorUnits(netMinor, currency) * 100),
         netMinor,
       }))
       .sort((a, b) => b.netMinor - a.netMinor || compareCodePoints(a.key, b.key));
@@ -240,7 +229,6 @@ export function simplifyGroupDebts(
           toKey: creditor.key,
           currency,
           amount,
-          amountCents: decimals === 2 ? transferMinor : Math.round(amount * 100),
           amountMinor: transferMinor,
         });
       }
@@ -263,20 +251,10 @@ export function simplifyGroupDebts(
     currencySummaries.push(summary);
   }
 
-  const primary = currencySummaries[0] || {
-    currency: 'EUR',
-    totalSpend: 0,
-    totalSpendMinor: 0,
-    balances: [],
-    transfers: [],
-  };
-
   return {
     currencies: orderedCurrencies,
     byCurrency,
     currencySummaries,
-    totalSpend: primary.totalSpend,
-    totalSpendCents: Math.round(primary.totalSpend * 100),
     balances: currencySummaries.flatMap((s) => s.balances),
     transfers: currencySummaries.flatMap((s) => s.transfers),
   };
@@ -292,23 +270,11 @@ export function formatGroupDebtSummaryText(
   billCount: number,
   language = 'en'
 ): string {
-  const sections =
-    summary.currencySummaries && summary.currencySummaries.length > 0
-      ? summary.currencySummaries
-      : [
-          {
-            currency: 'EUR',
-            totalSpend: summary.totalSpend,
-            totalSpendMinor: summary.totalSpendCents,
-            balances: summary.balances,
-            transfers: summary.transfers,
-          },
-        ];
-
+  const sections = summary.currencySummaries;
   const isMulti = sections.length > 1;
   const totalsLabel = sections
-    .map((s) => formatCurrency(s.totalSpend, s.currency))
-    .join(' + ');
+    .map((s) => (isMulti ? s.currency + ' ' : '') + formatCurrency(s.totalSpend, s.currency))
+    .join(' | ');
 
   const header =
     language === 'it'

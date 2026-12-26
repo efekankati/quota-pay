@@ -59,6 +59,7 @@ import {
   fromScaledMinorUnits,
   getCurrencyDecimals,
   isSupportedCurrencyCode,
+  isExactPaymentAmount,
   roundToCurrency,
   toScaledMinorUnits,
 } from '../utils/formatCurrency';
@@ -78,7 +79,7 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
   const participants = Array.isArray(bill.participants) ? bill.participants : [];
   const allParticipantIds = participants.map((p) => p.id);
   const includedIds =
-    Array.isArray(bill.includedParticipantIds) && bill.includedParticipantIds.length > 0
+    Array.isArray(bill.includedParticipantIds)
       ? bill.includedParticipantIds.filter((id) => allParticipantIds.includes(id))
       : allParticipantIds;
 
@@ -1114,8 +1115,16 @@ export const useBillStore = create<BillStoreState>()(
               })
             : bill.participants;
 
+        const removedParticipantIds = { ...bill.removedParticipantIds };
+        if (updates.participants) {
+          const retained = new Set(mergedParticipants.map(p => p.id));
+          for (const p of bill.participants) {
+            if (!retained.has(p.id)) removedParticipantIds[p.id] = nowIso;
+          }
+        }
         const merged: SyncableBillSession = {
           ...(bill as SyncableBillSession),
+          ...(Object.keys(removedParticipantIds).length ? { removedParticipantIds } : {}),
           isManual: true,
           title: nextTitle,
           restaurantName: nextRestaurant,
@@ -1411,7 +1420,7 @@ export const useBillStore = create<BillStoreState>()(
               ? Math.max(updatedParticipants.length, 1)
               : item.quantity;
             const nextTotal = bill.isManual
-              ? Math.round(nextQty * item.unitPrice * 100) / 100
+              ? roundToCurrency(nextQty * item.unitPrice, bill.currency)
               : item.totalPrice;
             return {
               ...item,
@@ -1541,7 +1550,7 @@ export const useBillStore = create<BillStoreState>()(
               ? Math.max(updatedParticipants.length, 1)
               : item.quantity;
             const nextTotal = bill.isManual
-              ? Math.round(nextQty * item.unitPrice * 100) / 100
+              ? roundToCurrency(nextQty * item.unitPrice, bill.currency)
               : item.totalPrice;
             return {
               ...item,
@@ -1615,7 +1624,7 @@ export const useBillStore = create<BillStoreState>()(
           ? Math.max(updatedParticipants.length, 1)
           : item.quantity;
         const nextTotal = targetBill.isManual
-          ? Math.round(nextQty * item.unitPrice * 100) / 100
+          ? roundToCurrency(nextQty * item.unitPrice, targetBill.currency)
           : item.totalPrice;
         return {
           ...item,
@@ -1940,10 +1949,10 @@ export const useBillStore = create<BillStoreState>()(
         const newItem: LineItem = {
           id: `item_${Date.now()}_${Math.random().toString(36).substring(5)}`,
           name: itemData.name,
-          rawText: `${itemData.quantity} ${itemData.name} ${(itemData.quantity * itemData.unitPrice).toFixed(2)}`,
+          rawText: `${itemData.quantity} ${itemData.name} ${formatRawDecimal(itemData.quantity * itemData.unitPrice, getCurrencyDecimals(bill.currency))}`,
           quantity: itemData.quantity,
           unitPrice: itemData.unitPrice,
-          totalPrice: Math.round(itemData.quantity * itemData.unitPrice * 100) / 100,
+          totalPrice: roundToCurrency(itemData.quantity * itemData.unitPrice, bill.currency),
           vatRate: 10,
           isCoperto: Boolean(itemData.isCoperto),
           assignedParticipantIds: defaultAssigned,
@@ -2374,6 +2383,7 @@ export const useBillStore = create<BillStoreState>()(
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
         const currency = normalizeCurrencyCode(bill.currency) || 'EUR';
+        if (!isExactPaymentAmount(amount, currency)) return bill;
         const roundedAmount = roundToCurrency(amount, currency);
         const amountMinor = toScaledMinorUnits(roundedAmount, currency);
         const existingP = bill.participants.find((p) => p.id === participantId);
@@ -2402,7 +2412,7 @@ export const useBillStore = create<BillStoreState>()(
             autoCovered: false,
             paidAmount: roundedAmount,
             paidCurrency: currency,
-            owedAmount: roundedAmount,
+            owedAmount: calculateBillAllocation(bill).byParticipantId[p.id].totalDue,
             paidAt: new Date().toISOString(),
             paymentMethod: method,
             needsAdjustment: false,
@@ -2440,14 +2450,13 @@ export const useBillStore = create<BillStoreState>()(
     const currency = normalizeCurrencyCode(target.currency) || 'EUR';
     const expectedDue = calculateBillAllocation(target).byParticipantId[participantId]?.totalDue ?? 0;
     const expectedMinor = toScaledMinorUnits(expectedDue, currency);
-    const providedMinor = Number.isFinite(amount) ? toScaledMinorUnits(amount, currency) : -1;
     if (
       isParticipantEffectivelySettled(seat) ||
       seat.status === 'pending_confirmation' ||
       target.status === 'settled' ||
       !Number.isFinite(amount) ||
       amount <= 0 ||
-      providedMinor !== expectedMinor ||
+      amount !== expectedDue ||
       (seat.userId && owner !== seat.userId && owner !== target.organizerId)
     ) return false;
     const exactAmount = fromScaledMinorUnits(expectedMinor, currency);
@@ -2497,6 +2506,9 @@ export const useBillStore = create<BillStoreState>()(
         if (!existingP) return bill;
         const allocation = calculateBillAllocation(bill);
         const breakdownAmount = allocation.byParticipantId[participantId]?.totalDue ?? 0;
+        if (amount !== undefined && !isExactPaymentAmount(amount, currency)) return bill;
+        if (existingP.status === 'pending_confirmation' && existingP.paidCurrency &&
+            existingP.paidCurrency !== currency) return bill;
         const resolvedAmount = roundToCurrency(
           amount !== undefined
             ? amount
@@ -2505,6 +2517,7 @@ export const useBillStore = create<BillStoreState>()(
             : breakdownAmount,
           currency
         );
+        if (resolvedAmount <= 0) return bill;
         const resolvedMinor = toScaledMinorUnits(resolvedAmount, currency);
         const existingPaidMinor = toScaledMinorUnits(existingP.paidAmount || 0, currency);
         const existingPaidCurrency = normalizeCurrencyCode(existingP.paidCurrency || currency) || currency;
@@ -2529,7 +2542,7 @@ export const useBillStore = create<BillStoreState>()(
             autoCovered: false,
             paidAmount: resolvedAmount,
             paidCurrency: currency,
-            owedAmount: resolvedAmount,
+            owedAmount: breakdownAmount,
             paidAt: p.paidAt || new Date().toISOString(),
             paymentMethod: p.paymentMethodUsed || p.paymentMethod || 'sepa',
             needsAdjustment: false,
@@ -2602,25 +2615,12 @@ export const useBillStore = create<BillStoreState>()(
         if (isOrganizerParticipant(bill, p)) return;
         const entry = allocation.byParticipantId[p.id];
         if (!entry) return;
-        if (entry.isSettledInBillCurrency) {
-          friendsPaidMinor += entry.settledMinor;
-        } else {
-          friendsPendingMinor += entry.totalDueMinor;
-        }
+        friendsPaidMinor += entry.settledMinor;
+        friendsPendingMinor += entry.remainingDueMinor;
       });
 
       bucket.settledMinor += friendsPaidMinor;
-      if (!allocation.isFullySettled && (bill.participants.length > 1 || !bill.isManual)) {
-        const organizer = bill.participants.find((p) => isOrganizerParticipant(bill, p));
-        const orgPreTipMinor = organizer
-          ? allocation.byParticipantId[organizer.id]?.netPreTipMinor ?? 0
-          : 0;
-        const uncollectedPreTipMinor = Math.max(
-          0,
-          allocation.receiptTotalMinor - orgPreTipMinor - friendsPaidMinor
-        );
-        bucket.toCollectMinor += Math.max(uncollectedPreTipMinor, friendsPendingMinor);
-      }
+      bucket.toCollectMinor += friendsPendingMinor + allocation.unallocatedPreTipMinor;
 
       accum.set(currency, bucket);
     });

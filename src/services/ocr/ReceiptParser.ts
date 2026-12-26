@@ -69,6 +69,7 @@ export class ReceiptParser {
       .map((line) => line.trim())
       .filter((line) => line.length > 0);
 
+    const detectedCurrency = detectCurrencyFromText(cleanedLines.join('\n'));
     let merchantName: string | undefined = undefined;
     let vatNumber: string | undefined = undefined;
     let grandTotal = 0;
@@ -136,7 +137,7 @@ export class ReceiptParser {
       // Check for IVA line
       const ivaMatch = line.match(this.REGEX_IVA);
       if (ivaMatch) {
-        vatAmount = Math.round((vatAmount + this.normalizePrice(ivaMatch[2])) * 100) / 100;
+        vatAmount = roundToCurrency(vatAmount + this.normalizePrice(ivaMatch[2]), detectedCurrency);
         continue;
       }
 
@@ -150,7 +151,7 @@ export class ReceiptParser {
       }
 
       // Match item or discount candidate
-      const candidate = this.extractItem(line);
+      const candidate = this.extractItem(line, detectedCurrency);
       if (candidate) {
         rawCandidates.push(candidate);
       }
@@ -167,7 +168,6 @@ export class ReceiptParser {
       rawLines: cleanedLines,
     });
 
-    const detectedCurrency = detectCurrencyFromText(cleanedLines.join('\n'));
 
     // 4. Run Two-Tier Discount & Strict Coperto Normalizer in detected currency scale
     const normalized = normalizeReceiptItemsAndDiscounts({
@@ -252,7 +252,7 @@ export class ReceiptParser {
   /**
    * Inspect a line and extract a positive item, cover charge, or negative/promo discount candidate.
    */
-  private static extractItem(line: string): ParsedItemCandidate | null {
+  private static extractItem(line: string, currency: string): ParsedItemCandidate | null {
     // Match signed or unsigned currency amounts (e.g. "8,90", "-1,50", "-€1.50", "€ -2,50", "1,50-", "(1,50)")
     const priceRegex =
       /(?:\(\s*([€$₺£]?\s*-?\s*[0-9]{1,5}(?:[.,][0-9]{3})*[.,][0-9]{2})\s*\)|([+-])?\s*(?:[€$₺£]\s*)?([+-])?\s*([0-9]{1,5}(?:[.,][0-9]{3})*[.,][0-9]{2})(?:\s*[€$₺£])?(?:\s*([+-]))?)/g;
@@ -302,7 +302,7 @@ export class ReceiptParser {
 
     const provisionalSigned = hasNegativeSign ? -absPrice : absPrice;
     if (isDiscountLineCandidate(rawPrefix, provisionalSigned)) {
-      const negTotal = -Math.round(absPrice * 100) / 100;
+      const negTotal = -roundToCurrency(absPrice, currency);
       return {
         rawLine: line,
         name: this.formatItemName(rawPrefix),
@@ -329,7 +329,7 @@ export class ReceiptParser {
     }
 
     const isCoperto = isExplicitCoverOrServiceFee(cleanName);
-    const unitPrice = Math.round((absPrice / quantity) * 100) / 100;
+    const unitPrice = roundToCurrency(absPrice / quantity, currency);
 
     const isAlcoholic = /\b(?:VINO|BIRRA|CALICE|AMARO|GRAPPA|PROSECCO|GIN|SPRITZ|COCKTAIL)\b/i.test(
       cleanName

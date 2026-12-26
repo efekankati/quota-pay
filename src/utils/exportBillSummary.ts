@@ -5,14 +5,14 @@ import { SupportedLanguage, TRANSLATIONS, TranslationKey } from '../i18n/transla
 import { useLanguageStore } from '../store/useLanguageStore';
 import {
   formatAmount,
+  fromScaledMinorUnits,
   formatCurrency,
   getCurrencyDecimals,
   getCurrencySymbol as resolveCurrencySymbol,
 } from './formatCurrency';
 import {
   calculateBillAllocation,
-  isOrganizerAutoSettled,
-  isParticipantSettledInCurrency,
+  getNetLineTotalMinor,
 } from './settlementIntegrity';
 import { formatExchangeRate } from '../services/currency/ExchangeRateService';
 
@@ -121,6 +121,7 @@ function resolveBillStatusLabel(status: string | undefined, t: PdfTranslateFn): 
 
 function resolveItemPaidStatus(
   bill: BillSession,
+  allocation: ReturnType<typeof calculateBillAllocation>,
   assignedIds: string[],
   t: PdfTranslateFn
 ): string {
@@ -131,7 +132,7 @@ function resolveItemPaidStatus(
   if (assignedParticipants.length === 0) {
     return t('pdfStatusUnpaid', 'Unpaid');
   }
-  const paidCount = assignedParticipants.filter((p) => p.status === 'paid').length;
+  const paidCount = assignedParticipants.filter(p => allocation.byParticipantId[p.id].isSettledInBillCurrency).length;
   if (paidCount === assignedParticipants.length) {
     return t('pdfStatusPaid', 'Paid');
   }
@@ -183,9 +184,9 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
                 <td class="col-item wrap">${escapeHtml(item.name)}</td>
                 <td class="col-qty num">${escapeHtml(item.quantity)}</td>
                 <td class="col-unit num">${escapeHtml(formatCurrency(item.unitPrice, billCurrency, { decimals }))}</td>
-                <td class="col-total num"><strong>${escapeHtml(formatCurrency(item.totalPrice, billCurrency, { decimals }))}</strong></td>
+                <td class="col-total num"><strong>${escapeHtml(formatCurrency(fromScaledMinorUnits(getNetLineTotalMinor(item, billCurrency), billCurrency), billCurrency, { decimals }))}</strong></td>
                 <td class="col-claimed wrap">${escapeHtml(names)}</td>
-                <td class="col-status wrap">${escapeHtml(resolveItemPaidStatus(bill, claimedArr, t))}</td>
+                <td class="col-status wrap">${escapeHtml(resolveItemPaidStatus(bill, allocation, claimedArr, t))}</td>
               </tr>
             `;
           })
@@ -197,25 +198,20 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
           <td class="col-unit num">${escapeHtml(formatCurrency(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0, billCurrency, { decimals }))}</td>
           <td class="col-total num"><strong>${escapeHtml(formatCurrency(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0, billCurrency, { decimals }))}</strong></td>
           <td class="col-claimed wrap">${escapeHtml(bill.participants.map((p) => p.name).join(', '))}</td>
-          <td class="col-status wrap">${escapeHtml(resolveBillStatusLabel(bill.status, t))}</td>
+          <td class="col-status wrap">${escapeHtml(resolveBillStatusLabel(allocation.isFullySettled ? 'settled' : 'collecting', t))}</td>
         </tr>
       `;
 
   const participantRowsHtml = bill.participants
     .map((p) => {
       const alloc = allocation.byParticipantId[p.id];
-      const isSettled =
-        !p.needsAdjustment &&
-        (isParticipantSettledInCurrency(p, billCurrency) || isOrganizerAutoSettled(bill, p));
+      const isSettled = alloc.isSettledInBillCurrency;
       const statusLabel = p.needsAdjustment
         ? t('needsAdjustmentBadge', 'Needs adjustment')
         : isSettled
         ? t('pdfStatusPaid', 'Paid')
-        : resolveParticipantStatusLabel(p.status, t);
-      const amount =
-        isSettled && p.paidAmount !== undefined && p.paidAmount > 0
-          ? p.paidAmount
-          : alloc?.totalDue ?? p.owedAmount ?? 0;
+        : resolveParticipantStatusLabel(p.status === 'paid' ? 'pending' : p.status, t);
+      const amount = isSettled ? alloc.totalDue : alloc.remainingDue;
       return `
         <tr>
           <td class="p-col-name wrap">${escapeHtml(p.name)}</td>

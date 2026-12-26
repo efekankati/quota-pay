@@ -479,6 +479,14 @@ IMPORTANT EXTRACTION RULES:
         parsedJson.receiptCategory
       );
 
+      const currencyHintText = [parsedJson.restaurantName, ...rawItems.map(it => it?.name || it?.title)]
+        .filter(Boolean).join(' ');
+      const normalizedCurrency = normalizeServerCurrency(parsedJson.currency, currencyHintText);
+      // The standalone proxy uses Node's ISO currency data before normalizing lines.
+      const digits = new Intl.NumberFormat('en', { style: 'currency', currency: normalizedCurrency })
+        .resolvedOptions().maximumFractionDigits ?? 2;
+      const scale = 10 ** digits;
+
       const items: GeminiParsedItem[] = [];
       const serverBillDiscounts: ServerBillDiscount[] = [];
       const serverDiscountRe =
@@ -498,8 +506,8 @@ IMPORTANT EXTRACTION RULES:
         const signed = Number.isFinite(rawTot) && rawTot !== 0 ? rawTot : rawUnit;
 
         if (signed < 0 || serverDiscountRe.test(name) || /^(?:COUPON|VOUCHER)\b/i.test(name)) {
-          const discCents = Math.round(Math.abs(signed) * 100);
-          if (discCents <= 0) continue;
+          const discMinor = Math.round(Math.abs(signed) * scale);
+          if (discMinor <= 0) continue;
 
           // Attempt Tier A link if non-bill-wide promo matches preceding item(s)
           const folded = name
@@ -563,28 +571,28 @@ IMPORTANT EXTRACTION RULES:
                 if (units >= neededUnits) break;
               }
             }
-            const avail = idxs.reduce((s, idx) => s + Math.round(items[idx].totalPrice * 100), 0);
-            if (idxs.length > 0 && avail >= discCents) {
+            const avail = idxs.reduce((s, idx) => s + Math.round(items[idx].totalPrice * scale), 0);
+            if (idxs.length > 0 && avail >= discMinor) {
               const totalUnits = idxs.reduce((s, idx) => s + Math.max(1, items[idx].quantity), 0);
-              let rem = discCents;
+              let rem = discMinor;
               idxs.forEach((idx, pos) => {
                 const target = items[idx];
                 const share =
                   pos === idxs.length - 1
                     ? rem
-                    : Math.round((discCents * Math.max(1, target.quantity)) / totalUnits);
+                    : Math.round((discMinor * Math.max(1, target.quantity)) / totalUnits);
                 rem -= share;
                 const prevOrig = target.originalPrice ?? target.totalPrice;
                 const prevOrigUnit = target.originalUnitPrice ?? target.unitPrice;
-                const nextTot = Math.max(0, Math.round(target.totalPrice * 100) - share) / 100;
+                const nextTot = Math.max(0, Math.round(target.totalPrice * scale) - share) / scale;
                 items[idx] = {
                   ...target,
                   originalPrice: prevOrig,
                   originalUnitPrice: prevOrigUnit,
-                  discountAmount: Math.round(((target.discountAmount || 0) * 100 + share)) / 100,
+                  discountAmount: Math.round(((target.discountAmount || 0) * scale + share)) / scale,
                   discountLabel: name,
                   totalPrice: nextTot,
-                  unitPrice: Math.round((nextTot / Math.max(1, target.quantity)) * 100) / 100,
+                  unitPrice: Math.round((nextTot / Math.max(1, target.quantity)) * scale) / scale,
                 };
               });
               matched = true;
@@ -595,7 +603,7 @@ IMPORTANT EXTRACTION RULES:
             serverBillDiscounts.push({
               id: `disc_${serverBillDiscounts.length + 1}`,
               label: name,
-              amount: discCents / 100,
+              amount: discMinor / scale,
             });
           }
           continue;
@@ -604,8 +612,8 @@ IMPORTANT EXTRACTION RULES:
         const qty = Math.max(Number(it.quantity) || 1, 1);
         const total = Math.max(rawTot, 0);
         const unit =
-          rawUnit > 0 ? rawUnit : total > 0 ? Math.round((total / qty) * 100) / 100 : 0;
-        const finalTot = total > 0 ? total : Math.round(unit * qty * 100) / 100;
+          rawUnit > 0 ? rawUnit : total > 0 ? Math.round((total / qty) * scale) / scale : 0;
+        const finalTot = total > 0 ? total : Math.round(unit * qty * scale) / scale;
         if (finalTot <= 0) continue;
         const isCop = isServerExplicitCoverOrServiceFee(name, receiptCategory);
 
@@ -629,25 +637,25 @@ IMPORTANT EXTRACTION RULES:
 
       if (Array.isArray(parsedJson.billDiscounts)) {
         const seen = new Set(
-          serverBillDiscounts.map((d) => `${d.label.toUpperCase()}::${Math.round(d.amount * 100)}`)
+          serverBillDiscounts.map((d) => `${d.label.toUpperCase()}::${Math.round(d.amount * scale)}`)
         );
         for (const bd of parsedJson.billDiscounts) {
           const amt = Math.abs(Number(bd?.amount || 0));
           const lbl = String(bd?.label || bd?.name || 'Sconto').trim();
           if (amt <= 0 || serverInfoSummaryRe.test(lbl)) continue;
-          const sig = `${lbl.toUpperCase()}::${Math.round(amt * 100)}`;
+          const sig = `${lbl.toUpperCase()}::${Math.round(amt * scale)}`;
           if (seen.has(sig)) continue;
           seen.add(sig);
           serverBillDiscounts.push({
             id: `disc_${serverBillDiscounts.length + 1}`,
             label: lbl,
-            amount: Math.round(amt * 100) / 100,
+            amount: Math.round(amt * scale) / scale,
           });
         }
       }
 
       const explicitDiscountTotal =
-        Math.round(serverBillDiscounts.reduce((s, d) => s + d.amount, 0) * 100) / 100;
+        Math.round(serverBillDiscounts.reduce((s, d) => s + d.amount, 0) * scale) / scale;
 
       const copertoTotal =
         receiptCategory === 'restaurant'
@@ -656,7 +664,7 @@ IMPORTANT EXTRACTION RULES:
 
       const calculatedTotal = Math.max(
         0,
-        Math.round((items.reduce((sum, it) => sum + it.totalPrice, 0) - explicitDiscountTotal) * 100) / 100
+        Math.round((items.reduce((sum, it) => sum + it.totalPrice, 0) - explicitDiscountTotal) * scale) / scale
       );
       let finalTotal = Number(parsedJson.total) || calculatedTotal;
       if (finalTotal <= 0) {
@@ -666,15 +674,15 @@ IMPORTANT EXTRACTION RULES:
       // F04: Preserve authoritative printed total when items exceed net receipt total
       // by emitting an explicit balancing billDiscount entry once.
       let discountTotal = explicitDiscountTotal;
-      if (finalTotal > 0 && calculatedTotal > finalTotal + 0.004) {
-        const gap = Math.round((calculatedTotal - finalTotal) * 100) / 100;
+      if (finalTotal > 0 && Math.round(calculatedTotal * scale) > Math.round(finalTotal * scale)) {
+        const gap = Math.round((calculatedTotal - finalTotal) * scale) / scale;
         if (gap > 0) {
           serverBillDiscounts.push({
             id: `disc_reconcile_${serverBillDiscounts.length + 1}`,
             label: 'Receipt Discount',
             amount: gap,
           });
-          discountTotal = Math.round((explicitDiscountTotal + gap) * 100) / 100;
+          discountTotal = Math.round((explicitDiscountTotal + gap) * scale) / scale;
         }
       }
 
@@ -699,14 +707,6 @@ IMPORTANT EXTRACTION RULES:
         );
       }
 
-      const currencyHintText = [
-        parsedJson.restaurantName,
-        ...items.map((it) => it.name),
-      ]
-        .filter(Boolean)
-        .join(' ');
-      const normalizedCurrency = normalizeServerCurrency(parsedJson.currency, currencyHintText);
-
       const defaultVenueName =
         receiptCategory === 'restaurant' ? 'Ristorante' : 'Scontrino';
 
@@ -718,12 +718,12 @@ IMPORTANT EXTRACTION RULES:
           items,
           billDiscounts: serverBillDiscounts,
           discountTotal,
-          copertoTotal: Math.round(copertoTotal * 100) / 100,
-          subtotal: Number(parsedJson.subtotal) || Math.round((finalTotal / 1.1) * 100) / 100,
+          copertoTotal: Math.round(copertoTotal * scale) / scale,
+          subtotal: Number(parsedJson.subtotal) || Math.round((finalTotal / 1.1) * scale) / scale,
           vatAmount:
             Number(parsedJson.vatAmount) ||
-            Math.round((finalTotal - finalTotal / 1.1) * 100) / 100,
-          total: Math.round(finalTotal * 100) / 100,
+            Math.round((finalTotal - finalTotal / 1.1) * scale) / scale,
+          total: Math.round(finalTotal * scale) / scale,
         },
         usageMetadata,
       };
