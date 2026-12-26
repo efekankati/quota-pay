@@ -322,7 +322,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const { colors, mode, preference, themePalette, isChristmasActive, setChristmasTheme, setPreference, setThemePalette } = useThemeStore();
   const { paymentRemindersEnabled, setPaymentRemindersEnabled } = useSettingsStore();
-  const { user, updatePayoutMethods, updateProfile, logout, deleteAccount, isLoading } = useAuthStore();
+  const { user, updatePayoutMethods, updateProfile, logout, switchAccount, deleteAccount, isLoading } = useAuthStore();
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const { getTotalBalances } = useBillStore();
   const accountBalances = getTotalBalances();
@@ -449,7 +449,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           text: t('logOutBtn'),
           style: 'destructive',
           onPress: async () => {
-            try { await logout(); } catch { showAppAlert(t('appName'), t('error')); }
+            try { await logout(); } catch { showAppAlert(t('appName'), t('logOutFailed')); }
           },
         },
       ],
@@ -1216,9 +1216,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           {onOpenAuth && (
             <TouchableOpacity
               activeOpacity={0.8}
-              onPress={() => {
+              onPress={async () => {
                 lightImpact();
-                onOpenAuth();
+                try {
+                  await switchAccount();
+                  onOpenAuth();
+                } catch {
+                  showAppAlert(t('appName'), t('logOutFailed'));
+                }
               }}
               accessibilityRole="button"
               accessibilityLabel={switchLabel}

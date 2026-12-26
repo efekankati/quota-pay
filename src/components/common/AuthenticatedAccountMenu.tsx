@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Bell, ChevronDown, LayoutDashboard, LogOut, User } from 'lucide-react-native';
+import { showAppAlert } from '../../store/useAlertStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useThemeStore } from '../../store/useThemeStore';
 import { toLocaleInitials } from '../../utils/localeText';
@@ -359,7 +360,7 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
                 onPress={() => {
                   lightImpact();
                   closeMenu(async () => {
-                    try { await logout(); } catch { /* Auth store clears the session on failure. */ }
+                    try { await logout(); } catch { showAppAlert(t('appName'), t('logOutFailed')); }
                   });
                 }}
                 style={[

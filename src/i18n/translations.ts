@@ -235,6 +235,7 @@ export const TRANSLATIONS = {
     deleteAccountConfirmBtn: 'Elimina per sempre',
     deleteAccountError: 'Impossibile eliminare l\'account. Riprova.',
     logOutConfirmTitle: 'Disconnetti',
+    logOutFailed: 'Impossibile completare la disconnessione. Riprova.',
     logOutConfirmDesc: 'Sei sicuro di voler effettuare il logout?',
 
     // Navigation (Samsung One UI style)
@@ -1434,6 +1435,7 @@ export const TRANSLATIONS = {
     deleteAccountConfirmBtn: 'Kalıcı Olarak Sil',
     deleteAccountError: 'Hesap silinemedi. Lütfen tekrar deneyin.',
     logOutConfirmTitle: 'Çıkış Yap',
+    logOutFailed: 'Çıkış tamamlanamadı. Tekrar deneyin.',
     logOutConfirmDesc: 'Hesabınızdan çıkış yapmak istediğinize emin misiniz?',
     homeNav: 'Ana Sayfa',
     quotasNav: 'Quotalar',
@@ -2027,6 +2029,7 @@ export const TRANSLATIONS = {
     deleteAccountConfirmBtn: 'Delete Forever',
     deleteAccountError: 'Unable to delete account. Please try again.',
     logOutConfirmTitle: 'Log Out',
+    logOutFailed: 'Couldn’t finish signing out. Try again.',
     logOutConfirmDesc: 'Are you sure you want to log out?',
 
     // Navigation (Samsung One UI style)
@@ -3140,6 +3143,7 @@ export const TRANSLATIONS = {
     deleteAccountConfirmBtn: 'Eliminar para siempre',
     deleteAccountError: 'No se pudo eliminar la cuenta. Inténtalo de nuevo.',
     logOutConfirmTitle: 'Cerrar Sesión',
+    logOutFailed: 'No se pudo cerrar la sesión. Inténtalo de nuevo.',
     logOutConfirmDesc: '¿Estás seguro de que quieres cerrar sesión?',
     homeNav: 'Inicio',
     quotasNav: 'Quotas',
@@ -4033,6 +4037,7 @@ export const TRANSLATIONS = {
     deleteAccountConfirmBtn: 'Endgültig löschen',
     deleteAccountError: 'Konto konnte nicht gelöscht werden. Bitte erneut versuchen.',
     logOutConfirmTitle: 'Abmelden',
+    logOutFailed: 'Abmeldung fehlgeschlagen. Versuche es erneut.',
     logOutConfirmDesc: 'Möchten Sie sich wirklich abmelden?',
     homeNav: 'Start',
     quotasNav: 'Quotas',
@@ -4926,6 +4931,7 @@ export const TRANSLATIONS = {
     deleteAccountConfirmBtn: 'Supprimer définitivement',
     deleteAccountError: 'Impossible de supprimer le compte. Veuillez réessayer.',
     logOutConfirmTitle: 'Déconnexion',
+    logOutFailed: 'Impossible de terminer la déconnexion. Réessayez.',
     logOutConfirmDesc: 'Êtes-vous sûr de vouloir vous déconnecter ?',
     homeNav: 'Accueil',
     quotasNav: 'Quotas',

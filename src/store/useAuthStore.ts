@@ -573,9 +573,10 @@ export const useAuthStore = create<AuthStoreState>()(
         if (isAuthSwitchInFlight) return false;
         set({ isLoading: true, error: null });
         const pendingPhone = get().phonePending || '+39 347 1234567';
+        const epoch = authSwitchEpoch;
         const response = await AuthService.verifyPhoneOtp(pendingPhone, code);
+        if (isAuthSwitchInFlight || epoch !== authSwitchEpoch) return false;
         if (response.success && response.user) {
-          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'phone');
           set({
             isAuthenticated: true,
@@ -587,6 +588,7 @@ export const useAuthStore = create<AuthStoreState>()(
             isLoading: false,
             error: null,
           });
+          syncUserScopedStores(response.user.id);
           return true;
         }
         set({
@@ -599,9 +601,10 @@ export const useAuthStore = create<AuthStoreState>()(
       signInWithApple: async () => {
         if (isAuthSwitchInFlight) return false;
         set({ isLoading: true, error: null });
+        const epoch = authSwitchEpoch;
         const response = await AuthService.signInWithApple();
+        if (isAuthSwitchInFlight || epoch !== authSwitchEpoch) return false;
         if (response.success && response.user) {
-          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'apple');
           set({
             isAuthenticated: true,
@@ -610,6 +613,7 @@ export const useAuthStore = create<AuthStoreState>()(
             schemaVersion: AUTH_SCHEMA_VERSION,
             isLoading: false,
           });
+          syncUserScopedStores(response.user.id);
           return true;
         }
         set({ isLoading: false });
@@ -679,9 +683,10 @@ export const useAuthStore = create<AuthStoreState>()(
       completeOAuthFromUrl: async (url: string) => {
         if (isAuthSwitchInFlight) return { success: false };
         set({ isLoading: true, isResolvingSession: true, error: null });
+        const epoch = authSwitchEpoch;
         const response = await AuthService.completeOAuthFromUrl(url);
+        if (isAuthSwitchInFlight || epoch !== authSwitchEpoch) return { success: false };
         if (response.success && response.user) {
-          syncUserScopedStores(response.user.id);
           const session = response.session || AuthService.createSession(response.user, 'google');
           set({
             isAuthenticated: true,
@@ -693,6 +698,7 @@ export const useAuthStore = create<AuthStoreState>()(
             needsReauth: false,
             error: null,
           });
+          syncUserScopedStores(response.user.id);
           return { success: true };
         }
         set({ isLoading: false, isResolvingSession: false, error: response.error || null });
