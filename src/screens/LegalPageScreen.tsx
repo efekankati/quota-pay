@@ -294,17 +294,19 @@ export const LegalPageScreen: React.FC<LegalPageScreenProps> = ({
   const content = getLegalContent(page);
 
   const navTabs: { id: LegalPageTarget; label: string }[] = [
-    { id: 'privacy', label: t('legal_privacy', 'Privacy') },
-    { id: 'terms', label: t('legal_terms', 'Terms') },
-    { id: 'cookies', label: t('legal_cookies', 'Cookies') },
-    { id: 'refunds', label: t('legal_refunds', 'Refunds') },
-    { id: 'legal', label: t('legal_notice', 'Legal Notice') },
+    { id: 'privacy', label: t('legal_privacy') },
+    { id: 'terms', label: t('legal_terms') },
+    { id: 'cookies', label: t('legal_cookies') },
+    { id: 'refunds', label: t('legal_refunds') },
+    { id: 'legal', label: t('legal_notice') },
   ];
+
+  const title = navTabs.find(tab => tab.id === page)?.label ?? content.title;
 
   return (
     <SafeAreaView edges={['bottom']} style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
-        title={content.title}
+        title={title}
         showBack
         onBack={onBack}
         hideLanguageSelector={false}
@@ -334,7 +336,6 @@ export const LegalPageScreen: React.FC<LegalPageScreenProps> = ({
                   ]}
                 >
                   <Text
-                    numberOfLines={1}
                     style={[
                       styles.tabText,
                       { color: isActive ? colors.textPrimary : colors.textSecondary },
@@ -349,7 +350,7 @@ export const LegalPageScreen: React.FC<LegalPageScreenProps> = ({
 
           <View style={[styles.heroCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text accessibilityRole="header" style={[styles.pageTitle, { color: colors.textPrimary }]}>
-              {content.title}
+              {title}
             </Text>
             <Text style={[styles.pageSubtitle, { color: colors.textSecondary }]}>
               {content.subtitle}
@@ -365,7 +366,7 @@ export const LegalPageScreen: React.FC<LegalPageScreenProps> = ({
                 style={[styles.manageCookiesBtn, { borderColor: colors.accent, backgroundColor: colors.accentLight }]}
               >
                 <Text style={[styles.manageCookiesText, { color: colors.accent }]}>
-                  {t('cookie_preferences_btn', 'Manage Cookie Preferences')}
+                  {t('cookie_preferences_btn')}
                 </Text>
               </TouchableOpacity>
             )}
@@ -427,6 +428,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   tabButton: {
+    maxWidth: '100%',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
@@ -438,7 +440,7 @@ const styles = StyleSheet.create({
   tabText: {
     fontSize: 13,
     fontWeight: '700',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
+    textAlign: 'center',
   },
   heroCard: {
     padding: 20,

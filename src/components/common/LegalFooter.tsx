@@ -70,7 +70,7 @@ export const LegalFooter: React.FC<LegalFooterProps> = ({
 
   const webFooterProps =
     Platform.OS === 'web'
-      ? ({ role: 'contentinfo', 'aria-label': t('legal_footer_aria', 'Legal and Business Information') } as any)
+      ? ({ role: 'contentinfo', 'aria-label': t('legal_footer_aria') } as any)
       : {};
 
   return (
@@ -105,11 +105,11 @@ export const LegalFooter: React.FC<LegalFooterProps> = ({
           <TouchableOpacity
             onPress={openPreferences}
             accessibilityRole="button"
-            accessibilityLabel={t('cookie_preferences_btn', 'Cookie Preferences')}
+            accessibilityLabel={t('cookie_preferences_btn')}
             style={styles.linkBtn}
           >
             <Text style={[styles.linkText, { color: colors.accent }]}>
-              {t('cookie_preferences_btn', 'Cookie Preferences')}
+              {t('cookie_preferences_btn')}
             </Text>
           </TouchableOpacity>
         )}

@@ -155,7 +155,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         successNotification();
         onSuccess();
       } else {
-        setFormError(res.error || t('signupGenericError', 'Unable to create account. Please try again.'));
+        setFormError(res.error || t('signupGenericError'));
       }
     } else {
       if (!cleanEmail || !cleanEmail.includes('@')) {
@@ -196,10 +196,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
     if (Platform.OS === 'web' && mode === 'signup' && !acceptedTerms) {
       setFormError(
-        t(
-          'termsRequiredError',
-          'Please accept the Terms & Conditions and Privacy Policy to create an account.'
-        )
+        t('termsRequiredError')
       );
       return;
     }
@@ -217,7 +214,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         return;
       } else if (!res.cancelled && res.error) {
         setFormError(
-          res.error || t('googleSignInError', 'Unable to sign in with Google. Please try again.')
+          res.error || t('googleSignInError')
         );
       }
     } finally {
@@ -227,7 +224,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   const handleSendResetLink = async () => {
     if (!resetEmail.trim() || !resetEmail.includes('@')) {
-      showAppAlert(t('appName'), t('invalidEmailError'), [{ text: 'OK' }], 'zap');
+      showAppAlert(t('appName'), t('invalidEmailError'), [{ text: t('acknowledge') }], 'zap');
       return;
     }
     setIsResetSubmitting(true);
@@ -238,7 +235,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     showAppAlert(
       t('resetLinkSentTitle'),
       t('resetLinkSentDesc'),
-      [{ text: 'OK' }],
+      [{ text: t('acknowledge') }],
       'success'
     );
   };
@@ -276,7 +273,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     onBack();
                   }}
                   accessibilityRole="link"
-                  accessibilityLabel={`QuotaPay — ${t('backToHome', 'Back to home')}`}
+                  accessibilityLabel={`QuotaPay — ${t('backToHome')}`}
                   style={styles.authBrandLink}
                 >
                   <QuotaLogo variant="badge" size={28} palette={effectiveAuthPalette} />
@@ -286,7 +283,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </TouchableOpacity>
 
                 {isCompactHeader ? (
-                  <ActionTooltip label={t('backToHome', 'Back to home')} placement="bottom">
+                  <ActionTooltip label={t('backToHome')} placement="bottom">
                     <TouchableOpacity
                       testID="auth-back-home-pill"
                       activeOpacity={0.8}
@@ -295,9 +292,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         onBack();
                       }}
                       accessibilityRole="link"
-                      accessibilityLabel={t('backToHome', 'Back to home')}
+                      accessibilityLabel={t('backToHome')}
                       {...(Platform.OS === 'web'
-                        ? ({ title: t('backToHome', 'Back to home') } as any)
+                        ? ({ title: t('backToHome') } as any)
                         : {})}
                       style={[
                         styles.headerIconBtn,
@@ -316,7 +313,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       onBack();
                     }}
                     accessibilityRole="link"
-                    accessibilityLabel={t('backToHome', 'Back to home')}
+                    accessibilityLabel={t('backToHome')}
                     style={[
                       styles.backHomePill,
                       { backgroundColor: colors.surface, borderColor: colors.border },
@@ -324,7 +321,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   >
                     <ArrowLeft size={14} color={colors.textSecondary} aria-hidden={true} />
                     <Text numberOfLines={1} style={[styles.backHomeText, { color: colors.textSecondary }]}>
-                      {t('backToHome', 'Back to home')}
+                      {t('backToHome')}
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -338,7 +335,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   onBack();
                 }}
                 accessibilityRole="button"
-                accessibilityLabel={t('backButtonLabel', 'Back')}
+                accessibilityLabel={t('backButtonLabel')}
                 style={[
                   styles.headerIconBtn,
                   { backgroundColor: colors.surface, borderColor: colors.border },
@@ -350,7 +347,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </View>
 
           <View style={styles.authHeaderRight}>
-            <ActionTooltip label={t('selectLanguageLabel', 'Change language')} placement="bottom">
+            <ActionTooltip label={t('selectLanguageLabel')} placement="bottom">
               <TouchableOpacity
                 onPress={() => {
                   lightImpact();
@@ -358,11 +355,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 }}
                 style={[styles.langPillButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 accessibilityRole="button"
-                accessibilityLabel={t('selectLanguageLabel', 'Select Language')}
+                accessibilityLabel={t('selectLanguageLabel')}
               >
                 <FlagIcon code={currentLanguageInfo().code} size={18} />
                 <Text numberOfLines={1} style={[styles.langPillCode, { color: colors.textPrimary }]}>
-                  {currentLanguageInfo().code.toUpperCase()}
+                  {toLocaleUpper(currentLanguageInfo().code, 'en')}
                 </Text>
               </TouchableOpacity>
             </ActionTooltip>
@@ -370,8 +367,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <ActionTooltip
               label={
                 themeMode === 'dark'
-                  ? t('switchToLightMode', 'Switch to light mode')
-                  : t('switchToDarkMode', 'Switch to dark mode')
+                  ? t('switchToLightMode')
+                  : t('switchToDarkMode')
               }
               placement="bottom"
             >
@@ -384,8 +381,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 accessibilityRole="button"
                 accessibilityLabel={
                   themeMode === 'dark'
-                    ? t('switchToLightMode', 'Switch to light mode')
-                    : t('switchToDarkMode', 'Switch to dark mode')
+                    ? t('switchToLightMode')
+                    : t('switchToDarkMode')
                 }
               >
                 {themeMode === 'dark' ? (
@@ -426,8 +423,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <View style={styles.heroBox}>
           <Text style={[styles.heroHeading, { color: colors.textPrimary }]}>
             {mode === 'signin'
-              ? t('authWelcomeBack', 'Welcome back')
-              : t('authCreateAccount', 'Create your account')}
+              ? t('authWelcomeBack')
+              : t('authCreateAccount')}
           </Text>
           <Text style={[styles.heroSubheading, { color: colors.textSecondary }]}>
             {t('authSubtitle')}
@@ -535,7 +532,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             disabled={isBusy}
             onPress={handleAppleLogin}
             accessibilityRole="button"
-            accessibilityLabel={t('continueApple', 'Apple')}
+            accessibilityLabel={t('continueApple')}
             style={[
               styles.socialBtn,
               {
@@ -561,7 +558,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             accessible={true}
             focusable={true}
             accessibilityRole="button"
-            accessibilityLabel={t('continueGoogle', 'Google')}
+            accessibilityLabel={t('continueGoogle')}
             accessibilityState={{
               disabled: isBusy || isGoogleSubmitting,
               busy: isGoogleSubmitting,
@@ -596,7 +593,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <View style={styles.dividerRow}>
           <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
           <Text style={[styles.dividerText, { color: colors.textTertiary }]}>
-            {toLocaleUpper(t('authOrEmailDivider', 'or continue with email'), language)}
+            {toLocaleUpper(t('authOrEmailDivider'), language)}
           </Text>
           <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
         </View>
@@ -612,7 +609,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           {mode === 'signup' && (
             <View style={styles.inputGroup}>
               <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                {toLocaleUpper(t('fullNameOptionalLabel', 'Display Name (Optional)'), language)}
+                {toLocaleUpper(t('fullNameOptionalLabel'), language)}
               </Text>
               <View
                 style={[
@@ -623,10 +620,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <User size={18} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
                   testID="auth-fullname-input"
-                  accessibilityLabel={t('fullNameOptionalLabel', 'Display Name (Optional)')}
+                  accessibilityLabel={t('fullNameOptionalLabel')}
                   value={fullName}
                   onChangeText={setFullName}
-                  placeholder={t('fullNameOptionalPlaceholder', 'e.g. Marco Rossi')}
+                  placeholder={t('fullNameOptionalPlaceholder')}
                   placeholderTextColor={colors.textTertiary}
                   autoCapitalize="words"
                   textContentType="name"
@@ -679,7 +676,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               >
                 <Info size={14} color={colors.accent} aria-hidden={true} />
                 <Text style={[styles.helperNoteText, { color: colors.textSecondary }]}>
-                  {t('gmailSignInHint', 'Using Gmail? You can also continue with Google above in one tap.')}
+                  {t('gmailSignInHint')}
                 </Text>
               </View>
             )}
@@ -739,8 +736,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 accessibilityRole="button"
                 accessibilityLabel={
                   showPassword
-                    ? t('hidePassword', 'Hide password')
-                    : t('showPassword', 'Show password')
+                    ? t('hidePassword')
+                    : t('showPassword')
                 }
                 style={styles.eyeBtn}
               >
@@ -780,16 +777,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </View>
                 <View style={styles.strengthMetaRow}>
                   <Text style={[styles.strengthLabel, { color: colors.textSecondary }]}>
-                    {t(
-                      `passwordStrength_${passwordStrength.level}`,
-                      passwordStrength.level === 'strong'
-                        ? 'Strong password'
-                        : passwordStrength.level === 'good'
-                          ? 'Good password'
-                          : passwordStrength.level === 'fair'
-                            ? 'Fair password'
-                            : 'Weak password'
-                    )}
+                    {t(`passwordStrength_${passwordStrength.level}`)}
                   </Text>
                 </View>
                 <View style={styles.criteriaWrap}>
@@ -799,7 +787,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       { color: passwordStrength.criteria.minLength8 ? colors.success : colors.textTertiary },
                     ]}
                   >
-                    {passwordStrength.criteria.minLength8 ? '✓' : '•'} {t('passwordRuleLength', '8+ chars')}
+                    {passwordStrength.criteria.minLength8 ? '✓' : '•'} {t('passwordRuleLength')}
                   </Text>
                   <Text
                     style={[
@@ -807,7 +795,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       { color: passwordStrength.criteria.hasUpperAndLower ? colors.success : colors.textTertiary },
                     ]}
                   >
-                    {passwordStrength.criteria.hasUpperAndLower ? '✓' : '•'} {t('passwordRuleCase', 'Upper & lower')}
+                    {passwordStrength.criteria.hasUpperAndLower ? '✓' : '•'} {t('passwordRuleCase')}
                   </Text>
                   <Text
                     style={[
@@ -815,7 +803,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       { color: passwordStrength.criteria.hasNumber ? colors.success : colors.textTertiary },
                     ]}
                   >
-                    {passwordStrength.criteria.hasNumber ? '✓' : '•'} {t('passwordRuleNumber', 'Number')}
+                    {passwordStrength.criteria.hasNumber ? '✓' : '•'} {t('passwordRuleNumber')}
                   </Text>
                   <Text
                     style={[
@@ -823,7 +811,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       { color: passwordStrength.criteria.hasSymbol ? colors.success : colors.textTertiary },
                     ]}
                   >
-                    {passwordStrength.criteria.hasSymbol ? '✓' : '•'} {t('passwordRuleSymbol', 'Symbol')}
+                    {passwordStrength.criteria.hasSymbol ? '✓' : '•'} {t('passwordRuleSymbol')}
                   </Text>
                 </View>
               </View>
@@ -833,7 +821,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           {mode === 'signup' && (
             <View style={styles.inputGroup}>
               <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                {toLocaleUpper(t('confirmPasswordLabel', 'Confirm Password'), language)}
+                {toLocaleUpper(t('confirmPasswordLabel'), language)}
               </Text>
               <View
                 style={[
@@ -848,10 +836,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <TextInput
                   ref={confirmPasswordInputRef}
                   testID="auth-confirm-password-input"
-                  accessibilityLabel={t('confirmPasswordLabel', 'Confirm Password')}
+                  accessibilityLabel={t('confirmPasswordLabel')}
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
-                  placeholder={t('confirmPasswordPlaceholder', 'Re-enter your password')}
+                  placeholder={t('confirmPasswordPlaceholder')}
                   placeholderTextColor={colors.textTertiary}
                   secureTextEntry={!showConfirmPassword}
                   autoCapitalize="none"
@@ -866,8 +854,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   accessibilityRole="button"
                   accessibilityLabel={
                     showConfirmPassword
-                      ? t('hidePassword', 'Hide password')
-                      : t('showPassword', 'Show password')
+                      ? t('hidePassword')
+                      : t('showPassword')
                   }
                   style={styles.eyeBtn}
                 >
@@ -883,7 +871,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   testID="auth-confirm-password-mismatch"
                   style={[styles.fieldErrorText, { color: colors.crimson }]}
                 >
-                  {t('passwordsDoNotMatch', 'Passwords do not match')}
+                  {t('passwordsDoNotMatch')}
                 </Text>
               )}
             </View>
@@ -895,10 +883,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 testID="auth-terms-checkbox"
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: acceptedTerms }}
-                accessibilityLabel={t(
-                  'acceptTermsCheckboxLabel',
-                  'I accept the Terms & Conditions and acknowledge the Privacy Policy'
-                )}
+                accessibilityLabel={t('acceptTermsCheckboxLabel')}
                 onPress={() => {
                   lightImpact();
                   setAcceptedTerms((v) => !v);
@@ -918,21 +903,21 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </View>
               </TouchableOpacity>
               <Text style={[styles.consentCheckboxText, { color: colors.textSecondary }]}>
-                {t('acceptTermsPrefix', 'I agree to the')}{' '}
+                {t('acceptTermsPrefix')}{' '}
                 <Text
                   accessibilityRole="link"
                   onPress={() => onOpenLegal?.('terms')}
                   style={{ color: colors.accent, textDecorationLine: 'underline', fontWeight: '700' }}
                 >
-                  {t('legal_terms', 'Terms & Conditions')}
+                  {t('legal_terms')}
                 </Text>{' '}
-                {t('andWord', 'and')}{' '}
+                {t('andWord')}{' '}
                 <Text
                   accessibilityRole="link"
                   onPress={() => onOpenLegal?.('privacy')}
                   style={{ color: colors.accent, textDecorationLine: 'underline', fontWeight: '700' }}
                 >
-                  {t('legal_privacy', 'Privacy Policy')}
+                  {t('legal_privacy')}
                 </Text>
                 .
               </Text>
@@ -950,21 +935,21 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           {Platform.OS !== 'web' && mode === 'signup' && (
             <Text style={[styles.implicitLegalCaption, { color: colors.textSecondary }]}>
-              {t('implicitLegalPrefix', 'By creating an account, you agree to our')}{' '}
+              {t('implicitLegalPrefix')}{' '}
               <Text
                 accessibilityRole="link"
                 onPress={() => onOpenLegal?.('terms')}
                 style={{ color: colors.accent, textDecorationLine: 'underline', fontWeight: '600' }}
               >
-                {t('legal_terms', 'Terms & Conditions')}
+                {t('legal_terms')}
               </Text>{' '}
-              {t('andWord', 'and')}{' '}
+              {t('andWord')}{' '}
               <Text
                 accessibilityRole="link"
                 onPress={() => onOpenLegal?.('privacy')}
                 style={{ color: colors.accent, textDecorationLine: 'underline', fontWeight: '600' }}
               >
-                {t('legal_privacy', 'Privacy Policy')}
+                {t('legal_privacy')}
               </Text>
               .
             </Text>

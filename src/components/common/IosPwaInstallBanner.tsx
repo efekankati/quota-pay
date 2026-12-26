@@ -95,16 +95,13 @@ export const IosPwaInstallBanner: React.FC = () => {
           style={[styles.text, { color: colors.textPrimary }]}
           numberOfLines={2}
         >
-          {t(
-            'iosPwaInstallPrompt',
-            "Install QuotaPay: tap Share ↑ then 'Add to Home Screen'"
-          )}
+          {t('iosPwaInstallPrompt')}
         </Text>
         <TouchableOpacity
           testID="ios-pwa-install-dismiss"
           onPress={handleDismiss}
           accessibilityRole="button"
-          accessibilityLabel={t('close', 'Close')}
+          accessibilityLabel={t('close')}
           style={[styles.closeBtn, { backgroundColor: colors.surface }]}
         >
           <X size={14} color={colors.textSecondary} />

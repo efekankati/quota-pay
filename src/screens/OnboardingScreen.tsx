@@ -85,7 +85,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete }
     const cleanIban = organizerIban(ibanInput);
     const holder = user?.fullName?.trim();
     if (!user?.id || !cleanIban || !holder) {
-      showAppAlert(t('appName'), t('checkBankDetails'), [{ text: 'OK' }], 'zap');
+      showAppAlert(t('appName'), t('checkBankDetails'), [{ text: t('acknowledge') }], 'zap');
       return;
     }
     setIsSubmitting(true);
@@ -99,7 +99,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete }
     setIsSubmitting(false);
     if (useAuthStore.getState().user?.id !== user.id) return;
     if (!saved) {
-      showAppAlert(t('appName'), t('payoutSaveFailed'), [{ text: 'OK' }], 'zap');
+      showAppAlert(t('appName'), t('payoutSaveFailed'), [{ text: t('acknowledge') }], 'zap');
       return;
     }
     useBillStore.getState().syncOrganizerBankDetails(cleanIban, cleanBank, holder);

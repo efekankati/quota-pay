@@ -68,11 +68,8 @@ export function useNotificationSummary() {
       items.push({
         id: 'setup_missing_iban',
         kind: 'setup',
-        title: t('notifMissingIbanTitle', 'IBAN / Payout not configured'),
-        description: t(
-          'notifMissingIbanDesc',
-          'Add your IBAN so friends can settle their share via SEPA transfer.'
-        ),
+        title: t('notifMissingIbanTitle'),
+        description: t('notifMissingIbanDesc'),
         actionType: 'iban',
       });
     }
@@ -81,11 +78,8 @@ export function useNotificationSummary() {
       items.push({
         id: 'setup_missing_name',
         kind: 'setup',
-        title: t('notifMissingNameTitle', 'Complete your profile name'),
-        description: t(
-          'notifMissingNameDesc',
-          'Add your name so guests recognize you as the table organizer.'
-        ),
+        title: t('notifMissingNameTitle'),
+        description: t('notifMissingNameDesc'),
         actionType: 'profile',
       });
     }
@@ -134,10 +128,10 @@ export function useNotificationSummary() {
               id: paidId,
               kind: 'paid',
               billId: bill.id,
-              title: t('notifParticipantPaidTitle', '{name} settled their share', {
+              title: t('notifParticipantPaidTitle', {
                 name: p.name,
               }),
-              description: t('notifParticipantPaidDesc', '{restaurant} · €{amount}', {
+              description: t('notifParticipantPaidDesc', {
                 restaurant,
                 amount: formatAmount(paidAmount),
               }),
@@ -163,8 +157,8 @@ export function useNotificationSummary() {
           id: settledId,
           kind: 'settled',
           billId: bill.id,
-          title: t('notifBillSettledTitle', 'Bill fully settled'),
-          description: t('notifBillSettledDesc', '{restaurant} · €{amount}', {
+          title: t('notifBillSettledTitle'),
+          description: t('notifBillSettledDesc', {
             restaurant,
             amount: formatAmount(grandTotal),
           }),
@@ -178,12 +172,11 @@ export function useNotificationSummary() {
           id: pendingId,
           kind: 'pending',
           billId: bill.id,
-          title: t('notifPendingBalanceTitle', '€{amount} pending to collect', {
+          title: t('notifPendingBalanceTitle', {
             amount: formatAmount(remaining),
           }),
           description: t(
             'notifPendingBalanceDesc',
-            '{restaurant} · {count} pending participant(s)',
             { restaurant, count: unpaidCount }
           ),
           isRead: readIds.includes(pendingId),
@@ -356,7 +349,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             <View style={styles.drawerTitleRow}>
               <Bell size={18} color={colors.accent} aria-hidden={true} />
               <Text style={[styles.drawerTitle, { color: colors.textPrimary }]}>
-                {t('notificationsTitle', 'Notifications')}
+                {t('notificationsTitle')}
               </Text>
               {unreadCount > 0 && (
                 <View style={[styles.countPill, { backgroundColor: colors.surfaceElevated }]}>
@@ -373,7 +366,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   testID="notification-mark-all-read"
                   onPress={handleMarkAllRead}
                   accessibilityRole="button"
-                  accessibilityLabel={t('markAllAsRead', 'Mark all as read')}
+                  accessibilityLabel={t('markAllAsRead')}
                   style={[
                     styles.markAllBtn,
                     { backgroundColor: colors.accentLight },
@@ -381,7 +374,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 >
                   <CheckCheck size={13} color={colors.accent} aria-hidden={true} />
                   <Text style={[styles.markAllText, { color: colors.accent }]}>
-                    {t('markAllAsRead', 'Mark all as read')}
+                    {t('markAllAsRead')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -389,7 +382,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               <TouchableOpacity
                 onPress={handleClose}
                 accessibilityRole="button"
-                accessibilityLabel={t('close', 'Close')}
+                accessibilityLabel={t('close')}
                 style={[styles.closeBtn, { backgroundColor: colors.surfaceElevated }]}
               >
                 <X size={16} color={colors.textPrimary} aria-hidden={true} />
@@ -406,7 +399,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             {setupAlerts.length > 0 && (
               <View style={styles.section}>
                 <Text style={[styles.sectionLabel, { color: colors.amber }]}>
-                  {t('notifSectionSetup', 'SETUP ALERTS')}
+                  {t('notifSectionSetup')}
                 </Text>
                 {setupAlerts.map((item) => (
                   <TouchableOpacity
@@ -438,7 +431,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                         {item.description}
                       </Text>
                       <Text style={[styles.itemActionText, { color: colors.amber }]}>
-                        {t('notifSetupAction', 'Configure now')} →
+                        {t('notifSetupAction')} →
                       </Text>
                     </View>
                     <ChevronRight size={16} color={colors.amber} aria-hidden={true} />
@@ -451,7 +444,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             {activityItems.length > 0 && (
               <View style={styles.section}>
                 <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
-                  {t('notifSectionActivity', 'PAYMENTS & SETTLEMENTS')}
+                  {t('notifSectionActivity')}
                 </Text>
                 {activityItems.map((item) => {
                   const isPositive = item.kind === 'settled' || item.kind === 'paid';
@@ -530,10 +523,10 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   <Bell size={22} color={colors.accent} aria-hidden={true} />
                 </View>
                 <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
-                  {t('notifEmptyTitle', 'All caught up')}
+                  {t('notifEmptyTitle')}
                 </Text>
                 <Text style={[styles.emptyDesc, { color: colors.textSecondary }]}>
-                  {t('notifEmptyDesc', 'No new payment or settlement updates.')}
+                  {t('notifEmptyDesc')}
                 </Text>
               </View>
             )}
@@ -560,7 +553,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
   return (
     <>
-      <ActionTooltip label={t('notificationsTitle', 'Notifications')} placement="bottom">
+      <ActionTooltip label={t('notificationsTitle')} placement="bottom">
         <TouchableOpacity
           testID="header-notification-bell"
           onPress={() => {
@@ -570,8 +563,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
           accessibilityRole="button"
           accessibilityLabel={
             unreadCount > 0
-              ? `${t('notificationsTitle', 'Notifications')} (${unreadCount})`
-              : t('notificationsTitle', 'Notifications')
+              ? `${t('notificationsTitle')} (${unreadCount})`
+              : t('notificationsTitle')
           }
           style={[
             styles.bellButton,

@@ -172,7 +172,7 @@ export const useLanguageStore = create<LanguageStoreState>()(
 
         if (params) {
           Object.entries(params).forEach(([placeholder, value]) => {
-            text = text.replace(new RegExp(`\\{${placeholder}\\}`, 'g'), String(value));
+            text = text.replace(new RegExp(`\\{${placeholder}\\}`, 'g'), () => String(value));
           });
         }
 

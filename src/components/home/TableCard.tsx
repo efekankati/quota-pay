@@ -302,7 +302,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
       <View style={styles.cardActionsRow}>
         <View style={[styles.leftActionsGroup, !isWideWeb && { flex: 1 }]}>
           <ActionTooltip
-            label={t('shareLinkCardBtn', 'Share Link')}
+            label={t('shareLinkCardBtn')}
             style={!isWideWeb ? { flex: 1 } : undefined}
           >
             <Pressable
@@ -345,7 +345,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
             </Pressable>
           </ActionTooltip>
 
-          <ActionTooltip label={t('qrCodeTooltip', 'Show QR Code')}>
+          <ActionTooltip label={t('qrCodeTooltip')}>
             <Pressable
               onPress={handleOpenQr}
               onHoverIn={() => setIsQrHovered(true)}
@@ -364,7 +364,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
                   : undefined,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Show QR Code"
+              accessibilityLabel={t('tooltipQrCode')}
             >
               {({ pressed }) => (
                 <QrCode
@@ -376,14 +376,14 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
           </ActionTooltip>
         </View>
 
-        <ActionTooltip label={t('deleteReceipt', 'Delete receipt')}>
+        <ActionTooltip label={t('deleteReceipt')}>
           <Pressable
             testID={`table-card-delete-${bill.id}`}
             onPress={handleDeletePress}
             onHoverIn={() => setIsDeleteHovered(true)}
             onHoverOut={() => setIsDeleteHovered(false)}
             accessibilityRole="button"
-            accessibilityLabel={t('deleteReceipt', 'Delete receipt')}
+            accessibilityLabel={t('deleteReceipt')}
             style={({ pressed }) => [
               styles.qrBtn,
               WEB_BUTTON_TRANSITION,

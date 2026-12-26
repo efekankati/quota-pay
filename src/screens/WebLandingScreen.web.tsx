@@ -1,3 +1,4 @@
+import { useLanguageStore } from '../store/useLanguageStore';
 import React, { useEffect, useRef, useState } from 'react';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { useThemeStore, syncWebScrollbarVars } from '../store/useThemeStore';
@@ -38,13 +39,13 @@ interface CardSpec {
 
 const LOGO_SVG = `<svg viewBox="0 0 20 22" fill="none" aria-hidden="true"><path d="M3 1.5C3 0.67 3.67 0 4.5 0H15.5C16.33 0 17 0.67 17 1.5V19.6L14.5 18L12 19.6L10 18.2L8 19.6L5.5 18L3 19.6V1.5Z" fill="currentColor" opacity="0.95"/><path class="q-logo-cut" d="M4.2 14.8L15.8 5.2" stroke="#FF5A1F" stroke-width="2.2" stroke-linecap="round"/></svg>`;
 
-const CARDS: CardSpec[] = [
+const buildCards = (t: (key: string) => string): CardSpec[] => [
   {
     id: 'dinner',
     total: 74.0,
     friends: 4,
-    splitLabel: '4 · €18.50 ea',
-    meta: '// ocr: 0.4s · 6 items\n// split: 4 friends\n// quotapay.me/s/dinner',
+    splitLabel: `4 · €18.50 ${t('eachUnit')}`,
+    meta: `// OCR · 0.4s · 4 ${t('participantsPlural')}`,
     parsed: `DA MARCO PIZZERIA
 Margherita x2          €24.00
 Pistacchio             €16.50
@@ -59,7 +60,7 @@ MA €18.50 · SO €16.50`,
     render: () => `
       <div class="q-nav">
         <div class="q-brand">${LOGO_SVG}<span>QuotaPay</span></div>
-        <div class="q-stages"><span class="active">SCAN</span><span>ITEMS</span><span>SPLIT</span></div>
+        <div class="q-stages"><span class="active">${t('landingRead')}</span><span>${t('ocrStageItems')}</span><span>${t('landingSend')}</span></div>
       </div>
       <div class="dinner-viewfinder">
         <span class="vf-corner vf-tl"></span>
@@ -77,22 +78,22 @@ MA €18.50 · SO €16.50`,
       <div class="dinner-stats">
         <div class="dinner-stat">
           <span class="dinner-num">0.4s</span>
-          <span class="dinner-lbl">OCR parse</span>
+          <span class="dinner-lbl">${t('landingSpeed')}</span>
         </div>
         <div class="dinner-stat">
           <span class="dinner-num">99%</span>
-          <span class="dinner-lbl">line accuracy</span>
+          <span class="dinner-lbl">${t('landingAccuracy')}</span>
         </div>
       </div>
-      <div class="dinner-caption">Dinner with friends, split down to the last coperto.</div>
+      <div class="dinner-caption">${t('landingSplit')}</div>
     `,
   },
   {
     id: 'groceries',
     total: 118.4,
     friends: 3,
-    splitLabel: '3 · €39.47 ea',
-    meta: '// ocr: 0.5s · 11 items\n// split: 3 roommates\n// quotapay.me/s/house',
+    splitLabel: `3 · €39.47 ${t('eachUnit')}`,
+    meta: `// OCR · 0.5s · 3 ${t('participantsPlural')}`,
     parsed: `ESSELUNGA MILANO
 Olive Oil              €11.90
 Pasta & Rice           €14.50
@@ -106,24 +107,24 @@ Luca   €38.80`,
     render: () => `
       <div class="q-nav">
         <div class="q-brand">${LOGO_SVG}<span>QuotaPay</span></div>
-        <div class="q-stages"><span>SCAN</span><span>ITEMS</span><span class="active">SPLIT</span></div>
+        <div class="q-stages"><span>${t('landingRead')}</span><span>${t('ocrStageItems')}</span><span class="active">${t('landingSend')}</span></div>
       </div>
       <div class="groc-figure"><span class="eur">€</span>118.40</div>
-      <div class="groc-sub">SHARED HOUSE · 3 ROOMMATES</div>
+      <div class="groc-sub">${t('landingRoommates')}</div>
       <div class="groc-list">
-        <div class="groc-row"><span>Shared Pantry</span><span>€54.00</span></div>
+        <div class="groc-row"><span>${t('landingPantry')}</span><span>€54.00</span></div>
         <div class="groc-row"><span>Marco</span><span>€24.80</span></div>
         <div class="groc-row"><span>Elena</span><span>€39.60</span></div>
       </div>
-      <div class="groc-pill">Settle balances</div>
+      <div class="groc-pill">${t('landingSettle')}</div>
     `,
   },
   {
     id: 'drinks',
     total: 68.0,
     friends: 4,
-    splitLabel: '4 · €17.00 ea',
-    meta: '// ocr: 0.3s · 6 drinks\n// split: 4 friends\n// quotapay.me/s/navigli',
+    splitLabel: `4 · €17.00 ${t('eachUnit')}`,
+    meta: `// OCR · 0.3s · 4 ${t('participantsPlural')}`,
     parsed: `NAVIGLI COCKTAIL BAR
 Negroni x2             €24.00
 Gin Tonic x2           €22.00
@@ -136,14 +137,14 @@ MA €16.00 · SO €15.00`,
     render: () => `
       <div class="q-nav">
         <div class="q-brand">${LOGO_SVG}<span>QuotaPay</span></div>
-        <div class="q-stages"><span>SCAN</span><span class="active">ITEMS</span><span>SPLIT</span></div>
+        <div class="q-stages"><span>${t('landingRead')}</span><span class="active">${t('ocrStageItems')}</span><span>${t('landingSend')}</span></div>
       </div>
-      <div class="drinks-kicker">NAVIGLI COCKTAIL BAR · 4 FRIENDS</div>
-      <div class="drinks-title">Claim only the drinks you ordered — never subsidize the extra round</div>
+      <div class="drinks-kicker">${t('categoryRestaurant')}</div>
+      <div class="drinks-title">${t('landingDrinks')}</div>
       <div class="drinks-stats">
-        <div class="drinks-col"><span class="drinks-num">6</span><span class="drinks-lbl">cocktails</span></div>
-        <div class="drinks-col"><span class="drinks-num">4</span><span class="drinks-lbl">people</span></div>
-        <div class="drinks-col"><span class="drinks-num">€0</span><span class="drinks-lbl">math errors</span></div>
+        <div class="drinks-col"><span class="drinks-num">6</span><span class="drinks-lbl">${t('items')}</span></div>
+        <div class="drinks-col"><span class="drinks-num">4</span><span class="drinks-lbl">${t('participantsPlural')}</span></div>
+        <div class="drinks-col"><span class="drinks-num">€0</span><span class="drinks-lbl">${t('landingCharges')}</span></div>
       </div>
     `,
   },
@@ -151,12 +152,12 @@ MA €16.00 · SO €15.00`,
     id: 'trip',
     total: 103.0,
     friends: 3,
-    splitLabel: '3 · €34.33 ea',
-    meta: '// ocr: 0.4s · 2 receipts\n// split: 3 travelers\n// quotapay.me/s/rome',
+    splitLabel: `3 · €34.33 ${t('eachUnit')}`,
+    meta: `// OCR · 0.4s · 3 ${t('participantsPlural')}`,
     parsed: `MILANO → ROMA TRIP
 Autostrade A1          €38.20
 Q8 Unleaded 34L        €64.80
-Equal 3-way split
+${t('feeSplitEqual')}
 ─────────────────────────────
 Driver      -€68.66 owed
 Passenger A  €34.33
@@ -165,26 +166,26 @@ Passenger B  €34.33`,
     render: () => `
       <div class="q-nav">
         <div class="q-brand">${LOGO_SVG}<span>QuotaPay</span></div>
-        <div class="q-stages"><span>SCAN</span><span>ITEMS</span><span class="active">SPLIT</span></div>
+        <div class="q-stages"><span>${t('landingRead')}</span><span>${t('ocrStageItems')}</span><span class="active">${t('landingSend')}</span></div>
       </div>
       <div class="trip-tiles">
         <div class="trip-tile trip-tile-1">
-          <span class="trip-kicker">AUTOSTRADE TOLL</span>
+          <span class="trip-kicker">${t('landingToll')}</span>
           <span class="trip-big">€38.20</span>
           <span class="trip-route">MILANO → ROMA</span>
         </div>
         <div class="trip-tile trip-tile-2">
-          <span class="trip-kicker">FUEL · Q8</span>
+          <span class="trip-kicker">${t('landingFuel')}</span>
           <span class="trip-big">€64.80</span>
-          <span class="trip-route">34.1L UNLEADED</span>
+          <span class="trip-route">34.1 L</span>
         </div>
         <div class="trip-quote">
-          <blockquote class="qp-quote">“Split fuel and tolls before you even unpack.”</blockquote>
+          <blockquote class="qp-quote">${t('landingTravel')}</blockquote>
         </div>
       </div>
       <div class="trip-footer">
-        <span>Milan → Rome weekend / 3 travelers</span>
-        <span>Equal 3-way split</span>
+        <span>Milano → Roma · 3 ${t('participantsPlural')}</span>
+        <span>${t('feeSplitEqual')}</span>
       </div>
     `,
   },
@@ -192,26 +193,26 @@ Passenger B  €34.33`,
     id: 'brunch',
     total: 57.0,
     friends: 4,
-    splitLabel: '4 · €14.25 ea',
-    meta: '// ocr: 0.3s · 7 items\n// split: 4 friends\n// quotapay.me/s/pave',
+    splitLabel: `4 · €14.25 ${t('eachUnit')}`,
+    meta: `// OCR · 0.3s · 4 ${t('participantsPlural')}`,
     parsed: `PAVÉ MILANO
 Cappuccino x4          €12.00
 Brioche x4             €14.00
 Avocado Toast x2       €22.00
 Fresh Juice x2          €9.00
 ─────────────────────────────
-4 clean shares · €14.25 ea`,
+4 × · €14.25 ${t('eachUnit')}`,
     stage: 'SCAN',
     render: () => `
       <div class="q-nav">
         <div class="q-brand">${LOGO_SVG}<span>QuotaPay</span></div>
-        <div class="q-stages"><span class="active">SCAN</span><span>ITEMS</span><span>SPLIT</span></div>
+        <div class="q-stages"><span class="active">${t('landingRead')}</span><span>${t('ocrStageItems')}</span><span>${t('landingSend')}</span></div>
       </div>
-      <div class="brunch-title">Zero&#8209;friction<br /><em>bill splits.</em></div>
+      <div class="brunch-title">${t('landingSplit')}</div>
       <div class="brunch-specs">
-        <div class="brunch-row"><span>Venue</span><span>Pavé Milano</span></div>
-        <div class="brunch-row"><span>Parsed</span><span>7 items</span></div>
-        <div class="brunch-row"><span>Share</span><span>€14.25 ea ↗</span></div>
+        <div class="brunch-row"><span>${t('landingVenue')}</span><span>Pavé Milano</span></div>
+        <div class="brunch-row"><span>${t('landingOcr')}</span><span>7 ${t('items')}</span></div>
+        <div class="brunch-row"><span>${t('myConsumedShare')}</span><span>€14.25 ${t('eachUnit')} ↗</span></div>
       </div>
     `,
   },
@@ -219,36 +220,36 @@ Fresh Juice x2          €9.00
     id: 'shared',
     total: 138.0,
     friends: 3,
-    splitLabel: '3 · €46.00 ea',
-    meta: '// ocr: 0.4s · 3 bills\n// split: 3 housemates\n// quotapay.me/s/weekly',
-    parsed: `WEEKLY SUMMARY
+    splitLabel: `3 · €46.00 ${t('eachUnit')}`,
+    meta: `// OCR · 0.4s · 3 ${t('participantsPlural')}`,
+    parsed: `${t('landingShared')}
 Esselunga              €62.40
-Sushi Delivery         €48.00
-Cleaning Kit           €27.60
+${t('landingFriday')}         €48.00
+${t('landingCleaning')}           €27.60
 ─────────────────────────────
-Net settled in 2 taps`,
+${t('settled')}`,
     stage: 'ITEMS',
     render: () => `
       <div class="q-nav">
         <div class="q-brand">${LOGO_SVG}<span>QuotaPay</span></div>
-        <div class="q-stages"><span>SCAN</span><span class="active">ITEMS</span><span>SPLIT</span></div>
+        <div class="q-stages"><span>${t('landingRead')}</span><span class="active">${t('ocrStageItems')}</span><span>${t('landingSend')}</span></div>
       </div>
-      <div class="shared-title">Recent<br /><em>shared receipts</em></div>
+      <div class="shared-title">${t('landingRecent')}<br /><em>${t('landingShared')}</em></div>
       <div class="shared-grid">
         <div class="shared-card">
-          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w2"></div><span class="shared-status">2 of 2 settled · 100%</span></div>
-          <span class="shared-kicker">GROCERIES</span>
-          <span class="shared-name">Esselunga weekly run · €62.40</span>
+          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w2"></div><span class="shared-status">2/2 ${t('settled')} · 100%</span></div>
+          <span class="shared-kicker">${t('categoryGrocery')}</span>
+          <span class="shared-name">${t('landingWeekly')} · €62.40</span>
         </div>
         <div class="shared-card">
-          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w3"></div><span class="shared-status">75% collected · €36.00 / €48.00</span></div>
-          <span class="shared-kicker">DELIVERY</span>
-          <span class="shared-name">Friday sushi order · €48.00</span>
+          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w3"></div><span class="shared-status">75% · €36.00 / €48.00</span></div>
+          <span class="shared-kicker">${t('landingDelivery')}</span>
+          <span class="shared-name">${t('landingFriday')} · €48.00</span>
         </div>
         <div class="shared-card">
-          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w2"></div><span class="shared-status">50% collected · €13.80 / €27.60</span></div>
-          <span class="shared-kicker">HOUSEHOLD</span>
-          <span class="shared-name">Parquet &amp; cleaning supplies · €27.60</span>
+          <div class="shared-thumb"><div class="shared-bar w1"></div><div class="shared-bar w2"></div><span class="shared-status">50% · €13.80 / €27.60</span></div>
+          <span class="shared-kicker">${t('landingHouse')}</span>
+          <span class="shared-name">${t('landingCleaning')} · €27.60</span>
         </div>
       </div>
     `,
@@ -1214,12 +1215,21 @@ canvas.qp-fx {
 @media (prefers-reduced-motion: reduce) {
   .qp-cta-btn, .qp-cta-btn::after, .qp-pill-apk, .qp-pill-web, .qp-step-card, .qp-step-card::after { transition: none !important; }
 }
+.qp-headline, .qp-hero-copy, .qp-step-card, .qp-spec-item, .qp-cta-btn, .qp-pill-apk, .qp-pill-web {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-width: 100%;
+}
+.qp-spec-item { flex-wrap: wrap; gap: 8px; }
+.qp-cta-btn { height: auto; min-height: 48px; padding-block: 12px; }
+@media (max-width: 1150px) { .qp-nav-links { display: none; } }
 `;
 
 export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
   onSignIn,
   onOpenLegal,
 }) => {
+  const { t, language } = useLanguageStore();
   const { mode, isChristmasActive } = useThemeStore();
   const beltRef = useRef<HTMLDivElement>(null);
   const codesRef = useRef<HTMLDivElement>(null);
@@ -1378,6 +1388,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 
   // Belt + 2D Canvas Particle-Dissolve Engine
   useEffect(() => {
+    const CARDS = buildCards(t);
     const belt = beltRef.current;
     const codesEl = codesRef.current;
     const cardsEl = cardsRef.current;
@@ -1637,7 +1648,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
       belt.removeEventListener('pointercancel', onUp);
       belt.removeEventListener('wheel', onWheel);
     };
-  }, []);
+  }, [language, t]);
 
   const scrollToSection = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1655,11 +1666,11 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
   return (
     <div className={rootClassName}>
       <main className="qp-stage">
-        <nav className="qp-nav" aria-label="Primary">
+        <nav className="qp-nav" aria-label={t('mainNavigationLabel')}>
           <a className="qp-logo" href="#top" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
             <img
               src={isChristmasActive ? '/quota-mark-christmas.png' : '/quota-mark-amber.png'}
-              alt="Quota Pay logo"
+              alt="Quota Pay"
               width={28}
               height={28}
               className="qp-logo-img"
@@ -1668,15 +1679,15 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
           </a>
 
           <div className="qp-nav-links">
-            <button type="button" onClick={() => scrollToSection('how-it-works')}>How it works</button>
-            <button type="button" onClick={() => scrollToSection('ocr-engine')}>OCR Engine</button>
+            <button type="button" onClick={() => scrollToSection('how-it-works')}>{t('landingHow')}</button>
+            <button type="button" onClick={() => scrollToSection('ocr-engine')}>{t('landingOcr')}</button>
             <button type="button" onClick={() => scrollToSection('android-beta')}>Android Beta</button>
             <button type="button" onClick={() => scrollToSection('faq')}>FAQ</button>
           </div>
 
           <div className="qp-nav-right">
-            <button type="button" className="qp-nav-signin" onClick={onSignIn}>Sign in</button>
-            <button type="button" className="qp-pill-web" onClick={onSignIn}>Open Web App</button>
+            <button type="button" className="qp-nav-signin" onClick={onSignIn}>{t('authTabSignIn')}</button>
+            <button type="button" className="qp-pill-web" onClick={onSignIn}>{t('landingOpen')}</button>
             <a
               className="qp-pill-apk"
               href={apkUrl}
@@ -1687,31 +1698,31 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
               {isResolvingApk ? (
                 <>
                   <span className="qp-apk-spinner" aria-hidden="true" />
-                  <span>Resolving...</span>
+                  <span>{t('landingLoading')}</span>
                 </>
               ) : (
-                'Get APK'
+                t('landingDownload')
               )}
             </a>
           </div>
         </nav>
 
-        <section className="qp-hero" aria-label="QuotaPay Hero">
+        <section className="qp-hero" aria-label="Quota Pay">
           <div>
-            <p className="qp-eyebrow">AI RECEIPT OCR · 0.4s PARSE</p>
+            <p className="qp-eyebrow">{t('landingOcr')}</p>
             <h1 className="qp-headline">
-              Snap the receipt.<br />
-              <em>Split in seconds.</em>
+              {t('landingHero')}<br />
+              <em>{t('landingSplit')}</em>
             </h1>
           </div>
 
           <div className="qp-hero-right">
             <p className="qp-hero-copy">
-              Effortlessly split restaurant bills and grocery receipts with friends in seconds—snap, <span className="qp-highlight">assign items</span>, and settle up before anyone leaves.
+              {t('landingIntro')}
             </p>
             <div className="qp-cta-row">
               <button type="button" className="qp-cta-btn" onClick={onSignIn}>
-                Split Your Bill Instantly
+                {t('landingStart')}
               </button>
               <div className="qp-apk-unit">
                 <a
@@ -1724,7 +1735,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                   {isResolvingApk ? (
                     <>
                       <span className="qp-apk-spinner" aria-hidden="true" />
-                      <span>Resolving build...</span>
+                      <span>{t('landingLoading')}</span>
                     </>
                   ) : (
                     <>
@@ -1733,7 +1744,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
                         <polyline points="7 10 12 15 17 10" />
                         <line x1="12" y1="15" x2="12" y2="3" />
                       </svg>
-                      <span>or download the Android APK</span>
+                      <span>{t('landingOr')}</span>
                     </>
                   )}
                 </a>
@@ -1742,9 +1753,9 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
             </div>
             {apkError ? (
               <p className="qp-apk-fallback" role="status">
-                Latest APK build is unavailable right now —{' '}
+                {t('landingUnavailable')}{' '}
                 <a href={GITHUB_RELEASES_PAGE} target="_blank" rel="noopener noreferrer">
-                  open GitHub Releases
+                  {t('landingReleases')}
                 </a>
                 .
               </p>
@@ -1754,10 +1765,10 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 
         <div className="qp-ocr-stage">
           <div className="qp-badge" aria-live="polite">
-            <span className="qp-badge-label">Live OCR split</span>
+            <span className="qp-badge-label">{t('landingLive')}</span>
             <div className="qp-badge-pill">
               <span className="qp-badge-amt" ref={badgeAmtRef}>€74.00</span>
-              <span className="qp-badge-split" ref={badgeSplitRef}>4 · €18.50 ea</span>
+              <span className="qp-badge-split" ref={badgeSplitRef}>4 · €18.50 {t('eachUnit')}</span>
             </div>
           </div>
 
@@ -1777,23 +1788,23 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
       </main>
 
       <section id="how-it-works" className="qp-section">
-        <p className="qp-section-kicker">HOW IT WORKS</p>
-        <h2 className="qp-section-title">From paper receipt to settled balances in three taps.</h2>
+        <p className="qp-section-kicker">{t('landingHow')}</p>
+        <h2 className="qp-section-title">{t('landingThree')}</h2>
         <div className="qp-steps-grid">
           <div className="qp-step-card">
-            <span className="qp-step-num">01 / SCAN</span>
-            <h3>Snap any receipt</h3>
-            <p>Point your camera at a restaurant bill or supermarket slip. QuotaPay extracts every line item, quantity, and price in under half a second.</p>
+            <span className="qp-step-num">01 / {t('landingRead')}</span>
+            <h3>{t('landingHero')}</h3>
+            <p>{t('landingReadDesc')}</p>
           </div>
           <div className="qp-step-card">
-            <span className="qp-step-num">02 / CLAIM</span>
-            <h3>Tap your items</h3>
-            <p>Each friend claims what they ordered. Italian coperto, service charges, and shared plates divide automatically.</p>
+            <span className="qp-step-num">02 / {t('landingSelect')}</span>
+            <h3>{t('guestChoosePrompt')}</h3>
+            <p>{t('landingSelectDesc')}</p>
           </div>
           <div className="qp-step-card">
-            <span className="qp-step-num">03 / SETTLE</span>
-            <h3>Send one table link</h3>
-            <p>Post a live split link in your group chat so every diner pays their exact share in seconds — no spreadsheets or chasing IOU notes.</p>
+            <span className="qp-step-num">03 / {t('landingSend')}</span>
+            <h3>{t('shareTableLink')}</h3>
+            <p>{t('landingSendDesc')}</p>
           </div>
         </div>
         <blockquote className="qp-pullquote">
@@ -1805,25 +1816,25 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
       <section id="ocr-engine" className="qp-section">
         <div className="qp-dark-band">
           <div>
-            <p className="qp-section-kicker" style={{ color: 'var(--hot)' }}>OCR ENGINE</p>
-            <h2>Built for Italian &amp; EU receipts.</h2>
-            <p>Trained on crumpled thermal paper, multi-column pizzeria bills, coperto lines, and mixed VAT rates so you never have to re-type a total.</p>
+            <p className="qp-section-kicker" style={{ color: 'var(--hot)' }}>{t('landingOcr')}</p>
+            <h2>{t('landingReview')}</h2>
+            <p>{t('landingReviewDesc')}</p>
           </div>
           <div className="qp-spec-list">
-            <div className="qp-spec-item"><span>PARSE LATENCY</span><span>0.4s average</span></div>
-            <div className="qp-spec-item"><span>LINE ACCURACY</span><span>99% verified</span></div>
-            <div className="qp-spec-item"><span>COPERTO &amp; TAX</span><span>Auto-distributed</span></div>
-            <div className="qp-spec-item"><span>OFFLINE QUEUE</span><span>Syncs on reconnect</span></div>
+            <div className="qp-spec-item"><span>{t('landingSpeed')}</span><span>{t('landingSpeedVal')}</span></div>
+            <div className="qp-spec-item"><span>{t('landingAccuracy')}</span><span>{t('landingVerified')}</span></div>
+            <div className="qp-spec-item"><span>{t('landingCharges')}</span><span>{t('landingAuto')}</span></div>
+            <div className="qp-spec-item"><span>{t('landingOffline')}</span><span>{t('landingSync')}</span></div>
           </div>
         </div>
       </section>
 
       <section id="android-beta" className="qp-section">
-        <p className="qp-section-kicker">ANDROID BETA &amp; WEB APP</p>
-        <h2 className="qp-section-title">Use QuotaPay on Android or right in your browser.</h2>
+        <p className="qp-section-kicker">{t('landingBuilds')}</p>
+        <h2 className="qp-section-title">{t('landingPlatform')}</h2>
         <div className="qp-cta-row">
           <button type="button" className="qp-cta-btn" onClick={onSignIn}>
-            Split Your Bill Instantly
+            {t('landingStart')}
           </button>
           <div className="qp-apk-unit">
             <a
@@ -1837,10 +1848,10 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
               {isResolvingApk ? (
                 <>
                   <span className="qp-apk-spinner" aria-hidden="true" />
-                  <span>Resolving build...</span>
+                  <span>{t('landingLoading')}</span>
                 </>
               ) : (
-                'Get the Android App'
+                t('landingAndroid')
               )}
             </a>
             {versionCaption ? <span className="qp-version-caption">{versionCaption}</span> : null}
@@ -1848,9 +1859,9 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
         </div>
         {apkError ? (
           <p className="qp-apk-fallback" role="status">
-            Latest APK build is unavailable right now —{' '}
+            {t('landingUnavailable')}{' '}
             <a href={GITHUB_RELEASES_PAGE} target="_blank" rel="noopener noreferrer">
-              open GitHub Releases
+              {t('landingReleases')}
             </a>
             .
           </p>
@@ -1859,19 +1870,19 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
 
       <section id="faq" className="qp-section">
         <p className="qp-section-kicker">FAQ</p>
-        <h2 className="qp-section-title">Common questions</h2>
+        <h2 className="qp-section-title">{t('landingQuestions')}</h2>
         <div className="qp-faq-list">
           <div className="qp-faq-item">
-            <h4>Do my friends need the app?</h4>
-            <p>No. Share a live table link and anyone can claim their items and view their share from any mobile browser.</p>
+            <h4>{t('landingInstallQ')}</h4>
+            <p>{t('landingInstallA')}</p>
           </div>
           <div className="qp-faq-item">
-            <h4>How does coperto work?</h4>
-            <p>QuotaPay detects coperto and service lines automatically and splits them evenly across the people at the table.</p>
+            <h4>{t('landingSplitQ')}</h4>
+            <p>{t('landingSplitA')}</p>
           </div>
           <div className="qp-faq-item">
-            <h4>Is my receipt data private?</h4>
-            <p>Receipts are parsed securely and only shared with the people you invite to your split session.</p>
+            <h4>{t('landingPrivacyQ')}</h4>
+            <p>{t('landingPrivacyA')}</p>
           </div>
         </div>
       </section>
@@ -1880,7 +1891,7 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 15 }}>
           <img
             src={isChristmasActive ? '/quota-mark-christmas.png' : '/quota-mark-amber.png'}
-            alt="Quota Pay logo"
+            alt="Quota Pay"
             width={20}
             height={20}
             className="qp-logo-img-sm"
@@ -1888,11 +1899,11 @@ export const WebLandingScreen: React.FC<WebLandingScreenProps> = ({
           <span>Quota<span style={{ color: isChristmasActive ? christmasPayColor : 'var(--hot)' }}>Pay</span></span>
         </span>
         <div className="qp-footer-links">
-          <button type="button" onClick={() => onOpenLegal('privacy')}>Privacy</button>
-          <button type="button" onClick={() => onOpenLegal('terms')}>Terms</button>
-          <button type="button" onClick={() => onOpenLegal('cookies')}>Cookies</button>
-          <button type="button" onClick={() => onOpenLegal('refunds')}>Refunds</button>
-          <button type="button" onClick={() => onOpenLegal('legal')}>Legal</button>
+          <button type="button" onClick={() => onOpenLegal('privacy')}>{t('legal_privacy')}</button>
+          <button type="button" onClick={() => onOpenLegal('terms')}>{t('legal_terms')}</button>
+          <button type="button" onClick={() => onOpenLegal('cookies')}>{t('legal_cookies')}</button>
+          <button type="button" onClick={() => onOpenLegal('refunds')}>{t('legal_refunds')}</button>
+          <button type="button" onClick={() => onOpenLegal('legal')}>{t('legal_notice')}</button>
         </div>
       </footer>
     </div>

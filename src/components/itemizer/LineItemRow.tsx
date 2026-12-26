@@ -302,10 +302,10 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
       <View style={styles.pricingBlock}>
         {isMultiple && myClaimedCount > 0 ? (
           <>
-            <Text style={[styles.itemTotal, { color: colors.accent }]} numberOfLines={1}>
+            <Text style={[styles.itemTotal, { color: colors.accent }]}>
               {formatCurrency(myClaimedCount * item.unitPrice, currency)}
             </Text>
-            <Text style={[styles.splitShareText, { color: colors.textSecondary }]} numberOfLines={1}>
+            <Text style={[styles.splitShareText, { color: colors.textSecondary }]}>
               {myClaimedCount}x {formatCurrency(item.unitPrice, currency)}
             </Text>
             {item.discountAmount !== undefined && item.discountAmount > 0 && (
@@ -315,7 +315,7 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
                   { backgroundColor: colors.accentLight, borderColor: colors.accent },
                 ]}
               >
-                <Text style={[styles.discountBadgeText, { color: colors.accent }]} numberOfLines={1}>
+                <Text style={[styles.discountBadgeText, { color: colors.accent }]}>
                   -{formatCurrency(item.discountAmount, currency)}
                 </Text>
               </View>
@@ -329,12 +329,11 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
               item.originalPrice > item.totalPrice && (
                 <Text
                   style={[styles.originalPriceStrike, { color: colors.textTertiary }]}
-                  numberOfLines={1}
                 >
                   {formatCurrency(item.originalPrice, currency)}
                 </Text>
               )}
-            <Text style={[styles.itemTotal, { color: colors.textPrimary }]} numberOfLines={1}>
+            <Text style={[styles.itemTotal, { color: colors.textPrimary }]}>
               {formatCurrency(item.totalPrice, currency)}
             </Text>
             {item.discountAmount !== undefined && item.discountAmount > 0 && (
@@ -344,7 +343,7 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
                   { backgroundColor: colors.accentLight, borderColor: colors.accent },
                 ]}
               >
-                <Text style={[styles.discountBadgeText, { color: colors.accent }]} numberOfLines={1}>
+                <Text style={[styles.discountBadgeText, { color: colors.accent }]}>
                   -{formatCurrency(item.discountAmount, currency)}
                 </Text>
               </View>
@@ -418,6 +417,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   counterRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
@@ -455,6 +455,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   avatarRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 2,
@@ -469,6 +470,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   dinerChip: {
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -478,16 +480,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   chipName: {
+    flexShrink: 1,
     fontSize: 10,
     fontWeight: '700',
   },
   pricingBlock: {
+    maxWidth: '42%',
     alignItems: 'flex-end',
     justifyContent: 'center',
     flexShrink: 0,
     minWidth: 68,
   },
   itemTotal: {
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
     fontSize: 16,
     fontWeight: '800',
     letterSpacing: -0.2,

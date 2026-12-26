@@ -260,8 +260,8 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
     );
     setIsSubmittingSent(false);
     showAppAlert(
-      t('pendingVerificationStatus', 'Marked Paid — Verify'),
-      t('waitingOrganizerConfirm', 'Waiting for organizer confirmation'),
+      t('pendingVerificationStatus'),
+      t('waitingOrganizerConfirm'),
       [{ text: t('viewTableSummaryCta'), onPress: () => onPaymentSuccess(billId) }],
       'success'
     );
@@ -271,7 +271,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
         title="Quota"
-        subtitle={bill?.restaurantName || 'Restaurant'}
+        subtitle={bill?.restaurantName || t('ocrReceiptFallbackMerchant')}
         showBack={!isGuestBrowser}
         onBack={onBack}
         hideAccountMenu={isGuestBrowser && !isAuthenticated}
@@ -316,7 +316,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                 receiptCategory={bill?.receiptCategory}
                 onSelectTip={(tip) => setTipPercentage(billId, tip)}
                 onSelectCustomTip={(amount) => setTipCustomAmount(billId, amount)}
-                participantName={participant?.name || 'Guest'}
+                participantName={participant?.name || t('fallbackGuestName')}
                 isOrganizer={isOrganizer}
                 noHorizontalMargin={isWideWeb}
               />
@@ -421,15 +421,12 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                   <View style={{ flex: 1 }}>
                     <View style={styles.p2pTitleRow}>
                       <Text style={[styles.sepaPayTitle, { color: colors.textPrimary }]}>
-                        {t('payWithRevolut', 'Pay with Revolut')}
+                        {t('payWithRevolut')}
                       </Text>
                       <ExternalLink size={13} color={colors.textTertiary} />
                     </View>
                     <Text style={[styles.sepaPaySubtitle, { color: colors.textSecondary }]}>
-                      {t(
-                        'payWithRevolutNote',
-                        'Friends without Revolut can pay by card or Apple/Google Pay on Revolut’s page'
-                      )}
+                      {t('payWithRevolutNote')}
                     </Text>
                   </View>
                   <Text style={[styles.sepaPayAmount, { color: '#0075EB' }]}>
@@ -460,7 +457,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                   <View style={{ flex: 1 }}>
                     <View style={styles.p2pTitleRow}>
                       <Text style={[styles.sepaPayTitle, { color: colors.textPrimary }]}>
-                        {t('payWithPaypal', 'Pay with PayPal')}
+                        {t('payWithPaypal')}
                       </Text>
                       <ExternalLink size={13} color={colors.textTertiary} />
                     </View>
@@ -496,7 +493,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                   <View style={{ flex: 1 }}>
                     <View style={styles.p2pTitleRow}>
                       <Text style={[styles.sepaPayTitle, { color: colors.textPrimary }]}>
-                        {t('payWithWise', 'Pay with Wise')}
+                        {t('payWithWise')}
                       </Text>
                       <ExternalLink size={13} color={colors.textTertiary} />
                     </View>
@@ -529,7 +526,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.organizerIbanLabel, { color: colors.textSecondary }]}>
-                        {t('sepaBankTransferTitle', 'SEPA Bank Transfer (IBAN)')}
+                        {t('sepaBankTransferTitle')}
                       </Text>
                       <Text style={[styles.organizerIbanHolder, { color: colors.textPrimary }]}>
                         {[transfer.beneficiaryName, checkout.bankName].filter(Boolean).join(' • ')}
@@ -549,7 +546,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                     >
                       <QrCode size={14} color={colors.accent} />
                       <Text style={[styles.sepaQrChipText, { color: colors.accent }]}>
-                        {t('showSepaQrBtn', 'Show SEPA QR')}
+                        {t('showSepaQrBtn')}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -586,14 +583,14 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                         <>
                           <Check size={14} color={colors.accent} strokeWidth={2.8} />
                           <Text numberOfLines={1} style={[styles.copyIbanBtnText, { color: colors.accent }]}>
-                            {t('ibanAmountCopiedBtn', 'Copied IBAN & Amount!')}
+                            {t('ibanAmountCopiedBtn')}
                           </Text>
                         </>
                       ) : (
                         <>
                           <Copy size={14} color="#FFFFFF" strokeWidth={2.4} />
                           <Text numberOfLines={1} style={[styles.copyIbanBtnText, { color: '#FFFFFF' }]}>
-                            {t('copyIbanAndAmountBtn', 'Copy IBAN & Amount')}
+                            {t('copyIbanAndAmountBtn')}
                           </Text>
                         </>
                       )}
@@ -621,17 +618,17 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                   <Clock size={18} color={colors.amber} />
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.pendingConfirmTitle, { color: colors.amber }]}>
-                      {t('pendingVerificationStatus', 'Marked Paid — Verify')}
+                      {t('pendingVerificationStatus')}
                     </Text>
                     <Text style={[styles.pendingConfirmSub, { color: colors.textSecondary }]}>
-                      {t('waitingOrganizerConfirm', 'Waiting for organizer confirmation')}
+                      {t('waitingOrganizerConfirm')}
                     </Text>
                   </View>
                   <TouchableOpacity
                     onPress={() => onPaymentSuccess(billId)}
                     style={[styles.viewSummarySmallBtn, { backgroundColor: colors.amber }]}
                   >
-                    <Text style={styles.viewSummarySmallBtnText}>OK</Text>
+                    <Text style={styles.viewSummarySmallBtnText}>{t('acknowledge')}</Text>
                   </TouchableOpacity>
                 </View>
               ) : (
@@ -668,7 +665,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                         onPress={() => onOpenLegal('terms')}
                         style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '600' }}
                       >
-                        {t('legal_terms', 'Terms')}
+                        {t('legal_terms')}
                       </Text>
                       {' · '}
                       <Text
@@ -676,7 +673,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                         onPress={() => onOpenLegal('refunds')}
                         style={{ color: colors.blue, textDecorationLine: 'underline', fontWeight: '600' }}
                       >
-                        {t('legal_refunds', 'Refunds')}
+                        {t('legal_refunds')}
                       </Text>
                     </>
                   ) : null}
@@ -705,7 +702,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
           >
             <View style={styles.qrModalHeader}>
               <Text style={[styles.qrModalTitle, { color: colors.textPrimary }]}>
-                {t('sepaBankTransferTitle', 'SEPA Bank Transfer (IBAN)')}
+                {t('sepaBankTransferTitle')}
               </Text>
               <TouchableOpacity
                 onPress={() => setShowSepaQrModal(false)}

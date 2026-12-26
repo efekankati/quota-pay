@@ -383,7 +383,7 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
               : undefined,
           ]}
           accessibilityRole="button"
-          accessibilityLabel={isOpen ? t('close', 'Close') : t('newBill', 'New Bill')}
+          accessibilityLabel={isOpen ? t('close') : t('newBill')}
         >
           <Animated.View style={{ transform: [{ rotate: rotation }] }}>
             <Plus
@@ -399,7 +399,7 @@ export const FloatingActionMenu: React.FC<FloatingActionMenuProps> = ({
               { color: colors.onAccent || '#FFFFFF' },
             ]}
           >
-            {t('newBill', 'New Bill')}
+            {t('newBill')}
           </Text>
         </Pressable>
       </View>

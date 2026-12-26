@@ -781,7 +781,7 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
                     {hasServiceFee && parsedBill?.serviceFee !== undefined && (
                       <View style={styles.digitalSubRow}>
                         <Text style={[styles.digitalSubLabel, { color: colors.textSecondary }]}>
-                          Service
+                          {t('serviceFeeLabel')}
                         </Text>
                         <Text style={[styles.digitalSubVal, { color: colors.textSecondary }]}>
                           {formatCurrencyAmount(parsedBill.serviceFee, currency)}

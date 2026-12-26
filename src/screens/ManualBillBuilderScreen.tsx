@@ -1,3 +1,4 @@
+import { toLocaleLower } from '../utils/localeText';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   View,
@@ -88,7 +89,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   onProceedToSummary,
 }) => {
   const { colors, shadows } = useThemeStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
   const { user } = useAuthStore();
   const { lightImpact, mediumImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
@@ -270,15 +271,12 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   const handleDiscardDraft = useCallback(() => {
     lightImpact();
     showAppAlert(
-      t('discardDraftTitle', 'Discard Draft?'),
-      t(
-        'discardDraftDesc',
-        'All unsaved changes for this manual receipt will be cleared.'
-      ),
+      t('discardDraftTitle'),
+      t('discardDraftDesc'),
       [
         { text: t('cancel'), style: 'cancel' },
         {
-          text: t('discardBtn', 'Discard'),
+          text: t('discardBtn'),
           style: 'destructive',
           onPress: () => {
             draftClearedRef.current = true;
@@ -311,9 +309,9 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   if (!bill) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <Header title="Bill Builder" showBack onBack={onBack} />
+        <Header title={t('editExpenseTitle')} showBack onBack={onBack} />
         <View style={styles.emptyContainer}>
-          <Text style={{ color: colors.textPrimary }}>Conto non trovato.</Text>
+          <Text style={{ color: colors.textPrimary }}>{t('expenseMissingBody')}</Text>
         </View>
       </View>
     );
@@ -534,10 +532,10 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     if (!targetName) return;
 
     const exists = bill.participants.some(
-      (p) => p.name.toLowerCase() === targetName.toLowerCase()
+      (p) => toLocaleLower(p.name, language) === toLocaleLower(targetName, language)
     );
     if (exists) {
-      showAppAlert('Participant Exists', `${targetName} is already in the participant list.`, [{ text: 'OK' }], 'info');
+      showAppAlert(t('participantExistsTitle'), t('participantExistsBody', { name: targetName }), [{ text: t('acknowledge') }], 'info');
       return;
     }
 
@@ -579,7 +577,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     const trimmedName = newItemName.trim();
     const priceNum = parseFloat(newItemPrice.replace(',', '.'));
     if (!trimmedName || isNaN(priceNum) || priceNum <= 0) {
-      showAppAlert(t('appName'), t('enterValidItemError'), [{ text: 'OK' }], 'warning');
+      showAppAlert(t('appName'), t('enterValidItemError'), [{ text: t('acknowledge') }], 'warning');
       return;
     }
 
@@ -682,7 +680,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         successNotification();
       }
     } catch (err: any) {
-      showAppAlert('Photo Error', err?.message || 'Could not select bill photo.', [{ text: 'OK' }], 'warning');
+      showAppAlert(t('appName'), t('selectImageFailed'), [{ text: t('acknowledge') }], 'warning');
     }
   };
 
@@ -807,7 +805,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         splitMode === 'even'
           ? t('enterTotalAmountError')
           : t('addAtLeastOneItemOrEvenError'),
-        [{ text: 'OK' }],
+        [{ text: t('acknowledge') }],
         'warning'
       );
       return;
@@ -1010,7 +1008,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   styles.iconButton,
                   { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                 ]}
-                accessibilityLabel="Show QR Code"
+                accessibilityLabel={t('tooltipQrCode')}
               >
                 <QrCode size={16} color={colors.accent} strokeWidth={2.4} />
               </TouchableOpacity>
@@ -1030,7 +1028,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               <TouchableOpacity
                 testID="manual-discard-draft-btn"
                 onPress={handleDiscardDraft}
-                accessibilityLabel={t('discardBtn', 'Discard')}
+                accessibilityLabel={t('discardBtn')}
                 style={[
                   styles.iconButton,
                   { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
@@ -1118,7 +1116,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       styles.billPhotoActionBtn,
                       { backgroundColor: colors.surface, borderColor: colors.border },
                     ]}
-                    accessibilityLabel="Change Bill Photo"
+                    accessibilityLabel={t('changeReceiptImage')}
                   >
                     <ImageIcon size={15} color={colors.textPrimary} />
                   </TouchableOpacity>
@@ -1128,7 +1126,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       styles.billPhotoActionBtn,
                       { backgroundColor: colors.surface, borderColor: colors.border },
                     ]}
-                    accessibilityLabel="Remove Bill Photo"
+                    accessibilityLabel={t('removeReceiptImage')}
                   >
                     <Trash2 size={15} color={colors.crimson} />
                   </TouchableOpacity>
@@ -1158,7 +1156,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                     styles.cameraQuickBtn,
                     { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                   ]}
-                  accessibilityLabel="Take Bill Photo"
+                  accessibilityLabel={t('takeReceiptImage')}
                 >
                   <Camera size={16} color={colors.accent} />
                 </TouchableOpacity>
@@ -1196,7 +1194,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 strokeWidth={2.4}
               />
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 adjustsFontSizeToFit
                 minimumFontScale={0.8}
                 style={[
@@ -1228,7 +1226,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 strokeWidth={2.4}
               />
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 adjustsFontSizeToFit
                 minimumFontScale={0.8}
                 style={[
@@ -1862,7 +1860,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 {SUGGESTED_GUEST_NAMES.map((name) => {
                   const alreadyAdded = bill.participants.some(
-                    (p) => p.name.toLowerCase() === name.toLowerCase()
+                    (p) => toLocaleLower(p.name, language) === toLocaleLower(name, language)
                   );
                   if (alreadyAdded) return null;
 
@@ -2060,7 +2058,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           ]}
         >
           <Zap size={18} color="#FFFFFF" strokeWidth={3} style={{ flexShrink: 0 }} />
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.generateBtnText}>
+          <Text  adjustsFontSizeToFit minimumFontScale={0.8} style={styles.generateBtnText}>
             {t('generateSplitAndShareCta')}
           </Text>
           <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} style={{ flexShrink: 0 }} />
@@ -2256,7 +2254,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <TouchableOpacity
                   onPress={handleRotateBillPhoto}
-                  accessibilityLabel="Rotate Receipt 90 degrees"
+                  accessibilityLabel={t('rotateReceiptImage')}
                   style={{
                     padding: 6,
                     borderRadius: RADIUS.sm,
@@ -2521,6 +2519,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   segmentTab: {
+    minWidth: 0,
     flex: 1,
     minHeight: 44,
     paddingVertical: 8,
@@ -3028,7 +3027,6 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     flexShrink: 1,
     textAlign: 'center',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   modalOverlay: {
     flex: 1,

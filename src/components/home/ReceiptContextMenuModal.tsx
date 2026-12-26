@@ -129,7 +129,7 @@ export const ReceiptContextMenuModal: React.FC<ReceiptContextMenuModalProps> = (
                     styles.closeBtn,
                     { backgroundColor: colors.surfaceElevated },
                   ]}
-                  accessibilityLabel="Close"
+                  accessibilityLabel={t('close')}
                 >
                   <X size={16} color={colors.textSecondary} />
                 </TouchableOpacity>

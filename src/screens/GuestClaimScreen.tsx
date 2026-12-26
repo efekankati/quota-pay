@@ -1,3 +1,4 @@
+import { toLocaleLower } from '../utils/localeText';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   View,
@@ -98,6 +99,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
   const insets = useSafeAreaInsets();
+  const [footerHeight, setFooterHeight] = useState(0);
   const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
 
   // Match the guest user's phone system language on mount
@@ -284,13 +286,13 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   }, []);
 
   const signedInDisplayName = useMemo(() => {
-    if (!user) return 'Guest';
+    if (!user) return t('fallbackGuestName');
     return (
       user.fullName?.trim() ||
       (user.email ? user.email.split('@')[0] : '') ||
-      'Guest'
+      t('fallbackGuestName')
     );
-  }, [user]);
+  }, [user, language, t]);
 
   const unclaimedManualSlots = useMemo(() => {
     return getUnclaimedManualPlaceholders(bill);
@@ -600,12 +602,12 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     lightImpact();
 
     const existing = guestParticipants.find(
-      (p) => p.name.toLowerCase() === trimmed.toLowerCase()
+      (p) => toLocaleLower(p.name, language) === toLocaleLower(trimmed, language)
     );
     if (existing) {
       if (isAuthenticated && user?.id) {
         if (existing.userId && existing.userId !== user.id) {
-          showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: 'OK' }], 'warning');
+          showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
           return;
         }
         const res = claimParticipantSlot(bill.id, existing.id, {
@@ -615,7 +617,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
           avatarUrl: user.avatarUrl,
         });
         if (!res.ok) {
-          showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: 'OK' }], 'warning');
+          showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
           return;
         }
       }
@@ -661,7 +663,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
 
     if (isAuthenticated && user?.id) {
       if (chosen.userId && chosen.userId !== user.id) {
-        showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: 'OK' }], 'warning');
+        showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
         return;
       }
       const res = claimParticipantSlot(bill.id, chosen.id, {
@@ -671,7 +673,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         avatarUrl: user.avatarUrl,
       });
       if (!res.ok) {
-        showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: 'OK' }], 'warning');
+        showAppAlert(t('appName'), t('slotAlreadyClaimedError'), [{ text: t('acknowledge') }], 'warning');
         return;
       }
       autoJoinedBillIdRef.current = bill.id;
@@ -718,6 +720,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         style={{ flex: 1, minHeight: 0 }}
         contentContainerStyle={[
           styles.scrollContent,
+          selectedGuestId && currentDiner && footerHeight > 0 ? { paddingBottom: footerHeight + SPACING.md } : undefined,
           isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
         ]}
       >
@@ -760,13 +763,13 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
             >
               <Smartphone size={14} color={colors.accent} />
               <Text style={[styles.openInAppText, { color: colors.textPrimary }]}>
-                {t('openInAppPill', 'Open in QuotaPay App')}
+                {t('openInAppPill')}
               </Text>
               <ArrowRight size={13} color={colors.accent} />
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => setOpenInAppDismissed(true)}
-              accessibilityLabel={t('close', 'Close')}
+              accessibilityLabel={t('close')}
               style={styles.openInAppCloseBtn}
             >
               <X size={13} color={colors.textTertiary} />
@@ -827,9 +830,9 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
 
           <Text style={[styles.settledDescription, { color: colors.textSecondary }]}>
             {t('guestOrganizerPaidDesc', {
-              name: organizer?.name.split(' ')[0] || 'The organizer',
-              amount: formatAmount(organizerPaidAmount),
-              remaining: formatAmount(remainingForFriends),
+              name: organizer?.name.split(' ')[0] || t('organizerBadge'),
+              amount: formatCurrency(organizerPaidAmount, billCurrency),
+              remaining: formatCurrency(remainingForFriends, billCurrency),
             })}
           </Text>
 
@@ -869,7 +872,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                     setIsReceiptViewerOpen(true);
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={t('billPhotoTitle', 'Receipt Photo')}
+                  accessibilityLabel={t('billPhotoTitle')}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
@@ -884,7 +887,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 >
                   <FileText size={14} color={colors.accent} />
                   <Text style={{ fontSize: 12, fontWeight: '700', color: colors.accent }}>
-                    {t('billPhotoTitle', 'Receipt')}
+                    {t('billPhotoTitle')}
                   </Text>
                 </TouchableOpacity>
               </>
@@ -1124,10 +1127,10 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
               ]}
             >
-              <Avatar name={currentDiner?.name || 'You'} size={36} />
+              <Avatar name={currentDiner?.name || t('fallbackSelfName')} size={36} />
               <View style={{ flex: 1 }}>
                 <Text testID="guest-active-name" style={[styles.activeDinerGreeting, { color: colors.textPrimary }]}>
-                  {t('guestHello', { name: currentDiner?.name || 'Guest' })}
+                  {t('guestHello', { name: currentDiner?.name || t('fallbackGuestName') })}
                 </Text>
                 {isCurrentDinerPaid ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
@@ -1216,7 +1219,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                     </Text>
                     <Text style={[styles.equalSplitDetailText, { color: colors.textTertiary }]}>
                       {t('totalTableBillMeta', {
-                        total: formatAmount(grandTotal),
+                        total: formatCurrency(grandTotal, billCurrency),
                         count: includedIds.length,
                       })}
                     </Text>
@@ -1370,7 +1373,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                         <>
                           <Clock size={15} color={colors.amber} />
                           <Text style={[styles.equalStatusText, { color: colors.amber }]}>
-                            {t('pendingVerificationStatus', 'Marked Paid — Verify')}
+                            {t('pendingVerificationStatus')}
                           </Text>
                         </>
                       ) : (
@@ -1590,7 +1593,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                     isOrganizerSettled && isOrganizerFullyClaimed ? organizer : paidClaimers[0];
                   const lockLabel = primaryClaimer?.isOrganizer
                     ? t('guestItemOrganizerLocked')
-                    : t('coveredByAlreadyPaid', { name: primaryClaimer?.name || 'Guest' });
+                    : t('coveredByAlreadyPaid', { name: primaryClaimer?.name || t('fallbackGuestName') });
 
                   return (
                     <View
@@ -1915,7 +1918,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                                   { color: colors.accent, fontSize: 11 },
                                 ]}
                               >
-                                {t('joinSplitBadge', 'Join Split')}
+                                {t('joinSplitBadge')}
                               </Text>
                             ) : (
                               <Text
@@ -1949,12 +1952,13 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     onClose={() => setIsReceiptViewerOpen(false)}
     imageUrl={bill.receiptImageUrl}
     aspectRatio={bill.receiptImageAspectRatio}
-    title={t('billPhotoTitle', 'Receipt Photo')}
+    title={t('billPhotoTitle')}
   />
 
   {/* Floating Bottom Settlement Bar (when diner is selected) */}
   {selectedGuestId && currentDiner && (
     <View
+      onLayout={({ nativeEvent }) => setFooterHeight(Math.ceil(nativeEvent.layout.height))}
       style={[
         styles.bottomStickyBar,
         SHADOWS.floating,
@@ -1966,14 +1970,15 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       <View
         style={[
           styles.bottomBarInner,
+          !isWideWeb && styles.stackedFooter,
           isWideWeb && { maxWidth: 860 },
         ]}
       >
       <View style={styles.bottomInfo}>
-        <Text testID="guest-share-total-text" style={[styles.bottomLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+        <Text testID="guest-share-total-text" style={[styles.bottomLabel, { color: colors.textSecondary }]}>
           {t('guestYourShareBreakdown', { total: formatCurrency(displayedTotalDue, billCurrency) })}
         </Text>
-        <Text testID="guest-share-breakdown-text" style={[styles.bottomSubtext, { color: colors.textTertiary }]} numberOfLines={1}>
+        <Text testID="guest-share-breakdown-text" style={[styles.bottomSubtext, { color: colors.textTertiary }]}>
           {bill.splitMode === 'even'
             ? t('dividedEvenlySubtext')
             : showFooterCoperto && myDiscountShare > 0
@@ -2012,7 +2017,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               ]}
             >
               <CheckCircle2 size={18} color={colors.accent} />
-              <Text style={[styles.payCtaBtnText, { color: colors.accent }]} numberOfLines={1}>
+              <Text style={[styles.payCtaBtnText, { color: colors.accent }]}>
                 {t('paidAndSettledStatus')}
               </Text>
             </View>
@@ -2030,8 +2035,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               ]}
             >
               <Clock size={18} color={colors.amber} />
-              <Text style={[styles.payCtaBtnText, { color: colors.amber }]} numberOfLines={1}>
-                {t('pendingVerificationStatus', 'Marked Paid — Verify')}
+              <Text style={[styles.payCtaBtnText, { color: colors.amber }]}>
+                {t('pendingVerificationStatus')}
               </Text>
             </View>
           ) : (
@@ -2058,7 +2063,6 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                   styles.payCtaBtnText,
                   { color: displayedTotalDue > 0 ? '#FFFFFF' : colors.textTertiary },
                 ]}
-                numberOfLines={1}
               >
                 {displayedTotalDue > 0
                   ? t('guestClaimCta', { amount: formatCurrency(displayedTotalDue, billCurrency) })
@@ -2461,9 +2465,13 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     width: '100%',
   },
+  stackedFooter: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
   bottomInfo: {
-    flexShrink: 0,
-    minWidth: 100,
+    flexShrink: 1,
+    minWidth: 0,
   },
   bottomLabel: {
     fontSize: 13,
@@ -2473,7 +2481,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   payCtaBtn: {
-    flex: 1,
+    flexGrow: 1,
     flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -2484,10 +2492,10 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   payCtaBtnText: {
+    textAlign: 'center',
     fontSize: 13,
     fontWeight: '700',
     flexShrink: 1,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 
   /* Equal Split Guest Styles */

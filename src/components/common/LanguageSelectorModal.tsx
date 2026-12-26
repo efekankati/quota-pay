@@ -73,7 +73,7 @@ export const LanguageSelectorModal: React.FC<LanguageSelectorModalProps> = ({
             onClose();
           }}
           style={[styles.closeBtn, { backgroundColor: colors.surfaceElevated }]}
-          accessibilityLabel={t('close') || 'Chiudi'}
+          accessibilityLabel={t('close')}
         >
           <X size={18} color={colors.textPrimary} />
         </TouchableOpacity>

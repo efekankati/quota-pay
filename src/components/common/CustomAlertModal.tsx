@@ -1,8 +1,10 @@
+import { useLanguageStore } from '../../store/useLanguageStore';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
   Modal,
+  ScrollView,
   Platform,
   View,
   Text,
@@ -25,6 +27,7 @@ import { FONT_FAMILIES, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../confi
 import { useHaptics } from '../../hooks/useHaptics';
 
 export const CustomAlertModal: React.FC = () => {
+  const { t } = useLanguageStore();
   const { isVisible, options, hideAlert } = useAlertStore();
   const { colors, shadows, mode, isChristmasActive } = useThemeStore();
   const { lightImpact } = useHaptics();
@@ -146,7 +149,9 @@ export const CustomAlertModal: React.FC = () => {
   const buttons =
     activeOptions?.buttons && activeOptions.buttons.length > 0
       ? activeOptions.buttons
-      : [{ text: 'OK' }];
+      : [{ text: t('acknowledge') }];
+
+  const inlineActions = buttons.length === 2 && width >= 400 && buttons.every(btn => btn.text.length <= 14);
 
   const backdropOpacity = anim.interpolate({
     inputRange: [0, 1],
@@ -226,86 +231,87 @@ export const CustomAlertModal: React.FC = () => {
               : undefined,
           ]}
         >
-          {/* Icon Circle */}
-          <View style={styles.iconContainer} accessibilityElementsHidden={true}>
-            {renderIcon()}
-          </View>
+          <ScrollView style={{ width: '100%', flexGrow: 0 }} contentContainerStyle={{ alignItems: 'center' }}>
+            {/* Icon Circle */}
+            <View style={styles.iconContainer} accessibilityElementsHidden={true}>
+              {renderIcon()}
+            </View>
 
-          {/* Title & Message */}
-          <Text
-            nativeID="alert-modal-title"
-            testID="alert-modal-title"
-            accessibilityRole="header"
-            style={[styles.title, { color: colors.textPrimary }]}
-          >
-            {activeOptions?.title || ''}
-          </Text>
-
-          {activeOptions?.message ? (
-            <Text testID="alert-modal-message" style={[styles.message, { color: colors.textSecondary }]}>
-              {activeOptions.message}
+            {/* Title & Message */}
+            <Text
+              nativeID="alert-modal-title"
+              testID="alert-modal-title"
+              accessibilityRole="header"
+              style={[styles.title, { color: colors.textPrimary }]}
+            >
+              {activeOptions?.title || ''}
             </Text>
-          ) : null}
 
-          {/* Buttons */}
-          <View style={[styles.buttonContainer, buttons.length > 1 && styles.buttonRow]}>
-            {buttons.map((btn, index) => {
-              const isCancel = btn.style === 'cancel';
-              const isDestructive = btn.style === 'destructive';
-              const isPrimary = !isCancel && !isDestructive && (index === buttons.length - 1 || buttons.length === 1);
+            {activeOptions?.message ? (
+              <Text testID="alert-modal-message" style={[styles.message, { color: colors.textSecondary }]}>
+                {activeOptions.message}
+              </Text>
+            ) : null}
 
-              return (
-                <TouchableOpacity
-                  key={`${btn.text}_${index}`}
-                  testID={`alert-modal-btn-${index}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={btn.text}
-                  activeOpacity={0.8}
-                  onPress={() => handleButtonPress(btn)}
-                  style={[
-                    styles.button,
-                    buttons.length > 1 && { flex: 1 },
-                    isDestructive
-                      ? [
-                          styles.destructiveBtn,
-                          useSolidDestructiveBtn
-                            ? {
-                                backgroundColor: destructiveColor,
-                                borderColor: destructiveColor,
-                                ...(isChristmasActive ? shadows.glowAccent : {}),
-                              }
-                            : {
-                                backgroundColor: destructiveBg,
-                                borderColor: destructiveColor,
-                              },
-                        ]
-                      : isPrimary
-                      ? [styles.primaryBtn, shadows.glowAccent, { backgroundColor: colors.accent }]
-                      : [styles.secondaryBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }],
-                  ]}
-                >
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.8}
+            {/* Buttons */}
+            <View style={[styles.buttonContainer, inlineActions && styles.buttonRow]}>
+              {buttons.map((btn, index) => {
+                const isCancel = btn.style === 'cancel';
+                const isDestructive = btn.style === 'destructive';
+                const isPrimary = !isCancel && !isDestructive && (index === buttons.length - 1 || buttons.length === 1);
+
+                return (
+                  <TouchableOpacity
+                    key={`${btn.text}_${index}`}
+                    testID={`alert-modal-btn-${index}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={btn.text}
+                    activeOpacity={0.8}
+                    onPress={() => handleButtonPress(btn)}
                     style={[
-                      styles.buttonText,
+                      styles.button,
+                      inlineActions && { flex: 1 },
                       isDestructive
-                        ? {
-                            color: useSolidDestructiveBtn ? colors.onAccent : destructiveColor,
-                            fontWeight: '800',
-                          }
+                        ? [
+                            styles.destructiveBtn,
+                            useSolidDestructiveBtn
+                              ? {
+                                  backgroundColor: destructiveColor,
+                                  borderColor: destructiveColor,
+                                  ...(isChristmasActive ? shadows.glowAccent : {}),
+                                }
+                              : {
+                                  backgroundColor: destructiveBg,
+                                  borderColor: destructiveColor,
+                                },
+                          ]
                         : isPrimary
-                        ? { color: colors.onAccent, fontWeight: '800' }
-                        : { color: colors.textPrimary, fontWeight: '600' },
+                        ? [styles.primaryBtn, shadows.glowAccent, { backgroundColor: colors.accent }]
+                        : [styles.secondaryBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }],
                     ]}
                   >
-                    {btn.text}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                    <Text
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      style={[
+                        styles.buttonText,
+                        isDestructive
+                          ? {
+                              color: useSolidDestructiveBtn ? colors.onAccent : destructiveColor,
+                              fontWeight: '800',
+                            }
+                          : isPrimary
+                          ? { color: colors.onAccent, fontWeight: '800' }
+                          : { color: colors.textPrimary, fontWeight: '600' },
+                      ]}
+                    >
+                      {btn.text}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </ScrollView>
         </Animated.View>
       </Animated.View>
     </Modal>
@@ -320,6 +326,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xl,
   },
   alertCard: {
+    maxHeight: '90%',
     borderRadius: RADIUS.xl,
     borderWidth: 1.5,
     padding: SPACING.xl,
@@ -378,6 +385,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     flexShrink: 1,
     textAlign: 'center',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 });

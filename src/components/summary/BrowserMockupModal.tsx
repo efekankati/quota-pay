@@ -41,7 +41,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
   onClose,
 }) => {
   const { colors } = useThemeStore();
-  useLanguageStore();
+  const { t } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
 
   if (!bill) return null;
@@ -77,7 +77,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
 
   const handleShareWhatsApp = async () => {
     lightImpact();
-    const msg = `Ciao! Ecco il conto per ${bill.restaurantName} (${formatCurrency(grandTotal, 'EUR')} totali, restante da dividere ${formatCurrency(remainingForFriends, 'EUR')}): ${devUrl}`;
+    const msg = [bill.restaurantName, t('totalLabel'), formatCurrency(grandTotal, 'EUR'), t('remainingForTable'), formatCurrency(remainingForFriends, 'EUR'), devUrl].join(' · ');
     const url = `whatsapp://send?text=${encodeURIComponent(msg)}`;
     try {
       await Linking.openURL(url);
@@ -146,7 +146,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
               </View>
 
               <Text style={[styles.receiptTotalLabel, { color: colors.textSecondary }]}>
-                TOTAL RESTAURANT RECEIPT
+                {t('totalReceiptLabel')}
               </Text>
               <Text style={[styles.receiptTotalValue, { color: colors.textPrimary }]}>
                 {formatCurrency(grandTotal, 'EUR')}
@@ -157,10 +157,10 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                 <CheckCircle2 size={16} color={colors.accent} />
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.organizerCoveredTitle, { color: colors.accentSoftInk }]}>
-                    Covered by {organizer.name}
+                    {t('previewPaid', { name: organizer.name })}
                   </Text>
                   <Text style={[styles.organizerCoveredDesc, { color: colors.textSecondary }]}>
-                    Consumed items already paid at restaurant: {formatCurrency(organizerPaidAmount, 'EUR')}
+                    {t('previewAmount', { amount: formatCurrency(organizerPaidAmount, 'EUR') })}
                   </Text>
                 </View>
               </View>
@@ -168,7 +168,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
               {/* Remaining for Friends */}
               <View style={[styles.remainingBox, { backgroundColor: colors.background, borderColor: colors.borderSubtle }]}>
                 <Text style={[styles.remainingLabel, { color: colors.textSecondary }]}>
-                  REMAINING TO COLLECT FROM FRIENDS
+                  {t('remainingToCollectFull')}
                 </Text>
                 <Text style={[styles.remainingAmount, { color: colors.accent }]}>
                   {formatCurrency(remainingForFriends, 'EUR')}
@@ -192,16 +192,16 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                 <Users size={18} color={colors.accent} />
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.itemMockName, { color: colors.accent }]}>
-                    Welcome to the Table • Who are you?
+                    {t('previewGuest')}
                   </Text>
                   <Text style={[styles.itemMockSub, { color: colors.textSecondary }]}>
-                    Diners enter their name or choose their profile to claim their consumed items.
+                    {t('previewHint')}
                   </Text>
                 </View>
               </View>
 
               <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>
-                ITEMS & CONSUMABLES ({bill.items.length})
+                {t('pdfSectionItems')} ({bill.items.length})
               </Text>
 
               {bill.items.map((item) => {
@@ -253,7 +253,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
             >
               <Globe size={18} color="#FFFFFF" />
               <Text style={styles.openBrowserBtnText}>
-                Open in Browser to Test
+                {t('previewOpen')}
               </Text>
               <ExternalLink size={15} color="#FFFFFF" />
             </TouchableOpacity>
@@ -274,14 +274,14 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
                   <>
                     <CheckCircle2 size={16} color="#FFFFFF" />
                     <Text style={[styles.footerBtnText, { color: '#FFFFFF' }]}>
-                      Link Copied!
+                      {t('linkCopiedTitle')}
                     </Text>
                   </>
                 ) : (
                   <>
                     <Copy size={16} color={colors.textPrimary} />
                     <Text style={[styles.footerBtnText, { color: colors.textPrimary }]}>
-                      Copy Link
+                      {t('previewCopy')}
                     </Text>
                   </>
                 )}
@@ -294,7 +294,7 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
               >
                 <MessageCircle size={16} color="#FFFFFF" />
                 <Text style={[styles.footerBtnText, { color: '#FFFFFF' }]}>
-                  Send WhatsApp
+                  {t('previewSend')}
                 </Text>
               </TouchableOpacity>
             </View>

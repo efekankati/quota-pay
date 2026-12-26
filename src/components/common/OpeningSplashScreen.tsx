@@ -349,7 +349,7 @@ export const OpeningSplashScreen: React.FC<OpeningSplashScreenProps> = ({
               }}
               resizeMode="contain"
               fadeDuration={0}
-              accessibilityLabel="Quota Emblem"
+              accessibilityLabel="Quota Pay"
             />
           </Animated.View>
 

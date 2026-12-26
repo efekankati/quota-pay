@@ -108,7 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
               }}
               style={[styles.iconButton, { backgroundColor: colors.glass, borderColor: colors.border }]}
               accessibilityRole="button"
-              accessibilityLabel={t('backButtonLabel', 'Back')}
+              accessibilityLabel={t('backButtonLabel')}
             >
               <ChevronLeft size={22} color={colors.textPrimary} aria-hidden={true} />
             </TouchableOpacity>
@@ -132,7 +132,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <Text
                   accessibilityRole="header"
                   style={[styles.titleText, { color: colors.textPrimary }]}
-                  numberOfLines={1}
+                  numberOfLines={2}
                   ellipsizeMode="tail"
                 >
                   {title}
@@ -154,7 +154,7 @@ export const Header: React.FC<HeaderProps> = ({
           ) : subtitle ? (
             <Text
               style={[styles.subtitleText, { color: colors.textSecondary }]}
-              numberOfLines={1}
+              numberOfLines={2}
               ellipsizeMode="tail"
             >
               {subtitle}

@@ -1,3 +1,4 @@
+import { useLanguageStore } from '../../store/useLanguageStore';
 import React from 'react';
 import {
   View,
@@ -38,7 +39,7 @@ export class RootErrorBoundary extends React.Component<
   static getDerivedStateFromError(error: Error): RootErrorBoundaryState {
     return {
       hasError: true,
-      errorMessage: error?.message || String(error) || 'Unknown startup error',
+      errorMessage: error?.message || String(error) || useLanguageStore.getState().t('startupUnknown'),
       errorStack: error?.stack || '',
     };
   }
@@ -56,13 +57,14 @@ export class RootErrorBoundary extends React.Component<
       return this.props.children;
     }
 
+    const { t } = useLanguageStore.getState();
     return (
       <View style={styles.container}>
         <View style={styles.card}>
-          <Text style={styles.kicker}>QUOTA PAY • DIAGNOSTIC RECOVERY</Text>
-          <Text style={styles.title}>Something went wrong on startup</Text>
+          <Text style={styles.kicker}>Quota Pay</Text>
+          <Text style={styles.title}>{t('startupTitle')}</Text>
           <Text style={styles.subtitle}>
-            The app caught an unexpected error instead of crashing. You can retry mounting the UI or share the details below.
+            {t('startupDesc')}
           </Text>
 
           <ScrollView style={styles.logBox} contentContainerStyle={styles.logContent}>
@@ -77,7 +79,7 @@ export class RootErrorBoundary extends React.Component<
             onPress={this.handleReset}
             style={styles.retryBtn}
           >
-            <Text style={styles.retryText}>Retry Launch</Text>
+            <Text style={styles.retryText}>{t('startupRetry')}</Text>
           </TouchableOpacity>
         </View>
       </View>
