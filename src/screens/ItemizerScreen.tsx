@@ -17,7 +17,8 @@ import {
   Share2,
   Utensils,
   ChevronDown,
-  Pencil,
+  ChevronUp,
+  Lock,
   Check,
   Users,
   Receipt,
@@ -40,11 +41,13 @@ import {
   findMatchingUserParticipant,
   getEffectiveBillDiscountTotal,
   isBillHost,
+  isEqualSplitModeLocked,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
   shouldTriggerPaidParticipantWarning,
 } from '../utils/settlementIntegrity';
 import { Header } from '../components/common/Header';
+import { Avatar } from '../components/common/Avatar';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { ParticipantSelector } from '../components/itemizer/ParticipantSelector';
 import { CopertoBanner } from '../components/itemizer/CopertoBanner';
@@ -96,7 +99,6 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     setTipPercentage,
     setTipCustomAmount,
     setReceiptCategory,
-    updateBillMetadata,
   } = useBillStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
@@ -130,15 +132,14 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   const [newDinerName, setNewDinerName] = useState('');
   const [newDinerPhone, setNewDinerPhone] = useState('');
   const [isCurrencyModalOpen, setIsCurrencyModalOpen] = useState(false);
-  const [isEditingTitle, setIsEditingTitle] = useState(false);
-  const [titleInput, setTitleInput] = useState('');
+  const [showEvenReadOnlyItems, setShowEvenReadOnlyItems] = useState(false);
 
   if (!bill) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         <Header
           title={t('appName')}
-          showBack
+          showBack={Platform.OS === 'web'}
           onBack={onBack}
           hideLanguageSelector={true}
           hideThemeToggle={true}
@@ -202,23 +203,43 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       : bill.participants.map((p) => p.id);
 
   const displayedCopertoShare =
-    splitMode === 'by_item' && isProportionalFees && totalNonCopertoSubtotal > 0 && extraFeesTotal > 0
+    splitMode === 'by_item' && isRestaurantBill && isProportionalFees && totalNonCopertoSubtotal > 0 && extraFeesTotal > 0
       ? Math.round(extraFeesTotal * (shareBreakdown.itemsShare / totalNonCopertoSubtotal) * 100) / 100
-      : shareBreakdown.copertoShare;
-  const displayedTotalDue =
+      : isRestaurantBill
+      ? shareBreakdown.copertoShare
+      : 0;
+  const myDiscountShare = Math.max(0, shareBreakdown.discountShare || 0);
+  const displayedTotalDue = Math.max(
+    0,
     splitMode === 'by_item' && isProportionalFees
-      ? Math.max(
-          0,
-          Math.round(
-            (shareBreakdown.itemsShare +
-              displayedCopertoShare -
-              (shareBreakdown.discountShare || 0) +
-              shareBreakdown.tipShare) *
-              100
-          ) / 100
-        )
-      : shareBreakdown.totalDue;
+      ? Math.round(
+          (shareBreakdown.itemsShare +
+            displayedCopertoShare -
+            myDiscountShare +
+            shareBreakdown.tipShare) *
+            100
+        ) / 100
+      : shareBreakdown.totalDue
+  );
+  const showFooterCoperto = isRestaurantBill && displayedCopertoShare > 0;
   const effectiveBillDiscountTotal = getEffectiveBillDiscountTotal(bill);
+  const equalSplitLocked = isEqualSplitModeLocked(bill);
+  const selectedParticipantAliasIds = useMemo(() => {
+    const ids = new Set<string>([selectedParticipantId]);
+    if (isOrganizerSelected) {
+      if (bill.organizerId) ids.add(bill.organizerId);
+      const org = bill.participants.find(
+        (p) => p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me'
+      );
+      if (org) ids.add(org.id);
+      ids.add('user_me');
+    }
+    return Array.from(ids);
+  }, [selectedParticipantId, isOrganizerSelected, bill.organizerId, bill.participants]);
+  const nonCopertoItems = useMemo(
+    () => bill.items.filter((it) => !it.isCoperto),
+    [bill.items]
+  );
 
   // Organizer consumed share vs remaining to collect from table
   const organizerParticipant =
@@ -409,7 +430,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       <Header
         title={bill.restaurantName}
         subtitle={t('receiptTotalSubtitle', { total: formatCurrency(grandTotal, billCurrency) })}
-        showBack
+        showBack={Platform.OS === 'web'}
         onBack={onBack}
         hideLanguageSelector={true}
         hideThemeToggle={true}
@@ -516,39 +537,112 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
               />
             </View>
 
-            {/* Receipt Controls Parity Bar: Title Edit + Currency Switcher + Split Mode */}
+            {/* Receipt Controls Bar: Split Mode + Currency Switcher + Category Pills */}
             {isHost && (
               <View style={{ marginHorizontal: SPACING.lg, marginBottom: 6, gap: 6 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <TouchableOpacity
-                    testID="itemizer-edit-title-btn"
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      lightImpact();
-                      setTitleInput(bill.restaurantName || bill.title || '');
-                      setIsEditingTitle((prev) => !prev);
-                    }}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  {/* Split Mode Selector: Itemized Split vs Split Evenly */}
+                  <View
                     style={{
                       flex: 1,
                       flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 6,
-                      paddingHorizontal: 10,
-                      paddingVertical: 5,
                       borderRadius: RADIUS.md,
-                      backgroundColor: colors.surface,
+                      backgroundColor: colors.surfaceElevated,
                       borderWidth: 1,
-                      borderColor: colors.border,
+                      borderColor: colors.borderSubtle,
+                      padding: 2,
+                      gap: 4,
                     }}
                   >
-                    <Pencil size={13} color={colors.accent} />
-                    <Text
-                      style={{ flex: 1, fontSize: 12.5, fontWeight: '600', color: colors.textPrimary }}
-                      numberOfLines={1}
+                    <TouchableOpacity
+                      testID="itemizer-split-by-item-btn"
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        if (splitMode === 'by_item') return;
+                        lightImpact();
+                        if (equalSplitLocked) {
+                          showAppAlert(
+                            t('equalSplitLockedTitle'),
+                            t('equalSplitLockedDesc'),
+                            [{ text: 'OK' }],
+                            'info'
+                          );
+                          return;
+                        }
+                        handleConfirmStructuralEdit(
+                          { ...bill, splitMode: 'by_item' },
+                          () => setSplitMode(bill.id, 'by_item')
+                        );
+                      }}
+                      style={{
+                        flex: 1,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 5,
+                        height: 30,
+                        borderRadius: RADIUS.sm,
+                        backgroundColor: splitMode === 'by_item' ? colors.accent : 'transparent',
+                        opacity: splitMode === 'even' && equalSplitLocked ? 0.65 : 1,
+                      }}
                     >
-                      {bill.restaurantName || bill.title}
-                    </Text>
-                  </TouchableOpacity>
+                      {splitMode === 'even' && equalSplitLocked ? (
+                        <Lock size={12} color={colors.textTertiary} />
+                      ) : (
+                        <Receipt size={13} color={splitMode === 'by_item' ? '#FFFFFF' : colors.textSecondary} />
+                      )}
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '700',
+                          color:
+                            splitMode === 'by_item'
+                              ? '#FFFFFF'
+                              : splitMode === 'even' && equalSplitLocked
+                              ? colors.textTertiary
+                              : colors.textSecondary,
+                        }}
+                      >
+                        {t('splitByItemMode')}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      testID="itemizer-split-even-btn"
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        if (splitMode === 'even') return;
+                        lightImpact();
+                        handleConfirmStructuralEdit(
+                          { ...bill, splitMode: 'even' },
+                          () => setSplitMode(bill.id, 'even')
+                        );
+                      }}
+                      style={{
+                        flex: 1,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 5,
+                        height: 30,
+                        borderRadius: RADIUS.sm,
+                        backgroundColor: splitMode === 'even' ? colors.accent : 'transparent',
+                      }}
+                    >
+                      <Users size={13} color={splitMode === 'even' ? '#FFFFFF' : colors.textSecondary} />
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '700',
+                          color: splitMode === 'even' ? '#FFFFFF' : colors.textSecondary,
+                        }}
+                      >
+                        {t('splitEvenlyMode')}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
 
                   <TouchableOpacity
                     testID="itemizer-currency-btn"
@@ -561,141 +655,19 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                       flexDirection: 'row',
                       alignItems: 'center',
                       gap: 3,
+                      height: 34,
                       paddingHorizontal: 10,
-                      paddingVertical: 5,
                       borderRadius: RADIUS.md,
                       backgroundColor: colors.surface,
                       borderWidth: 1,
                       borderColor: colors.border,
+                      flexShrink: 0,
                     }}
                   >
                     <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.accent }}>
                       {billCurrency}
                     </Text>
                     <ChevronDown size={13} color={colors.accent} />
-                  </TouchableOpacity>
-                </View>
-
-                {isEditingTitle && (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <TextInput
-                      value={titleInput}
-                      onChangeText={setTitleInput}
-                      placeholder={t('untitledQuota')}
-                      placeholderTextColor={colors.textTertiary}
-                      style={{
-                        flex: 1,
-                        height: 34,
-                        paddingHorizontal: 10,
-                        borderRadius: RADIUS.md,
-                        backgroundColor: colors.surfaceElevated,
-                        borderWidth: 1,
-                        borderColor: colors.accent,
-                        color: colors.textPrimary,
-                        fontSize: 12.5,
-                        fontWeight: '600',
-                      }}
-                    />
-                    <TouchableOpacity
-                      onPress={() => {
-                        const clean = titleInput.trim();
-                        if (clean) {
-                          updateBillMetadata(bill.id, { restaurantName: clean, title: clean });
-                        }
-                        setIsEditingTitle(false);
-                      }}
-                      style={{
-                        width: 34,
-                        height: 34,
-                        borderRadius: RADIUS.md,
-                        backgroundColor: colors.accent,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Check size={15} color="#FFFFFF" />
-                    </TouchableOpacity>
-                  </View>
-                )}
-
-                {/* Split Mode Selector: Itemized Split vs Split Evenly */}
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    borderRadius: RADIUS.md,
-                    backgroundColor: colors.surfaceElevated,
-                    borderWidth: 1,
-                    borderColor: colors.borderSubtle,
-                    padding: 2,
-                    gap: 4,
-                  }}
-                >
-                  <TouchableOpacity
-                    testID="itemizer-split-by-item-btn"
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      if (splitMode === 'by_item') return;
-                      lightImpact();
-                      handleConfirmStructuralEdit(
-                        { ...bill, splitMode: 'by_item' },
-                        () => setSplitMode(bill.id, 'by_item')
-                      );
-                    }}
-                    style={{
-                      flex: 1,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 5,
-                      height: 30,
-                      borderRadius: RADIUS.sm,
-                      backgroundColor: splitMode === 'by_item' ? colors.accent : 'transparent',
-                    }}
-                  >
-                    <Receipt size={13} color={splitMode === 'by_item' ? '#FFFFFF' : colors.textSecondary} />
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: '700',
-                        color: splitMode === 'by_item' ? '#FFFFFF' : colors.textSecondary,
-                      }}
-                    >
-                      {t('splitByItemMode')}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    testID="itemizer-split-even-btn"
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      if (splitMode === 'even') return;
-                      lightImpact();
-                      handleConfirmStructuralEdit(
-                        { ...bill, splitMode: 'even' },
-                        () => setSplitMode(bill.id, 'even')
-                      );
-                    }}
-                    style={{
-                      flex: 1,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 5,
-                      height: 30,
-                      borderRadius: RADIUS.sm,
-                      backgroundColor: splitMode === 'even' ? colors.accent : 'transparent',
-                    }}
-                  >
-                    <Users size={13} color={splitMode === 'even' ? '#FFFFFF' : colors.textSecondary} />
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: '700',
-                        color: splitMode === 'even' ? '#FFFFFF' : colors.textSecondary,
-                      }}
-                    >
-                      {t('splitEvenlyMode')}
-                    </Text>
                   </TouchableOpacity>
                 </View>
 
@@ -742,8 +714,8 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
               </View>
             )}
 
-            {/* Automatic Coperto Rule Banner (Dining receipts only) */}
-            {isRestaurantBill && (
+            {/* Automatic Coperto Rule Banner (Dining receipts with coperto > 0 only) */}
+            {isRestaurantBill && (bill.taxSummary.copertoTotal || 0) > 0 && (
               <CopertoBanner
                 totalCoperto={bill.taxSummary.copertoTotal}
                 dinerCount={bill.participants.length}
@@ -804,7 +776,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             {splitMode === 'by_item' && isRestaurantBill && extraFeesTotal > 0 && (
               <View style={[styles.feeToggleRow, { borderBottomColor: colors.borderSubtle }]}>
                 <Text style={[styles.feeToggleLabel, { color: colors.textSecondary }]}>
-                  Coperto &amp; fees ({formatCurrency(extraFeesTotal, billCurrency)})
+                  {t('copertoAndFeesLabel', { total: formatCurrency(extraFeesTotal, billCurrency) })}
                 </Text>
                 <TouchableOpacity
                   testID="itemizer-proportional-fees-toggle"
@@ -827,166 +799,270 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                       { color: isProportionalFees ? '#FFFFFF' : colors.textPrimary },
                     ]}
                   >
-                    {isProportionalFees ? 'Proportional' : 'Equal Split'}
+                    {isProportionalFees ? t('feeSplitProportional') : t('feeSplitEqual')}
                   </Text>
                 </TouchableOpacity>
               </View>
             )}
 
-            {/* Filter Tabs (All / Remaining to Split / My Items) */}
-            <View style={[styles.filterBar, { borderBottomColor: colors.borderSubtle }]}>
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() => {
-                  lightImpact();
-                  setActiveFilter('all');
-                }}
-                style={[
-                  styles.filterChip,
-                  activeFilter === 'all' && [
-                    styles.filterChipActive,
-                    { backgroundColor: colors.accentLight, borderColor: colors.accent },
-                  ],
-                ]}
+            {/* Filter Tabs (Itemized mode only; horizontally scrollable so pills never clip) */}
+            {splitMode !== 'even' && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={[styles.filterBarScroll, { borderBottomColor: colors.borderSubtle }]}
+                contentContainerStyle={styles.filterBarContent}
               >
-                <Text
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    lightImpact();
+                    setActiveFilter('all');
+                  }}
                   style={[
-                    styles.filterChipText,
-                    { color: activeFilter === 'all' ? colors.accent : colors.textSecondary },
+                    styles.filterChip,
+                    activeFilter === 'all' && [
+                      styles.filterChipActive,
+                      { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                    ],
                   ]}
                 >
-                  {t('filterAll')} ({bill.items.length})
-                </Text>
-              </TouchableOpacity>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.filterChipText,
+                      { color: activeFilter === 'all' ? colors.accent : colors.textSecondary },
+                    ]}
+                  >
+                    {t('filterAll')} ({bill.items.length})
+                  </Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() => {
-                  lightImpact();
-                  setActiveFilter('remaining');
-                }}
-                style={[
-                  styles.filterChip,
-                  activeFilter === 'remaining' && [
-                    styles.filterChipActive,
-                    { backgroundColor: colors.accentLight, borderColor: colors.accent },
-                  ],
-                ]}
-              >
-                <Text
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    lightImpact();
+                    setActiveFilter('remaining');
+                  }}
                   style={[
-                    styles.filterChipText,
-                    { color: activeFilter === 'remaining' ? colors.accent : colors.textSecondary },
+                    styles.filterChip,
+                    activeFilter === 'remaining' && [
+                      styles.filterChipActive,
+                      { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                    ],
                   ]}
                 >
-                  {t('filterRemaining')}
-                </Text>
-              </TouchableOpacity>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.filterChipText,
+                      { color: activeFilter === 'remaining' ? colors.accent : colors.textSecondary },
+                    ]}
+                  >
+                    {t('filterRemaining')}
+                  </Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() => {
-                  lightImpact();
-                  setActiveFilter('mine');
-                }}
-                style={[
-                  styles.filterChip,
-                  activeFilter === 'mine' && [
-                    styles.filterChipActive,
-                    { backgroundColor: colors.accentLight, borderColor: colors.accent },
-                  ],
-                ]}
-              >
-                <Text
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    lightImpact();
+                    setActiveFilter('mine');
+                  }}
                   style={[
-                    styles.filterChipText,
-                    { color: activeFilter === 'mine' ? colors.accent : colors.textSecondary },
+                    styles.filterChip,
+                    activeFilter === 'mine' && [
+                      styles.filterChipActive,
+                      { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                    ],
                   ]}
                 >
-                  {t('filterMine')} ({shareBreakdown.claimedItemCount})
-                </Text>
-              </TouchableOpacity>
-            </View>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.filterChipText,
+                      { color: activeFilter === 'mine' ? colors.accent : colors.textSecondary },
+                    ]}
+                  >
+                    {t('filterMine')} ({shareBreakdown.claimedItemCount})
+                  </Text>
+                </TouchableOpacity>
+              </ScrollView>
+            )}
 
             {splitMode === 'even' ? (
               <View
                 testID="itemizer-even-split-panel"
                 style={{
                   marginHorizontal: SPACING.lg,
+                  marginTop: 4,
                   marginBottom: SPACING.sm,
-                  padding: SPACING.sm + 2,
+                  padding: SPACING.md,
                   borderRadius: RADIUS.lg,
                   backgroundColor: colors.surface,
                   borderWidth: 1,
                   borderColor: colors.border,
-                  gap: 6,
+                  gap: 8,
                 }}
               >
-              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textPrimary }}>
-                {t('evenSplitParticipantsTitle')}
-              </Text>
-              {bill.participants.map((p) => {
-                const isInc = includedIds.includes(p.id);
-                const pShare = getBillShareBreakdown(bill.id, p.id);
-                return (
-                  <TouchableOpacity
-                    key={p.id}
-                    activeOpacity={0.75}
-                    onPress={() => {
-                      if (!isHost) return;
-                      lightImpact();
-                      const nextInc = includedIds.includes(p.id)
-                        ? includedIds.filter((id) => id !== p.id)
-                        : [...includedIds, p.id];
-                      handleConfirmStructuralEdit(
-                        { ...bill, includedParticipantIds: nextInc },
-                        () => toggleIncludedParticipant(bill.id, p.id)
-                      );
-                    }}
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary, flex: 1 }}>
+                    {t('evenSplitParticipantsTitle')}
+                  </Text>
+                  <View
                     style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      paddingVertical: 10,
-                      paddingHorizontal: 12,
-                      borderRadius: RADIUS.md,
-                      backgroundColor: isInc ? colors.accentLight : colors.surfaceElevated,
+                      paddingHorizontal: 8,
+                      paddingVertical: 2,
+                      borderRadius: RADIUS.full,
+                      backgroundColor: colors.accentLight,
                       borderWidth: 1,
-                      borderColor: isInc ? colors.accent : colors.borderSubtle,
+                      borderColor: colors.accent,
                     }}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      <View
-                        style={{
-                          width: 20,
-                          height: 20,
-                          borderRadius: 6,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          backgroundColor: isInc ? colors.accent : 'transparent',
-                          borderWidth: 1.5,
-                          borderColor: isInc ? colors.accent : colors.textTertiary,
-                        }}
-                      >
-                        {isInc && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
-                      </View>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textPrimary }}>
-                        {p.name}
-                      </Text>
-                    </View>
-                    <Text
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: colors.accent }}>
+                      {includedIds.length}/{bill.participants.length}
+                    </Text>
+                  </View>
+                </View>
+
+                {bill.participants.map((p) => {
+                  const isInc = includedIds.includes(p.id);
+                  const pShare = getBillShareBreakdown(bill.id, p.id);
+                  const isOrg = isOrganizerParticipant(bill, p);
+                  return (
+                    <TouchableOpacity
+                      key={p.id}
+                      activeOpacity={isHost ? 0.75 : 1}
+                      onPress={() => {
+                        if (!isHost) return;
+                        lightImpact();
+                        const nextInc = includedIds.includes(p.id)
+                          ? includedIds.filter((id) => id !== p.id)
+                          : [...includedIds, p.id];
+                        handleConfirmStructuralEdit(
+                          { ...bill, includedParticipantIds: nextInc },
+                          () => toggleIncludedParticipant(bill.id, p.id)
+                        );
+                      }}
                       style={{
-                        fontSize: 14,
-                        fontWeight: '700',
-                        color: isInc ? colors.accent : colors.textTertiary,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        paddingVertical: 10,
+                        paddingHorizontal: 12,
+                        borderRadius: RADIUS.md,
+                        backgroundColor: isInc ? colors.accentLight : colors.surfaceElevated,
+                        borderWidth: 1,
+                        borderColor: isInc ? colors.accent : colors.borderSubtle,
+                        gap: 10,
                       }}
                     >
-                      {formatCurrency(pShare.totalDue, billCurrency)}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+                        <View
+                          style={{
+                            width: 20,
+                            height: 20,
+                            borderRadius: 6,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: isInc ? colors.accent : 'transparent',
+                            borderWidth: 1.5,
+                            borderColor: isInc ? colors.accent : colors.textTertiary,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {isInc && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+                        </View>
+                        <Avatar name={p.name} size={26} isSelected={isInc} status={p.status} />
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text
+                            numberOfLines={1}
+                            style={{ fontSize: 14, fontWeight: '600', color: colors.textPrimary }}
+                          >
+                            {p.name}
+                          </Text>
+                          {isOrg && (
+                            <Text style={{ fontSize: 10.5, fontWeight: '500', color: colors.textTertiary }}>
+                              {t('organizerBadge')}
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+                      <Text
+                        style={{
+                          fontSize: 14,
+                          fontWeight: '700',
+                          color: isInc ? colors.accent : colors.textTertiary,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {formatCurrency(Math.max(0, pShare.totalDue), billCurrency)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+
+                {nonCopertoItems.length > 0 && (
+                  <View style={{ marginTop: 4, borderTopWidth: 1, borderTopColor: colors.borderSubtle, paddingTop: 8 }}>
+                    <TouchableOpacity
+                      testID="itemizer-even-readonly-items-toggle"
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        lightImpact();
+                        setShowEvenReadOnlyItems((prev) => !prev);
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        paddingVertical: 4,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.textSecondary }}>
+                        {showEvenReadOnlyItems
+                          ? t('hideReceiptItemsReadOnly')
+                          : t('showReceiptItemsReadOnly', { count: nonCopertoItems.length })}
+                      </Text>
+                      {showEvenReadOnlyItems ? (
+                        <ChevronUp size={15} color={colors.textSecondary} />
+                      ) : (
+                        <ChevronDown size={15} color={colors.textSecondary} />
+                      )}
+                    </TouchableOpacity>
+
+                    {showEvenReadOnlyItems && (
+                      <View style={{ gap: 6, marginTop: 6 }}>
+                        {nonCopertoItems.map((it) => (
+                          <View
+                            key={it.id}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              paddingVertical: 6,
+                              paddingHorizontal: 10,
+                              borderRadius: RADIUS.sm,
+                              backgroundColor: colors.surfaceElevated,
+                              gap: 8,
+                            }}
+                          >
+                            <Text
+                              numberOfLines={2}
+                              style={{ flex: 1, fontSize: 12.5, fontWeight: '500', color: colors.textPrimary }}
+                            >
+                              {it.quantity > 1 ? `${it.quantity}x ` : ''}
+                              {it.name}
+                            </Text>
+                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.textSecondary, flexShrink: 0 }}>
+                              {formatCurrency(it.totalPrice, billCurrency)}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                  </View>
+                )}
+              </View>
             ) : (
               <Text style={[styles.listHeader, { color: colors.textSecondary }]}>
                 {t('tapToAssignPrompt', { name: selectedDiner?.name.split(' ')[0] || '' })}
@@ -1001,6 +1077,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
               item={item}
               participants={bill.participants}
               selectedParticipantId={selectedParticipantId}
+              selectedParticipantAliasIds={selectedParticipantAliasIds}
               currency={billCurrency}
               rowTestID={
                 item.isCoperto
@@ -1029,17 +1106,23 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
                   );
                   return;
                 }
+                const aliasSet = new Set(selectedParticipantAliasIds);
                 const nextItems = bill.items.map((it) => {
                   if (it.id !== item.id) return it;
-                  const exists = it.assignedParticipantIds.includes(selectedParticipantId);
+                  const exists = it.assignedParticipantIds.some((id) => aliasSet.has(id));
                   const claimed = { ...(it.claimedQuantities || {}) };
-                  const hasClaim = (claimed[selectedParticipantId] || 0) > 0;
+                  const hasClaim = selectedParticipantAliasIds.some((id) => (claimed[id] || 0) > 0);
                   const assignedNow = exists || hasClaim;
                   const newAssigned = assignedNow
-                    ? it.assignedParticipantIds.filter((id) => id !== selectedParticipantId)
+                    ? it.assignedParticipantIds.filter((id) => !aliasSet.has(id))
                     : [...it.assignedParticipantIds, selectedParticipantId];
-                  if (assignedNow) delete claimed[selectedParticipantId];
-                  else if (!bill.isManual && it.quantity > 1 && !it.isCoperto) claimed[selectedParticipantId] = 1;
+                  if (assignedNow) {
+                    selectedParticipantAliasIds.forEach((id) => {
+                      delete claimed[id];
+                    });
+                  } else if (!bill.isManual && it.quantity > 1 && !it.isCoperto) {
+                    claimed[selectedParticipantId] = 1;
+                  }
                   return { ...it, assignedParticipantIds: newAssigned, claimedQuantities: claimed };
                 });
                 handleConfirmStructuralEdit({ ...bill, items: nextItems }, () => {
@@ -1080,12 +1163,14 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
           );
         }}
         ListEmptyComponent={
-          <View style={styles.emptyFilterContainer}>
-            <Utensils size={32} color={colors.textTertiary} />
-            <Text style={[styles.emptyFilterText, { color: colors.textSecondary }]}>
-              {t('emptyFilterText')}
-            </Text>
-          </View>
+          splitMode === 'even' ? undefined : (
+            <View style={styles.emptyFilterContainer}>
+              <Utensils size={32} color={colors.textTertiary} />
+              <Text style={[styles.emptyFilterText, { color: colors.textSecondary }]}>
+                {t('emptyFilterText')}
+              </Text>
+            </View>
+          )
         }
       />
 
@@ -1126,11 +1211,36 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
           >
             {formatCurrency(displayedTotalDue, billCurrency)}
           </Text>
-          {displayedCopertoShare > 0 ? (
+          {splitMode === 'even' ? (
+            isOrganizerSelected ? (
+              <Text style={[styles.bottomSubtext, { color: colors.textTertiary }]} numberOfLines={1}>
+                {t('remainingToCollect')}: {formatCurrency(remainingToCollectFromFriends, billCurrency)}
+              </Text>
+            ) : (
+              <Text style={[styles.bottomSubtext, { color: colors.textTertiary }]} numberOfLines={1}>
+                {t('dividedEvenlySubtext')}
+              </Text>
+            )
+          ) : showFooterCoperto && myDiscountShare > 0 ? (
+            <Text style={[styles.bottomSubtext, { color: colors.accent }]} numberOfLines={1}>
+              {t('itemizerBreakdownFullSubtitle', {
+                items: formatCurrency(shareBreakdown.itemsShare, billCurrency),
+                coperto: formatCurrency(displayedCopertoShare, billCurrency),
+                discount: formatCurrency(myDiscountShare, billCurrency),
+              })}
+            </Text>
+          ) : showFooterCoperto ? (
             <Text style={[styles.bottomSubtext, { color: colors.accent }]} numberOfLines={1}>
               {t('itemizerBreakdownSubtitle', {
                 items: formatCurrency(shareBreakdown.itemsShare, billCurrency),
                 coperto: formatCurrency(displayedCopertoShare, billCurrency),
+              })}
+            </Text>
+          ) : myDiscountShare > 0 ? (
+            <Text style={[styles.bottomSubtext, { color: colors.accent }]} numberOfLines={1}>
+              {t('itemizerBreakdownDiscountSubtitle', {
+                items: formatCurrency(shareBreakdown.itemsShare, billCurrency),
+                discount: formatCurrency(myDiscountShare, billCurrency),
               })}
             </Text>
           ) : isOrganizerSelected ? (
@@ -1360,19 +1470,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
   },
-  filterBar: {
+  filterBarScroll: {
+    flexGrow: 0,
+    marginBottom: 4,
+  },
+  filterBarContent: {
     flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: SPACING.lg,
+    paddingRight: SPACING.xl,
     paddingVertical: 2,
     gap: 6,
-    marginBottom: 4,
   },
   filterChip: {
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: RADIUS.full,
     borderWidth: 1,
     borderColor: 'transparent',
+    flexShrink: 0,
   },
   filterChipActive: {
     borderWidth: 1,
