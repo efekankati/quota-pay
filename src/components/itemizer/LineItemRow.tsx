@@ -15,6 +15,7 @@ interface LineItemRowProps {
   selectedParticipantId: string;
   selectedParticipantAliasIds?: string[];
   currency?: string;
+  allocatedShare?: number;
   onToggleAssign: () => void;
   onChangeQuantity?: (newQuantity: number) => void;
   rowTestID?: string;
@@ -28,6 +29,7 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
   selectedParticipantId,
   selectedParticipantAliasIds,
   currency = 'EUR',
+  allocatedShare,
   onToggleAssign,
   onChangeQuantity,
   rowTestID,
@@ -303,7 +305,10 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
         {isMultiple && myClaimedCount > 0 ? (
           <>
             <Text style={[styles.itemTotal, { color: colors.accent }]}>
-              {formatCurrency(myClaimedCount * item.unitPrice, currency)}
+              {formatCurrency(
+                allocatedShare !== undefined ? allocatedShare : myClaimedCount * item.unitPrice,
+                currency
+              )}
             </Text>
             <Text style={[styles.splitShareText, { color: colors.textSecondary }]}>
               {myClaimedCount}x {formatCurrency(item.unitPrice, currency)}

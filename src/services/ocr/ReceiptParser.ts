@@ -2,6 +2,11 @@ import { ParsedItemCandidate, ParsedReceiptData } from '../../types/ocr';
 import { ReceiptCategory } from '../../types/bill';
 import { detectCurrencyFromText } from '../../utils/currencyDetection';
 import {
+  fromScaledMinorUnits,
+  roundToCurrency,
+  toScaledMinorUnits,
+} from '../../utils/formatCurrency';
+import {
   detectReceiptCategory,
   isDiscountLineCandidate,
   isExplicitCoverOrServiceFee,
@@ -64,6 +69,7 @@ export class ReceiptParser {
       .map((line) => line.trim())
       .filter((line) => line.length > 0);
 
+    const detectedCurrency = detectCurrencyFromText(cleanedLines.join('\n'));
     let merchantName: string | undefined = undefined;
     let vatNumber: string | undefined = undefined;
     let grandTotal = 0;
@@ -131,7 +137,7 @@ export class ReceiptParser {
       // Check for IVA line
       const ivaMatch = line.match(this.REGEX_IVA);
       if (ivaMatch) {
-        vatAmount = Math.round((vatAmount + this.normalizePrice(ivaMatch[2])) * 100) / 100;
+        vatAmount = roundToCurrency(vatAmount + this.normalizePrice(ivaMatch[2]), detectedCurrency);
         continue;
       }
 
@@ -145,7 +151,7 @@ export class ReceiptParser {
       }
 
       // Match item or discount candidate
-      const candidate = this.extractItem(line);
+      const candidate = this.extractItem(line, detectedCurrency);
       if (candidate) {
         rawCandidates.push(candidate);
       }
@@ -162,11 +168,13 @@ export class ReceiptParser {
       rawLines: cleanedLines,
     });
 
-    // 4. Run Two-Tier Discount & Strict Coperto Normalizer
+
+    // 4. Run Two-Tier Discount & Strict Coperto Normalizer in detected currency scale
     const normalized = normalizeReceiptItemsAndDiscounts({
       items: rawCandidates,
       receiptCategory,
       afterSubtotalStartIndex,
+      currency: detectedCurrency,
     });
 
     const items: ParsedItemCandidate[] = normalized.items.map((it) => ({
@@ -184,27 +192,44 @@ export class ReceiptParser {
       confidence: it.confidence,
     }));
 
-    // 5. Fallback calculations if total was obscured or missing
-    const itemsSum = Math.round(items.reduce((sum, item) => sum + item.totalPrice, 0) * 100) / 100;
-    const netCalculatedTotal = Math.max(
-      0,
-      Math.round((itemsSum - normalized.discountTotal) * 100) / 100
+    // 5. Fallback & reconciliation calculations
+    const itemsSumMinor = items.reduce(
+      (sum, item) => sum + toScaledMinorUnits(item.totalPrice, detectedCurrency),
+      0
     );
+    const explicitDiscountMinor = toScaledMinorUnits(normalized.discountTotal, detectedCurrency);
+    const netCalculatedMinor = Math.max(0, itemsSumMinor - explicitDiscountMinor);
+    const netCalculatedTotal = fromScaledMinorUnits(netCalculatedMinor, detectedCurrency);
 
     if (grandTotal === 0 || (netCalculatedTotal > 0 && grandTotal < netCalculatedTotal * 0.7)) {
       grandTotal = netCalculatedTotal;
     }
 
+    const billDiscounts = [...normalized.billDiscounts];
+    let discountTotalMinor = explicitDiscountMinor;
+    const grandTotalMinor = toScaledMinorUnits(grandTotal, detectedCurrency);
+    if (grandTotalMinor > 0 && netCalculatedMinor > grandTotalMinor) {
+      const gapMinor = netCalculatedMinor - grandTotalMinor;
+      billDiscounts.push({
+        id: `disc_reconcile_${billDiscounts.length + 1}`,
+        label: 'Receipt Discount',
+        amount: fromScaledMinorUnits(gapMinor, detectedCurrency),
+      });
+      discountTotalMinor += gapMinor;
+    }
+
     if (subtotal === 0) {
-      subtotal = Math.round((grandTotal / 1.1) * 100) / 100;
+      subtotal = roundToCurrency(grandTotal / 1.1, detectedCurrency);
     }
 
     if (vatAmount === 0 && grandTotal > 0) {
-      const estimatedNet = Math.round((grandTotal / 1.1) * 100) / 100;
-      vatAmount = Math.round((grandTotal - estimatedNet) * 100) / 100;
+      const estimatedNet = roundToCurrency(grandTotal / 1.1, detectedCurrency);
+      vatAmount = fromScaledMinorUnits(
+        Math.max(0, grandTotalMinor - toScaledMinorUnits(estimatedNet, detectedCurrency)),
+        detectedCurrency
+      );
     }
 
-    const detectedCurrency = detectCurrencyFromText(cleanedLines.join('\n'));
     const fallbackMerchant = receiptCategory === 'restaurant' ? 'Restaurant' : 'Receipt';
 
     return {
@@ -213,8 +238,8 @@ export class ReceiptParser {
       vatNumber,
       currency: detectedCurrency,
       items,
-      billDiscounts: normalized.billDiscounts,
-      discountTotal: normalized.discountTotal,
+      billDiscounts,
+      discountTotal: fromScaledMinorUnits(discountTotalMinor, detectedCurrency),
       copertoTotal: normalized.copertoTotal,
       copertoCount: normalized.copertoCount,
       subtotal,
@@ -227,7 +252,7 @@ export class ReceiptParser {
   /**
    * Inspect a line and extract a positive item, cover charge, or negative/promo discount candidate.
    */
-  private static extractItem(line: string): ParsedItemCandidate | null {
+  private static extractItem(line: string, currency: string): ParsedItemCandidate | null {
     // Match signed or unsigned currency amounts (e.g. "8,90", "-1,50", "-€1.50", "€ -2,50", "1,50-", "(1,50)")
     const priceRegex =
       /(?:\(\s*([€$₺£]?\s*-?\s*[0-9]{1,5}(?:[.,][0-9]{3})*[.,][0-9]{2})\s*\)|([+-])?\s*(?:[€$₺£]\s*)?([+-])?\s*([0-9]{1,5}(?:[.,][0-9]{3})*[.,][0-9]{2})(?:\s*[€$₺£])?(?:\s*([+-]))?)/g;
@@ -277,7 +302,7 @@ export class ReceiptParser {
 
     const provisionalSigned = hasNegativeSign ? -absPrice : absPrice;
     if (isDiscountLineCandidate(rawPrefix, provisionalSigned)) {
-      const negTotal = -Math.round(absPrice * 100) / 100;
+      const negTotal = -roundToCurrency(absPrice, currency);
       return {
         rawLine: line,
         name: this.formatItemName(rawPrefix),
@@ -304,7 +329,7 @@ export class ReceiptParser {
     }
 
     const isCoperto = isExplicitCoverOrServiceFee(cleanName);
-    const unitPrice = Math.round((absPrice / quantity) * 100) / 100;
+    const unitPrice = roundToCurrency(absPrice / quantity, currency);
 
     const isAlcoholic = /\b(?:VINO|BIRRA|CALICE|AMARO|GRAPPA|PROSECCO|GIN|SPRITZ|COCKTAIL)\b/i.test(
       cleanName

@@ -10,7 +10,13 @@ import {
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { toLocaleUpper } from '../../utils/localeText';
-import { formatCurrency, getCurrencySymbol } from '../../utils/formatCurrency';
+import {
+  formatCurrency,
+  getCurrencyDecimals,
+  getCurrencySymbol,
+  parseMonetaryInput,
+  roundToCurrency,
+} from '../../utils/formatCurrency';
 import { ReceiptCategory, UserShareBreakdown } from '../../types/bill';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
@@ -78,26 +84,27 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
   };
 
   const handleCustomTextChange = (text: string) => {
-    const sanitized = text.replace(',', '.');
-    setCustomInputText(sanitized);
-
-    const parsed = parseFloat(sanitized);
-    if (!isNaN(parsed) && parsed >= 0) {
-      if (onSelectCustomTip) {
-        onSelectCustomTip(Math.round(parsed * 100) / 100);
-      }
-    } else {
+    setCustomInputText(text);
+    const trimmed = text.trim();
+    if (!trimmed) {
       if (onSelectCustomTip) {
         onSelectCustomTip(0);
+      }
+      return;
+    }
+    const parsed = parseMonetaryInput(trimmed, { currency, allowZero: true });
+    if (parsed !== null && parsed >= 0) {
+      if (onSelectCustomTip) {
+        onSelectCustomTip(roundToCurrency(parsed, currency));
       }
     }
   };
 
   const handleAddPresetToCustom = (increment: number) => {
     lightImpact();
-    const current = parseFloat(customInputText) || 0;
-    const next = Math.round((current + increment) * 100) / 100;
-    setCustomInputText(String(next));
+    const current = parseMonetaryInput(customInputText, { currency, allowZero: true }) ?? 0;
+    const next = roundToCurrency(current + increment, currency);
+    setCustomInputText(next.toFixed(getCurrencyDecimals(currency)));
     if (onSelectCustomTip) {
       onSelectCustomTip(next);
     }
@@ -285,7 +292,13 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
                     ]}
                     value={customInputText}
                     onChangeText={handleCustomTextChange}
-                    placeholder="0.00"
+                    placeholder={
+                      getCurrencyDecimals(currency) === 0
+                        ? '0'
+                        : getCurrencyDecimals(currency) === 3
+                        ? '0.000'
+                        : '0.00'
+                    }
                     placeholderTextColor={colors.textTertiary}
                     keyboardType="decimal-pad"
                     autoFocus

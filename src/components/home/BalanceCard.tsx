@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { CheckCircle2, Clock, Zap } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useBillStore } from '../../store/useBillStore';
@@ -18,7 +18,46 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
   const { user } = useAuthStore();
   const { t } = useLanguageStore();
 
-  const { toCollect, settled } = getTotalBalances();
+  const { currencies } = getTotalBalances();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale < 480 || currencies.length > 1;
+  const hasMultipleCurrencies = currencies.length > 1;
+  const primaryBalance = currencies[0] || {
+    currency: 'EUR',
+    toCollect: 0,
+    toCollectMinor: 0,
+    settled: 0,
+    settledMinor: 0,
+    totalVolume: 0,
+  };
+  const renderCurrencyLines = (
+    field: 'toCollect' | 'settled' | 'totalVolume',
+    style: any
+  ) =>
+    hasMultipleCurrencies ? (
+      <View style={styles.multiCurrencyStack}>
+        {currencies.map((entry) => (
+          <Text
+            key={`${field}_${entry.currency}`}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.55}
+            style={[style, styles.tabularAmount, styles.multiCurrencyRowText]}
+          >
+            {entry.currency} {formatCurrency(entry[field], entry.currency)}
+          </Text>
+        ))}
+      </View>
+    ) : (
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.6}
+        style={[style, styles.tabularAmount]}
+      >
+        {formatCurrency(primaryBalance[field], primaryBalance.currency)}
+      </Text>
+    );
 
   return (
     <View
@@ -30,33 +69,65 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
       ]}
     >
       {/* Top Banner */}
-      <View style={styles.topRow}>
-        <View style={styles.topLeftCol}>
+      <View style={[styles.topRow, stacked && { flexDirection: 'column', alignItems: 'stretch' }]}>
+        <View style={stacked ? undefined : styles.topLeftCol}>
           <Text
             numberOfLines={1}
             adjustsFontSizeToFit
-            minimumFontScale={0.8}
+            minimumFontScale={0.6}
             style={[styles.eyebrow, { color: colors.textSecondary }]}
           >
             {t('organizerBalance')}
           </Text>
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            style={[styles.mainTotal, { color: colors.textPrimary }]}
-          >
-            {formatCurrency(toCollect, 'EUR')}
-          </Text>
+          {hasMultipleCurrencies ? (
+            <View style={styles.multiCurrencyChips}>
+              {currencies.map((entry) => (
+                <View
+                  key={`hero_${entry.currency}`}
+                  style={[
+                    styles.currencyChip,
+                    { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle },
+                  ]}
+                >
+                  <Text style={[styles.currencyChipCode, { color: colors.textSecondary }]}>
+                    {entry.currency}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.55}
+                    style={[styles.currencyChipAmount, styles.tabularAmount, { color: colors.textPrimary }]}
+                  >
+                    {formatCurrency(entry.toCollect, entry.currency)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.6}
+              style={[
+                styles.mainTotal,
+                styles.tabularAmount,
+                stacked && { fontSize: Math.min(32, Math.floor((width - 96) /
+                  (0.65 * formatCurrency(primaryBalance.toCollect, primaryBalance.currency).length))) },
+                { color: colors.textPrimary },
+              ]}
+            >
+              {formatCurrency(primaryBalance.toCollect, primaryBalance.currency)}
+            </Text>
+          )}
         </View>
 
         {user?.bankAccount?.isSepaInstantSupported && (
-          <View style={[styles.sepaPill, { backgroundColor: colors.accentLight }]}>
+          <View style={[styles.sepaPill, stacked && { maxWidth: '100%', alignSelf: 'flex-start' }, { backgroundColor: colors.accentLight }]}>
             <Zap size={13} color={colors.accent} strokeWidth={2.5} style={{ flexShrink: 0 }} />
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.8}
+              minimumFontScale={0.6}
               style={[styles.sepaText, { color: colors.accent }]}
             >
               {t('sepaInstant')}
@@ -68,54 +139,44 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
       {/* Divider */}
       <View style={[styles.divider, { backgroundColor: colors.borderSubtle }]} />
 
+      <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>{t('groupTotalSpendLabel')}</Text>
+      {renderCurrencyLines('totalVolume', [styles.metricAmount, { color: colors.textPrimary }])}
+      <View style={[styles.divider, { backgroundColor: colors.borderSubtle }]} />
+
       {/* Split Balances */}
-      <View style={styles.metricsRow}>
+      <View style={[styles.metricsRow, stacked && { flexDirection: 'column', alignItems: 'stretch', gap: SPACING.md }]}>
         {/* Da Incassare */}
-        <View style={styles.metricItem}>
+        <View style={stacked ? undefined : styles.metricItem}>
           <View style={styles.metricLabelRow}>
             <Clock size={14} color={colors.amber} style={{ flexShrink: 0 }} />
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.8}
+              minimumFontScale={0.6}
               style={[styles.metricLabel, { color: colors.textSecondary }]}
             >
               {t('toCollect')}
             </Text>
           </View>
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            style={[styles.metricAmount, { color: colors.amber }]}
-          >
-            {formatCurrency(toCollect, 'EUR')}
-          </Text>
+          {renderCurrencyLines('toCollect', [styles.metricAmount, { color: colors.amber }])}
         </View>
 
-        <View style={[styles.metricSeparator, { backgroundColor: colors.borderSubtle }]} />
+        {!stacked && <View style={[styles.metricSeparator, { backgroundColor: colors.borderSubtle }]} />}
 
         {/* Saldato */}
-        <View style={styles.metricItem}>
+        <View style={stacked ? undefined : styles.metricItem}>
           <View style={styles.metricLabelRow}>
             <CheckCircle2 size={14} color={colors.accent} style={{ flexShrink: 0 }} />
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.8}
+              minimumFontScale={0.6}
               style={[styles.metricLabel, { color: colors.textSecondary }]}
             >
               {t('settled')}
             </Text>
           </View>
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            style={[styles.metricAmount, { color: colors.accent }]}
-          >
-            {formatCurrency(settled, 'EUR')}
-          </Text>
+          {renderCurrencyLines('settled', [styles.metricAmount, { color: colors.accent }])}
         </View>
       </View>
     </View>
@@ -202,6 +263,38 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
     letterSpacing: -0.4,
+  },
+  tabularAmount: {
+    fontVariant: ['tabular-nums'],
+  },
+  multiCurrencyChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.xs + 2,
+    marginTop: 4,
+  },
+  currencyChip: {
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: SPACING.xs,
+    minWidth: 0,
+  },
+  currencyChipCode: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  currencyChipAmount: {
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  multiCurrencyStack: {
+    gap: 2,
+  },
+  multiCurrencyRowText: {
+    fontSize: 15,
   },
   payoutButton: {
     marginTop: SPACING.lg,

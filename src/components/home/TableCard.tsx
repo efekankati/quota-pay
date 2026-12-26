@@ -6,9 +6,8 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useBillStore } from '../../store/useBillStore';
 import {
+  calculateBillAllocation,
   isBillHost,
-  isOrganizerAutoSettled,
-  isParticipantEffectivelySettled,
 } from '../../utils/settlementIntegrity';
 import { showAppAlert } from '../../store/useAlertStore';
 import { BillSession } from '../../types/bill';
@@ -21,7 +20,7 @@ import { useHaptics } from '../../hooks/useHaptics';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { ShareService } from '../../services/share/ShareService';
-import { formatCurrency } from '../../utils/formatCurrency';
+import { formatCurrency, fromScaledMinorUnits } from '../../utils/formatCurrency';
 
 function normalizeLabel(value?: string): string {
   if (!value) return '';
@@ -51,7 +50,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
   const { colors, isChristmasActive } = useThemeStore();
   const { user } = useAuthStore();
   const { t } = useLanguageStore();
-  const { getBillShareBreakdown, deleteBill } = useBillStore();
+  const { deleteBill } = useBillStore();
   const { lightImpact, mediumImpact, heavyImpact } = useHaptics();
   const { isWideWeb } = useResponsiveLayout();
   const isHost = isBillHost(bill, user, false);
@@ -87,34 +86,18 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
   if (itemCount > 0) metaParts.push(t('itemsCount', { count: itemCount }));
   const subtitleText = hasDistinctTitle ? rawTitle : metaParts.join(' · ');
 
-  const grandTotal = bill.taxSummary.grandTotal;
-  const totalPaidAmount = bill.participants.reduce((sum, p) => {
-    const isOrg = Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-    const isSettled =
-      !p.needsAdjustment &&
-      (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p));
-    if (isSettled) {
-      const due = getBillShareBreakdown(bill.id, p.id).totalDue;
-      return sum + (isOrg ? (bill.isManual ? (due > 0 ? due : (p.paidAmount || 0)) : due) : (p.paidAmount || due));
-    }
-    return sum;
-  }, 0);
-  const paidCount = bill.participants.filter(
-    (p) =>
-      !p.needsAdjustment &&
-      (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p))
-  ).length;
+  const billCurrency = bill.currency || 'EUR';
+  const allocation = calculateBillAllocation(bill);
+  const grandTotal = allocation.payableTotal;
+  const paidCount = bill.participants.filter(p => allocation.byParticipantId[p.id].isSettledInBillCurrency).length;
   const totalCount = bill.participants.length;
-
-  // Don't change status to settled unless ALL the money has been covered
-  const allMoneyCovered =
-    grandTotal > 0 &&
-    Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100) - 5;
-  const isSettled =
-    (bill.status === 'settled' || (paidCount === totalCount && totalCount > 0)) &&
-    allMoneyCovered;
-
-  const progressRatio = grandTotal > 0 ? Math.min(totalPaidAmount / grandTotal, 1) : 0;
+  const isSettled = allocation.isFullySettled;
+  const totalPaidMinor = allocation.payableTotalMinor - allocation.totalOutstandingMinor;
+  const totalPaidAmount = fromScaledMinorUnits(totalPaidMinor, billCurrency);
+  const progressRatio =
+    allocation.payableTotalMinor > 0
+      ? Math.min(totalPaidMinor / allocation.payableTotalMinor, 1)
+      : 0;
 
   const handlePress = () => {
     lightImpact();
@@ -205,7 +188,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
             adjustsFontSizeToFit
             minimumFontScale={0.8}
           >
-            {formatCurrency(bill.taxSummary.grandTotal, 'EUR')}
+            {formatCurrency(grandTotal, billCurrency)}
           </Text>
           <Badge
             label={isSettled ? t('statusSettled') : t('statusInCourse')}
@@ -235,7 +218,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
           >
             {isSettled
               ? `${paidCount} of ${totalCount} settled · 100%`
-              : `${Math.round(progressRatio * 100)}% collected · ${formatCurrency(totalPaidAmount, 'EUR')} / ${formatCurrency(grandTotal, 'EUR')}`}
+              : `${Math.round(progressRatio * 100)}% collected · ${formatCurrency(totalPaidAmount, billCurrency)} / ${formatCurrency(grandTotal, billCurrency)}`}
           </Text>
         </View>
       </View>

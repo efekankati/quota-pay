@@ -27,6 +27,9 @@ import { useHaptics } from '../../hooks/useHaptics';
 import { useReceiptBlobUrl } from '../../utils/imageMemoryManager';
 import { toLocaleUpper } from '../../utils/localeText';
 import { formatCurrency } from '../../utils/formatCurrency';
+import {
+  calculateBillAllocation,
+} from '../../utils/settlementIntegrity';
 
 interface ReceiptContextMenuModalProps {
   visible: boolean;
@@ -62,20 +65,12 @@ export const ReceiptContextMenuModal: React.FC<ReceiptContextMenuModalProps> = (
 
   if (!bill) return null;
 
-  const grandTotal = bill.taxSummary.grandTotal;
-  const totalPaidAmount = bill.participants.reduce((sum, p) => {
-    return p.status === 'paid' ? sum + (p.paidAmount || 0) : sum;
-  }, 0);
-  const paidCount = bill.participants.filter((p) => p.status === 'paid').length;
+  const billCurrency = bill.currency || 'EUR';
+  const allocation = calculateBillAllocation(bill);
+  const grandTotal = allocation.payableTotal;
+  const paidCount = bill.participants.filter(p => allocation.byParticipantId[p.id].isSettledInBillCurrency).length;
   const totalCount = bill.participants.length;
-
-  // Don't change status to settled unless ALL the money has been covered
-  const allMoneyCovered =
-    grandTotal > 0 &&
-    Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100) - 5;
-  const isSettled =
-    (bill.status === 'settled' || (paidCount === totalCount && totalCount > 0)) &&
-    allMoneyCovered;
+  const isSettled = allocation.isFullySettled;
   const formattedDate = new Date(bill.createdAt).toLocaleDateString(undefined, {
     day: 'numeric',
     month: 'short',
@@ -163,7 +158,7 @@ export const ReceiptContextMenuModal: React.FC<ReceiptContextMenuModalProps> = (
                       style={[styles.amountValue, { color: colors.accent }]}
                       numberOfLines={1}
                     >
-                      {formatCurrency(bill.taxSummary.grandTotal, 'EUR')}
+                      {formatCurrency(grandTotal, billCurrency)}
                     </Text>
                   </View>
 

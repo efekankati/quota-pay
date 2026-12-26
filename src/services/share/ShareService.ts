@@ -4,6 +4,7 @@ import { BillSession, UserShareBreakdown } from '../../types/bill';
 import { BillSyncService } from '../sync/BillSyncService';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { formatCurrency } from '../../utils/formatCurrency';
+import { calculateBillAllocation } from '../../utils/settlementIntegrity';
 
 export class ShareService {
   /**
@@ -16,11 +17,21 @@ export class ShareService {
     language = 'en',
     breakdowns?: Record<string, UserShareBreakdown>
   ): string {
-    const grandTotal = bill.taxSummary?.grandTotal ?? bill.manualTotalAmount ?? 0;
+    const billCurrency = bill.currency || 'EUR';
+    const allocation = calculateBillAllocation(bill);
+    const grandTotal = allocation.payableTotal;
+    const localeMap: Record<string, string> = {
+      it: 'it-IT',
+      tr: 'tr-TR',
+      es: 'es-ES',
+      de: 'de-DE',
+      fr: 'fr-FR',
+      en: 'en-GB',
+    };
     const dateStr = (() => {
       try {
         return new Date(bill.createdAt).toLocaleDateString(
-          language === 'it' ? 'it-IT' : language === 'tr' ? 'tr-TR' : 'en-GB',
+          localeMap[language] || 'en-GB',
           { day: '2-digit', month: 'short', year: 'numeric' }
         );
       } catch {
@@ -28,36 +39,22 @@ export class ShareService {
       }
     })();
 
-    const formattedTotal = formatCurrency(grandTotal, 'EUR');
-    const headerLabel =
-      language === 'it'
-        ? `🧾 *${bill.restaurantName}* — ${formattedTotal} (${dateStr})`
-        : language === 'tr'
-        ? `🧾 *${bill.restaurantName}* — ${formattedTotal} (${dateStr})`
-        : `🧾 *${bill.restaurantName}* — ${formattedTotal} (${dateStr})`;
+    const formattedTotal = formatCurrency(grandTotal, billCurrency);
+    const headerLabel = `🧾 *${bill.restaurantName}* — ${formattedTotal} (${dateStr})`;
 
     const lines: string[] = [headerLabel, ''];
 
-    const participantCount = Math.max(bill.participants.length, 1);
-    const evenShare = Math.round((grandTotal / participantCount) * 100) / 100;
-
     bill.participants.forEach((p) => {
-      const bd = breakdowns?.[p.id];
-      const amount =
-        p.status === 'paid' && p.paidAmount && p.paidAmount > 0
-          ? p.paidAmount
-          : bd
-          ? bd.totalDue
-          : p.owedAmount !== undefined
-          ? p.owedAmount
-          : evenShare;
+      const bd = breakdowns?.[p.id] || allocation.byParticipantId[p.id];
+      const entry = allocation.byParticipantId[p.id];
+      const isSettled = entry.isSettledInBillCurrency;
+      const amount = isSettled ? bd.totalDue : entry.remainingDue;
 
-      const statusIcon =
-        p.status === 'paid'
-          ? '✅'
-          : p.status === 'pending_confirmation'
-          ? '🕒'
-          : '⏳';
+      const statusIcon = isSettled
+        ? '✅'
+        : !p.needsAdjustment && p.status === 'pending_confirmation'
+        ? '🕒'
+        : '⏳';
 
       const notes: string[] = [];
       if (bd && bd.copertoShare > 0) {
@@ -66,11 +63,17 @@ export class ShareService {
             ? 'incl. coperto'
             : language === 'tr'
             ? 'kuver dahil'
+            : language === 'es'
+            ? 'incl. cubierto'
+            : language === 'de'
+            ? 'inkl. Gedeck'
+            : language === 'fr'
+            ? 'couvert inclus'
             : 'incl. coperto'
         );
       }
       const noteSuffix = notes.length > 0 ? ` (${notes.join(', ')})` : '';
-      lines.push(`${statusIcon} ${p.name}: ${formatCurrency(amount, 'EUR')}${noteSuffix}`);
+      lines.push(`${statusIcon} ${p.name}: ${formatCurrency(amount, billCurrency)}${noteSuffix}`);
     });
 
     const ctaLabel =

@@ -1620,17 +1620,55 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   <Text numberOfLines={2} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
                     {toLocaleUpper(t('toCollect'), language)}
                   </Text>
-                  <Text numberOfLines={2} style={[styles.statMiniValue, { color: colors.amber }]}>
-                    {formatCurrency(accountBalances.toCollect, 'EUR')}
-                  </Text>
+                  {accountBalances.currencies.length > 1 ? (
+                    <View style={{ gap: 2 }}>
+                      {accountBalances.currencies.map((entry) => (
+                        <Text
+                          key={`profile_collect_${entry.currency}`}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.75}
+                          style={[styles.statMiniValue, { color: colors.amber, fontSize: 13, fontVariant: ['tabular-nums'] }]}
+                        >
+                          {entry.currency} {formatCurrency(entry.toCollect, entry.currency)}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text numberOfLines={2} style={[styles.statMiniValue, { color: colors.amber, fontVariant: ['tabular-nums'] }]}>
+                      {formatCurrency(
+                        accountBalances.currencies[0]?.toCollect ?? 0,
+                        accountBalances.currencies[0]?.currency ?? 'EUR'
+                      )}
+                    </Text>
+                  )}
                 </View>
                 <View style={[styles.statMiniBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle }]}>
                   <Text numberOfLines={2} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
                     {toLocaleUpper(t('settled'), language)}
                   </Text>
-                  <Text numberOfLines={2} style={[styles.statMiniValue, { color: colors.accent }]}>
-                    {formatCurrency(accountBalances.settled, 'EUR')}
-                  </Text>
+                  {accountBalances.currencies.length > 1 ? (
+                    <View style={{ gap: 2 }}>
+                      {accountBalances.currencies.map((entry) => (
+                        <Text
+                          key={`profile_settled_${entry.currency}`}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.75}
+                          style={[styles.statMiniValue, { color: colors.accent, fontSize: 13, fontVariant: ['tabular-nums'] }]}
+                        >
+                          {entry.currency} {formatCurrency(entry.settled, entry.currency)}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text numberOfLines={2} style={[styles.statMiniValue, { color: colors.accent, fontVariant: ['tabular-nums'] }]}>
+                      {formatCurrency(
+                        accountBalances.currencies[0]?.settled ?? 0,
+                        accountBalances.currencies[0]?.currency ?? 'EUR'
+                      )}
+                    </Text>
+                  )}
                 </View>
                 <ActionTooltip label={t('editProfile')}>
                   <TouchableOpacity

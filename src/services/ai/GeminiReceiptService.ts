@@ -2,7 +2,13 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { BillDiscount, LineItem, ReceiptCategory } from '../../types/bill';
 import { ENV } from '../../config/env';
-import { getCurrencySymbol } from '../../utils/formatCurrency';
+import {
+  fromScaledMinorUnits,
+  getCurrencyDecimals,
+  getCurrencySymbol,
+  roundToCurrency,
+  toScaledMinorUnits,
+} from '../../utils/formatCurrency';
 import { detectCurrencyFromText, normalizeCurrencyCode } from '../../utils/currencyDetection';
 import {
   detectReceiptCategory,
@@ -390,6 +396,7 @@ export class GeminiReceiptService {
       })),
       existingBillDiscounts: raw.billDiscounts,
       receiptCategory,
+      currency: normalizedCurrency,
     });
 
     const normalizedItems: GeminiParsedItem[] = discountNormalized.items.map((it) => ({
@@ -405,28 +412,44 @@ export class GeminiReceiptService {
       vatRate: it.vatRate,
     }));
 
-    const itemsNetSum = Math.round(
-      normalizedItems.reduce((sum, it) => sum + (it.totalPrice || 0), 0) * 100
-    ) / 100;
-    const computedNetTotal = Math.max(
-      0,
-      Math.round((itemsNetSum - discountNormalized.discountTotal) * 100) / 100
+    const itemsNetMinor = normalizedItems.reduce(
+      (sum, it) => sum + toScaledMinorUnits(it.totalPrice || 0, normalizedCurrency),
+      0
     );
+    const explicitDiscountMinor = toScaledMinorUnits(
+      discountNormalized.discountTotal,
+      normalizedCurrency
+    );
+    const computedNetMinor = Math.max(0, itemsNetMinor - explicitDiscountMinor);
     const rawTotal = Number(raw.total);
-    const effectiveTotal =
+    const effectiveTotalMinor =
       Number.isFinite(rawTotal) && rawTotal > 0
-        ? Math.round(rawTotal * 100) / 100
-        : computedNetTotal;
+        ? toScaledMinorUnits(rawTotal, normalizedCurrency)
+        : computedNetMinor;
+
+    // F04: Preserve authoritative printed total when items exceed net receipt total
+    // by recording the signed balancing receipt discount exactly once.
+    const nextBillDiscounts = [...discountNormalized.billDiscounts];
+    let finalDiscountMinor = explicitDiscountMinor;
+    if (effectiveTotalMinor > 0 && computedNetMinor > effectiveTotalMinor) {
+      const gapMinor = computedNetMinor - effectiveTotalMinor;
+      nextBillDiscounts.push({
+        id: `disc_reconcile_${nextBillDiscounts.length + 1}`,
+        label: 'Receipt Discount',
+        amount: fromScaledMinorUnits(gapMinor, normalizedCurrency),
+      });
+      finalDiscountMinor += gapMinor;
+    }
 
     return {
       ...raw,
       receiptCategory,
       currency: normalizedCurrency,
       items: normalizedItems,
-      billDiscounts: discountNormalized.billDiscounts,
-      discountTotal: discountNormalized.discountTotal,
+      billDiscounts: nextBillDiscounts,
+      discountTotal: fromScaledMinorUnits(finalDiscountMinor, normalizedCurrency),
       copertoTotal: discountNormalized.copertoTotal,
-      total: effectiveTotal,
+      total: fromScaledMinorUnits(effectiveTotalMinor, normalizedCurrency),
     };
   }
 
@@ -435,11 +458,13 @@ export class GeminiReceiptService {
    */
   public static toLineItems(rawParsed: GeminiReceiptResult): LineItem[] {
     const parsed = this.normalizeReceiptResult(rawParsed);
-    const symbol = getCurrencySymbol(normalizeCurrencyCode(parsed.currency) || 'EUR');
+    const normalizedCur = normalizeCurrencyCode(parsed.currency) || 'EUR';
+    const symbol = getCurrencySymbol(normalizedCur);
+    const decimals = getCurrencyDecimals(normalizedCur);
     return parsed.items.map((item, idx) => ({
       id: `item_${Date.now()}_${idx}`,
       name: item.name,
-      rawText: `${item.quantity > 1 ? `${item.quantity}x ` : ''}${item.name} ${symbol}${item.totalPrice.toFixed(2)}`,
+      rawText: `${item.quantity > 1 ? `${item.quantity}x ` : ''}${item.name} ${symbol}${roundToCurrency(item.totalPrice, normalizedCur).toFixed(decimals)}`,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       totalPrice: item.totalPrice,

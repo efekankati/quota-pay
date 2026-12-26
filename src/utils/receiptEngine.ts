@@ -1,4 +1,11 @@
 import { BillDiscount, BillSession, ReceiptCategory } from '../types/bill';
+import {
+  formatRawDecimal,
+  fromScaledMinorUnits,
+  getCurrencyDecimals,
+  roundToCurrency,
+  toScaledMinorUnits,
+} from './formatCurrency';
 
 export const VALID_RECEIPT_CATEGORIES: readonly ReceiptCategory[] = [
   'restaurant',
@@ -481,8 +488,9 @@ function formatCleanDiscountLabel(rawLabel: string): string {
 }
 
 /**
- * Overflow-safe largest-remainder integer allocator: distributes `poolCents`
- * proportionally across `buckets` so allocated integer cents sum to `poolCents`.
+ * Overflow-safe largest-remainder integer allocator: distributes `poolMinor`
+ * proportionally across `buckets` so allocated integer minor units sum to `poolMinor`.
+ * Tie-breaking uses deterministic ASCII code-point order (never OS locale).
  */
 export function allocateProportionalCents(
   poolCents: number,
@@ -529,8 +537,7 @@ export function allocateProportionalCents(
   const ranked = [...entries].sort((a, b) => {
     if (b.remVal !== a.remVal) return b.remVal > a.remVal ? 1 : -1;
     if (a.sortPriority !== b.sortPriority) return a.sortPriority - b.sortPriority;
-    const cmp = a.id.localeCompare(b.id);
-    if (cmp !== 0) return cmp;
+    if (a.id !== b.id) return a.id < b.id ? -1 : 1;
     return a.originalIdx - b.originalIdx;
   });
 
@@ -544,6 +551,8 @@ export function allocateProportionalCents(
   }
   return result;
 }
+
+export const allocateProportionalMinorUnits = allocateProportionalCents;
 
 export interface NormalizableReceiptItemInput {
   name: string;
@@ -602,21 +611,24 @@ export function normalizeReceiptItemsAndDiscounts(input: {
   }>;
   receiptCategory?: ReceiptCategory;
   afterSubtotalStartIndex?: number;
+  currency?: string;
 }): NormalizeReceiptItemsResult {
   const category = input.receiptCategory;
   const allowCoperto = category === 'restaurant';
   const afterSubtotalIdx = input.afterSubtotalStartIndex;
+  const currency = input.currency || 'EUR';
+  const decimals = getCurrencyDecimals(currency);
 
   const activeItems: NormalizedReceiptItemOutput[] = [];
   const extractedBillDiscounts: BillDiscount[] = [];
 
-  const pushBillDiscount = (label: string, discountCents: number, rawText?: string) => {
-    if (discountCents <= 0) return;
+  const pushBillDiscount = (label: string, discountMinor: number, rawText?: string) => {
+    if (discountMinor <= 0) return;
     const cleanLabel = formatCleanDiscountLabel(label);
     extractedBillDiscounts.push({
       id: `disc_${extractedBillDiscounts.length + 1}`,
       label: cleanLabel,
-      amount: Math.round(discountCents) / 100,
+      amount: fromScaledMinorUnits(discountMinor, currency),
       ...(rawText ? { rawText } : {}),
     });
   };
@@ -642,7 +654,7 @@ export function normalizeReceiptItemsAndDiscounts(input: {
         Math.abs(signedPrice) > 0
           ? Math.abs(signedPrice)
           : Math.abs(Number.isFinite(rawUnit) ? rawUnit : 0);
-      const discountCents = Math.round(magnitude * 100);
+      const discountCents = toScaledMinorUnits(magnitude, currency);
       if (discountCents <= 0) continue;
 
       const isAfterSubtotal =
@@ -661,7 +673,7 @@ export function normalizeReceiptItemsAndDiscounts(input: {
         for (let i = activeItems.length - 1; i >= 0; i--) {
           const item = activeItems[i];
           if (item.isCoperto) continue;
-          const itemCents = Math.round(item.totalPrice * 100);
+          const itemCents = toScaledMinorUnits(item.totalPrice, currency);
           if (itemCents <= 0) continue;
 
           const itemTokens = tokenizeItemForMatching(item.name);
@@ -676,7 +688,7 @@ export function normalizeReceiptItemsAndDiscounts(input: {
 
         if (matchedIndices.length > 0) {
           const availCents = matchedIndices.reduce(
-            (sum, idx) => sum + Math.round(activeItems[idx].totalPrice * 100),
+            (sum, idx) => sum + toScaledMinorUnits(activeItems[idx].totalPrice, currency),
             0
           );
 
@@ -692,7 +704,7 @@ export function normalizeReceiptItemsAndDiscounts(input: {
 
             for (const idx of matchedIndices) {
               const target = activeItems[idx];
-              const curTotalCents = Math.round(target.totalPrice * 100);
+              const curTotalCents = toScaledMinorUnits(target.totalPrice, currency);
               const deductCents = Math.min(curTotalCents, alloc.get(String(idx)) || 0);
               if (deductCents <= 0) continue;
 
@@ -702,18 +714,18 @@ export function normalizeReceiptItemsAndDiscounts(input: {
                 target.originalUnitPrice !== undefined
                   ? target.originalUnitPrice
                   : target.unitPrice;
-              const prevDiscountCents = Math.round((target.discountAmount || 0) * 100);
+              const prevDiscountCents = toScaledMinorUnits(target.discountAmount || 0, currency);
 
               const nextTotalCents = Math.max(0, curTotalCents - deductCents);
               const qty = Math.max(1, target.quantity || 1);
-              const nextTotalPrice = nextTotalCents / 100;
-              const nextUnitPrice = Math.round((nextTotalPrice / qty) * 100) / 100;
+              const nextTotalPrice = fromScaledMinorUnits(nextTotalCents, currency);
+              const nextUnitPrice = roundToCurrency(nextTotalPrice / qty, currency);
 
               activeItems[idx] = {
                 ...target,
-                originalPrice: Math.round(prevOriginalPrice * 100) / 100,
-                originalUnitPrice: Math.round(prevOriginalUnit * 100) / 100,
-                discountAmount: (prevDiscountCents + deductCents) / 100,
+                originalPrice: roundToCurrency(prevOriginalPrice, currency),
+                originalUnitPrice: roundToCurrency(prevOriginalUnit, currency),
+                discountAmount: fromScaledMinorUnits(prevDiscountCents + deductCents, currency),
                 discountLabel: target.discountLabel
                   ? `${target.discountLabel}; ${cleanPromoLabel}`
                   : cleanPromoLabel,
@@ -744,7 +756,7 @@ export function normalizeReceiptItemsAndDiscounts(input: {
         const prevItem = activeItems[prevIdx];
         if (pctMatch && !prevItem.isCoperto) {
           const pct = parseFloat(pctMatch[1].replace(',', '.'));
-          const prevCents = Math.round(prevItem.totalPrice * 100);
+          const prevCents = toScaledMinorUnits(prevItem.totalPrice, currency);
           const expectedCents = Math.round(prevCents * (pct / 100));
           if (
             pct > 0 &&
@@ -758,17 +770,17 @@ export function normalizeReceiptItemsAndDiscounts(input: {
               prevItem.originalUnitPrice !== undefined
                 ? prevItem.originalUnitPrice
                 : prevItem.unitPrice;
-            const prevDiscountCents = Math.round((prevItem.discountAmount || 0) * 100);
+            const prevDiscountCents = toScaledMinorUnits(prevItem.discountAmount || 0, currency);
             const nextTotalCents = Math.max(0, prevCents - discountCents);
             const qty = Math.max(1, prevItem.quantity || 1);
-            const nextTotalPrice = nextTotalCents / 100;
-            const nextUnitPrice = Math.round((nextTotalPrice / qty) * 100) / 100;
+            const nextTotalPrice = fromScaledMinorUnits(nextTotalCents, currency);
+            const nextUnitPrice = roundToCurrency(nextTotalPrice / qty, currency);
 
             activeItems[prevIdx] = {
               ...prevItem,
-              originalPrice: Math.round(prevOriginalPrice * 100) / 100,
-              originalUnitPrice: Math.round(prevOriginalUnit * 100) / 100,
-              discountAmount: (prevDiscountCents + discountCents) / 100,
+              originalPrice: roundToCurrency(prevOriginalPrice, currency),
+              originalUnitPrice: roundToCurrency(prevOriginalUnit, currency),
+              discountAmount: fromScaledMinorUnits(prevDiscountCents + discountCents, currency),
               discountLabel: formatCleanDiscountLabel(name),
               totalPrice: nextTotalPrice,
               unitPrice: nextUnitPrice,
@@ -788,16 +800,17 @@ export function normalizeReceiptItemsAndDiscounts(input: {
     const qty = Math.max(1, Math.round(Number(cand.quantity) || 1));
     const posTotal =
       Number.isFinite(rawTotal) && rawTotal > 0
-        ? Math.round(rawTotal * 100) / 100
+        ? roundToCurrency(rawTotal, currency)
         : Number.isFinite(rawUnit) && rawUnit > 0
-        ? Math.round(rawUnit * qty * 100) / 100
+        ? roundToCurrency(rawUnit * qty, currency)
         : 0;
     if (posTotal <= 0) continue;
 
+    const unitTol = fromScaledMinorUnits(2 * qty, currency);
     const posUnit =
-      Number.isFinite(rawUnit) && rawUnit > 0 && Math.abs(rawUnit * qty - posTotal) <= 0.02 * qty
-        ? Math.round(rawUnit * 100) / 100
-        : Math.round((posTotal / qty) * 100) / 100;
+      Number.isFinite(rawUnit) && rawUnit > 0 && Math.abs(rawUnit * qty - posTotal) <= unitTol
+        ? roundToCurrency(rawUnit, currency)
+        : roundToCurrency(posTotal / qty, currency);
 
     const genuineCoperto =
       allowCoperto && isExplicitCoverOrServiceFee(name, category);
@@ -808,18 +821,18 @@ export function normalizeReceiptItemsAndDiscounts(input: {
       unitPrice: posUnit,
       totalPrice: posTotal,
       ...(cand.originalUnitPrice !== undefined && cand.originalUnitPrice > posUnit
-        ? { originalUnitPrice: Math.round(cand.originalUnitPrice * 100) / 100 }
+        ? { originalUnitPrice: roundToCurrency(cand.originalUnitPrice, currency) }
         : {}),
       ...(cand.originalPrice !== undefined && cand.originalPrice > posTotal
-        ? { originalPrice: Math.round(cand.originalPrice * 100) / 100 }
+        ? { originalPrice: roundToCurrency(cand.originalPrice, currency) }
         : {}),
       ...(cand.discountAmount !== undefined && cand.discountAmount > 0
-        ? { discountAmount: Math.round(cand.discountAmount * 100) / 100 }
+        ? { discountAmount: roundToCurrency(cand.discountAmount, currency) }
         : {}),
       ...(cand.discountLabel ? { discountLabel: cand.discountLabel } : {}),
       vatRate: Number(cand.vatRate) > 0 ? Number(cand.vatRate) : 10,
       isCoperto: genuineCoperto,
-      rawLine: cand.rawLine || `${qty > 1 ? `${qty}x ` : ''}${name} ${posTotal.toFixed(2)}`,
+      rawLine: cand.rawLine || `${qty > 1 ? `${qty}x ` : ''}${name} ${formatRawDecimal(posTotal, decimals)}`,
       confidence: typeof cand.confidence === 'number' ? cand.confidence : 0.92,
     });
   }
@@ -828,12 +841,12 @@ export function normalizeReceiptItemsAndDiscounts(input: {
   const existing = input.existingBillDiscounts || [];
   const seenSignatures = new Set<string>(
     extractedBillDiscounts.map(
-      (d) => `${foldAsciiAccentsUpper(d.label)}::${Math.round(d.amount * 100)}`
+      (d) => `${foldAsciiAccentsUpper(d.label)}::${toScaledMinorUnits(d.amount, currency)}`
     )
   );
   for (const d of existing) {
     if (!d || typeof d.amount !== 'number' || !Number.isFinite(d.amount)) continue;
-    const amtCents = Math.round(Math.abs(d.amount) * 100);
+    const amtCents = toScaledMinorUnits(Math.abs(d.amount), currency);
     if (amtCents <= 0) continue;
     const cleanLabel = formatCleanDiscountLabel(d.label || 'Discount');
     if (isInformationalDiscountSummary(cleanLabel)) continue;
@@ -843,7 +856,7 @@ export function normalizeReceiptItemsAndDiscounts(input: {
     extractedBillDiscounts.push({
       id: d.id || `disc_${extractedBillDiscounts.length + 1}`,
       label: cleanLabel,
-      amount: amtCents / 100,
+      amount: fromScaledMinorUnits(amtCents, currency),
       ...(d.rawText ? { rawText: d.rawText } : {}),
     });
   }
@@ -852,21 +865,21 @@ export function normalizeReceiptItemsAndDiscounts(input: {
   let copertoCount = 0;
   for (const item of activeItems) {
     if (item.isCoperto) {
-      copertoTotalCents += Math.round(item.totalPrice * 100);
+      copertoTotalCents += toScaledMinorUnits(item.totalPrice, currency);
       copertoCount += item.quantity;
     }
   }
 
   const discountTotalCents = extractedBillDiscounts.reduce(
-    (sum, d) => sum + Math.round(d.amount * 100),
+    (sum, d) => sum + toScaledMinorUnits(d.amount, currency),
     0
   );
 
   return {
     items: activeItems,
     billDiscounts: extractedBillDiscounts,
-    discountTotal: discountTotalCents / 100,
-    copertoTotal: copertoTotalCents / 100,
+    discountTotal: fromScaledMinorUnits(discountTotalCents, currency),
+    copertoTotal: fromScaledMinorUnits(copertoTotalCents, currency),
     copertoCount: copertoCount > 0 ? copertoCount : copertoTotalCents > 0 ? 1 : 0,
   };
 }

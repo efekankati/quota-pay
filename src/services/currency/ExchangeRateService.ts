@@ -1,6 +1,16 @@
 import { BillDiscount, BillSession, LineItem, Participant } from '../../types/bill';
 import { normalizeCurrencyCode } from '../../utils/currencyDetection';
-import { getCurrencySymbol } from '../../utils/formatCurrency';
+import {
+  formatRawDecimal,
+  fromScaledMinorUnits,
+  getCurrencyDecimals,
+  getCurrencyScale,
+  roundDecimalRatio,
+  getCurrencySymbol,
+  isSupportedCurrencyCode,
+  roundToCurrency,
+  toScaledMinorUnits,
+} from '../../utils/formatCurrency';
 
 export interface ExchangeRateResult {
   from: string;
@@ -21,9 +31,8 @@ const FETCH_TIMEOUT_MS = 6000;
 const rateCache = new Map<string, CacheEntry>();
 const latestFetch = new Map<string, AbortController>();
 
-function round2(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.round((value + Number.EPSILON) * 100) / 100;
+function roundTarget(value: number, currency: string): number {
+  return roundToCurrency(value, currency);
 }
 
 export function formatExchangeRate(rate: number): string {
@@ -153,108 +162,140 @@ export function convertBillAmounts(
     throw new Error('Exchange rate must be a positive finite number.');
   }
 
-  const fromCurrency = normalizeCurrencyCode(bill.currency) || bill.currency || 'EUR';
+  const fromCurrency = normalizeCurrencyCode(bill.currency) || bill.currency?.trim().toUpperCase() || '';
   const targetCurrency = normalizeCurrencyCode(rawTargetCurrency) || rawTargetCurrency.trim().toUpperCase();
+  if (!isSupportedCurrencyCode(fromCurrency) || !isSupportedCurrencyCode(targetCurrency)) {
+    throw new Error(`Unsupported currency conversion pair: ${fromCurrency} -> ${targetCurrency}.`);
+  }
+  // Normalize stored major units at source precision. Keep the full rate
+  // until the converted line or fee reaches the destination currency.
+  const sourceScale = getCurrencyScale(fromCurrency);
+  const targetScale = getCurrencyScale(targetCurrency);
+  const convert = (amount: number) => {
+    const sourceMinor = toScaledMinorUnits(amount, fromCurrency);
+    const converted = roundDecimalRatio(rate, sourceMinor * targetScale, sourceScale);
+    return fromScaledMinorUnits(converted, targetCurrency);
+  };
   const symbol = getCurrencySymbol(targetCurrency);
+  const targetDecimals = getCurrencyDecimals(targetCurrency);
 
   const nextItems: LineItem[] = (bill.items || []).map((item) => {
     const qty = Math.max(Number(item.quantity) || 1, 1);
-    let nextUnitPrice: number;
-    let nextTotalPrice: number;
-
-    if (qty > 1) {
-      // Keep unitPrice * quantity consistent with totalPrice
-      nextUnitPrice = round2((item.unitPrice || item.totalPrice / qty) * rate);
-      nextTotalPrice = round2(nextUnitPrice * qty);
-    } else {
-      nextTotalPrice = round2((item.totalPrice || item.unitPrice || 0) * rate);
-      nextUnitPrice = nextTotalPrice;
-    }
+    // Total-first conversion (F09): convert authoritative line total once at destination
+    // currency precision so multi-unit lines never drift by multiplying rounded unit prices.
+    const sourceTotal =
+      typeof item.totalPrice === 'number' && Number.isFinite(item.totalPrice) && item.totalPrice >= 0
+        ? item.totalPrice
+        : Math.max(0, (item.unitPrice || 0) * qty);
+    const nextTotalPrice = convert(sourceTotal);
+    const nextUnitPrice = roundTarget(nextTotalPrice / qty, targetCurrency);
 
     return {
       ...item,
       unitPrice: nextUnitPrice,
       totalPrice: nextTotalPrice,
       ...(item.originalUnitPrice !== undefined
-        ? { originalUnitPrice: round2(item.originalUnitPrice * rate) }
+        ? { originalUnitPrice: convert(item.originalUnitPrice) }
         : {}),
       ...(item.originalPrice !== undefined
-        ? { originalPrice: round2(item.originalPrice * rate) }
+        ? { originalPrice: convert(item.originalPrice) }
         : {}),
       ...(item.discountAmount !== undefined
-        ? { discountAmount: round2(item.discountAmount * rate) }
+        ? { discountAmount: convert(item.discountAmount) }
         : {}),
-      rawText: `${qty > 1 ? `${qty}x ` : ''}${item.name} ${symbol}${nextTotalPrice.toFixed(2)}`,
+      rawText: `${qty > 1 ? `${qty}x ` : ''}${item.name} ${symbol}${formatRawDecimal(nextTotalPrice, targetDecimals)}`,
     };
   });
 
-  const copertoTotalFromItems = round2(
-    nextItems.filter((it) => it.isCoperto).reduce((sum, it) => sum + (it.totalPrice || 0), 0)
-  );
-  const itemsGrandTotal = round2(
-    nextItems.reduce((sum, it) => sum + (it.totalPrice || 0), 0)
+  const copertoTotalFromItemsMinor = nextItems
+    .filter((it) => it.isCoperto)
+    .reduce((sum, it) => sum + toScaledMinorUnits(it.totalPrice || 0, targetCurrency), 0);
+  const itemsGrandTotalMinor = nextItems.reduce(
+    (sum, it) => sum + toScaledMinorUnits(it.totalPrice || 0, targetCurrency),
+    0
   );
 
-  const nextCopertoTotal =
-    nextItems.some((it) => it.isCoperto)
-      ? copertoTotalFromItems
-      : round2((bill.taxSummary?.copertoTotal || 0) * rate);
+  const nextCopertoTotal = nextItems.some((it) => it.isCoperto)
+    ? fromScaledMinorUnits(copertoTotalFromItemsMinor, targetCurrency)
+    : convert(bill.taxSummary?.copertoTotal || 0);
 
-  const nextServiceCharge = round2((bill.taxSummary?.serviceCharge || 0) * rate);
+  const nextServiceCharge = convert(bill.taxSummary?.serviceCharge || 0);
   const nextBillDiscounts: BillDiscount[] | undefined =
     Array.isArray(bill.billDiscounts) && bill.billDiscounts.length > 0
       ? bill.billDiscounts.map((d) => ({
           ...d,
-          amount: round2((d.amount || 0) * rate),
+          amount: convert(d.amount || 0),
         }))
       : undefined;
-  const nextDiscount = nextBillDiscounts
-    ? round2(nextBillDiscounts.reduce((sum, d) => sum + d.amount, 0))
-    : round2(((bill.discountTotal ?? bill.taxSummary?.discount) || 0) * rate);
+  const nextDiscountMinor = nextBillDiscounts
+    ? nextBillDiscounts.reduce((sum, d) => sum + toScaledMinorUnits(d.amount, targetCurrency), 0)
+    : toScaledMinorUnits(convert(bill.discountTotal ?? bill.taxSummary?.discount ?? 0), targetCurrency);
+  const nextDiscount = fromScaledMinorUnits(nextDiscountMinor, targetCurrency);
   const nextTipCustomAmount =
     bill.tipCustomAmount !== undefined && bill.tipCustomAmount > 0
-      ? round2(bill.tipCustomAmount * rate)
+      ? convert(bill.tipCustomAmount)
       : bill.tipCustomAmount;
 
   const isEvenMode = bill.splitMode === 'even';
   const nextManualTotal =
     bill.manualTotalAmount !== undefined && bill.manualTotalAmount > 0
-      ? round2(bill.manualTotalAmount * rate)
+      ? convert(bill.manualTotalAmount)
       : isEvenMode
-      ? round2((bill.taxSummary?.grandTotal || 0) * rate)
+      ? convert(bill.taxSummary?.grandTotal || 0)
       : bill.manualTotalAmount;
 
-  const nextGrandTotal = isEvenMode
-    ? round2(Math.max(0, nextManualTotal || 0))
-    : round2(
-        Math.max(
-          0,
-          (nextItems.length > 0 ? itemsGrandTotal : (bill.taxSummary?.grandTotal || 0) * rate) +
-            nextServiceCharge -
-            nextDiscount
-        )
+  const nextServiceMinor = toScaledMinorUnits(nextServiceCharge, targetCurrency);
+  const baseGrandMinor = isEvenMode
+    ? toScaledMinorUnits(Math.max(0, nextManualTotal || 0), targetCurrency)
+    : Math.max(
+        0,
+        (nextItems.length > 0
+          ? itemsGrandTotalMinor
+          : toScaledMinorUnits(convert(bill.taxSummary?.grandTotal || 0), targetCurrency)) +
+          nextServiceMinor -
+          nextDiscountMinor
       );
+  const nextGrandTotal = fromScaledMinorUnits(baseGrandMinor, targetCurrency);
 
-  const nextSubtotal = round2(nextGrandTotal / 1.1);
-  const nextTotalVat = round2(nextGrandTotal - nextSubtotal);
+  const sourceVat = bill.taxSummary?.totalVat || 0;
+  const sourceGrand = bill.taxSummary?.grandTotal || 0;
+  const nextTotalVat =
+    sourceVat > 0 && sourceVat <= sourceGrand
+      ? Math.min(nextGrandTotal, convert(sourceVat))
+      : roundTarget(nextGrandTotal - nextGrandTotal / 1.1, targetCurrency);
+  const nextSubtotal = fromScaledMinorUnits(
+    Math.max(0, baseGrandMinor - toScaledMinorUnits(nextTotalVat, targetCurrency)),
+    targetCurrency
+  );
 
-  const copertoItem = nextItems.find((it) => it.isCoperto);
+  const copertoTotalQty = nextItems
+    .filter((it) => it.isCoperto)
+    .reduce((sum, it) => sum + Math.max(it.quantity || 1, 1), 0);
   const coversCount =
-    copertoItem && copertoItem.quantity > 0
-      ? Math.max(copertoItem.quantity, bill.participants?.length || 1)
+    copertoTotalQty > 0
+      ? Math.max(copertoTotalQty, bill.participants?.length || 1)
       : Math.max(bill.participants?.length || 1, 1);
   const nextCopertoPerPerson =
     nextCopertoTotal > 0
-      ? round2(nextCopertoTotal / coversCount)
+      ? roundTarget(nextCopertoTotal / coversCount, targetCurrency)
       : bill.copertoPerPerson > 0
-      ? round2(bill.copertoPerPerson * rate)
+      ? convert(bill.copertoPerPerson)
       : 0;
 
-  const nextParticipants: Participant[] = (bill.participants || []).map((p) => ({
-    ...p,
-    owedAmount: p.owedAmount !== undefined ? round2(p.owedAmount * rate) : undefined,
-    paidAmount: p.paidAmount !== undefined ? round2(p.paidAmount * rate) : undefined,
-  }));
+  // Preserve actual historical paidAmount & paidCurrency untouched (F12).
+  // Only owedAmount (and manual auto-covered organizer allocations) move into targetCurrency.
+  const nextParticipants: Participant[] = (bill.participants || []).map((p) => {
+    const isAuto = Boolean(bill.isManual && p.autoCovered && p.isOrganizer);
+    return {
+      ...p,
+      owedAmount: p.owedAmount !== undefined ? convert(p.owedAmount) : undefined,
+      ...(isAuto && p.paidAmount !== undefined
+        ? { paidAmount: convert(p.paidAmount), paidCurrency: targetCurrency }
+        : p.paidAmount !== undefined && p.paidAmount > 0 && !p.paidCurrency
+        ? { paidCurrency: fromCurrency }
+        : {}),
+    };
+  });
 
   return {
     ...bill,
@@ -264,7 +305,7 @@ export function convertBillAmounts(
     convertedAt: convertedAtIso || new Date().toISOString(),
     items: nextItems,
     ...(nextBillDiscounts ? { billDiscounts: nextBillDiscounts } : {}),
-    ...(nextDiscount > 0 ? { discountTotal: nextDiscount } : {}),
+    discountTotal: nextDiscount,
     copertoPerPerson: nextCopertoPerPerson,
     tipCustomAmount: nextTipCustomAmount,
     manualTotalAmount: nextManualTotal,

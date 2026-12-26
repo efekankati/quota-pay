@@ -32,7 +32,7 @@ import { useBillStore } from '../store/useBillStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import type { SupportedLanguage } from '../i18n/translations';
 import { toLocaleLower, toLocaleUpper } from '../utils/localeText';
-import { formatCurrency } from '../utils/formatCurrency';
+import { formatCurrency, fromScaledMinorUnits } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAccountMenu';
 import { QrShareModal } from '../components/common/QrShareModal';
@@ -45,12 +45,12 @@ import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { ShareService } from '../services/share/ShareService';
 import { exportBillToPrintablePdf } from '../utils/exportBillSummary';
-import { Participant, UserShareBreakdown } from '../types/bill';
+import { Participant } from '../types/bill';
 import { showAppAlert } from '../store/useAlertStore';
 import {
+  calculateBillAllocation,
   findMatchingUserParticipant,
   isBillHost,
-  isOrganizerAutoSettled,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
 } from '../utils/settlementIntegrity';
@@ -170,31 +170,9 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     const targetId = billId || bill?.id;
     if (!targetId) return;
 
-    // Only the organizer device auto-marks the organizer's share for non-manual scanned receipts
-    // (and never silently overrides an invalidated `needsAdjustment` state!)
+    // Automatic coverage is an allocation, never a card-payment event.
     if (isHost && bill && !bill.isManual) {
-      const orgParticipant = bill.participants.find((p) => isOrganizerParticipant(bill, p));
-      let didMarkOrganizerPaid = false;
-      if (orgParticipant && !orgParticipant.needsAdjustment) {
-        const orgDue = getBillShareBreakdown(bill.id, orgParticipant.id).totalDue;
-        if (
-          orgParticipant.status !== 'paid' ||
-          Math.abs((orgParticipant.paidAmount || 0) - orgDue) > 0.005
-        ) {
-          markParticipantPaid(
-            bill.id,
-            orgParticipant.id,
-            orgParticipant.paymentMethod || 'card',
-            orgDue
-          );
-          didMarkOrganizerPaid = true;
-        }
-      }
-
-      if (!didMarkOrganizerPaid) {
-        const latestBill = useBillStore.getState().bills.find((b) => b.id === bill.id) || bill;
-        BillSyncService.saveBillToCloud(latestBill);
-      }
+      BillSyncService.saveBillToCloud(bill);
     }
 
     const pullFromCloud = async () => {
@@ -308,82 +286,50 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     );
   }
 
-  // Calculate live collection totals
-  let rawCollectedAmount = 0;
+  // Calculate live collection totals using canonical minor-unit allocation
+  const billCurrency = bill.currency || 'EUR';
+  const allocation = calculateBillAllocation(bill);
+  const grandTotal = allocation.payableTotal;
+  const grandTotalMinor = allocation.payableTotalMinor;
+  const collectedMinor = grandTotalMinor - allocation.totalOutstandingMinor;
   let paidCount = 0;
-  let friendsRemainingTotal = 0;
-  let friendsCollectedTotal = 0;
-
-  bill.participants.forEach((p) => {
-    const isOrg = isOrganizerParticipant(bill, p);
-    const breakdown = getBillShareBreakdown(bill.id, p.id);
-    const isParticipantSettled =
-      !p.needsAdjustment &&
-      (isParticipantEffectivelySettled(p) || isOrganizerAutoSettled(bill, p));
-    const settledVal = isOrg
-      ? bill.isManual
-        ? isParticipantSettled && p.paidAmount !== undefined
-          ? p.paidAmount
-          : 0
-        : isParticipantSettled
-        ? breakdown.totalDue
-        : 0
-      : p.paidAmount || breakdown.totalDue;
-
-    if (isParticipantSettled) {
-      rawCollectedAmount += settledVal;
-      paidCount++;
-      if (!isOrg) {
-        friendsCollectedTotal += settledVal;
-      }
-    } else if (!isOrg) {
-      friendsRemainingTotal += breakdown.totalDue;
+  let friendsRemainingMinor = 0;
+  let friendsCollectedMinor = 0;
+  for (const p of bill.participants) {
+    const share = allocation.byParticipantId[p.id];
+    if (share.isSettledInBillCurrency) paidCount++;
+    if (!isOrganizerParticipant(bill, p)) {
+      friendsCollectedMinor += share.settledMinor;
+      friendsRemainingMinor += share.remainingDueMinor;
     }
-  });
+  }
 
-  const grandTotal = bill.taxSummary.grandTotal;
-  const collectedAmount = Math.min(grandTotal, Math.round(rawCollectedAmount * 100) / 100);
-
-  const allMoneyCovered =
-    grandTotal > 0 &&
-    Math.round(collectedAmount * 100) >= Math.round(grandTotal * 100);
-  const isFullySettled =
-    (bill.status === 'settled' || (paidCount === bill.participants.length && bill.participants.length > 0)) &&
-    allMoneyCovered;
+  const collectedAmount = fromScaledMinorUnits(
+    Math.min(grandTotalMinor, collectedMinor),
+    billCurrency
+  );
+  const isFullySettled = allocation.isFullySettled;
   const progressPercent =
-    grandTotal > 0
-      ? Math.min(100, Math.round((collectedAmount / grandTotal) * 100))
+    grandTotalMinor > 0
+      ? Math.min(100, Math.round((Math.min(grandTotalMinor, collectedMinor) / grandTotalMinor) * 100))
       : 0;
   const devUrl = DeepLinkService.getBrowserDevUrl(bill);
   const universalLink = DeepLinkService.getUniversalLink(bill);
 
   // Organizer consumed share details
   const organizer =
-    bill.participants.find((p) => p.isOrganizer || p.id === 'user_me') ||
+    bill.participants.find((p) => isOrganizerParticipant(bill, p)) ||
     bill.participants[0];
-  const organizerBreakdown = organizer
-    ? getBillShareBreakdown(bill.id, organizer.id)
-    : null;
-  const organizerSettledAmount = bill.isManual
-    ? (isParticipantEffectivelySettled(organizer)
-        ? organizer?.paidAmount || organizerBreakdown?.totalDue || 0
-        : organizerBreakdown?.totalDue || 0)
-    : (organizerBreakdown?.totalDue || 0);
-  const isOrganizerShareSettled = Boolean(
-    organizer &&
-      !organizer.needsAdjustment &&
-      (!bill.isManual || isParticipantEffectivelySettled(organizer))
-  );
+  const organizerAlloc = organizer ? allocation.byParticipantId[organizer.id] : undefined;
+  const organizerSettledAmount = organizerAlloc?.totalDue ?? 0;
+  const isOrganizerShareSettled = Boolean(organizerAlloc?.isSettledInBillCurrency);
 
-  if (isFullySettled) {
-    friendsRemainingTotal = 0;
-  } else {
-    const unassignedRemainder = Math.max(
-      0,
-      grandTotal - organizerSettledAmount - friendsCollectedTotal - friendsRemainingTotal
-    );
-    friendsRemainingTotal = Math.round((friendsRemainingTotal + unassignedRemainder) * 100) / 100;
-  }
+  const friendsRemainingTotal = isFullySettled
+    ? 0
+    : fromScaledMinorUnits(
+        friendsRemainingMinor + allocation.unallocatedPreTipMinor,
+        billCurrency
+      );
 
   const handleCopyLink = async () => {
     lightImpact();
@@ -392,10 +338,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 
   const handleCopyChatSummary = async () => {
     lightImpact();
-    const breakdowns: Record<string, UserShareBreakdown> = {};
-    bill.participants.forEach((p) => {
-      breakdowns[p.id] = getBillShareBreakdown(bill.id, p.id);
-    });
+    const breakdowns = allocation.byParticipantId;
     const outcome = await ShareService.copyOrShareChatSummary(
       bill,
       universalLink,
@@ -1018,7 +961,12 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         showAppAlert(
                           t('leaveTableConfirmTitle'),
                           isSettledOrPending
-                            ? t('leaveTableSettledWarning', { amount: settledAmt.toFixed(2) })
+                            ? t('leaveTableSettledWarning', {
+                                amount: formatCurrency(
+                                  settledAmt,
+                                  currentUserParticipant.paidCurrency || billCurrency
+                                ),
+                              })
                             : t('leaveTableConfirmDesc'),
                           [
                             { text: t('cancel'), style: 'cancel' },
@@ -1101,8 +1049,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 
               {isHost &&
                 organizer &&
-                (!isParticipantEffectivelySettled(organizer) ||
-                  Math.abs((organizer.paidAmount || 0) - organizerSettledAmount) > 0.005) && (
+                !isOrganizerShareSettled && organizerSettledAmount > 0 && (
                   <TouchableOpacity
                     testID="summary-confirm-organizer-settlement-btn"
                     activeOpacity={0.85}
@@ -1231,7 +1178,10 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                           isSettledOrPending
                             ? t('removeParticipantSettledWarning', {
                                 name: participant.name,
-                                amount: settledAmt.toFixed(2),
+                                amount: formatCurrency(
+                                  settledAmt,
+                                  participant.paidCurrency || billCurrency
+                                ),
                               })
                             : t('removeParticipantConfirmDesc', { name: participant.name }),
                           [
@@ -1262,8 +1212,9 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
         visible={!!nudgeTarget}
         participant={nudgeTarget}
         amountDue={
-          nudgeTarget ? getBillShareBreakdown(bill.id, nudgeTarget.id).totalDue : 0
+          nudgeTarget ? allocation.byParticipantId[nudgeTarget.id]?.remainingDue ?? 0 : 0
         }
+        currency={billCurrency}
         restaurantName={bill.restaurantName}
         billId={bill.id}
         onClose={() => setNudgeTarget(null)}

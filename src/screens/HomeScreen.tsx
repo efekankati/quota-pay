@@ -43,6 +43,7 @@ import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
 import { normalizeCurrencyCode, detectCurrencyFromText } from '../utils/currencyDetection';
+import { parseMonetaryInput } from '../utils/formatCurrency';
 import { ReceiptImageUploadService } from '../services/sync/ReceiptImageUploadService';
 import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
 import { ParsedOcrBillSummary } from '../components/scanner/ReceiptOcrSplitVisualizer';
@@ -340,10 +341,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const handleCreateManualBill = () => {
     if (!quotaTitle.trim()) return;
+    const rawAmount = quotaAmount.trim();
+    let validInitialAmount = 0;
+    if (rawAmount.length > 0) {
+      const parsedAmount = parseMonetaryInput(rawAmount, { currency: selectedCurrency, allowZero: true });
+      if (parsedAmount === null || parsedAmount < 0) {
+        showAppAlert(
+          t('appName'),
+          t('enterValidAmountError', 'Please enter a valid monetary amount.'),
+          [{ text: t('acknowledge') }],
+          'warning'
+        );
+        return;
+      }
+      validInitialAmount = parsedAmount;
+    }
     lightImpact();
     const cleanTitle = quotaTitle.trim();
-    const parsedAmount = parseFloat(quotaAmount.replace(',', '.'));
-    const validInitialAmount = !isNaN(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
     const billId = createBill(
       cleanTitle,
       cleanTitle,

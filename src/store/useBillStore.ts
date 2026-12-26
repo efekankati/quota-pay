@@ -5,9 +5,11 @@ import {
   BillDiscount,
   BillGroup,
   BillSession,
+  CurrencyBalanceSummary,
   LineItem,
   Participant,
   ReceiptCategory,
+  TotalBalancesResult,
   UserShareBreakdown,
 } from '../types/bill';
 import {
@@ -27,6 +29,7 @@ import {
 } from '../services/sync/BillSyncService';
 import {
   applySettlementInvalidation,
+  calculateBillAllocation,
   calculateParticipantShare,
   getEffectiveBillDiscountTotal,
   isBillHost,
@@ -50,7 +53,16 @@ import {
 } from '../services/storage/persistentStorage';
 import { convertBillAmounts } from '../services/currency/ExchangeRateService';
 import { organizerPayoutFields, payoutOrganizerId } from '../services/payment/organizerPayout';
-import { normalizeCurrencyCode } from '../utils/currencyDetection';
+import { normalizeCurrencyCode, SUPPORTED_CURRENCIES } from '../utils/currencyDetection';
+import {
+  formatRawDecimal,
+  fromScaledMinorUnits,
+  getCurrencyDecimals,
+  isSupportedCurrencyCode,
+  isExactPaymentAmount,
+  roundToCurrency,
+  toScaledMinorUnits,
+} from '../utils/formatCurrency';
 
 /**
  * Pure helper that deterministically recomputes all derived manual bill values:
@@ -61,19 +73,29 @@ import { normalizeCurrencyCode } from '../utils/currencyDetection';
  * - bill status downgraded from 'settled' if new total exceeds total paid
  */
 export function recomputeManualBillDerivedState(bill: BillSession): BillSession {
+  const currency = normalizeCurrencyCode(bill.currency) || 'EUR';
+  const decimals = getCurrencyDecimals(currency);
   const splitMode = bill.splitMode || 'even';
   const participants = Array.isArray(bill.participants) ? bill.participants : [];
   const allParticipantIds = participants.map((p) => p.id);
   const includedIds =
-    Array.isArray(bill.includedParticipantIds) && bill.includedParticipantIds.length > 0
+    Array.isArray(bill.includedParticipantIds)
       ? bill.includedParticipantIds.filter((id) => allParticipantIds.includes(id))
       : allParticipantIds;
 
   let nextItems = Array.isArray(bill.items) ? bill.items.map((it) => ({ ...it })) : [];
-  const billDiscountTotal = getEffectiveBillDiscountTotal(bill);
-  const serviceCharge = Math.round((bill.taxSummary?.serviceCharge || 0) * 100) / 100;
-  let grandTotal = 0;
-  let copertoTotal = 0;
+  const billDiscountMinor = Math.max(
+    0,
+    toScaledMinorUnits(getEffectiveBillDiscountTotal(bill), currency)
+  );
+  const billDiscountTotal = fromScaledMinorUnits(billDiscountMinor, currency);
+  const serviceMinor = Math.max(
+    0,
+    toScaledMinorUnits(bill.taxSummary?.serviceCharge || 0, currency)
+  );
+  const serviceCharge = fromScaledMinorUnits(serviceMinor, currency);
+  let grandTotalMinor = 0;
+  let copertoTotalMinor = 0;
   let copertoPerPerson = bill.copertoPerPerson || 0;
 
   if (splitMode === 'even') {
@@ -81,7 +103,8 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
       bill.manualTotalAmount !== undefined && Number.isFinite(bill.manualTotalAmount)
         ? bill.manualTotalAmount
         : bill.taxSummary?.grandTotal || 0;
-    grandTotal = Math.max(0, Math.round(rawTotal * 100) / 100);
+    grandTotalMinor = Math.max(0, toScaledMinorUnits(rawTotal, currency));
+    const grandTotal = fromScaledMinorUnits(grandTotalMinor, currency);
 
     // Keep any single synthetic manual placeholder item synced so stale amounts never survive
     if (
@@ -95,36 +118,45 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
           quantity: 1,
           unitPrice: grandTotal,
           totalPrice: grandTotal,
-          rawText: `1 ${nextItems[0].name} ${grandTotal.toFixed(2)}`,
+          rawText: `1 ${nextItems[0].name} ${formatRawDecimal(grandTotal, decimals)}`,
           assignedParticipantIds: includedIds,
           claimedQuantities: {},
         },
       ];
     }
-    copertoTotal = 0;
+    copertoTotalMinor = 0;
     copertoPerPerson = 0;
   } else {
-    let itemsSum = 0;
+    let itemsSumMinor = 0;
+    let copertoQty = 0;
     nextItems.forEach((it) => {
-      itemsSum += it.totalPrice || 0;
-      if (it.isCoperto) copertoTotal += it.totalPrice || 0;
+      const m = Math.max(0, toScaledMinorUnits(it.totalPrice || 0, currency));
+      itemsSumMinor += m;
+      if (it.isCoperto) {
+        copertoTotalMinor += m;
+        copertoQty += Math.max(1, Math.round(Number(it.quantity) || 1));
+      }
     });
-    grandTotal = Math.max(
-      0,
-      Math.round((itemsSum + serviceCharge - billDiscountTotal) * 100) / 100
-    );
-    copertoTotal = Math.max(0, Math.round(copertoTotal * 100) / 100);
-    const copertoItem = nextItems.find((it) => it.isCoperto);
+    grandTotalMinor = Math.max(0, itemsSumMinor + serviceMinor - billDiscountMinor);
     const coversCount =
-      copertoItem && copertoItem.quantity > 0
-        ? Math.max(copertoItem.quantity, participants.length)
-        : Math.max(participants.length, 1);
+      copertoQty > 0 ? Math.max(copertoQty, participants.length) : Math.max(participants.length, 1);
     copertoPerPerson =
-      copertoTotal > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
+      copertoTotalMinor > 0
+        ? roundToCurrency(fromScaledMinorUnits(copertoTotalMinor, currency) / coversCount, currency)
+        : 0;
   }
+
+  const grandTotal = fromScaledMinorUnits(grandTotalMinor, currency);
+  const copertoTotal = fromScaledMinorUnits(copertoTotalMinor, currency);
+  const subtotal = roundToCurrency(grandTotal / 1.1, currency);
+  const totalVat = fromScaledMinorUnits(
+    Math.max(0, grandTotalMinor - toScaledMinorUnits(subtotal, currency)),
+    currency
+  );
 
   const draftForShares: BillSession = {
     ...bill,
+    currency,
     items: nextItems,
     participants,
     includedParticipantIds: includedIds,
@@ -136,36 +168,36 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
       serviceCharge,
       discount: billDiscountTotal,
       grandTotal,
-      subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
-      totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
+      subtotal,
+      totalVat,
     },
   };
 
+  const allocation = calculateBillAllocation(draftForShares);
+
   const nextParticipants: Participant[] = participants.map((p) => {
     const isOrg = Boolean(p.isOrganizer) || p.id === bill.organizerId || p.id === 'user_me';
-    const freshOwed = calculateParticipantShare(draftForShares, p.id).totalDue;
+    const freshOwed = allocation.byParticipantId[p.id]?.totalDue ?? 0;
 
     return {
       ...p,
       owedAmount: freshOwed,
-      // Refresh organizer paidAmount on manual bills so creation-time shares never stay stale
-      ...(isOrg && bill.isManual && p.autoCovered && p.status === 'paid' ? { paidAmount: freshOwed } : {}),
+      // Refresh organizer auto-covered allocation on manual bills so creation-time shares never stay stale
+      ...(isOrg && bill.isManual && p.autoCovered && p.status === 'paid'
+        ? { paidAmount: freshOwed, paidCurrency: currency }
+        : {}),
     };
   });
 
-  const totalPaidCents = nextParticipants.reduce(
-    (sum, p) => (p.status === 'paid' ? sum + Math.round((p.paidAmount || 0) * 100) : sum),
-    0
-  );
-  const allPaid =
-    nextParticipants.length > 0 && nextParticipants.every((p) => p.status === 'paid');
-  const allMoneyCovered = grandTotal > 0 && totalPaidCents >= Math.round(grandTotal * 100);
-  const nextStatus =
-    allPaid && allMoneyCovered
-      ? ('settled' as const)
-      : bill.status === 'settled'
-      ? ('collecting' as const)
-      : bill.status;
+  const finalAllocation = calculateBillAllocation({
+    ...draftForShares,
+    participants: nextParticipants,
+  });
+  const nextStatus = finalAllocation.isFullySettled
+    ? ('settled' as const)
+    : bill.status === 'settled'
+    ? ('collecting' as const)
+    : bill.status;
 
   return {
     ...draftForShares,
@@ -389,7 +421,7 @@ interface BillStoreState {
   assignAllParticipantsToItem: (billId: string, itemId: string) => void;
   clearItemAssignments: (billId: string, itemId: string) => void;
   getActiveBill: () => BillSession | null;
-  getTotalBalances: () => { toCollect: number; settled: number; totalVolume: number };
+  getTotalBalances: () => TotalBalancesResult;
   upsertBill: (bill: BillSession) => void;
   createGroup: (name: string, emoji?: string) => string;
   renameGroup: (groupId: string, newName: string) => void;
@@ -453,18 +485,19 @@ export const useBillStore = create<BillStoreState>()(
   createBill: (title, restaurantName, organizer, options) => {
     const newId = generateBillId();
     const organizerSplitId = organizer.splitId || `split_${newId}_${organizer.id}`;
+    const billCurrency = normalizeCurrencyCode(options?.currency) || 'EUR';
     const initialItems = options?.initialItems || [];
     const isScannedReceipt = initialItems.length > 0;
 
     const initialAmount =
       options?.initialAmount && options.initialAmount > 0
-        ? Math.round(options.initialAmount * 100) / 100
+        ? roundToCurrency(options.initialAmount, billCurrency)
         : 0;
     const totalSeats = 1 + (options?.initialParticipants?.length || 0);
-    const totalCents = Math.round(initialAmount * 100);
-    const organizerShareCents =
-      !isScannedReceipt && totalSeats > 0 && totalCents > 0
-        ? Math.floor(totalCents / totalSeats) + (totalCents % totalSeats > 0 ? 1 : 0)
+    const totalMinor = toScaledMinorUnits(initialAmount, billCurrency);
+    const organizerShareMinor =
+      !isScannedReceipt && totalSeats > 0 && totalMinor > 0
+        ? Math.floor(totalMinor / totalSeats) + (totalMinor % totalSeats > 0 ? 1 : 0)
         : 0;
 
     const initialOrgStatus = organizer.status ?? (isScannedReceipt ? 'pending' : 'paid');
@@ -474,7 +507,11 @@ export const useBillStore = create<BillStoreState>()(
       status: initialOrgStatus,
       autoCovered: !isScannedReceipt && initialOrgStatus === 'paid' &&
         !organizer.paidAt && !organizer.paid && !organizer.paymentMethodUsed && !organizer.paidAmount,
-      paidAmount: initialOrgStatus === 'paid' ? organizer.paidAmount ?? organizerShareCents / 100 : 0,
+      paidAmount:
+        initialOrgStatus === 'paid'
+          ? organizer.paidAmount ?? fromScaledMinorUnits(organizerShareMinor, billCurrency)
+          : 0,
+      ...(initialOrgStatus === 'paid' ? { paidCurrency: billCurrency } : {}),
       splitId: organizerSplitId,
     };
 
@@ -541,6 +578,7 @@ export const useBillStore = create<BillStoreState>()(
           })),
           existingBillDiscounts: options?.billDiscounts,
           receiptCategory: detectedCategory,
+          currency: billCurrency,
         })
       : null;
 
@@ -578,47 +616,60 @@ export const useBillStore = create<BillStoreState>()(
         });
 
     const resolvedBillDiscounts: BillDiscount[] = discountPass
-      ? discountPass.billDiscounts
+      ? [...discountPass.billDiscounts]
       : (options?.billDiscounts || []).filter(
           (d) => d && Number.isFinite(d.amount) && d.amount > 0
         );
-    const resolvedDiscountTotal =
+    let resolvedDiscountMinor =
       resolvedBillDiscounts.length > 0
-        ? Math.round(resolvedBillDiscounts.reduce((s, d) => s + d.amount, 0) * 100) / 100
+        ? resolvedBillDiscounts.reduce((s, d) => s + toScaledMinorUnits(d.amount, billCurrency), 0)
         : options?.discountTotal && options.discountTotal > 0
-        ? Math.round(options.discountTotal * 100) / 100
+        ? toScaledMinorUnits(options.discountTotal, billCurrency)
         : 0;
 
-    const copertoTotal = allowCoperto
+    const copertoTotalMinor = allowCoperto
       ? sanitizedInitialItems.some((it) => it.isCoperto)
-        ? Math.round(
-            sanitizedInitialItems
-              .filter((it) => it.isCoperto)
-              .reduce((sum, it) => sum + it.totalPrice, 0) * 100
-          ) / 100
-        : options?.copertoTotal || 0
+        ? sanitizedInitialItems
+            .filter((it) => it.isCoperto)
+            .reduce((sum, it) => sum + toScaledMinorUnits(it.totalPrice, billCurrency), 0)
+        : toScaledMinorUnits(options?.copertoTotal || 0, billCurrency)
       : 0;
-    const netItemsTotal = Math.max(
-      0,
-      Math.round(
-        (sanitizedInitialItems.reduce((s, it) => s + it.totalPrice, 0) - resolvedDiscountTotal) *
-          100
-      ) / 100
+    const copertoTotal = fromScaledMinorUnits(copertoTotalMinor, billCurrency);
+    const itemsGrossMinor = sanitizedInitialItems.reduce(
+      (s, it) => s + toScaledMinorUnits(it.totalPrice, billCurrency),
+      0
     );
-    const grandTotal =
+    const netItemsMinor = Math.max(0, itemsGrossMinor - resolvedDiscountMinor);
+    const grandTotalMinor =
       options?.grandTotal && options.grandTotal > 0
-        ? options.grandTotal
-        : initialAmount > 0
-        ? initialAmount
-        : netItemsTotal;
+        ? toScaledMinorUnits(options.grandTotal, billCurrency)
+        : totalMinor > 0
+        ? totalMinor
+        : netItemsMinor;
 
-    const copertoItem = sanitizedInitialItems.find((item) => item.isCoperto);
+    // F04: Record balancing receipt discount once when scanned items exceed printed total
+    if (isScannedReceipt && grandTotalMinor > 0 && netItemsMinor > grandTotalMinor) {
+      const gapMinor = netItemsMinor - grandTotalMinor;
+      resolvedBillDiscounts.push({
+        id: `disc_reconcile_${resolvedBillDiscounts.length + 1}`,
+        label: 'Receipt Discount',
+        amount: fromScaledMinorUnits(gapMinor, billCurrency),
+      });
+      resolvedDiscountMinor += gapMinor;
+    }
+
+    const resolvedDiscountTotal = fromScaledMinorUnits(resolvedDiscountMinor, billCurrency);
+    const grandTotal = fromScaledMinorUnits(grandTotalMinor, billCurrency);
+
+    const copertoQty = sanitizedInitialItems
+      .filter((item) => item.isCoperto)
+      .reduce((sum, item) => sum + Math.max(1, Math.round(Number(item.quantity) || 1)), 0);
     const coversCount =
-      copertoItem && copertoItem.quantity > 0
-        ? copertoItem.quantity
-        : Math.max(allParticipants.length, 1);
+      copertoQty > 0 ? copertoQty : Math.max(allParticipants.length, 1);
     const copertoPerPerson =
-      copertoTotal > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
+      copertoTotalMinor > 0
+        ? roundToCurrency(copertoTotal / coversCount, billCurrency)
+        : 0;
 
     const normalizedItems = sanitizedInitialItems.map((item) => {
       if (item.isCoperto) {
@@ -647,7 +698,7 @@ export const useBillStore = create<BillStoreState>()(
       ...(detectedCategory ? { receiptCategory: detectedCategory } : {}),
       createdAt: nowIso,
       updatedAt: nowIso,
-      currency: options?.currency || 'EUR',
+      currency: billCurrency,
       status: isScannedReceipt ? 'itemizing' : 'draft',
       organizerId: canonicalOrgId,
       ...(owner?.email ? { organizerEmail: owner.email.trim().toLowerCase() } : {}),
@@ -658,8 +709,11 @@ export const useBillStore = create<BillStoreState>()(
       copertoPerPerson,
       tipPercentage: 0,
       taxSummary: {
-        subtotal: Math.round((grandTotal / 1.1) * 100) / 100,
-        totalVat: Math.round((grandTotal - grandTotal / 1.1) * 100) / 100,
+        subtotal: roundToCurrency(grandTotal / 1.1, billCurrency),
+        totalVat: fromScaledMinorUnits(
+          Math.max(0, grandTotalMinor - toScaledMinorUnits(roundToCurrency(grandTotal / 1.1, billCurrency), billCurrency)),
+          billCurrency
+        ),
         copertoTotal,
         serviceCharge: 0,
         discount: resolvedDiscountTotal,
@@ -813,6 +867,7 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   updateBillMetadata: (billId, data) => {
+    const nowIso = new Date().toISOString();
     set((state) => ({
       bills: state.bills.map((b) => {
         if (b.id !== billId) return b;
@@ -828,7 +883,11 @@ export const useBillStore = create<BillStoreState>()(
           }
           nextReceiptUrl = incomingUrl || undefined;
         }
-        return {
+        const nextCurrency =
+          data.currency !== undefined
+            ? normalizeCurrencyCode(data.currency) || b.currency
+            : b.currency;
+        const draft: BillSession = {
           ...b,
           restaurantName: data.restaurantName !== undefined ? data.restaurantName : b.restaurantName,
           title: data.title !== undefined ? data.title : b.title,
@@ -836,12 +895,36 @@ export const useBillStore = create<BillStoreState>()(
             ? { receiptCategory: normalizeReceiptCategory(data.receiptCategory) }
             : {}),
           receiptImageUrl: nextReceiptUrl,
+          receiptImageWidth:
+            data.receiptImageWidth !== undefined ? data.receiptImageWidth : b.receiptImageWidth,
+          receiptImageHeight:
+            data.receiptImageHeight !== undefined ? data.receiptImageHeight : b.receiptImageHeight,
+          receiptImageAspectRatio:
+            data.receiptImageAspectRatio !== undefined
+              ? data.receiptImageAspectRatio
+              : b.receiptImageAspectRatio,
           notes: data.notes !== undefined ? data.notes : b.notes,
-          currency: data.currency !== undefined ? data.currency : b.currency,
+          currency: nextCurrency,
           manualTotalAmount: data.manualTotalAmount !== undefined ? data.manualTotalAmount : b.manualTotalAmount,
           splitMode: data.splitMode !== undefined ? data.splitMode : b.splitMode,
           isManual: data.isManual !== undefined ? data.isManual : b.isManual,
         };
+        const financialChanged =
+          (data.currency !== undefined && nextCurrency !== (normalizeCurrencyCode(b.currency) || 'EUR')) ||
+          (data.manualTotalAmount !== undefined && data.manualTotalAmount !== b.manualTotalAmount) ||
+          (data.splitMode !== undefined && data.splitMode !== b.splitMode);
+        if (financialChanged) {
+          const recomputed = draft.isManual ? recomputeManualBillDerivedState(draft) : draft;
+          return applySettlementInvalidation(b, recomputed, {
+            reason:
+              data.currency !== undefined && nextCurrency !== b.currency
+                ? 'currency_changed'
+                : 'bill_modified',
+            nowIso,
+            markStructuralChange: true,
+          }).bill;
+        }
+        return draft;
       }),
     }));
     const updated = get().bills.find((b) => b.id === billId);
@@ -852,9 +935,13 @@ export const useBillStore = create<BillStoreState>()(
 
   setSplitMode: (billId, splitMode) => {
     const nowIso = new Date().toISOString();
+    let changed = false;
     set((state) => ({
       bills: state.bills.map((bill) => {
-        if (bill.id !== billId) return bill;
+        if (bill.id !== billId || bill.splitMode === splitMode) return bill;
+        changed = true;
+        const currency = normalizeCurrencyCode(bill.currency) || 'EUR';
+        const decimals = getCurrencyDecimals(currency);
         let updatedItems = [...bill.items];
 
         if (splitMode === 'by_item') {
@@ -865,12 +952,12 @@ export const useBillStore = create<BillStoreState>()(
               : allParticipantIds;
 
           if (updatedItems.length === 0 && (bill.manualTotalAmount || 0) > 0) {
-            const amount = bill.manualTotalAmount || 0;
+            const amount = roundToCurrency(bill.manualTotalAmount || 0, currency);
             updatedItems = [
               {
                 id: `item_${Date.now()}`,
                 name: bill.restaurantName ? `Conto ${bill.restaurantName}` : 'Conto Tavolo',
-                rawText: `1 Conto Tavolo ${amount.toFixed(2)}`,
+                rawText: `1 Conto Tavolo ${formatRawDecimal(amount, decimals)}`,
                 quantity: 1,
                 unitPrice: amount,
                 totalPrice: amount,
@@ -885,13 +972,13 @@ export const useBillStore = create<BillStoreState>()(
             (bill.manualTotalAmount || 0) > 0 &&
             (updatedItems[0].name.startsWith('Conto') || bill.isManual)
           ) {
-            const amount = bill.manualTotalAmount || 0;
+            const amount = roundToCurrency(bill.manualTotalAmount || 0, currency);
             updatedItems = [
               {
                 ...updatedItems[0],
                 unitPrice: amount,
                 totalPrice: amount,
-                rawText: `1 ${updatedItems[0].name} ${amount.toFixed(2)}`,
+                rawText: `1 ${updatedItems[0].name} ${formatRawDecimal(amount, decimals)}`,
                 assignedParticipantIds:
                   updatedItems[0].assignedParticipantIds && updatedItems[0].assignedParticipantIds.length > 0
                     ? updatedItems[0].assignedParticipantIds
@@ -902,19 +989,22 @@ export const useBillStore = create<BillStoreState>()(
           }
         }
 
-        const totalItemsSum = Math.round(updatedItems.reduce((s, it) => s + it.totalPrice, 0) * 100) / 100;
-        const discountTotal = getEffectiveBillDiscountTotal(bill);
-        const serviceCharge = Math.round((bill.taxSummary?.serviceCharge || 0) * 100) / 100;
-        const netItemsSum = Math.max(
-          0,
-          Math.round((totalItemsSum + serviceCharge - discountTotal) * 100) / 100
+        const totalItemsMinor = updatedItems.reduce(
+          (s, it) => s + toScaledMinorUnits(it.totalPrice, currency),
+          0
         );
+        const discountMinor = toScaledMinorUnits(getEffectiveBillDiscountTotal(bill), currency);
+        const serviceMinor = toScaledMinorUnits(bill.taxSummary?.serviceCharge || 0, currency);
+        const netItemsMinor = Math.max(0, totalItemsMinor + serviceMinor - discountMinor);
+        const netItemsSum = fromScaledMinorUnits(netItemsMinor, currency);
         const newManualTotal =
-          splitMode === 'even' && totalItemsSum > 0 ? netItemsSum : bill.manualTotalAmount;
+          splitMode === 'even' && totalItemsMinor > 0 ? netItemsSum : bill.manualTotalAmount;
         const newGrandTotal =
           splitMode === 'by_item'
             ? netItemsSum
             : newManualTotal || bill.taxSummary?.grandTotal || 0;
+        const newGrandMinor = toScaledMinorUnits(newGrandTotal, currency);
+        const subtotal = roundToCurrency(newGrandTotal / 1.1, currency);
 
         const nextDraft: BillSession = {
           ...bill,
@@ -924,8 +1014,11 @@ export const useBillStore = create<BillStoreState>()(
           taxSummary: {
             ...bill.taxSummary,
             grandTotal: newGrandTotal,
-            subtotal: Math.round((newGrandTotal / 1.1) * 100) / 100,
-            totalVat: Math.round((newGrandTotal - newGrandTotal / 1.1) * 100) / 100,
+            subtotal,
+            totalVat: fromScaledMinorUnits(
+              Math.max(0, newGrandMinor - toScaledMinorUnits(subtotal, currency)),
+              currency
+            ),
           },
         };
         return applySettlementInvalidation(bill, nextDraft, {
@@ -935,9 +1028,11 @@ export const useBillStore = create<BillStoreState>()(
         }).bill;
       }),
     }));
-    const updated = get().bills.find((b) => b.id === billId);
-    if (updated) {
-      get().enqueueBillSave(updated);
+    if (changed) {
+      const updated = get().bills.find((b) => b.id === billId);
+      if (updated) {
+        get().enqueueBillSave(updated);
+      }
     }
   },
 
@@ -946,7 +1041,8 @@ export const useBillStore = create<BillStoreState>()(
     set((state) => ({
       bills: state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
-        const validAmount = Math.max(0, Math.round(amount * 100) / 100);
+        const currency = normalizeCurrencyCode(bill.currency) || 'EUR';
+        const validAmount = Math.max(0, roundToCurrency(amount, currency));
         const recomputed = recomputeManualBillDerivedState({
           ...bill,
           manualTotalAmount: validAmount,
@@ -971,23 +1067,76 @@ export const useBillStore = create<BillStoreState>()(
     set((state) => ({
       bills: state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
+        const prevCurrency = normalizeCurrencyCode(bill.currency) || 'EUR';
+        const nextCurrency =
+          updates.currency !== undefined
+            ? normalizeCurrencyCode(updates.currency) || prevCurrency
+            : prevCurrency;
         const nextSplitMode = updates.splitMode ?? bill.splitMode ?? 'even';
         const nextTitle = updates.title ?? bill.title;
         const nextRestaurant = updates.restaurantName ?? updates.title ?? bill.restaurantName;
+
+        // Preserve historical payment state for matching participants so incoming
+        // draft snapshots can never silently wipe recorded payments before invalidation runs.
+        const existingById = new Map<string, Participant>();
+        for (const ep of bill.participants || []) {
+          existingById.set(ep.id, ep);
+        }
+        const mergedParticipants =
+          updates.participants !== undefined
+            ? updates.participants.map((incomingP) => {
+                const prevP = existingById.get(incomingP.id);
+                if (!prevP) return incomingP;
+                const hasActualHistory =
+                  !prevP.autoCovered &&
+                  (prevP.status === 'paid' ||
+                    prevP.status === 'pending_confirmation' ||
+                    prevP.paid === true ||
+                    prevP.needsAdjustment === true);
+                if (!hasActualHistory) return incomingP;
+                return {
+                  ...incomingP,
+                  status: prevP.status,
+                  paid: prevP.paid,
+                  autoCovered: prevP.autoCovered,
+                  paidAmount: prevP.paidAmount,
+                  paidCurrency: prevP.paidCurrency,
+                  paidAt: prevP.paidAt,
+                  paymentMethod: prevP.paymentMethod,
+                  paymentMethodUsed: prevP.paymentMethodUsed,
+                  needsAdjustment: prevP.needsAdjustment,
+                  previouslyPaidAmount: prevP.previouslyPaidAmount,
+                  previouslyPaidCurrency: prevP.previouslyPaidCurrency,
+                  previousPaymentMethod: prevP.previousPaymentMethod,
+                  previousPaidAt: prevP.previousPaidAt,
+                  previousPaymentStatus: prevP.previousPaymentStatus,
+                  adjustmentReason: prevP.adjustmentReason,
+                };
+              })
+            : bill.participants;
+
+        const removedParticipantIds = { ...bill.removedParticipantIds };
+        if (updates.participants) {
+          const retained = new Set(mergedParticipants.map(p => p.id));
+          for (const p of bill.participants) {
+            if (!retained.has(p.id)) removedParticipantIds[p.id] = nowIso;
+          }
+        }
         const merged: SyncableBillSession = {
           ...(bill as SyncableBillSession),
+          ...(Object.keys(removedParticipantIds).length ? { removedParticipantIds } : {}),
           isManual: true,
           title: nextTitle,
           restaurantName: nextRestaurant,
-          currency: updates.currency ?? bill.currency ?? 'EUR',
+          currency: nextCurrency,
           splitMode: nextSplitMode,
           ...(updates.manualTotalAmount !== undefined
-            ? { manualTotalAmount: Math.max(0, Math.round(updates.manualTotalAmount * 100) / 100) }
+            ? { manualTotalAmount: Math.max(0, roundToCurrency(updates.manualTotalAmount, nextCurrency)) }
             : {}),
           ...(updates.includedParticipantIds !== undefined
             ? { includedParticipantIds: updates.includedParticipantIds }
             : {}),
-          ...(updates.participants !== undefined ? { participants: updates.participants } : {}),
+          participants: mergedParticipants,
           ...(updates.items !== undefined ? { items: updates.items } : {}),
           ...(updates.tipPercentage !== undefined ? { tipPercentage: updates.tipPercentage } : {}),
           ...(updates.tipCustomAmount !== undefined
@@ -995,8 +1144,11 @@ export const useBillStore = create<BillStoreState>()(
             : {}),
           updatedAt: nowIso,
         };
+        const reason = prevCurrency !== nextCurrency ? 'currency_changed' : 'bill_modified';
         regenerated = applySettlementInvalidation(bill, recomputeManualBillDerivedState(merged), {
-          reason: 'bill_modified', nowIso, markStructuralChange: true,
+          reason,
+          nowIso,
+          markStructuralChange: true,
         }).bill;
         return regenerated;
       }),
@@ -1099,24 +1251,66 @@ export const useBillStore = create<BillStoreState>()(
 
   setBillCurrency: (billId, currency) => {
     const normalized = normalizeCurrencyCode(currency) || currency.trim().toUpperCase();
+    if (!isSupportedCurrencyCode(normalized)) return;
     const nowIso = new Date().toISOString();
+    let changed = false;
     set((state) => ({
       bills: state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
+        const prevCurrency = normalizeCurrencyCode(bill.currency) || 'EUR';
+        if (prevCurrency === normalized) return bill;
+        changed = true;
         const resetConversion = !bill.originalCurrency || bill.originalCurrency === normalized;
-        return {
+        const roundedItems = (bill.items || []).map((it) => {
+          const nextTotal = roundToCurrency(it.totalPrice, normalized);
+          const nextUnit = roundToCurrency(it.unitPrice, normalized);
+          return { ...it, totalPrice: nextTotal, unitPrice: nextUnit };
+        });
+        const roundedDiscounts = Array.isArray(bill.billDiscounts)
+          ? bill.billDiscounts.map((d) => ({ ...d, amount: roundToCurrency(d.amount, normalized) }))
+          : undefined;
+        const nextDraftBase: BillSession = {
           ...bill,
           currency: normalized,
+          items: roundedItems,
+          ...(roundedDiscounts ? { billDiscounts: roundedDiscounts } : {}),
+          ...(bill.discountTotal !== undefined
+            ? { discountTotal: roundToCurrency(bill.discountTotal, normalized) }
+            : {}),
+          ...(bill.manualTotalAmount !== undefined
+            ? { manualTotalAmount: roundToCurrency(bill.manualTotalAmount, normalized) }
+            : {}),
+          ...(bill.tipCustomAmount !== undefined
+            ? { tipCustomAmount: roundToCurrency(bill.tipCustomAmount, normalized) }
+            : {}),
+          taxSummary: {
+            ...bill.taxSummary,
+            subtotal: roundToCurrency(bill.taxSummary?.subtotal || 0, normalized),
+            totalVat: roundToCurrency(bill.taxSummary?.totalVat || 0, normalized),
+            copertoTotal: roundToCurrency(bill.taxSummary?.copertoTotal || 0, normalized),
+            serviceCharge: roundToCurrency(bill.taxSummary?.serviceCharge || 0, normalized),
+            discount: roundToCurrency(bill.taxSummary?.discount || 0, normalized),
+            grandTotal: roundToCurrency(bill.taxSummary?.grandTotal || 0, normalized),
+          },
           ...(resetConversion
             ? { originalCurrency: undefined, exchangeRate: undefined, convertedAt: undefined }
             : {}),
-          structuralUpdatedAt: nowIso,
         };
+        const recomputed = bill.isManual
+          ? recomputeManualBillDerivedState(nextDraftBase)
+          : nextDraftBase;
+        return applySettlementInvalidation(bill, recomputed, {
+          reason: 'currency_changed',
+          nowIso,
+          markStructuralChange: true,
+        }).bill;
       }),
     }));
-    const updated = get().bills.find((b) => b.id === billId);
-    if (updated) {
-      get().enqueueBillSave(updated);
+    if (changed) {
+      const updated = get().bills.find((b) => b.id === billId);
+      if (updated) {
+        get().enqueueBillSave(updated);
+      }
     }
   },
 
@@ -1125,6 +1319,7 @@ export const useBillStore = create<BillStoreState>()(
     if (
       !current || normalizeCurrencyCode(current.currency) !== from ||
       normalizeCurrencyCode(targetCurrency) !== targetCurrency || targetCurrency === from ||
+      !isSupportedCurrencyCode(targetCurrency) ||
       !Number.isFinite(rate) || rate <= 0
     ) return false;
     const nowIso = new Date().toISOString();
@@ -1132,13 +1327,10 @@ export const useBillStore = create<BillStoreState>()(
       bills: state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
         const converted = convertBillAmounts(bill, targetCurrency, rate, nowIso);
-        const withMeta: BillSession = {
-          ...converted,
-          structuralUpdatedAt: nowIso,
-        };
-        return applySettlementInvalidation(bill, withMeta, {
-          reason: 'manual_total_changed',
+        return applySettlementInvalidation(bill, converted, {
+          reason: 'currency_converted',
           nowIso,
+          markStructuralChange: true,
         }).bill;
       }),
     }));
@@ -1228,7 +1420,7 @@ export const useBillStore = create<BillStoreState>()(
               ? Math.max(updatedParticipants.length, 1)
               : item.quantity;
             const nextTotal = bill.isManual
-              ? Math.round(nextQty * item.unitPrice * 100) / 100
+              ? roundToCurrency(nextQty * item.unitPrice, bill.currency)
               : item.totalPrice;
             return {
               ...item,
@@ -1358,7 +1550,7 @@ export const useBillStore = create<BillStoreState>()(
               ? Math.max(updatedParticipants.length, 1)
               : item.quantity;
             const nextTotal = bill.isManual
-              ? Math.round(nextQty * item.unitPrice * 100) / 100
+              ? roundToCurrency(nextQty * item.unitPrice, bill.currency)
               : item.totalPrice;
             return {
               ...item,
@@ -1432,7 +1624,7 @@ export const useBillStore = create<BillStoreState>()(
           ? Math.max(updatedParticipants.length, 1)
           : item.quantity;
         const nextTotal = targetBill.isManual
-          ? Math.round(nextQty * item.unitPrice * 100) / 100
+          ? roundToCurrency(nextQty * item.unitPrice, targetBill.currency)
           : item.totalPrice;
         return {
           ...item,
@@ -1563,17 +1755,23 @@ export const useBillStore = create<BillStoreState>()(
             }))
           : items;
 
+        const billCurrency = normalizeCurrencyCode(bill.currency) || 'EUR';
         const resolvedBillDiscounts: BillDiscount[] = normalizedPass
-          ? normalizedPass.billDiscounts
+          ? [...normalizedPass.billDiscounts]
           : extra?.billDiscounts !== undefined
           ? extra.billDiscounts.filter((d) => d && Number.isFinite(d.amount) && d.amount > 0)
-          : bill.billDiscounts || [];
-        const resolvedDiscountTotal =
+          : bill.billDiscounts
+          ? [...bill.billDiscounts]
+          : [];
+        let resolvedDiscountMinor =
           resolvedBillDiscounts.length > 0
-            ? Math.round(resolvedBillDiscounts.reduce((s, d) => s + d.amount, 0) * 100) / 100
+            ? resolvedBillDiscounts.reduce(
+                (s, d) => s + toScaledMinorUnits(d.amount, billCurrency),
+                0
+              )
             : extra?.discountTotal !== undefined
-            ? Math.max(0, Math.round(extra.discountTotal * 100) / 100)
-            : getEffectiveBillDiscountTotal(bill);
+            ? Math.max(0, toScaledMinorUnits(extra.discountTotal, billCurrency))
+            : toScaledMinorUnits(getEffectiveBillDiscountTotal(bill), billCurrency);
 
         const sanitizedItems = cleanSourceItems.map((item) => {
           const genuineCoperto =
@@ -1595,34 +1793,47 @@ export const useBillStore = create<BillStoreState>()(
           };
         });
 
-        const effectiveCopertoTotal = allowCoperto
+        const effectiveCopertoTotalMinor = allowCoperto
           ? sanitizedItems.some((it) => it.isCoperto)
-            ? Math.round(
-                sanitizedItems
-                  .filter((it) => it.isCoperto)
-                  .reduce((sum, it) => sum + it.totalPrice, 0) * 100
-              ) / 100
-            : copertoTotal
+            ? sanitizedItems
+                .filter((it) => it.isCoperto)
+                .reduce((sum, it) => sum + toScaledMinorUnits(it.totalPrice, billCurrency), 0)
+            : toScaledMinorUnits(copertoTotal, billCurrency)
           : 0;
+        const effectiveCopertoTotal = fromScaledMinorUnits(effectiveCopertoTotalMinor, billCurrency);
 
-        const copertoItem = sanitizedItems.find((item) => item.isCoperto);
+        const copertoQty = sanitizedItems
+          .filter((item) => item.isCoperto)
+          .reduce((sum, item) => sum + Math.max(1, Math.round(Number(item.quantity) || 1)), 0);
         const coversCount =
-          copertoItem && copertoItem.quantity > 0
-            ? copertoItem.quantity
-            : Math.max(bill.participants.length, 1);
+          copertoQty > 0 ? copertoQty : Math.max(bill.participants.length, 1);
         const copertoPerPerson =
-          effectiveCopertoTotal > 0
-            ? Math.round((effectiveCopertoTotal / coversCount) * 100) / 100
+          effectiveCopertoTotalMinor > 0
+            ? roundToCurrency(effectiveCopertoTotal / coversCount, billCurrency)
             : 0;
 
-        const netItemsGrandTotal = Math.max(
-          0,
-          Math.round(
-            (sanitizedItems.reduce((s, it) => s + it.totalPrice, 0) - resolvedDiscountTotal) * 100
-          ) / 100
+        const itemsGrossMinor = sanitizedItems.reduce(
+          (sum, it) => sum + toScaledMinorUnits(it.totalPrice, billCurrency),
+          0
         );
-        const effectiveGrandTotal =
-          grandTotal > 0 ? Math.round(grandTotal * 100) / 100 : netItemsGrandTotal;
+        const netItemsGrandMinor = Math.max(0, itemsGrossMinor - resolvedDiscountMinor);
+        const effectiveGrandMinor =
+          grandTotal > 0 ? toScaledMinorUnits(grandTotal, billCurrency) : netItemsGrandMinor;
+
+        // F04: Record balancing receipt discount once if printed total < items - discount
+        if (effectiveGrandMinor > 0 && netItemsGrandMinor > effectiveGrandMinor) {
+          const gapMinor = netItemsGrandMinor - effectiveGrandMinor;
+          resolvedBillDiscounts.push({
+            id: `disc_reconcile_${resolvedBillDiscounts.length + 1}`,
+            label: 'Receipt Discount',
+            amount: fromScaledMinorUnits(gapMinor, billCurrency),
+          });
+          resolvedDiscountMinor += gapMinor;
+        }
+
+        const resolvedDiscountTotal = fromScaledMinorUnits(resolvedDiscountMinor, billCurrency);
+        const effectiveGrandTotal = fromScaledMinorUnits(effectiveGrandMinor, billCurrency);
+        const subtotal = roundToCurrency(effectiveGrandTotal / 1.1, billCurrency);
 
         const nextDraft: BillSession = {
           ...bill,
@@ -1640,8 +1851,11 @@ export const useBillStore = create<BillStoreState>()(
             copertoTotal: effectiveCopertoTotal,
             discount: resolvedDiscountTotal,
             grandTotal: effectiveGrandTotal,
-            subtotal: Math.round((effectiveGrandTotal / 1.1) * 100) / 100,
-            totalVat: Math.round((effectiveGrandTotal - effectiveGrandTotal / 1.1) * 100) / 100,
+            subtotal,
+            totalVat: fromScaledMinorUnits(
+              Math.max(0, effectiveGrandMinor - toScaledMinorUnits(subtotal, billCurrency)),
+              billCurrency
+            ),
           },
         };
         return applySettlementInvalidation(bill, nextDraft, {
@@ -1735,10 +1949,10 @@ export const useBillStore = create<BillStoreState>()(
         const newItem: LineItem = {
           id: `item_${Date.now()}_${Math.random().toString(36).substring(5)}`,
           name: itemData.name,
-          rawText: `${itemData.quantity} ${itemData.name} ${(itemData.quantity * itemData.unitPrice).toFixed(2)}`,
+          rawText: `${itemData.quantity} ${itemData.name} ${formatRawDecimal(itemData.quantity * itemData.unitPrice, getCurrencyDecimals(bill.currency))}`,
           quantity: itemData.quantity,
           unitPrice: itemData.unitPrice,
-          totalPrice: Math.round(itemData.quantity * itemData.unitPrice * 100) / 100,
+          totalPrice: roundToCurrency(itemData.quantity * itemData.unitPrice, bill.currency),
           vatRate: 10,
           isCoperto: Boolean(itemData.isCoperto),
           assignedParticipantIds: defaultAssigned,
@@ -1771,16 +1985,21 @@ export const useBillStore = create<BillStoreState>()(
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
         let isCopertoEdit = false;
+        const currency = normalizeCurrencyCode(bill.currency) || 'EUR';
         const updatedItems = bill.items.map((item) => {
           if (item.id !== itemId) return item;
           if (item.isCoperto) isCopertoEdit = true;
           const newName = updates.name !== undefined ? updates.name : item.name;
           const newQuantity = updates.quantity !== undefined ? updates.quantity : item.quantity;
-          const newUnitPrice = updates.unitPrice !== undefined ? updates.unitPrice : item.unitPrice;
+          const newUnitPrice =
+            updates.unitPrice !== undefined
+              ? roundToCurrency(updates.unitPrice, currency)
+              : item.unitPrice;
           const newTotalPrice =
             updates.totalPrice !== undefined
-              ? updates.totalPrice
-              : Math.round(newQuantity * newUnitPrice * 100) / 100;
+              ? roundToCurrency(updates.totalPrice, currency)
+              : roundToCurrency(newQuantity * newUnitPrice, currency);
+          const priceEdited = updates.unitPrice !== undefined || updates.totalPrice !== undefined;
 
           return {
             ...item,
@@ -1788,6 +2007,14 @@ export const useBillStore = create<BillStoreState>()(
             quantity: newQuantity,
             unitPrice: newUnitPrice,
             totalPrice: newTotalPrice,
+            ...(priceEdited
+              ? {
+                  originalPrice: undefined,
+                  originalUnitPrice: undefined,
+                  discountAmount: undefined,
+                  discountLabel: undefined,
+                }
+              : {}),
           };
         });
 
@@ -2012,8 +2239,9 @@ export const useBillStore = create<BillStoreState>()(
             if (!actorAliasIds.has(pId)) otherTotal += q;
           });
 
-          const maxPossible = Math.max(item.quantity - otherTotal, 0);
-          const validQty = Math.max(0, Math.min(targetQty, maxPossible));
+          const maxPossible = Math.max(Math.floor(item.quantity) - otherTotal, 0);
+          const intTarget = Number.isFinite(targetQty) ? Math.floor(targetQty) : 0;
+          const validQty = Math.max(0, Math.min(intTarget, maxPossible));
 
           actorAliasIds.forEach((id) => {
             delete currentClaimedMap[id];
@@ -2150,9 +2378,31 @@ export const useBillStore = create<BillStoreState>()(
   markParticipantPaid: (billId, participantId, method, amount) => {
     const owner = get().ownerUserId;
     if (owner && !get().bills.some(b => b.id === billId && b.organizerId === owner)) return;
+    let changed = false;
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
+        const currency = normalizeCurrencyCode(bill.currency) || 'EUR';
+        if (!isExactPaymentAmount(amount, currency)) return bill;
+        const roundedAmount = roundToCurrency(amount, currency);
+        const amountMinor = toScaledMinorUnits(roundedAmount, currency);
+        const existingP = bill.participants.find((p) => p.id === participantId);
+        if (!existingP) return bill;
+        const existingPaidMinor = toScaledMinorUnits(existingP.paidAmount || 0, currency);
+        const existingPaidCurrency = normalizeCurrencyCode(existingP.paidCurrency || currency) || currency;
+        // Idempotency guard: repeated markParticipantPaid with identical amount/currency/method is a no-op
+        if (
+          !existingP.autoCovered &&
+          !existingP.needsAdjustment &&
+          existingP.status === 'paid' &&
+          existingPaidCurrency === currency &&
+          existingPaidMinor === amountMinor &&
+          (existingP.paymentMethod === method || existingP.paymentMethodUsed === method)
+        ) {
+          return bill;
+        }
+        changed = true;
+
         const updatedParticipants = bill.participants.map((p) => {
           if (p.id !== participantId) return p;
           return {
@@ -2160,44 +2410,34 @@ export const useBillStore = create<BillStoreState>()(
             status: 'paid' as const,
             paid: true,
             autoCovered: false,
-            paidAmount: amount,
-            owedAmount: amount,
+            paidAmount: roundedAmount,
+            paidCurrency: currency,
+            owedAmount: calculateBillAllocation(bill).byParticipantId[p.id].totalDue,
             paidAt: new Date().toISOString(),
             paymentMethod: method,
             needsAdjustment: false,
             adjustmentReason: undefined,
+            previouslyPaidAmount: undefined,
+            previouslyPaidCurrency: undefined,
+            previousPaidAt: undefined,
+            previousPaymentStatus: undefined,
           };
         });
 
-        const totalPaidAmount = updatedParticipants.reduce((sum, p) => {
-          if (isParticipantEffectivelySettled(p)) {
-            return sum + (p.paidAmount || 0);
-          }
-          return sum;
-        }, 0);
-
-        const grandTotal = bill.taxSummary.grandTotal;
-        const allPaid =
-          updatedParticipants.length > 0 &&
-          updatedParticipants.every((p) => isParticipantEffectivelySettled(p));
-
-        const allMoneyCovered =
-          grandTotal > 0 &&
-          Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100);
-
-        const isSettled = allPaid && allMoneyCovered;
-
+        const allocation = calculateBillAllocation({ ...bill, participants: updatedParticipants });
         return {
           ...bill,
           participants: updatedParticipants,
-          status: isSettled ? ('settled' as const) : ('collecting' as const),
+          status: allocation.isFullySettled ? ('settled' as const) : ('collecting' as const),
         };
       });
-      return { bills };
+      return changed ? { bills } : state;
     });
-    const updated = get().bills.find((b) => b.id === billId);
-    if (updated) {
-      get().enqueueBillSave(updated, participantId);
+    if (changed) {
+      const updated = get().bills.find((b) => b.id === billId);
+      if (updated) {
+        get().enqueueBillSave(updated, participantId);
+      }
     }
   },
 
@@ -2206,10 +2446,20 @@ export const useBillStore = create<BillStoreState>()(
     const seat = target?.participants.find(p => p.id === participantId);
     const owner = get().ownerUserId;
     if (owner && target?.organizerId !== owner && seat && !seat.userId && seat.id !== owner) return false;
-    if (!target || !seat || isParticipantEffectivelySettled(seat) || seat.status === 'pending_confirmation' ||
-        target.status === 'settled' || !Number.isFinite(amount) || amount <= 0 ||
-        amount !== calculateParticipantShare(target, participantId).totalDue ||
-        (seat.userId && owner !== seat.userId && owner !== target.organizerId)) return false;
+    if (!target || !seat) return false;
+    const currency = normalizeCurrencyCode(target.currency) || 'EUR';
+    const expectedDue = calculateBillAllocation(target).byParticipantId[participantId]?.totalDue ?? 0;
+    const expectedMinor = toScaledMinorUnits(expectedDue, currency);
+    if (
+      isParticipantEffectivelySettled(seat) ||
+      seat.status === 'pending_confirmation' ||
+      target.status === 'settled' ||
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      amount !== expectedDue ||
+      (seat.userId && owner !== seat.userId && owner !== target.organizerId)
+    ) return false;
+    const exactAmount = fromScaledMinorUnits(expectedMinor, currency);
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
@@ -2221,8 +2471,9 @@ export const useBillStore = create<BillStoreState>()(
             status: 'pending_confirmation' as const,
             paid: false,
             autoCovered: false,
-            paidAmount: amount,
-            owedAmount: amount,
+            paidAmount: exactAmount,
+            paidCurrency: currency,
+            owedAmount: exactAmount,
             paidAt: new Date().toISOString(),
             paymentMethod: methodUsed,
             paymentMethodUsed: methodUsed === 'cash' || methodUsed === 'sepa' || methodUsed === 'paypal' ||
@@ -2246,59 +2497,77 @@ export const useBillStore = create<BillStoreState>()(
   confirmParticipantPaid: (billId, participantId, amount) => {
     const owner = get().ownerUserId;
     if (owner && !get().bills.some(b => b.id === billId && b.organizerId === owner)) return;
+    let changed = false;
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
-        const breakdownAmount = get().getBillShareBreakdown(billId, participantId).totalDue;
+        const currency = normalizeCurrencyCode(bill.currency) || 'EUR';
+        const existingP = bill.participants.find((p) => p.id === participantId);
+        if (!existingP) return bill;
+        const allocation = calculateBillAllocation(bill);
+        const breakdownAmount = allocation.byParticipantId[participantId]?.totalDue ?? 0;
+        if (amount !== undefined && !isExactPaymentAmount(amount, currency)) return bill;
+        if (existingP.status === 'pending_confirmation' && existingP.paidCurrency &&
+            existingP.paidCurrency !== currency) return bill;
+        const resolvedAmount = roundToCurrency(
+          amount !== undefined
+            ? amount
+            : existingP.paidAmount && existingP.paidAmount > 0 && (!existingP.paidCurrency || existingP.paidCurrency === currency)
+            ? existingP.paidAmount
+            : breakdownAmount,
+          currency
+        );
+        if (resolvedAmount <= 0) return bill;
+        const resolvedMinor = toScaledMinorUnits(resolvedAmount, currency);
+        const existingPaidMinor = toScaledMinorUnits(existingP.paidAmount || 0, currency);
+        const existingPaidCurrency = normalizeCurrencyCode(existingP.paidCurrency || currency) || currency;
+        // Idempotency guard: repeated confirmParticipantPaid never duplicates or rewrites paidAt
+        if (
+          !existingP.autoCovered &&
+          !existingP.needsAdjustment &&
+          existingP.status === 'paid' &&
+          existingPaidCurrency === currency &&
+          existingPaidMinor === resolvedMinor
+        ) {
+          return bill;
+        }
+        changed = true;
+
         const updatedParticipants = bill.participants.map((p) => {
           if (p.id !== participantId) return p;
-          const resolvedAmount =
-            amount !== undefined
-              ? amount
-              : p.paidAmount && p.paidAmount > 0
-              ? p.paidAmount
-              : breakdownAmount;
           return {
             ...p,
             status: 'paid' as const,
             paid: true,
             autoCovered: false,
             paidAmount: resolvedAmount,
-            owedAmount: resolvedAmount,
+            paidCurrency: currency,
+            owedAmount: breakdownAmount,
             paidAt: p.paidAt || new Date().toISOString(),
             paymentMethod: p.paymentMethodUsed || p.paymentMethod || 'sepa',
             needsAdjustment: false,
             adjustmentReason: undefined,
+            previouslyPaidAmount: undefined,
+            previouslyPaidCurrency: undefined,
+            previousPaidAt: undefined,
+            previousPaymentStatus: undefined,
           };
         });
 
-        const totalPaidAmount = updatedParticipants.reduce((sum, p) => {
-          if (isParticipantEffectivelySettled(p)) {
-            return sum + (p.paidAmount || 0);
-          }
-          return sum;
-        }, 0);
-
-        const grandTotal = bill.taxSummary.grandTotal;
-        const allPaid =
-          updatedParticipants.length > 0 &&
-          updatedParticipants.every((p) => isParticipantEffectivelySettled(p));
-        const allMoneyCovered =
-          grandTotal > 0 &&
-          Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100);
-        const isSettled = allPaid && allMoneyCovered;
-
+        const nextAllocation = calculateBillAllocation({ ...bill, participants: updatedParticipants });
         return {
           ...bill,
           participants: updatedParticipants,
-          status: isSettled ? ('settled' as const) : ('collecting' as const),
+          status: nextAllocation.isFullySettled ? ('settled' as const) : ('collecting' as const),
         };
       });
-      return { bills };
+      return changed ? { bills } : state;
     });
-    const updated = get().bills.find((b) => b.id === billId);
-    if (updated) {
-      get().enqueueBillSave(updated);
+    if (changed) {
+      const updated = get().bills.find((b) => b.id === billId);
+      if (updated) {
+        get().enqueueBillSave(updated);
+      }
     }
   },
 
@@ -2315,67 +2584,77 @@ export const useBillStore = create<BillStoreState>()(
   getTotalBalances: () => {
     const { bills, ownerUserId } = get();
     const activeUserId = ownerUserId || useAuthStore.getState().user?.id || null;
-    let toCollect = 0;
-    let settled = 0;
-    let totalVolume = 0;
+    const accum = new Map<
+      string,
+      { toCollectMinor: number; settledMinor: number; totalVolumeMinor: number; billCount: number }
+    >();
 
     bills.forEach((bill) => {
       if (activeUserId && !isBillOrganizedByUser(bill, activeUserId)) {
         return;
       }
-      // Ignore empty bills
-      if (!bill.taxSummary || bill.taxSummary.grandTotal <= 0) {
+      const currency = normalizeCurrencyCode(bill.currency) || 'EUR';
+      const allocation = calculateBillAllocation(bill);
+      if (allocation.receiptTotalMinor <= 0) {
         return;
       }
 
-      totalVolume += bill.taxSummary.grandTotal;
+      const bucket = accum.get(currency) || {
+        toCollectMinor: 0,
+        settledMinor: 0,
+        totalVolumeMinor: 0,
+        billCount: 0,
+      };
+      bucket.billCount += 1;
+      bucket.totalVolumeMinor += allocation.receiptTotalMinor;
 
-      // Find organizer
-      const organizer =
-        bill.participants.find((p) => p.isOrganizer || p.id === 'user_me') ||
-        bill.participants[0];
-      const organizerBreakdown = organizer
-        ? get().getBillShareBreakdown(bill.id, organizer.id)
-        : null;
-      const organizerShare = organizerBreakdown ? organizerBreakdown.totalDue : 0;
-
-      // Calculate how much other participants have paid / pending
-      let friendsPaid = 0;
-      let friendsPending = 0;
+      let friendsPaidMinor = 0;
+      let friendsPendingMinor = 0;
 
       bill.participants.forEach((p) => {
-        const isOrg =
-          Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-        if (!isOrg) {
-          const breakdown = get().getBillShareBreakdown(bill.id, p.id);
-          if (isParticipantEffectivelySettled(p)) {
-            friendsPaid += p.paidAmount || breakdown.totalDue;
-          } else {
-            friendsPending += breakdown.totalDue;
-          }
-        }
+        if (isOrganizerParticipant(bill, p)) return;
+        const entry = allocation.byParticipantId[p.id];
+        if (!entry) return;
+        friendsPaidMinor += entry.settledMinor;
+        friendsPendingMinor += entry.remainingDueMinor;
       });
 
-      if (bill.status === 'settled') {
-        settled += friendsPaid;
-      } else {
-        // For uncollected receipts: remaining amount from friends (excluding organizer's own consumed food)
-        if (bill.participants.length > 1 || !bill.isManual) {
-          const uncollectedForBill = Math.max(
-            0,
-            bill.taxSummary.grandTotal - organizerShare - friendsPaid
-          );
-          toCollect += Math.max(uncollectedForBill, friendsPending);
-        }
-        settled += friendsPaid;
-      }
+      bucket.settledMinor += friendsPaidMinor;
+      bucket.toCollectMinor += friendsPendingMinor + allocation.unallocatedPreTipMinor;
+
+      accum.set(currency, bucket);
     });
 
-    return {
-      toCollect: Math.round(toCollect * 100) / 100,
-      settled: Math.round(settled * 100) / 100,
-      totalVolume: Math.round(totalVolume * 100) / 100,
-    };
+    const supportedOrder = new Map<string, number>(
+      SUPPORTED_CURRENCIES.map((c, idx) => [c.code, idx])
+    );
+    const orderedCodes = Array.from(accum.keys()).sort((a, b) => {
+      const aRank = supportedOrder.get(a) ?? 999;
+      const bRank = supportedOrder.get(b) ?? 999;
+      if (aRank !== bRank) return aRank - bRank;
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+
+    const byCurrency: Record<string, CurrencyBalanceSummary> = {};
+    const currencies: CurrencyBalanceSummary[] = [];
+
+    for (const code of orderedCodes) {
+      const bucket = accum.get(code)!;
+      const summary: CurrencyBalanceSummary = {
+        currency: code,
+        toCollectMinor: bucket.toCollectMinor,
+        settledMinor: bucket.settledMinor,
+        totalVolumeMinor: bucket.totalVolumeMinor,
+        toCollect: fromScaledMinorUnits(bucket.toCollectMinor, code),
+        settled: fromScaledMinorUnits(bucket.settledMinor, code),
+        totalVolume: fromScaledMinorUnits(bucket.totalVolumeMinor, code),
+        billCount: bucket.billCount,
+      };
+      byCurrency[code] = summary;
+      currencies.push(summary);
+    }
+
+    return { byCurrency, currencies };
   },
 
   upsertBill: (incomingBill) => {

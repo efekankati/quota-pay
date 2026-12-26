@@ -28,7 +28,8 @@ import { useLanguageStore } from '../../store/useLanguageStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
 import { useHaptics } from '../../hooks/useHaptics';
 import { ActionTooltip } from './ActionTooltip';
-import { formatAmount } from '../../utils/formatCurrency';
+import { buildBillActivity, type ActivityNotificationItem } from '../../services/notification/billActivity';
+export type { ActivityNotificationItem } from '../../services/notification/billActivity';
 import { RADIUS, SHADOWS, SPACING } from '../../config/theme';
 
 interface NotificationBellProps {
@@ -45,19 +46,9 @@ export interface SetupAlertItem {
   actionType: 'iban' | 'profile';
 }
 
-export interface ActivityNotificationItem {
-  id: string;
-  kind: 'settled' | 'paid' | 'pending';
-  billId: string;
-  title: string;
-  description: string;
-  isRead: boolean;
-  timestampMs: number;
-}
-
 export function useNotificationSummary() {
   const { user } = useAuthStore();
-  const { bills, getBillShareBreakdown } = useBillStore();
+  const { bills } = useBillStore();
   const { t } = useLanguageStore();
   const { readIds, markAsRead, markAllAsRead } = useNotificationStore();
 
@@ -86,107 +77,7 @@ export function useNotificationSummary() {
     return items;
   }, [user?.bankAccount?.iban, user?.fullName, t]);
 
-  const activityItems = useMemo<ActivityNotificationItem[]>(() => {
-    const list: ActivityNotificationItem[] = [];
-    const validBills = bills.filter(
-      (b) =>
-        (b.items && b.items.length > 0) ||
-        (b.taxSummary && b.taxSummary.grandTotal > 0) ||
-        (b.manualTotalAmount && b.manualTotalAmount > 0)
-    );
-
-    for (const bill of validBills) {
-      const restaurant = bill.restaurantName || bill.title || 'Quota Pay';
-      const grandTotal = bill.taxSummary?.grandTotal || bill.manualTotalAmount || 0;
-      const baseTime = new Date(bill.createdAt || 0).getTime() || 0;
-
-      const nonOrgParticipants = bill.participants.filter(
-        (p) => !p.isOrganizer && p.id !== 'user_me' && p.id !== bill.organizerId
-      );
-
-      let unpaidCount = 0;
-      let paidSum = 0;
-
-      for (const p of bill.participants) {
-        const isOrg =
-          Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-        const due = getBillShareBreakdown(bill.id, p.id).totalDue;
-        if (isOrg || p.status === 'paid') {
-          paidSum += isOrg
-            ? bill.isManual
-              ? due > 0
-                ? due
-                : p.paidAmount || 0
-              : due
-            : p.paidAmount || due;
-        }
-        if (!isOrg) {
-          if (p.status === 'paid') {
-            const paidAmount = p.paidAmount || due;
-            const paidId = `paid_${bill.id}_${p.id}`;
-            list.push({
-              id: paidId,
-              kind: 'paid',
-              billId: bill.id,
-              title: t('notifParticipantPaidTitle', {
-                name: p.name,
-              }),
-              description: t('notifParticipantPaidDesc', {
-                restaurant,
-                amount: formatAmount(paidAmount),
-              }),
-              isRead: readIds.includes(paidId),
-              timestampMs: new Date(p.paidAt || bill.createdAt || 0).getTime() || baseTime,
-            });
-          } else {
-            unpaidCount += 1;
-          }
-        }
-      }
-
-      const allMoneyCovered =
-        grandTotal > 0 && Math.round(paidSum * 100) >= Math.round(grandTotal * 100) - 5;
-      const isSettled =
-        (bill.status === 'settled' ||
-          (nonOrgParticipants.length > 0 && unpaidCount === 0)) &&
-        allMoneyCovered;
-
-      if (isSettled) {
-        const settledId = `settled_${bill.id}`;
-        list.push({
-          id: settledId,
-          kind: 'settled',
-          billId: bill.id,
-          title: t('notifBillSettledTitle'),
-          description: t('notifBillSettledDesc', {
-            restaurant,
-            amount: formatAmount(grandTotal),
-          }),
-          isRead: readIds.includes(settledId),
-          timestampMs: baseTime + 1,
-        });
-      } else if (unpaidCount > 0 && grandTotal - paidSum > 0.01) {
-        const remaining = Math.max(0, grandTotal - paidSum);
-        const pendingId = `pending_${bill.id}`;
-        list.push({
-          id: pendingId,
-          kind: 'pending',
-          billId: bill.id,
-          title: t('notifPendingBalanceTitle', {
-            amount: formatAmount(remaining),
-          }),
-          description: t(
-            'notifPendingBalanceDesc',
-            { restaurant, count: unpaidCount }
-          ),
-          isRead: readIds.includes(pendingId),
-          timestampMs: baseTime,
-        });
-      }
-    }
-
-    return list.sort((a, b) => b.timestampMs - a.timestampMs).slice(0, 12);
-  }, [bills, getBillShareBreakdown, readIds, t]);
+  const activityItems = useMemo(() => buildBillActivity(bills, readIds, t), [bills, readIds, t]);
 
   const unreadActivityIds = useMemo(
     () => activityItems.filter((item) => !item.isRead).map((item) => item.id),

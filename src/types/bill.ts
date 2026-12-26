@@ -30,11 +30,17 @@ export interface Participant {
   status: ParticipantPaymentStatus;
   paid?: boolean;
   paidAmount?: number;
+  /** ISO 4217 currency code in which `paidAmount` was actually paid or reported. */
+  paidCurrency?: string;
   /** Manual organizer allocation, distinct from a recorded payment. */
   autoCovered?: boolean;
   seatKeyHash?: string;
   paidAt?: string;
   previouslyPaidAmount?: number;
+  /** ISO 4217 currency code of `previouslyPaidAmount`. */
+  previouslyPaidCurrency?: string;
+  previousPaidAt?: string;
+  previousPaymentStatus?: 'paid' | 'pending_confirmation';
   previousPaymentMethod?: 'apple_pay' | 'google_pay' | 'satispay' | 'cash' | 'card' | 'sepa_iban' | P2PPaymentMethod;
   needsAdjustment?: boolean;
   adjustmentReason?: string;
@@ -135,6 +141,22 @@ export interface UserShareBreakdown {
   tipShare: number;
   totalDue: number;
   claimedItemCount: number;
+}
+
+export interface CurrencyBalanceSummary {
+  currency: string;
+  toCollect: number;
+  settled: number;
+  totalVolume: number;
+  toCollectMinor: number;
+  settledMinor: number;
+  totalVolumeMinor: number;
+  billCount: number;
+}
+
+export interface TotalBalancesResult {
+  byCurrency: Record<string, CurrencyBalanceSummary>;
+  currencies: CurrencyBalanceSummary[];
 }
 
 export type Bill = BillSession;

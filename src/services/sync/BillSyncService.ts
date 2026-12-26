@@ -3,11 +3,12 @@ import { getSupabaseClient } from '../supabase/supabaseClient';
 import { billPayout, organizerPayoutFields, payoutOrganizerId } from '../payment/organizerPayout';
 import { sanitizeReceiptUrlForPersistence } from '../../utils/imageMemoryManager';
 import {
-  calculateParticipantShare,
+  calculateBillAllocation,
   clearRejoinRemovalFlags,
-  isParticipantEffectivelySettled,
+  isParticipantSettledInCurrency,
 } from '../../utils/settlementIntegrity';
 
+import { roundToCurrency } from '../../utils/formatCurrency';
 import { getPersistentItemSync, setPersistentItemSync } from '../storage/persistentStorage';
 
 function guestSeatKey(billId: string, actor?: string) {
@@ -382,6 +383,12 @@ export class BillSyncServiceImpl {
         let resolvedPaidAt = localP.paidAt || cloudP.paidAt;
         let resolvedNeedsAdjustment = localP.needsAdjustment;
         let resolvedPreviouslyPaidAmount = localP.previouslyPaidAmount;
+        let resolvedPreviouslyPaidCurrency =
+          localP.previouslyPaidCurrency || cloudP.previouslyPaidCurrency;
+        let resolvedPaidCurrency = localP.paidCurrency ?? cloudP.paidCurrency;
+        let resolvedPreviousPaidAt = localP.previousPaidAt || cloudP.previousPaidAt;
+        let resolvedPreviousPaymentStatus =
+          localP.previousPaymentStatus || cloudP.previousPaymentStatus;
         let resolvedPreviousPaymentMethod =
           localP.previousPaymentMethod || cloudP.previousPaymentMethod;
         let resolvedAdjustmentReason = localP.adjustmentReason || cloudP.adjustmentReason;
@@ -394,6 +401,9 @@ export class BillSyncServiceImpl {
           resolvedNeedsAdjustment = localP.needsAdjustment;
           resolvedPreviouslyPaidAmount =
             localP.previouslyPaidAmount ?? cloudP.previouslyPaidAmount;
+          resolvedPreviouslyPaidCurrency =
+            localP.previouslyPaidCurrency ?? cloudP.previouslyPaidCurrency;
+          resolvedPaidCurrency = localP.paidCurrency;
           resolvedOwedAmount = localP.owedAmount;
           resolvedAdjustmentReason = localP.adjustmentReason;
           if (localP.needsAdjustment) {
@@ -406,6 +416,9 @@ export class BillSyncServiceImpl {
           resolvedNeedsAdjustment = cloudP.needsAdjustment;
           resolvedPreviouslyPaidAmount =
             cloudP.previouslyPaidAmount ?? localP.previouslyPaidAmount;
+          resolvedPreviouslyPaidCurrency =
+            cloudP.previouslyPaidCurrency ?? localP.previouslyPaidCurrency;
+          resolvedPaidCurrency = cloudP.paidCurrency;
           resolvedOwedAmount = cloudP.owedAmount;
           resolvedAdjustmentReason = cloudP.adjustmentReason;
           if (cloudP.needsAdjustment) {
@@ -463,10 +476,14 @@ export class BillSyncServiceImpl {
           status: resolvedStatus,
           paid: resolvedPaid,
           paidAmount: resolvedPaidAmount,
+          paidCurrency: resolvedPaidCurrency,
           paidAt: resolvedPaidAt,
           owedAmount: resolvedOwedAmount,
           needsAdjustment: resolvedNeedsAdjustment,
           previouslyPaidAmount: resolvedPreviouslyPaidAmount,
+          previouslyPaidCurrency: resolvedPreviouslyPaidCurrency,
+          previousPaidAt: resolvedPreviousPaidAt,
+          previousPaymentStatus: resolvedPreviousPaymentStatus,
           previousPaymentMethod: resolvedPreviousPaymentMethod,
           adjustmentReason: resolvedAdjustmentReason,
           paymentMethod: localP.paymentMethod || cloudP.paymentMethod,
@@ -673,25 +690,28 @@ export class BillSyncServiceImpl {
     const copertoTotal =
       winningTaxSummary?.copertoTotal ?? (copertoItem ? copertoItem.totalPrice : 0);
     const copertoPerPerson =
-      copertoTotal > 0 ? Math.round((copertoTotal / coversCount) * 100) / 100 : 0;
+      copertoTotal > 0 ? roundToCurrency(copertoTotal / coversCount, winningCurrency) : 0;
 
-    // Recalculate whether the bill is fully settled across all merged participants
-    const grandTotal = winningTaxSummary?.grandTotal || winningManualTotal || 0;
-    const totalPaidAmount = mergedParticipants.reduce(
-      (sum, p) => (isParticipantEffectivelySettled(p) ? sum + (p.paidAmount || 0) : sum),
-      0
-    );
-    const allPaid =
-      mergedParticipants.length > 0 &&
-      mergedParticipants.every((p) => isParticipantEffectivelySettled(p));
-    const allMoneyCovered =
-      grandTotal > 0 && Math.round(totalPaidAmount * 100) >= Math.round(grandTotal * 100);
-    const mergedStatus =
-      allPaid && allMoneyCovered
-        ? ('settled' as const)
-        : localBill.status === 'settled' || cloudBill.status === 'settled'
-        ? ('collecting' as const)
-        : structuralWinner.status;
+    const winningAllocation = calculateBillAllocation({
+      ...cloudBill,
+      ...localBill,
+      currency: winningCurrency,
+      tipPercentage: winningTipPercentage,
+      tipCustomAmount: winningTipCustomAmount,
+      splitMode: winningSplitMode,
+      manualTotalAmount: winningManualTotal,
+      taxSummary: winningTaxSummary,
+      participants: mergedParticipants,
+      includedParticipantIds: Array.from(includedSet),
+      items: mergedItems,
+      ...(winningBillDiscounts !== undefined ? { billDiscounts: winningBillDiscounts } : {}),
+      ...(winningDiscountTotal !== undefined ? { discountTotal: winningDiscountTotal } : {}),
+    });
+    const mergedStatus = winningAllocation.isFullySettled
+      ? ('settled' as const)
+      : localBill.status === 'settled' || cloudBill.status === 'settled'
+      ? ('collecting' as const)
+      : structuralWinner.status;
 
     const cleanReceiptUrl =
       localBill.receiptImageUrl?.startsWith('blob:')
@@ -1083,9 +1103,9 @@ export class BillSyncServiceImpl {
         } as SyncableBillSession;
 
         const payloadStr = JSON.stringify({ q_id: cloudSafeBill.id, bill: cloudSafeBill });
-        const grandTotal =
-          cloudSafeBill.taxSummary?.grandTotal || cloudSafeBill.manualTotalAmount || 0;
-        const status = cloudSafeBill.status === 'settled' ? 'completed' : 'pending';
+        const canonicalAllocation = calculateBillAllocation(cloudSafeBill);
+        const grandTotal = canonicalAllocation.payableTotal;
+        const status = canonicalAllocation.isFullySettled ? 'completed' : 'pending';
 
         if (rowId !== null) {
           if (existingTitle === payloadStr) {
@@ -1167,12 +1187,14 @@ export class BillSyncServiceImpl {
       if (!didWriteCloud || !current()) return false;
       const removedIds = Object.keys(cloudSafeBill.removedParticipantIds || {})
         .filter(id => !cloudSafeBill.participants.some(p => p.id === id));
+      const finalAllocation = calculateBillAllocation(cloudSafeBill);
       const splitsRows = cloudSafeBill.participants.map((p) => {
         const splitId =
           p.splitId ||
           `split_${cloudSafeBill.id.replace(/^bill_/, '')}_${p.id.replace(/^part_/, '')}`;
-        const isSettled = isParticipantEffectivelySettled(p);
-        const resolvedOwedAmount = calculateParticipantShare(cloudSafeBill, p.id).totalDue;
+        const isSettled = isParticipantSettledInCurrency(p, finalAllocation.currency) &&
+          finalAllocation.byParticipantId[p.id].remainingDueMinor === 0;
+        const resolvedOwedAmount = finalAllocation.byParticipantId[p.id]?.totalDue ?? 0;
 
         return {
           id: splitId,
@@ -1725,9 +1747,9 @@ export class BillSyncServiceImpl {
 
       if (isDeleted) {
         const payloadStr = JSON.stringify({ q_id: billId, bill: restoredBill });
-        const grandTotal =
-          restoredBill.taxSummary?.grandTotal || restoredBill.manualTotalAmount || 0;
-        const status = restoredBill.status === 'settled' ? 'completed' : 'pending';
+        const allocation = calculateBillAllocation(restoredBill);
+        const grandTotal = allocation.payableTotal;
+        const status = allocation.isFullySettled ? 'completed' : 'pending';
         this.recordWrittenPayload(billId, payloadStr);
         const { data: restored, error: updErr } = await supabase
           .from('bills')

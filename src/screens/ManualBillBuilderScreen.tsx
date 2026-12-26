@@ -44,9 +44,10 @@ import {
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
   shouldTriggerPaidParticipantWarning,
+  calculateBillAllocation,
 } from '../utils/settlementIntegrity';
 import { BillSession } from '../types/bill';
-import { formatAmount } from '../utils/formatCurrency';
+import { formatAmount, formatCurrency, getCurrencyDecimals, getCurrencySymbol, toScaledMinorUnits, parseMonetaryInput, roundToCurrency } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { Avatar } from '../components/common/Avatar';
 import { Button } from '../components/common/Button';
@@ -116,7 +117,6 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     deleteLineItem,
     toggleItemAssignment,
     assignAllParticipantsToItem,
-    getBillShareBreakdown,
   } = useBillStore();
 
   const bill = bills.find((b) => b.id === billId);
@@ -152,8 +152,8 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   const [copertoPerPersonInput, setCopertoPerPersonInput] = useState(
     initialDraftRef.current?.copertoPerPersonInput ??
       (bill?.copertoPerPerson && bill.copertoPerPerson > 0
-        ? bill.copertoPerPerson.toFixed(2)
-        : '2.50')
+        ? bill.copertoPerPerson.toFixed(getCurrencyDecimals(bill.currency))
+        : (2.5).toFixed(getCurrencyDecimals(bill?.currency)))
   );
 
   // Guest Management State
@@ -166,7 +166,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     const draft = initialDraftRef.current;
     if (!draft || !bill || didHydrateDraftRef.current) return;
     didHydrateDraftRef.current = true;
-    const parsedAmt = parseFloat(draft.manualAmountInput.replace(',', '.'));
+    const parsedAmt = parseMonetaryInput(draft.manualAmountInput, { currency: draft.currency || bill.currency, allowZero: true }) ?? 0;
     regenerateManualBill(bill.id, {
       title: draft.title || bill.title,
       restaurantName: draft.title || bill.restaurantName,
@@ -317,7 +317,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     );
   }
 
-  const currentCurrency = CURRENCIES.find((c) => c.code === (bill.currency || 'EUR')) || CURRENCIES[0];
+  const currentCurrency = CURRENCIES.find((c) => c.code === (bill.currency || 'EUR')) || { code: bill.currency, symbol: getCurrencySymbol(bill.currency), label: bill.currency };
   const splitMode = bill.splitMode || 'even';
   const includedParticipants =
     bill.includedParticipantIds !== undefined
@@ -345,10 +345,10 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
       return;
     }
     const summaryNames = affected
-      .map(
-        (a) =>
-          `${a.name} (${currentCurrency.symbol}${a.previousPaidAmount.toFixed(2)} → ${currentCurrency.symbol}${a.newTotalDue.toFixed(2)})`
-      )
+      .map((a) => {
+        const prevCur = a.previousPaidCurrency || bill.currency || 'EUR';
+        return `${a.name} (${formatCurrency(a.previousPaidAmount, prevCur)} → ${formatCurrency(a.newTotalDue, draftBill.currency || bill.currency || 'EUR')})`;
+      })
       .join(', ');
     showAppAlert(
       t('recalcConfirmTitle'),
@@ -411,9 +411,10 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   }
 
   // Compute live breakdown for all participants
+  const allocation = useMemo(() => calculateBillAllocation(bill), [bill]);
   const participantsBreakdown = useMemo(() => {
     return bill.participants.map((p) => {
-      const breakdown = getBillShareBreakdown(bill.id, p.id);
+      const breakdown = allocation.byParticipantId[p.id];
       return {
         ...p,
         share: breakdown.totalDue,
@@ -421,26 +422,26 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         isIncluded: includedParticipants.includes(p.id),
       };
     });
-  }, [bill, includedParticipants, getBillShareBreakdown]);
+  }, [bill, includedParticipants, allocation]);
 
   // Total amount calculation
   const totalAmount = useMemo(() => {
     if (splitMode === 'even') {
-      const parsed = parseFloat(manualAmountInput.replace(',', '.'));
+      const parsed = parseMonetaryInput(manualAmountInput, { currency: bill.currency, allowZero: true }) ?? 0;
       return isNaN(parsed) ? 0 : Math.max(0, parsed);
     } else {
-      return Math.round(bill.items.reduce((sum, it) => sum + it.totalPrice, 0) * 100) / 100;
+      return allocation.receiptTotal;
     }
-  }, [splitMode, manualAmountInput, bill.items]);
+  }, [splitMode, manualAmountInput, allocation, bill.currency]);
 
   // Total share for friends
   const organizerBreakdown = participantsBreakdown.find((p) => p.isOrganizer || p.id === 'user_me');
   const organizerShare = organizerBreakdown?.share || 0;
-  const friendsShare = Math.round(
+  const friendsShare = roundToCurrency(
     participantsBreakdown
       .filter((p) => !p.isOrganizer && p.id !== 'user_me' && p.id !== bill.organizerId)
-      .reduce((sum, p) => sum + p.share, 0) * 100
-  ) / 100;
+      .reduce((sum, p) => sum + p.share, 0), bill.currency
+  );
 
   // Save title details
   const handleSaveTitle = () => {
@@ -457,8 +458,8 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   const handleSelectSplitMode = (mode: 'even' | 'by_item') => {
     if (mode === splitMode) return;
     mediumImpact();
-    const currentItemsTotal = Math.round(bill.items.reduce((s, it) => s + it.totalPrice, 0) * 100) / 100;
-    const parsedInput = parseFloat(manualAmountInput.replace(',', '.'));
+    const currentItemsTotal = allocation.receiptTotal;
+    const parsedInput = parseMonetaryInput(manualAmountInput, { currency: bill.currency, allowZero: true }) ?? 0;
     const nextManual =
       mode === 'even' && currentItemsTotal > 0
         ? currentItemsTotal
@@ -476,7 +477,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     };
     confirmLiveBillEdit(draftBill, () => {
       if (mode === 'even' && splitMode === 'by_item' && currentItemsTotal > 0) {
-        setManualAmountInput(currentItemsTotal.toFixed(2));
+        setManualAmountInput(currentItemsTotal.toFixed(getCurrencyDecimals(bill.currency)));
         setManualTotalAmount(bill.id, currentItemsTotal);
       } else if (mode === 'by_item' && splitMode === 'even' && !isNaN(parsedInput) && parsedInput > 0) {
         setManualTotalAmount(bill.id, parsedInput);
@@ -489,17 +490,29 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   const handleAmountChange = (text: string) => {
     setManualAmountInput(text);
     if (hasSettledParticipants) return;
-    const parsed = parseFloat(text.replace(',', '.'));
-    if (!isNaN(parsed) && parsed >= 0) {
-      setManualTotalAmount(bill.id, parsed);
-    } else if (text.trim() === '') {
+    if (text.trim() === '') {
       setManualTotalAmount(bill.id, 0);
+      return;
+    }
+    const parsed = parseMonetaryInput(text, { currency: bill.currency || 'EUR', allowZero: true });
+    if (parsed !== null && parsed >= 0) {
+      setManualTotalAmount(bill.id, parsed);
     }
   };
 
   const handleApplyBufferedAmount = () => {
-    const parsed = parseFloat(manualAmountInput.replace(',', '.'));
-    const valid = isNaN(parsed) ? 0 : Math.max(0, Math.round(parsed * 100) / 100);
+    const trimmed = manualAmountInput.trim();
+    const parsed = trimmed === '' ? 0 : parseMonetaryInput(trimmed, { currency: bill.currency || 'EUR', allowZero: true });
+    if (parsed === null || parsed < 0) {
+      showAppAlert(
+        t('appName'),
+        t('enterValidAmountError', 'Please enter a valid monetary amount.'),
+        [{ text: t('acknowledge') }],
+        'warning'
+      );
+      return;
+    }
+    const valid = roundToCurrency(parsed, bill.currency || 'EUR');
     const draftBill: BillSession = {
       ...bill,
       manualTotalAmount: valid,
@@ -513,15 +526,17 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   // Quick Amount Increment
   const handleAddQuickAmount = (increment: number) => {
     lightImpact();
-    const current = parseFloat(manualAmountInput.replace(',', '.')) || 0;
-    const next = Math.round((current + increment) * 100) / 100;
+    const billCur = bill.currency || 'EUR';
+    const dec = getCurrencyDecimals(billCur);
+    const current = parseMonetaryInput(manualAmountInput, { currency: billCur, allowZero: true }) ?? 0;
+    const next = roundToCurrency(Math.max(0, current + increment), billCur);
     const draftBill: BillSession = {
       ...bill,
       manualTotalAmount: next,
       taxSummary: { ...bill.taxSummary, grandTotal: next },
     };
     confirmLiveBillEdit(draftBill, () => {
-      setManualAmountInput(next.toFixed(2));
+      setManualAmountInput(next.toFixed(dec));
       setManualTotalAmount(bill.id, next);
     });
   };
@@ -554,7 +569,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           ? {
               ...it,
               quantity: draftParticipants.length,
-              totalPrice: Math.round(draftParticipants.length * it.unitPrice * 100) / 100,
+              totalPrice: roundToCurrency(draftParticipants.length * it.unitPrice, bill.currency),
               assignedParticipantIds: draftParticipants.map((p) => p.id),
             }
           : bill.isManual && it.assignedParticipantIds.length === bill.participants.length
@@ -575,15 +590,16 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   // Add Item in By-Item Mode
   const handleAddItem = () => {
     const trimmedName = newItemName.trim();
-    const priceNum = parseFloat(newItemPrice.replace(',', '.'));
-    if (!trimmedName || isNaN(priceNum) || priceNum <= 0) {
+    const billCur = bill.currency || 'EUR';
+    const priceNum = parseMonetaryInput(newItemPrice, { currency: billCur, allowZero: false });
+    if (!trimmedName || priceNum === null || priceNum <= 0) {
       showAppAlert(t('appName'), t('enterValidItemError'), [{ text: t('acknowledge') }], 'warning');
       return;
     }
 
     lightImpact();
-    const qty = Math.max(1, newItemQty);
-    const total = Math.round(qty * priceNum * 100) / 100;
+    const qty = Math.max(1, Math.floor(newItemQty));
+    const total = roundToCurrency(qty * priceNum, billCur);
     const draftBill: BillSession = {
       ...bill,
       items: [
@@ -602,7 +618,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
       ],
       taxSummary: {
         ...bill.taxSummary,
-        grandTotal: Math.round((bill.taxSummary.grandTotal + total) * 100) / 100,
+        grandTotal: roundToCurrency((bill.taxSummary.grandTotal + total), bill.currency),
       },
     };
     confirmLiveBillEdit(draftBill, () => {
@@ -830,15 +846,15 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
       // Apply any buffered coperto per-person edit
       const copertoItem = freshBill.items.find((it) => it.isCoperto);
       if (splitMode === 'by_item' && copertoItem) {
-        const parsedCoperto = parseFloat(copertoPerPersonInput.replace(',', '.'));
+        const parsedCoperto = parseMonetaryInput(copertoPerPersonInput, { currency: bill.currency }) ?? 0;
         if (!isNaN(parsedCoperto) && parsedCoperto > 0) {
-          const unitPrice = Math.round(parsedCoperto * 100) / 100;
-          if (Math.abs(unitPrice - copertoItem.unitPrice) >= 0.01) {
+          const unitPrice = roundToCurrency(parsedCoperto, bill.currency);
+          if (toScaledMinorUnits(unitPrice, bill.currency) !== toScaledMinorUnits(copertoItem.unitPrice, bill.currency)) {
             const dinerCount = Math.max(freshBill.participants.length, 1);
             updateLineItem(freshBill.id, copertoItem.id, {
               quantity: dinerCount,
               unitPrice,
-              totalPrice: Math.round(dinerCount * unitPrice * 100) / 100,
+              totalPrice: roundToCurrency(dinerCount * unitPrice, bill.currency),
             });
           }
         }
@@ -879,16 +895,16 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
       };
     } else {
       const copertoItem = bill.items.find((it) => it.isCoperto);
-      const parsedCoperto = parseFloat(copertoPerPersonInput.replace(',', '.'));
+      const parsedCoperto = parseMonetaryInput(copertoPerPersonInput, { currency: bill.currency }) ?? 0;
       if (copertoItem && !isNaN(parsedCoperto) && parsedCoperto > 0) {
-        const unitPrice = Math.round(parsedCoperto * 100) / 100;
-        if (Math.abs(unitPrice - copertoItem.unitPrice) >= 0.01) {
+        const unitPrice = roundToCurrency(parsedCoperto, bill.currency);
+        if (toScaledMinorUnits(unitPrice, bill.currency) !== toScaledMinorUnits(copertoItem.unitPrice, bill.currency)) {
           const dinerCount = Math.max(bill.participants.length, 1);
           draftBill = {
             ...bill,
             items: bill.items.map((it) =>
               it.id === copertoItem.id
-                ? { ...it, quantity: dinerCount, unitPrice, totalPrice: Math.round(dinerCount * unitPrice * 100) / 100 }
+                ? { ...it, quantity: dinerCount, unitPrice, totalPrice: roundToCurrency(dinerCount * unitPrice, bill.currency) }
                 : it
             ),
           };
@@ -1269,8 +1285,8 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               </View>
 
               {/* Apply button when editing amount on a live bill with settled participants */}
-              {hasSettledParticipants &&
-                Math.abs((parseFloat(manualAmountInput.replace(',', '.')) || 0) - (bill.manualTotalAmount || 0)) >= 0.01 && (
+                  {hasSettledParticipants &&
+                toScaledMinorUnits((parseMonetaryInput(manualAmountInput, { currency: bill.currency || 'EUR', allowZero: true }) ?? 0), bill.currency) !== toScaledMinorUnits((bill.manualTotalAmount || 0), bill.currency) && (
                   <TouchableOpacity
                     testID="manual-apply-amount-btn"
                     onPress={handleApplyBufferedAmount}
@@ -1407,7 +1423,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       ]}
                     >
                       {currentCurrency.symbol}
-                      {formatAmount(participant.share)}
+                      {formatAmount(participant.share, getCurrencyDecimals(bill.currency))}
                     </Text>
                     <Text style={[styles.shareBadgeLabel, { color: colors.textTertiary }]}>
                       {t('perPersonLabel')}
@@ -1447,7 +1463,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   </Text>
                   <Text style={[styles.itemPriceDetail, { color: colors.textSecondary }]}>
                     {copertoEnabled && copertoItem
-                      ? `${dinerCount}x ${currentCurrency.symbol}${formatAmount(copertoItem.unitPrice)} = ${currentCurrency.symbol}${formatAmount(copertoItem.totalPrice)}`
+                      ? `${dinerCount}x ${currentCurrency.symbol}${formatAmount(copertoItem.unitPrice, getCurrencyDecimals(bill.currency))} = ${currentCurrency.symbol}${formatAmount(copertoItem.totalPrice, getCurrencyDecimals(bill.currency))}`
                       : t('seatedCount', { count: dinerCount })}
                   </Text>
                 </View>
@@ -1463,15 +1479,15 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                         deleteLineItem(bill.id, copertoItem.id);
                       });
                     } else {
-                      const parsed = parseFloat(copertoPerPersonInput.replace(',', '.'));
-                      const unitPrice = !isNaN(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : 2.5;
+                      const parsed = parseMonetaryInput(copertoPerPersonInput, { currency: bill.currency }) ?? 0;
+                      const unitPrice = !isNaN(parsed) && parsed > 0 ? roundToCurrency(parsed, bill.currency) : 2.5;
                       const draftItem = {
                         id: `draft_coperto_${Date.now()}`,
                         name: 'Coperto',
                         rawText: 'Coperto',
                         quantity: dinerCount,
                         unitPrice,
-                        totalPrice: Math.round(dinerCount * unitPrice * 100) / 100,
+                        totalPrice: roundToCurrency(dinerCount * unitPrice, bill.currency),
                         vatRate: 10,
                         isCoperto: true,
                         assignedParticipantIds: bill.participants.map((p) => p.id),
@@ -1526,13 +1542,14 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                     onChangeText={(txt) => {
                       setCopertoPerPersonInput(txt);
                       if (hasSettledParticipants) return;
-                      const parsed = parseFloat(txt.replace(',', '.'));
-                      if (!isNaN(parsed) && parsed > 0) {
-                        const unitPrice = Math.round(parsed * 100) / 100;
+                      const billCur = bill.currency || 'EUR';
+                      const parsed = parseMonetaryInput(txt, { currency: billCur, allowZero: false });
+                      if (parsed !== null && parsed > 0) {
+                        const unitPrice = roundToCurrency(parsed, billCur);
                         updateLineItem(bill.id, copertoItem.id, {
                           quantity: dinerCount,
                           unitPrice,
-                          totalPrice: Math.round(dinerCount * unitPrice * 100) / 100,
+                          totalPrice: roundToCurrency(dinerCount * unitPrice, billCur),
                         });
                       }
                     }}
@@ -1549,14 +1566,15 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                     ]}
                   />
                   {hasSettledParticipants &&
-                  Math.abs((parseFloat(copertoPerPersonInput.replace(',', '.')) || 0) - copertoItem.unitPrice) >= 0.01 ? (
+                  toScaledMinorUnits((parseMonetaryInput(copertoPerPersonInput, { currency: bill.currency || 'EUR', allowZero: true }) ?? 0), bill.currency) !== toScaledMinorUnits(copertoItem.unitPrice, bill.currency) ? (
                     <TouchableOpacity
                       testID="manual-apply-coperto-btn"
                       onPress={() => {
-                        const parsed = parseFloat(copertoPerPersonInput.replace(',', '.'));
-                        if (isNaN(parsed) || parsed <= 0) return;
-                        const unitPrice = Math.round(parsed * 100) / 100;
-                        const nextTotal = Math.round(dinerCount * unitPrice * 100) / 100;
+                        const billCur = bill.currency || 'EUR';
+                        const parsed = parseMonetaryInput(copertoPerPersonInput, { currency: billCur, allowZero: false });
+                        if (parsed === null || parsed <= 0) return;
+                        const unitPrice = roundToCurrency(parsed, billCur);
+                        const nextTotal = roundToCurrency(dinerCount * unitPrice, billCur);
                         const draftItems = bill.items.map((it) =>
                           it.id === copertoItem.id
                             ? { ...it, quantity: dinerCount, unitPrice, totalPrice: nextTotal }
@@ -1589,7 +1607,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       minimumFontScale={0.75}
                       style={[styles.copertoTotalText, { color: colors.accent }]}
                     >
-                      {currentCurrency.symbol}{formatAmount(copertoItem.totalPrice)}
+                      {currentCurrency.symbol}{formatAmount(copertoItem.totalPrice, getCurrencyDecimals(bill.currency))}
                     </Text>
                   )}
                 </View>
@@ -1602,7 +1620,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   {t('lineItemsHeader', { count: nonCopertoItems.length })}
                 </Text>
                 <Text style={[styles.subSectionSubtitle, { color: colors.textSecondary }]}>
-                  {t('totalLabel')}: {currentCurrency.symbol}{formatAmount(totalAmount)}
+                  {t('totalLabel')}: {currentCurrency.symbol}{formatAmount(totalAmount, getCurrencyDecimals(bill.currency))}
                 </Text>
               </View>
 
@@ -1646,7 +1664,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 {nonCopertoItems.map((item, itemIdx) => {
                   const assignedCount = item.assignedParticipantIds?.length || 0;
                   const itemSharePerPerson =
-                    assignedCount > 0 ? formatAmount(item.totalPrice / assignedCount) : '0.00';
+                    assignedCount > 0 ? formatAmount(item.totalPrice / assignedCount, getCurrencyDecimals(bill.currency)) : '0.00';
 
                   return (
                     <View
@@ -1663,9 +1681,9 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                             {item.name}
                           </Text>
                           <Text style={[styles.itemPriceDetail, { color: colors.textSecondary }]}>
-                            {item.quantity}x {currentCurrency.symbol}{formatAmount(item.unitPrice)} ={' '}
+                            {item.quantity}x {currentCurrency.symbol}{formatAmount(item.unitPrice, getCurrencyDecimals(bill.currency))} ={' '}
                             <Text style={{ color: colors.accent, fontWeight: '700' }}>
-                              {currentCurrency.symbol}{formatAmount(item.totalPrice)}
+                              {currentCurrency.symbol}{formatAmount(item.totalPrice, getCurrencyDecimals(bill.currency))}
                             </Text>
                           </Text>
                         </View>
@@ -1910,7 +1928,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       )}
                     </View>
                     <Text style={[styles.rosterSub, { color: colors.textTertiary }]}>
-                      {t('shareDueAmount', { amount: `${currentCurrency.symbol}${formatAmount(participant.share)}` })}
+                      {t('shareDueAmount', { amount: `${currentCurrency.symbol}${formatAmount(participant.share, getCurrencyDecimals(bill.currency))}` })}
                     </Text>
                   </View>
                 </View>
@@ -1942,7 +1960,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                           isSettledOrPending
                             ? t('removeParticipantSettledWarning', {
                                 name: participant.name,
-                                amount: settledAmt.toFixed(2),
+                                amount: formatCurrency(settledAmt, participant.paidCurrency || bill.currency || 'EUR'),
                               })
                             : t('removeParticipantConfirmDesc', { name: participant.name }),
                           [
@@ -1998,7 +2016,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               minimumFontScale={0.8}
               style={[styles.footerGrandTotal, { color: colors.textPrimary }]}
             >
-              {currentCurrency.symbol}{formatAmount(totalAmount)}
+              {currentCurrency.symbol}{formatAmount(totalAmount, getCurrencyDecimals(bill.currency))}
             </Text>
           </View>
 
@@ -2020,7 +2038,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               minimumFontScale={0.8}
               style={[styles.footerShareVal, { color: colors.accent }]}
             >
-              {currentCurrency.symbol}{formatAmount(organizerShare)}
+              {currentCurrency.symbol}{formatAmount(organizerShare, getCurrencyDecimals(bill.currency))}
             </Text>
           </View>
 
@@ -2041,7 +2059,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               minimumFontScale={0.8}
               style={[styles.footerShareVal, { color: colors.textPrimary }]}
             >
-              {currentCurrency.symbol}{formatAmount(friendsShare)}
+              {currentCurrency.symbol}{formatAmount(friendsShare, getCurrencyDecimals(bill.currency))}
             </Text>
           </View>
         </View>
@@ -2221,13 +2239,16 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         previewTotal={totalAmount}
         onClose={() => setIsCurrencyModalOpen(false)}
         onChangeCurrencyOnly={(target) => {
-          setBillCurrency(billId, target);
+          confirmLiveBillEdit({ ...bill, currency: target }, () => {
+            setBillCurrency(billId, target);
+          });
         }}
         onConvertCurrency={(target, rate, from) => {
           if (!convertBillCurrency(billId, target, rate, from)) return false;
           if (splitMode === 'even') {
-            const convertedTotal = Math.round(totalAmount * rate * 100) / 100;
-            setManualAmountInput(convertedTotal > 0 ? convertedTotal.toFixed(2) : '');
+            const dec = getCurrencyDecimals(target);
+            const convertedTotal = roundToCurrency(totalAmount * rate, target);
+            setManualAmountInput(convertedTotal > 0 ? convertedTotal.toFixed(dec) : '');
           }
           return true;
         }}
