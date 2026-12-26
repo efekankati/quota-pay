@@ -194,16 +194,8 @@ export class DeepLinkService {
           : {}),
         p: bill.participants.map((p) => {
           const isOrg = Boolean(p.isOrganizer || p.id === bill.organizerId || p.id === 'user_me');
-          let orgShare = p.paidAmount || 0;
-          if (isOrg && orgShare <= 0) {
-            orgShare = calculateParticipantShare(bill, p.id).totalDue;
-          }
-          return [
-            p.name,
-            isOrg ? 1 : 0,
-            isOrg ? (p.status === 'paid' || orgShare > 0 ? 1 : 0) : (p.status === 'paid' ? 1 : 0),
-            orgShare,
-          ];
+          // Compact URL snapshots are public hints and convey no payment state.
+          return [p.name, isOrg ? 1 : 0, 0, 0];
         }),
         it: bill.items.map((it) => {
           const orgP = bill.participants.find(

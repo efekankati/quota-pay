@@ -125,16 +125,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   };
 
   // Never treat `/bill/<id>` as a guest route — `/bill/<id>` is the host's own summary URL on web!
-  const isGuestBrowser =
-    Boolean(isGuest) ||
-    (Platform.OS === 'web' &&
-      typeof window !== 'undefined' &&
-      Boolean(
-        window.location?.search?.includes('bill=') ||
-          window.location?.search?.includes('claim=') ||
-          window.location?.search?.includes('split=') ||
-          window.location?.pathname?.includes('/pay/')
-      ));
+  const isGuestBrowser = Boolean(isGuest);
 
   const bill = bills.find((b) => b.id === billId);
   const isHost = isBillHost(bill, user, isGuestBrowser);
@@ -169,11 +160,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     let isMounted = true;
     const targetId = billId || bill?.id;
     if (!targetId) return;
-
-    // Automatic coverage is an allocation, never a card-payment event.
-    if (isHost && bill && !bill.isManual) {
-      BillSyncService.saveBillToCloud(bill);
-    }
 
     const pullFromCloud = async () => {
       if (
@@ -318,8 +304,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
 
   // Organizer consumed share details
   const organizer =
-    bill.participants.find((p) => isOrganizerParticipant(bill, p)) ||
-    bill.participants[0];
+    bill.participants.find((p) => isOrganizerParticipant(bill, p));
   const organizerAlloc = organizer ? allocation.byParticipantId[organizer.id] : undefined;
   const organizerSettledAmount = organizerAlloc?.totalDue ?? 0;
   const isOrganizerShareSettled = Boolean(organizerAlloc?.isSettledInBillCurrency);

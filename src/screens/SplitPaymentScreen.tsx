@@ -57,6 +57,12 @@ export const SplitPaymentScreen: React.FC<SplitPaymentScreenProps> = (props) => 
   const bill = useBillStore((s) => s.bills.find((b) => b.id === props.billId));
   const viewerId = useAuthStore((s) => s.user?.id);
   const organizerId = payoutOrganizerId(bill);
+  if (props.isGuest || bill?.viewer) {
+    if (!props.isGuest || bill?.viewer?.role !== 'guest' || bill.viewer.account !== (viewerId ?? null) ||
+        bill.viewer.participantId !== props.participantId || !bill.participants.some(p =>
+          p.id === props.participantId && p.status !== 'paid' && p.status !== 'pending_confirmation' &&
+          !p.isOrganizer && p.id !== 'user_me' && p.id !== organizerId)) return null;
+  }
   // Remount before the next bill can render a previous lookup, open QR or copied state.
   const scope = JSON.stringify([props.billId, props.participantId, organizerId, viewerId]);
   return <BillPayment key={scope} {...props} bill={bill} organizerId={organizerId} />;
@@ -119,22 +125,13 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
   const entry = calculateBillAllocation(bill).byParticipantId[participantId];
   const share = entry ? { ...entry, totalDue: entry.remainingDue } : getBillShareBreakdown(billId, participantId);
 
-  const isGuestBrowser =
-    Boolean(isGuest) ||
-    (Platform.OS === 'web' &&
-      typeof window !== 'undefined' &&
-      Boolean(
-        window.location?.search?.includes('bill=') ||
-          window.location?.search?.includes('claim=') ||
-          window.location?.search?.includes('split=') ||
-          window.location?.pathname?.includes('/pay/')
-      ));
+  const isGuestBrowser = Boolean(isGuest);
 
   const participant = bill?.participants.find((p) => p.id === participantId);
 
   // Pull live bill on mount & subscribe to real-time updates
   React.useEffect(() => {
-    if (!billId) return;
+    if (!billId || isGuest) return;
     let isMounted = true;
     BillSyncService.fetchBillFromCloud(billId)
       .then((cloudBill) => {
@@ -154,7 +151,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
       isMounted = false;
       unsubscribe();
     };
-  }, [billId, upsertBill]);
+  }, [billId, upsertBill, isGuest]);
 
   React.useEffect(() => {
     if (entry?.isSettledInBillCurrency && !isSubmittingSent && !isAlertVisible) {
@@ -318,6 +315,9 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                 convertedAt={bill?.convertedAt}
                 compact
               />
+              {isGuest && <Text style={{ color: colors.textPrimary }}>
+                {t('myConsumedShare')} {formatCurrency(share.totalDue, activeCurrency)}
+              </Text>}
               <SplitCalculationSummary
                 share={share}
                 tipPercentage={bill?.tipPercentage || 0}
@@ -631,7 +631,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                       {t('pendingVerificationStatus')}
                     </Text>
                     <Text style={[styles.pendingConfirmSub, { color: colors.textSecondary }]}>
-                      {unsynced ? t('syncErrorShort') : t('waitingOrganizerConfirm')}
+                      {unsynced ? t('guestQueued') : t('waitingOrganizerConfirm')}
                     </Text>
                   </View>
                   <TouchableOpacity
