@@ -3,32 +3,47 @@ import { getSupabaseClient } from '../supabase/supabaseClient';
 import { billPayout, organizerPayoutFields, payoutOrganizerId } from '../payment/organizerPayout';
 import { sanitizeReceiptUrlForPersistence } from '../../utils/imageMemoryManager';
 import {
+  applySettlementInvalidation,
   calculateBillAllocation,
   clearRejoinRemovalFlags,
   isParticipantSettledInCurrency,
 } from '../../utils/settlementIntegrity';
 
 import { roundToCurrency } from '../../utils/formatCurrency';
-import { getPersistentItemSync, setPersistentItemSync } from '../storage/persistentStorage';
+import { guestSession } from '../storage/guestSession';
 
 function guestSeatKey(billId: string, actor?: string) {
   if (!actor) return;
   const name = `quota_seat_${billId}_${actor}`;
-  const existing = getPersistentItemSync(name);
+  const existing = guestSession.get(name);
   if (existing) return existing;
   const rng = typeof globalThis.crypto?.getRandomValues === 'function' ? globalThis.crypto : require('expo-crypto');
   if (!rng?.getRandomValues) return;
   const bytes = new Uint8Array(32);
   rng.getRandomValues(bytes);
   const key = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-  setPersistentItemSync(name, key);
+  guestSession.set(name, key);
   return key;
 }
+
+function storedSeatKey(id: string) {
+  const seat = guestSession.get('quota_guest_seat_' + id);
+  return seat ? guestSession.get('quota_seat_' + id + '_' + seat) ?? undefined : undefined;
+}
+
+export type InvitationRead = { kind: 'live'; bill: BillSession } |
+  { kind: 'unavailable' | 'retry' | 'expired' };
 
 interface SaveOptions {
   account?: string | null;
   create?: boolean;
   onRejected?: (status: number) => void;
+  prepare?: () => BillSession | undefined;
+  onCommitted?: (bill: BillSession) => void;
+  onAccepted?: (bill: BillSession) => void;
+  writeId?: string;
+  membershipId?: string;
+  claimRevision?: number;
 }
 
 export type SyncableBillSession = BillSession & {
@@ -49,7 +64,7 @@ export function isBillOrganizedByUser(
   userId: string | null | undefined,
   userEmail?: string | null
 ): boolean {
-  if (!bill) return false;
+  if (!bill || bill.viewer) return false;
   if (userId && bill.organizerId === userId) return true;
   const normEmail = userEmail?.trim().toLowerCase();
   if ((!bill.organizerId || bill.organizerId === 'user_me') && normEmail && (bill as SyncableBillSession).organizerEmail?.trim().toLowerCase() === normEmail) {
@@ -64,6 +79,8 @@ export function isBillOwnedByUser(
   userEmail?: string | null
 ): boolean {
   if (!bill) return false;
+  if (bill.viewer) return Boolean(userId && bill.viewer.role === 'guest' && bill.viewer.account === userId &&
+    bill.participants.some(p => p.id === bill.viewer?.participantId && !p.isOrganizer && (p.userId || p.id) === userId));
   if (isBillOrganizedByUser(bill, userId, userEmail)) return true;
   const normEmail = userEmail?.trim().toLowerCase();
   return Boolean(
@@ -77,6 +94,50 @@ export function isBillOwnedByUser(
         return false;
       })
   );
+}
+
+// A host edit replaces structure. A concurrent guest may only have changed
+// membership, their assignments, or a payment report since the host read it.
+function rebaseHost(remote: BillSession, edit: BillSession): BillSession | null {
+  if ((remote.hostRevision ?? 0) !== (edit.hostRevision ?? 0)) return null;
+  if ((remote.syncRevision ?? 0) === (edit.syncRevision ?? 0)) return edit;
+  const removed = { ...edit.removedParticipantIds, ...remote.removedParticipantIds };
+  const changed = new Set<string>();
+  const seats = new Map(edit.participants.filter(p => !removed[p.id]).map(p => [p.id, p]));
+  const included = new Set(edit.includedParticipantIds ?? [...seats.keys()]);
+  for (const p of remote.participants) {
+    if (removed[p.id]) continue;
+    const local = seats.get(p.id);
+    if (!local || local.claimRevision !== p.claimRevision || local.membershipId !== p.membershipId) {
+      changed.add(p.id);
+      if (!local && (!remote.includedParticipantIds || remote.includedParticipantIds.includes(p.id))) included.add(p.id);
+      seats.set(p.id, p);
+    } else if (local.status === 'paid' && p.status === 'pending_confirmation') {
+      if (local.paidAmount !== p.paidAmount || local.paidCurrency !== p.paidCurrency) return null;
+    } else if (p.status === 'pending_confirmation') {
+      seats.set(p.id, p);
+    }
+  }
+  const items: LineItem[] = [];
+  for (const item of edit.items) {
+    const source = remote.items.find(i => i.id === item.id);
+    const assigned = new Set(item.assignedParticipantIds);
+    const claims = { ...item.claimedQuantities };
+    for (const key of [...changed, ...Object.keys(removed)]) {
+      assigned.delete(key);
+      delete claims[key];
+      if (!removed[key] && source?.assignedParticipantIds.includes(key)) {
+        assigned.add(key);
+        if (source.claimedQuantities?.[key]) claims[key] = source.claimedQuantities[key];
+      }
+    }
+    if (Object.values(claims).reduce((a,b) => a+b, 0) > item.quantity ||
+        (Object.keys(claims).length && [...assigned].some(pid => !claims[pid]))) return null;
+    items.push({ ...item, assignedParticipantIds: [...assigned], claimedQuantities: claims });
+  }
+  return applySettlementInvalidation(remote, { ...remote, ...edit, items, participants: [...seats.values()],
+    removedParticipantIds: removed, includedParticipantIds: [...included].filter(key => seats.has(key)),
+  }, { markStructuralChange: true }).bill;
 }
 
 export class BillSyncServiceImpl {
@@ -263,6 +324,11 @@ export class BillSyncServiceImpl {
   ): BillSession {
     if (!cloudBill || cloudBill.id !== localBill.id) {
       return localBill;
+    }
+
+    if (cloudBill.viewer || localBill.viewer || cloudBill.syncRevision !== undefined || localBill.syncRevision !== undefined) {
+      // Read reconciliation only. Local edits are reapplied separately at the CAS boundary.
+      return (cloudBill.syncRevision ?? 0) > (localBill.syncRevision ?? 0) ? cloudBill : localBill;
     }
 
     const cloudStructTs = cloudBill.structuralUpdatedAt
@@ -853,6 +919,7 @@ export class BillSyncServiceImpl {
           }
         )
         .subscribe((status: string) => {
+          if (this.channel !== channel) return;
           this.isChannelReady = status === 'SUBSCRIBED';
         });
     } catch (err) {
@@ -900,7 +967,9 @@ export class BillSyncServiceImpl {
     const task = tail.then(async () => {
       if (!current()) return false;
       try {
-        const ok = await this.performSaveBillToCloud(bill, actorParticipantId, gen, current, options);
+        const snapshot = options.prepare ? options.prepare() : bill;
+        if (!snapshot) return false;
+        const ok = await this.performSaveBillToCloud(snapshot, actorParticipantId, gen, current, options);
         if (!current()) return false;
         if (this.localSaveGen.get(id) === gen) {
           this.updateSyncStatus(ok ? new Date().toISOString() : null, ok ? null : 'Bill save failed');
@@ -963,7 +1032,7 @@ export class BillSyncServiceImpl {
 
     // An email match or a joined seat allows participation, never an owner write.
     const resolvedOrganizerId = payoutOrganizerId(bill);
-    const isOwner = resolvedOrganizerId && resolvedOrganizerId === activeAuthUserId;
+    const isOwner = !bill.viewer && resolvedOrganizerId && resolvedOrganizerId === activeAuthUserId;
 
     if (!isOwner) {
       const joined = activeAuthUserId && isBillOwnedByUser(bill, activeAuthUserId, activeAuthEmail);
@@ -971,13 +1040,16 @@ export class BillSyncServiceImpl {
         try {
           const actor = actorParticipantId || bill.participants.find(p => p.userId === activeAuthUserId && activeAuthUserId)?.id;
           const participant = bill.participants.find(p => p.id === actor);
+          if (!actor || (bill.viewer && bill.viewer.account !== (activeAuthUserId ?? null)) ||
+              (bill.viewer?.role === 'guest' && bill.viewer.participantId !== actor)) return false;
+          const anonymousKey = !activeAuthUserId ? guestSeatKey(bill.id, actor) : undefined;
           const { data: fnData, error: fnErr } = await supabase.functions.invoke('guest-bill-sync', {
             body: {
               action: 'claim_or_update',
               billId: bill.id,
               actorParticipantId: actor,
-              seatKey: !activeAuthUserId ? guestSeatKey(bill.id, actor) : undefined,
-              claimSeat: participant?.status === 'pending' && !participant?.seatKeyHash,
+              seatKey: anonymousKey, membershipId: options.membershipId, claimRevision: options.claimRevision,
+              claimSeat: participant?.status === 'pending' && !participant?.membershipId && bill.viewer?.role !== 'guest',
               bill: {
                 ...bill,
                 ...organizerPayoutFields({}),
@@ -989,10 +1061,7 @@ export class BillSyncServiceImpl {
           if (fnErr || !fnData?.ok) {
             const status = fnErr?.context?.status;
             if (current() && [400, 403, 404, 422].includes(status)) options.onRejected?.(status);
-            console.warn(
-              '[BillSync] guest-bill-sync claim_or_update failed:',
-              fnErr?.message || fnData?.error
-            );
+            console.warn('[BillSync] Guest update failed', status ?? 'transport');
             return false;
           }
           const syncedBill = fnData.bill as BillSession | undefined;
@@ -1008,7 +1077,14 @@ export class BillSyncServiceImpl {
                 ack.paidAmount !== participant.paidAmount ||
                 (ack.paymentMethodUsed || ack.paymentMethod) !== (participant.paymentMethodUsed || participant.paymentMethod)) return false;
           }
-          if (!current() || this.localSaveGen.get(bill.id) !== saveGen) return current();
+          if (!current()) return false;
+          if (bill.viewer && (syncedBill.viewer?.account !== (activeAuthUserId ?? null) ||
+              (participant && syncedBill.viewer.participantId !== actor))) return false;
+          if (anonymousKey && syncedBill.viewer?.participantId === actor) {
+            guestSession.set('quota_guest_seat_' + bill.id, actor);
+          }
+          options.onAccepted?.(syncedBill);
+          if (this.localSaveGen.get(bill.id) !== saveGen) return true;
           this.notifyListeners(syncedBill);
           if (this.channel && this.isChannelReady) {
             try {
@@ -1020,8 +1096,8 @@ export class BillSyncServiceImpl {
             } catch {}
           }
           return true;
-        } catch (err) {
-          console.warn('[BillSync] guest-bill-sync exception:', err);
+        } catch {
+          console.warn('[BillSync] Guest update interrupted');
           return false;
         }
       }
@@ -1036,7 +1112,12 @@ export class BillSyncServiceImpl {
         .ilike('title', `%"q_id":"${bill.id}"%`)
         .order('created_at', { ascending: false })
         .limit(1);
-      if (!current() || initialRows?.[0]?.deleted_at || (!initialRows?.length && !options.create)) return false;
+      if (!current()) return false;
+      if (initialRows?.[0]?.deleted_at) {
+        options.onRejected?.(404);
+        return false;
+      }
+      if (!initialRows?.length && !options.create) return false;
       if (initialSelectError) {
         console.warn('[BillSync] Initial select error:', initialSelectError);
         return false;
@@ -1061,8 +1142,7 @@ export class BillSyncServiceImpl {
       const maxAttempts = rowId !== null ? 4 : 1;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         if (attempt > 0 && rowId !== null) {
-          const jitterMs = 35 + Math.floor(Math.random() * 140);
-          await new Promise((resolve) => setTimeout(resolve, jitterMs));
+          // Refetch the latest committed revision before retrying.
           const { data: freshRows, error: refreshError } = await supabase
             .from('bills')
             .select('id, title, organizer_id, deleted_at')
@@ -1076,6 +1156,7 @@ export class BillSyncServiceImpl {
         }
 
         if (!current()) return false;
+        let parent = bill;
         mergedBill = bill;
         if (existingTitle) {
           try {
@@ -1085,7 +1166,20 @@ export class BillSyncServiceImpl {
             );
             if (existingIsDeleted || parsedExisting?.bill?.id !== bill.id ||
                 parsedExisting.bill.organizerId !== resolvedOrganizerId) return false;
-            mergedBill = this.mergeBillSessions(parsedExisting.bill, bill, actorParticipantId);
+            parent = parsedExisting.bill;
+            if ((options.writeId && parent.hostWriteId === options.writeId) ||
+                (!options.writeId && parent.syncRevision !== undefined && JSON.stringify(parent) === JSON.stringify(bill))) {
+              // Parent already committed before a child failure. Repair from the current row.
+              cloudSafeBill = parent;
+              didWriteCloud = true;
+              break;
+            }
+            const rebased = rebaseHost(parent, bill);
+            if (!rebased) {
+              options.onRejected?.(422);
+              return false;
+            }
+            mergedBill = rebased;
           } catch {
             return false;
           }
@@ -1094,6 +1188,9 @@ export class BillSyncServiceImpl {
         if (payoutOrganizerId(mergedBill) !== resolvedOrganizerId) return false;
         cloudSafeBill = {
           ...mergedBill,
+          syncRevision: (parent.syncRevision ?? 0) + 1,
+          hostRevision: (parent.hostRevision ?? 0) + 1,
+          hostWriteId: options.writeId,
           updatedAt:
             (mergedBill as SyncableBillSession).updatedAt || new Date().toISOString(),
           ...(activeAuthEmail && !(mergedBill as SyncableBillSession).organizerEmail
@@ -1131,6 +1228,7 @@ export class BillSyncServiceImpl {
             casQuery = casQuery.eq('title', existingTitle);
           }
 
+          if ('deleted_at' in initialRows[0]) casQuery = casQuery.is('deleted_at', null);
           const { data: casUpdated, error: casError } = await casQuery.select('id');
           if (!casError && casUpdated && casUpdated.length > 0) {
             didWriteCloud = true;
@@ -1185,6 +1283,7 @@ export class BillSyncServiceImpl {
       }
 
       if (!didWriteCloud || !current()) return false;
+      options.onCommitted?.(cloudSafeBill);
       const removedIds = Object.keys(cloudSafeBill.removedParticipantIds || {})
         .filter(id => !cloudSafeBill.participants.some(p => p.id === id));
       const finalAllocation = calculateBillAllocation(cloudSafeBill);
@@ -1239,6 +1338,7 @@ export class BillSyncServiceImpl {
         if (error || !current()) return false;
       }
       if (this.localSaveGen.get(bill.id) === saveGen) {
+        options.onAccepted?.(cloudSafeBill);
         this.notifyListeners(cloudSafeBill);
         if (this.channel && this.isChannelReady) {
           try {
@@ -1573,7 +1673,7 @@ export class BillSyncServiceImpl {
           if (bill?.id && !isBillOwnedByUser(bill, userId, normEmail)) {
             revokedIds.add(bill.id);
           }
-          if (bill && bill.id && isBillOwnedByUser(bill, userId, normEmail)) {
+          if (bill?.id && bill.organizerId === userId && !bill.viewer) {
             bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
             const existing = billMap.get(bill.id);
             if (!existing) {
@@ -1599,7 +1699,8 @@ export class BillSyncServiceImpl {
           body: { action: 'fetch_bill', billId: id },
         });
         if (lookupError || !lookup || !('bill' in lookup)) continue;
-        if (!lookup.bill || lookup.bill.id !== id || !isBillOwnedByUser(lookup.bill, userId, normEmail)) {
+        if (!lookup.unavailable && !lookup.expired && !isLiveInvitation(lookup.bill, id)) continue;
+        if (lookup.unavailable || lookup.expired || !isBillOwnedByUser(lookup.bill, userId, normEmail)) {
           revokedIds.add(id);
         } else {
           billMap.set(id, lookup.bill);
@@ -1643,6 +1744,29 @@ export class BillSyncServiceImpl {
    * By default skips soft-deleted tombstones unless `includeDeleted: true` is passed
    * (used strictly for explicit link/QR rejoin flows).
    */
+  public async readInvitation(id: string, account: string | null): Promise<InvitationRead> {
+    const client = this.client();
+    const epoch = this.epoch;
+    if (!client || !id) return { kind: 'retry' };
+    try {
+      const session = await client.auth.getSession();
+      if (session.error || (session.data.session?.user?.id ?? null) !== account || epoch !== this.epoch) return { kind: 'retry' };
+      const { data, error } = await client.functions.invoke('guest-bill-sync', {
+        body: { action: 'fetch_bill', billId: id, seatKey: !account ? storedSeatKey(id) : undefined },
+      });
+      if (epoch !== this.epoch) return { kind: 'retry' };
+      if (error) return { kind: [400,403,404].includes(error.context?.status) ? 'unavailable' : 'retry' };
+      const bill = data?.bill as SyncableBillSession | undefined;
+      if (data?.expired) return { kind: 'expired' };
+      if (data?.unavailable || bill?.deletedAt) return { kind: 'unavailable' };
+      if (bill?.expiresAt && !(Date.parse(bill.expiresAt) > Date.now())) return { kind: 'expired' };
+      if (!isLiveInvitation(bill, id)) return { kind: 'retry' };
+      if (bill.viewer ? bill.viewer.account !== account : !account || bill.organizerId !== account) return { kind: 'unavailable' };
+      bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
+      return { kind: 'live', bill };
+    } catch { return { kind: 'retry' }; }
+  }
+
   public async fetchBillFromCloud(
     billId: string,
     options?: { includeDeleted?: boolean }
@@ -1673,7 +1797,7 @@ export class BillSyncServiceImpl {
 
           if (!error && data && data.length > 0) {
             const parsed = JSON.parse(data[0].title);
-            if (parsed?.bill) {
+            if (parsed?.bill && parsed.bill.organizerId === sessionData.session?.user?.id) {
               const bill = parsed.bill as SyncableBillSession;
               if (epoch !== this.epoch || bill.id !== billId || data[0].deleted_at) return null;
               const deletedAt = parsed.deletedAt || bill.deletedAt;
@@ -1689,11 +1813,12 @@ export class BillSyncServiceImpl {
 
         // Guest / non-owner fallback via narrow server-validated Edge Function
         const { data: fnData, error: fnErr } = await supabase.functions.invoke('guest-bill-sync', {
-          body: { action: 'fetch_bill', billId },
+          body: { action: 'fetch_bill', billId, seatKey: !hasSession ? storedSeatKey(billId) : undefined },
         });
         if (!fnErr && fnData?.bill) {
           const bill = fnData.bill as SyncableBillSession;
-          if (epoch !== this.epoch || !isLiveInvitation(bill, billId)) return null;
+          if (epoch !== this.epoch || !isLiveInvitation(bill, billId) ||
+              (bill.viewer && bill.viewer.account !== (sessionData.session?.user?.id ?? null))) return null;
           bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
           return bill;
         }
@@ -1778,43 +1903,20 @@ export class BillSyncServiceImpl {
   ): Promise<{ bill: BillSession | null; participantId: string | null }> {
     const supabase = this.client();
     const epoch = this.epoch;
-    const validSplit = (bill: BillSession | null, id: string) =>
-      epoch === this.epoch && bill && isLiveInvitation(bill, bill.id) && bill.participants.some(p =>
-        p.id === id && !p.isOrganizer && !bill.removedParticipantIds?.[id] &&
-        (p.splitId || `split_${bill.id.replace(/^bill_/, '')}_${id.replace(/^part_/, '')}`) === splitId);
-    if (!supabase || !splitId) {
-      return { bill: null, participantId: null };
-    }
-
+    const missing = { bill: null, participantId: null };
+    if (!supabase || !splitId) return missing;
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (sessionData?.session?.user?.id) {
-        const { data, error } = await supabase
-          .from('bill_splits')
-          .select('bill_id, participant_id')
-          .eq('id', splitId)
-          .limit(1);
-
-        if (!error && data && data.length > 0) {
-          const bill = await this.fetchBillFromCloud(data[0].bill_id);
-          if (validSplit(bill, data[0].participant_id)) return { bill, participantId: data[0].participant_id };
-        }
-      }
-
-      const { data: fnData, error: fnErr } = await supabase.functions.invoke('guest-bill-sync', {
+      // The split is a lookup hint only. The handler validates its current
+      // membership. Re-read using the bill-scoped proof for anonymous tabs.
+      const { data, error } = await supabase.functions.invoke('guest-bill-sync', {
         body: { action: 'fetch_bill_by_split', splitId },
       });
-      if (!fnErr && fnData?.bill && validSplit(fnData.bill, fnData.participantId)) {
-        return {
-          bill: fnData.bill as BillSession,
-          participantId: (fnData.participantId as string) || null,
-        };
-      }
-    } catch (err) {
-      console.warn('[BillSync] fetchBillBySplitId notice:', err);
-    }
-
-    return { bill: null, participantId: null };
+      if (error || epoch !== this.epoch || !data?.bill?.id || !isLiveInvitation(data.bill, data.bill.id)) return missing;
+      const session = await supabase.auth.getSession();
+      const result = await this.readInvitation(data.bill.id, session.data.session?.user?.id ?? null);
+      if (epoch !== this.epoch || result.kind !== 'live') return missing;
+      return { bill: result.bill, participantId: result.bill.viewer?.participantId ?? null };
+    } catch { return missing; }
   }
 
   /**
@@ -1828,7 +1930,7 @@ export class BillSyncServiceImpl {
     if (!supabase) return false;
     const { data, error } = await supabase.functions.invoke('guest-bill-sync', {
       body: { action: 'mark_split_paid', billId, participantId, splitId, paidAmount, paymentMethod,
-        seatKey: guestSeatKey(billId, participantId) },
+        seatKey: storedSeatKey(billId) },
     });
     return !error && data?.ok === true;
   }
@@ -1912,7 +2014,7 @@ export class BillSyncServiceImpl {
     const channel = this.channel;
 
     return () => {
-      this.listeners.delete(listener);
+      if (!this.listeners.delete(listener)) return;
       if (this.listeners.size === 0 && (this.channel || channel)) {
         const activeChannel = this.channel || channel;
         this.channel = null;
