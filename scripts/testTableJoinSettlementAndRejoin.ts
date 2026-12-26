@@ -325,8 +325,10 @@ async function runSuite(): Promise<void> {
     assert(!rejoinedAfterLeave?.removedParticipantIds?.[marcoId], 'Removal flag for rejoining participant must be cleared');
 
     // Verify soft-delete preservation + remote restore via mock Supabase client
-    const supabaseMod = await import('../src/services/supabase/supabaseClient');
-    const originalGetClient = supabaseMod.getSupabaseClient;
+    const { BillSyncServiceImpl } = await import('../src/services/sync/BillSyncService');
+    let sessionUser: typeof hostUser = guestUser;
+    let reads = 0;
+    let writes = 0;
     const fakeRows = [
       {
         id: 'row_1',
@@ -345,52 +347,51 @@ async function runSuite(): Promise<void> {
         eq: () => chain,
         in: () => chain,
         order: () => chain,
-        limit: async () => ({
-          data: table === 'bills' ? fakeRows.map((r) => ({ ...r })) : [],
-          error: null,
-        }),
+        limit: async () => {
+          reads++;
+          return { data: table === 'bills' ? fakeRows.map((r) => ({ ...r })) : [], error: null };
+        },
         update: (patch: Record<string, any>) => {
           pendingUpdate = patch;
-          return {
-            eq: () => ({
-              select: async () => {
-                if (table === 'bills' && pendingUpdate) {
-                  Object.assign(fakeRows[0], pendingUpdate);
-                  return { data: [{ id: fakeRows[0].id }], error: null };
-                }
-                return { data: [], error: null };
-              },
-              then: (resolve: any) => {
-                if (table === 'bills' && pendingUpdate) {
-                  Object.assign(fakeRows[0], pendingUpdate);
-                }
-                resolve({ data: [{ id: fakeRows[0].id }], error: null });
-              },
-            }),
+          const query = {
+            eq: (field: string, value: string) => {
+              assert((fakeRows[0] as any)[field] === value, 'Expected matching row and revision');
+              return query;
+            },
+            select: async () => {
+              writes++;
+              Object.assign(fakeRows[0], pendingUpdate);
+              return { data: [{ id: fakeRows[0].id }], error: null };
+            },
           };
+          return query;
         },
         delete: () => ({ eq: () => ({ in: async () => ({ error: null }), select: async () => ({ data: [], error: null }) }) }),
         upsert: async () => ({ error: null }),
       };
       return chain;
     };
-    (supabaseMod as any).getSupabaseClient = () => ({
+    const remote = new BillSyncServiceImpl(() => ({
       auth: {
         getSession: async () => ({
-          data: { session: { user: { id: hostUser.id, email: hostUser.email } } },
+          data: { session: { user: sessionUser } },
           error: null,
         }),
       },
       from: (table: string) => makeFakeQuery(table),
-    });
+    } as any));
     try {
       // Non-host delete MUST refuse to overwrite shared cloud row
-      const nonHostDelOk = await BillSyncService.deleteBillInCloud(billId, guestUser.id, guestUser.email);
+      const nonHostDelOk = await remote.deleteBillInCloud(billId, guestUser.id, guestUser.email);
       assert(nonHostDelOk === true, 'Non-host deleteBillInCloud returns true without destroying row');
       assert(!JSON.parse(fakeRows[0].title).deletedAt, 'Non-host delete must NOT tombstone shared cloud bill');
 
+      assert(reads === 1 && writes === 0, 'Guest read exactly once without writing');
+      assert(!await remote.deleteBillInCloud(billId, hostUser.id, hostUser.email), 'Cannot impersonate host');
+      sessionUser = hostUser;
+      assert(!await remote.deleteBillInCloud(billId, guestUser.id), 'Reject mismatched caller');
       // Host soft-delete MUST preserve full snapshot inside tombstone
-      const hostDelOk = await BillSyncService.deleteBillInCloud(billId, hostUser.id, hostUser.email);
+      const hostDelOk = await remote.deleteBillInCloud(billId, hostUser.id, hostUser.email);
       assert(hostDelOk === true, 'Host deleteBillInCloud must succeed');
       const tombstonedParsed = JSON.parse(fakeRows[0].title);
       assert(Boolean(tombstonedParsed.deletedAt), 'Host delete must set deletedAt tombstone');
@@ -400,11 +401,16 @@ async function runSuite(): Promise<void> {
       );
 
       // Default background fetch hides soft-deleted bill
-      const hiddenFetch = await BillSyncService.fetchBillFromCloud(billId);
+      const hiddenFetch = await remote.fetchBillFromCloud(billId);
       assert(hiddenFetch === null, 'Default fetchBillFromCloud must skip soft-deleted bills');
 
+      sessionUser = guestUser;
+      assert(!await remote.restoreDeletedBillInCloud(billId, guestUser.id), 'Guest cannot restore host deletion');
+      assert(!await remote.restoreDeletedBillInCloud(billId, hostUser.id), 'Host ID cannot authorize guest');
+      assert(writes === 1 && JSON.parse(fakeRows[0].title).deletedAt, 'Denied restores preserve tombstone');
+      sessionUser = hostUser;
       // Explicit link/QR restore clears deletedAt remotely and restores full bill
-      const restoredCloud = await BillSyncService.restoreDeletedBillInCloud(
+      const restoredCloud = await remote.restoreDeletedBillInCloud(
         billId,
         hostUser.id,
         hostUser.email
@@ -412,10 +418,11 @@ async function runSuite(): Promise<void> {
       assert(restoredCloud !== null && !(restoredCloud as any).deletedAt, 'restoreDeletedBillInCloud must return live bill');
       const restoredRowParsed = JSON.parse(fakeRows[0].title);
       assert(!restoredRowParsed.deletedAt && !restoredRowParsed.bill.deletedAt, 'Remote row deletedAt must be cleared');
-      const liveFetchAfterRestore = await BillSyncService.fetchBillFromCloud(billId);
+      assert(writes === 2 && reads >= 5, 'Only host delete and restore wrote to the mock');
+      const liveFetchAfterRestore = await remote.fetchBillFromCloud(billId);
       assert(liveFetchAfterRestore !== null && liveFetchAfterRestore.items.length === sharedSnapshot.items.length, 'Restored bill must be live again in cloud');
     } finally {
-      (supabaseMod as any).getSupabaseClient = originalGetClient;
+      remote.resetSyncState();
     }
     console.log('  PASSED!\n');
 

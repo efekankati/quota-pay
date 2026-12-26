@@ -47,7 +47,7 @@ export function isBillOwnedByUser(
   );
 }
 
-class BillSyncServiceImpl {
+export class BillSyncServiceImpl {
   private channel: any = null;
   private listeners: Set<(bill: BillSession) => void> = new Set();
   private splitListeners: Map<string, Set<(split: any) => void>> = new Map();
@@ -118,7 +118,7 @@ class BillSyncServiceImpl {
   }
 
   public teardownChannels(): void {
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     if (this.channel) {
       const ch = this.channel;
       this.channel = null;
@@ -175,7 +175,7 @@ class BillSyncServiceImpl {
     return this.mergeBillSessions(incomingBill, pending.billSnapshot, pending.actorId);
   }
 
-  constructor() {
+  constructor(private readonly client = getSupabaseClient) {
     // Channels are lazily initialized on first subscription and torn down via supabase.removeChannel(channel) on unmount
   }
 
@@ -203,7 +203,7 @@ class BillSyncServiceImpl {
       }
     }
 
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     if (!supabase) return false;
     try {
       const { data } = await supabase.auth.getSession();
@@ -726,7 +726,7 @@ class BillSyncServiceImpl {
 
   private initRealtimeChannel() {
     if (this.channel) return;
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     if (!supabase) return;
 
     try {
@@ -906,7 +906,7 @@ class BillSyncServiceImpl {
     actorParticipantId?: string,
     saveGen?: number
   ): Promise<boolean> {
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     if (!supabase || !bill || !bill.id || !(await this.canAccessBillsRest(true))) {
       if (bill?.id) this.inFlightActors.delete(bill.id);
       if (supabase && bill?.id) {
@@ -1370,7 +1370,7 @@ class BillSyncServiceImpl {
     userId?: string | null,
     userEmail?: string | null
   ): Promise<boolean> {
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     if (!supabase || !billId) return false;
 
     try {
@@ -1381,9 +1381,13 @@ class BillSyncServiceImpl {
         return false;
       }
 
+      const { id: callerId, email: callerEmail } = sessionData.session.user;
+      if ((userId && userId !== callerId) ||
+          (userEmail && userEmail.trim().toLowerCase() !== callerEmail?.trim().toLowerCase())) return false;
+
       const { data: rows, error: selectErr } = await supabase
         .from('bills')
-        .select('id, title')
+        .select('id, title, organizer_id')
         .ilike('title', `%${billId}%`)
         .limit(5);
 
@@ -1407,9 +1411,8 @@ class BillSyncServiceImpl {
         } catch {}
 
         // Never let a non-host participant soft-delete/destroy the shared bill row remotely
-        const callerId = userId || sessionData.session.user.id;
-        const callerEmail = userEmail || sessionData.session.user.email;
-        if (existingBill && !isBillOrganizedByUser(existingBill, callerId, callerEmail)) {
+        if (!existingBill || existingBill.id !== billId) continue;
+        if (existingBill.organizerId !== callerId || (row.organizer_id && row.organizer_id !== callerId)) {
           console.warn('[BillSync] Refused remote delete for non-host on bill:', billId);
           return true;
         }
@@ -1434,36 +1437,15 @@ class BillSyncServiceImpl {
           .from('bills')
           .update({ title: tombstoneStr, status: 'completed' })
           .eq('id', row.id)
+          .eq('title', row.title)
           .select('id');
 
         if (!updErr && updatedRows && updatedRows.length > 0) {
           continue;
         }
 
-        // Fallback to hard DELETE if update returned 0 rows or errored
-        const { data: deletedRows, error: delErr } = await supabase
-          .from('bills')
-          .delete()
-          .eq('id', row.id)
-          .select('id');
-
-        if (delErr) {
-          console.warn('[BillSync] deleteBillInCloud error:', delErr.message);
-          this.updateSyncStatus(null, delErr.message);
-          return false;
-        }
-        if (!deletedRows || deletedRows.length === 0) {
-          const { data: stillExists } = await supabase
-            .from('bills')
-            .select('id')
-            .eq('id', row.id)
-            .limit(1);
-          if (stillExists && stillExists.length > 0) {
-            console.warn('[BillSync] RLS blocked mutation on bills DELETE/UPDATE for bill:', billId);
-            this.updateSyncStatus(null, 'RLS blocked mutation');
-            return false;
-          }
-        }
+        this.updateSyncStatus(null, updErr?.message || 'Delete conflict');
+        return false;
       }
       this.updateSyncStatus(new Date().toISOString(), null);
       return true;
@@ -1485,7 +1467,7 @@ class BillSyncServiceImpl {
     userEmail?: string | null,
     deletedGroupIds?: Record<string, number>
   ): Promise<boolean> {
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     if (!supabase || !userId) return false;
 
     try {
@@ -1590,7 +1572,7 @@ class BillSyncServiceImpl {
     deletedGroupIds: Record<string, number>;
     error?: string;
   }> {
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     const empty = {
       bills: [],
       deletedIds: new Set<string>(),
@@ -1737,7 +1719,7 @@ class BillSyncServiceImpl {
     billId: string,
     options?: { includeDeleted?: boolean }
   ): Promise<BillSession | null> {
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     if (!supabase || !billId || !(await this.canAccessBillsRest(true))) return null;
 
     const includeDeleted = Boolean(options?.includeDeleted);
@@ -1806,66 +1788,26 @@ class BillSyncServiceImpl {
     billId: string,
     userId?: string | null,
     userEmail?: string | null,
-    fallbackBill?: BillSession | null
   ): Promise<BillSession | null> {
-    const supabase = getSupabaseClient();
-    if (!billId) return null;
-    if (!supabase || !(await this.canAccessBillsRest(true))) {
-      return fallbackBill ? clearRejoinRemovalFlags(fallbackBill) : null;
-    }
-
+    const supabase = this.client();
+    if (!billId || !supabase) return null;
     try {
-      const { data: rows, error } = await supabase
-        .from('bills')
-        .select('id, title')
-        .ilike('title', `%${billId}%`)
-        .order('created_at', { ascending: false })
-        .limit(1);
-
-      if (error) {
-        console.warn('[BillSync] restoreDeletedBillInCloud select error:', error.message);
-        return fallbackBill ? clearRejoinRemovalFlags(fallbackBill) : null;
-      }
-
-      if (!rows || rows.length === 0) {
-        if (!fallbackBill) return null;
-        const cleanFallback: SyncableBillSession = {
-          ...clearRejoinRemovalFlags(fallbackBill),
-          updatedAt: new Date().toISOString(),
-        };
-        await this.saveBillToCloud(cleanFallback);
-        return cleanFallback;
-      }
-
-      const row = rows[0];
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      const user = data?.session?.user;
+      if (sessionError || !user || (userId && userId !== user.id) ||
+          (userEmail && userEmail.trim().toLowerCase() !== user.email?.trim().toLowerCase())) return null;
+      const { data: rows, error } = await supabase.from('bills')
+        .select('id, title, organizer_id, deleted_at')
+        .ilike('title', `%"q_id":"${billId}"%`)
+        .order('created_at', { ascending: false }).limit(1);
+      const row = rows?.[0];
+      if (error || !row || row.deleted_at || (row.organizer_id && row.organizer_id !== user.id)) return null;
       const parsed = JSON.parse(row.title);
-      const rawBill = (parsed?.bill || null) as SyncableBillSession | null;
-      const isDeleted = Boolean(parsed?.deletedAt || rawBill?.deletedAt);
-      const hasFullSnapshot = Boolean(
-        rawBill &&
-          (rawBill.restaurantName ||
-            rawBill.title ||
-            (Array.isArray(rawBill.items) && rawBill.items.length > 0) ||
-            (Array.isArray(rawBill.participants) && rawBill.participants.length > 0))
-      );
-
-      const baseBill: SyncableBillSession | null = hasFullSnapshot
-        ? rawBill
-        : fallbackBill
-        ? (fallbackBill as SyncableBillSession)
-        : rawBill;
-      if (!baseBill) return null;
-
-      const normEmail = userEmail?.trim().toLowerCase();
-      const rejoiningIds = (baseBill.participants || [])
-        .filter(
-          (p) =>
-            (userId && (p.id === userId || p.userId === userId)) ||
-            (normEmail && p.email?.trim().toLowerCase() === normEmail)
-        )
-        .map((p) => p.id);
-      if (userId) rejoiningIds.push(userId);
-
+      const baseBill = parsed?.bill as SyncableBillSession;
+      if (baseBill?.id !== billId || baseBill.organizerId !== user.id ||
+          !Array.isArray(baseBill.participants) || !Array.isArray(baseBill.items)) return null;
+      const isDeleted = Boolean(parsed.deletedAt || baseBill.deletedAt);
+      const rejoiningIds = [user.id];
       const restoredBill: SyncableBillSession = {
         ...clearRejoinRemovalFlags(baseBill, rejoiningIds),
         id: billId,
@@ -1879,7 +1821,7 @@ class BillSyncServiceImpl {
           restoredBill.taxSummary?.grandTotal || restoredBill.manualTotalAmount || 0;
         const status = restoredBill.status === 'settled' ? 'completed' : 'pending';
         this.recordWrittenPayload(billId, payloadStr);
-        const { error: updErr } = await supabase
+        const { data: restored, error: updErr } = await supabase
           .from('bills')
           .update({
             title: payloadStr,
@@ -1887,16 +1829,14 @@ class BillSyncServiceImpl {
             status,
             currency: restoredBill.currency || 'EUR',
           })
-          .eq('id', row.id);
-        if (updErr) {
-          console.warn('[BillSync] restoreDeletedBillInCloud update error:', updErr.message);
-        }
+          .eq('id', row.id).eq('title', row.title).select('id');
+        if (updErr || !restored?.length) return null;
       }
 
       return restoredBill;
     } catch (err) {
       console.warn('[BillSync] restoreDeletedBillInCloud failed:', err);
-      return fallbackBill ? clearRejoinRemovalFlags(fallbackBill) : null;
+      return null;
     }
   }
 
@@ -1906,7 +1846,7 @@ class BillSyncServiceImpl {
   public async fetchBillBySplitId(
     splitId: string
   ): Promise<{ bill: BillSession | null; participantId: string | null }> {
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     if (!supabase || !splitId || !(await this.canAccessBillsRest(true))) {
       return { bill: null, participantId: null };
     }
@@ -1953,7 +1893,7 @@ class BillSyncServiceImpl {
     paidAmount: number,
     paymentMethod: string
   ): Promise<void> {
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     const paidAt = new Date().toISOString();
 
     if (supabase && (await this.canAccessBillsRest(true))) {
@@ -2001,7 +1941,7 @@ class BillSyncServiceImpl {
     billId: string,
     onSplitUpdate: (splitRow: any) => void
   ): () => void {
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     if (!supabase || !billId) return () => {};
 
     if (!this.splitListeners.has(billId)) {
@@ -2063,7 +2003,7 @@ class BillSyncServiceImpl {
    * `supabase.removeChannel(channel)` when the last subscriber unmounts.
    */
   public subscribeToBillUpdates(listener: (bill: BillSession) => void): () => void {
-    const supabase = getSupabaseClient();
+    const supabase = this.client();
     this.listeners.add(listener);
     if (!this.channel) {
       this.initRealtimeChannel();
