@@ -151,7 +151,7 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
       ...p,
       owedAmount: freshOwed,
       // Refresh organizer paidAmount on manual bills so creation-time shares never stay stale
-      ...(isOrg && bill.isManual && p.status === 'paid' ? { paidAmount: freshOwed } : {}),
+      ...(isOrg && bill.isManual && p.autoCovered && p.status === 'paid' ? { paidAmount: freshOwed } : {}),
     };
   });
 
@@ -417,12 +417,9 @@ export const useBillStore = create<BillStoreState>()(
       ...organizer,
       isOrganizer: true,
       status: initialOrgStatus,
-      paymentMethod: organizer.paymentMethod || 'card',
-      paidAt:
-        initialOrgStatus === 'paid'
-          ? organizer.paidAt || new Date().toISOString()
-          : undefined,
-      paidAmount: initialOrgStatus === 'paid' ? organizerShareCents / 100 : 0,
+      autoCovered: !isScannedReceipt && initialOrgStatus === 'paid' &&
+        !organizer.paidAt && !organizer.paid && !organizer.paymentMethodUsed && !organizer.paidAmount,
+      paidAmount: initialOrgStatus === 'paid' ? organizer.paidAmount ?? organizerShareCents / 100 : 0,
       splitId: organizerSplitId,
     };
 
@@ -728,8 +725,7 @@ export const useBillStore = create<BillStoreState>()(
           restored = await BillSyncService.restoreDeletedBillInCloud(
             billId,
             currentUser?.id,
-            currentUser?.email,
-            options?.fallbackBill || cloudBill
+            currentUser?.email
           );
         } else {
           const normEmail = currentUser?.email?.trim().toLowerCase();
@@ -943,7 +939,9 @@ export const useBillStore = create<BillStoreState>()(
             : {}),
           updatedAt: nowIso,
         };
-        regenerated = recomputeManualBillDerivedState(merged) as SyncableBillSession;
+        regenerated = applySettlementInvalidation(bill, recomputeManualBillDerivedState(merged), {
+          reason: 'bill_modified', nowIso, markStructuralChange: true,
+        }).bill;
         return regenerated;
       }),
     }));
@@ -2101,6 +2099,7 @@ export const useBillStore = create<BillStoreState>()(
             ...p,
             status: 'paid' as const,
             paid: true,
+            autoCovered: false,
             paidAmount: amount,
             owedAmount: amount,
             paidAt: new Date().toISOString(),
@@ -2153,6 +2152,7 @@ export const useBillStore = create<BillStoreState>()(
             ...p,
             status: 'pending_confirmation' as const,
             paid: false,
+            autoCovered: false,
             paidAmount: amount,
             owedAmount: amount,
             paidAt: new Date().toISOString(),
@@ -2193,6 +2193,7 @@ export const useBillStore = create<BillStoreState>()(
             ...p,
             status: 'paid' as const,
             paid: true,
+            autoCovered: false,
             paidAmount: resolvedAmount,
             owedAmount: resolvedAmount,
             paidAt: p.paidAt || new Date().toISOString(),

@@ -30,6 +30,8 @@ export interface Participant {
   status: ParticipantPaymentStatus;
   paid?: boolean;
   paidAmount?: number;
+  /** Manual organizer allocation, distinct from a recorded payment. */
+  autoCovered?: boolean;
   paidAt?: string;
   previouslyPaidAmount?: number;
   previousPaymentMethod?: 'apple_pay' | 'google_pay' | 'satispay' | 'cash' | 'card' | 'sepa_iban' | P2PPaymentMethod;
