@@ -13,6 +13,7 @@ interface LineItemRowProps {
   item: LineItem;
   participants: Participant[];
   selectedParticipantId: string;
+  selectedParticipantAliasIds?: string[];
   currency?: string;
   onToggleAssign: () => void;
   onChangeQuantity?: (newQuantity: number) => void;
@@ -25,6 +26,7 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
   item,
   participants,
   selectedParticipantId,
+  selectedParticipantAliasIds,
   currency = 'EUR',
   onToggleAssign,
   onChangeQuantity,
@@ -38,10 +40,28 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
 
   const isMultiple = item.quantity > 1 && !item.isCoperto;
 
-  // Claimed quantity for current selected participant
-  const myClaimedCount =
-    item.claimedQuantities?.[selectedParticipantId] ??
-    (item.assignedParticipantIds.includes(selectedParticipantId) ? 1 : 0);
+  const aliasIds =
+    selectedParticipantAliasIds && selectedParticipantAliasIds.length > 0
+      ? selectedParticipantAliasIds
+      : [selectedParticipantId];
+  const aliasSet = new Set(aliasIds);
+
+  // Claimed quantity for current selected participant (including organizer aliases)
+  let myClaimedCount = 0;
+  let hasExplicitMyClaim = false;
+  if (item.claimedQuantities) {
+    for (const id of aliasIds) {
+      const q = item.claimedQuantities[id];
+      if (typeof q === 'number' && q > 0) {
+        myClaimedCount = q;
+        hasExplicitMyClaim = true;
+        break;
+      }
+    }
+  }
+  if (!hasExplicitMyClaim && item.assignedParticipantIds.some((id) => aliasSet.has(id))) {
+    myClaimedCount = 1;
+  }
 
   const isClaimedBySelected = myClaimedCount > 0;
 
@@ -145,22 +165,10 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
         <View style={styles.titleRow}>
           <Text
             style={[styles.itemName, { color: colors.textPrimary }]}
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {item.name}
           </Text>
-          {item.quantity > 1 && (
-            <View
-              style={[
-                styles.totalQtyBadge,
-                { backgroundColor: colors.surfaceMuted, borderColor: colors.borderSubtle },
-              ]}
-            >
-              <Text style={[styles.totalQtyText, { color: colors.textSecondary }]}>
-                {item.quantity}x tot.
-              </Text>
-            </View>
-          )}
         </View>
 
         {/* Counter Stepper for Multiple-Quantity Items */}
@@ -257,7 +265,7 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
                   (item.assignedParticipantIds.includes(p.id) ? 1 : 0);
                 if (count <= 0 && isMultiple) return null;
 
-                const isMe = p.id === selectedParticipantId;
+                const isMe = aliasSet.has(p.id);
                 return (
                   <View
                     key={p.id}
@@ -300,6 +308,18 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
             <Text style={[styles.splitShareText, { color: colors.textSecondary }]} numberOfLines={1}>
               {myClaimedCount}x {formatCurrency(item.unitPrice, currency)}
             </Text>
+            {item.discountAmount !== undefined && item.discountAmount > 0 && (
+              <View
+                style={[
+                  styles.discountBadge,
+                  { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                ]}
+              >
+                <Text style={[styles.discountBadgeText, { color: colors.accent }]} numberOfLines={1}>
+                  -{formatCurrency(item.discountAmount, currency)}
+                </Text>
+              </View>
+            )}
           </>
         ) : (
           <>
@@ -317,6 +337,18 @@ export const LineItemRow: React.FC<LineItemRowProps> = ({
             <Text style={[styles.itemTotal, { color: colors.textPrimary }]} numberOfLines={1}>
               {formatCurrency(item.totalPrice, currency)}
             </Text>
+            {item.discountAmount !== undefined && item.discountAmount > 0 && (
+              <View
+                style={[
+                  styles.discountBadge,
+                  { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                ]}
+              >
+                <Text style={[styles.discountBadgeText, { color: colors.accent }]} numberOfLines={1}>
+                  -{formatCurrency(item.discountAmount, currency)}
+                </Text>
+              </View>
+            )}
             {item.quantity > 1 ? (
               <Text style={[styles.unitPriceText, { color: colors.textTertiary }]}>
                 {formatCurrency(item.unitPrice, currency)} {t('eachUnit')}
@@ -381,18 +413,9 @@ const styles = StyleSheet.create({
   },
   itemName: {
     fontSize: 15,
+    lineHeight: 20,
     fontWeight: '700',
     flexShrink: 1,
-  },
-  totalQtyBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: RADIUS.xs,
-    borderWidth: 1,
-  },
-  totalQtyText: {
-    fontSize: 10,
-    fontWeight: '700',
   },
   counterRow: {
     flexDirection: 'row',
@@ -484,5 +507,16 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textDecorationLine: 'line-through',
     marginBottom: 1,
+  },
+  discountBadge: {
+    marginTop: 2,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: RADIUS.xs,
+    borderWidth: 1,
+  },
+  discountBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
 });

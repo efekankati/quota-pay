@@ -112,7 +112,7 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
   };
 
   const isRestaurantBill = !receiptCategory || receiptCategory === 'restaurant';
-  const showCopertoRow = isRestaurantBill || share.copertoShare > 0;
+  const showCopertoRow = isRestaurantBill && share.copertoShare > 0;
   const showTipSection =
     isOrganizer && (isRestaurantBill || tipPercentage > 0 || hasCustomActive);
 
@@ -211,12 +211,8 @@ export const SplitCalculationSummary: React.FC<SplitCalculationSummaryProps> = (
             <View style={styles.tipPillsRow}>
               {tipOptions.map((tip) => {
                 const isSelected = !isCustomMode && tipPercentage === tip;
-                const isRestaurantBill = !receiptCategory || receiptCategory === 'restaurant';
-  const showCopertoRow = isRestaurantBill || share.copertoShare > 0;
-  const showTipSection =
-    isOrganizer && (isRestaurantBill || tipPercentage > 0 || hasCustomActive);
 
-  return (
+                return (
                   <TouchableOpacity
                     key={tip}
                     activeOpacity={0.8}
