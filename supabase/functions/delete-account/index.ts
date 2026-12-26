@@ -51,39 +51,17 @@ Deno.serve(async (req: Request) => {
   }
 
   const userId = userData.user.id;
-  const userEmail = (userData.user.email || '').trim().toLowerCase();
 
   try {
-    // 1. Delete bill child records and bills owned by the user
-    const { data: ownedBills } = await supabaseAdmin
-      .from('bills')
-      .select('id')
-      .eq('organizer_id', userId);
-
-    const ownedBillIds = (ownedBills || [])
-      .map((row: { id?: string }) => row?.id)
-      .filter((id): id is string => typeof id === 'string' && id.length > 0);
-
-    if (ownedBillIds.length > 0) {
-      await supabaseAdmin.from('bill_items').delete().in('bill_id', ownedBillIds);
-      await supabaseAdmin.from('bill_splits').delete().in('bill_id', ownedBillIds);
-      await supabaseAdmin.from('bills').delete().in('id', ownedBillIds);
+    // Parent deletion cascades by sync_id. Never guess child IDs or account emails.
+    const { error: billsError } = await supabaseAdmin.from('bills').delete().eq('organizer_id', userId);
+    if (billsError) throw billsError;
+    for (const table of ['user_account_state', 'user_push_tokens', 'quota_accounts']) {
+      const { error } = await supabaseAdmin.from(table).delete().eq('user_id', userId);
+      if (error) throw error;
     }
 
-    // 2. Delete user-scoped state, push tokens, and account vault records
-    await supabaseAdmin.from('user_account_state').delete().eq('user_id', userId);
-    await supabaseAdmin.from('user_push_tokens').delete().eq('user_id', userId);
-
-    const accountKeys = new Set<string>([`oauth:google:${userId}`]);
-    if (userEmail) {
-      accountKeys.add(userEmail);
-    }
-    await supabaseAdmin
-      .from('quota_accounts')
-      .delete()
-      .in('email', Array.from(accountKeys));
-
-    // 3. Permanently delete the user from auth.users
+    // Permanently delete the user from auth.users
     const { error: deleteAuthErr } = await supabaseAdmin.auth.admin.deleteUser(userId);
     if (deleteAuthErr) {
       return jsonResponse(

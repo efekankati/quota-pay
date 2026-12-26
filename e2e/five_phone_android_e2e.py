@@ -539,7 +539,7 @@ class ExpoAgentDeviceDriver:
 def fetch_supabase_state(supabase_url: str, anon_key: str, bill_id: str) -> Dict[str, Any]:
     headers = {
         "apikey": anon_key,
-        "Authorization": f"Bearer {anon_key}",
+        "Authorization": f"Bearer {os.environ['QUOTA_E2E_ORGANIZER_JWT']}",
         "Accept": "application/json",
     }
 
@@ -548,24 +548,12 @@ def fetch_supabase_state(supabase_url: str, anon_key: str, bill_id: str) -> Dict
         with urllib.request.urlopen(req, timeout=20) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
-    def _get_json_optional(path_and_query: str) -> Any:
-        try:
-            return _get_json(path_and_query)
-        except urllib.error.HTTPError as exc:
-            if exc.code in (400, 404):
-                return []
-            raise
-
-    q_like = urllib.parse.quote(f"%{bill_id}%", safe="")
-    bills_rows = _get_json(f"bills?select=id,title,total_amount,status,currency,created_at&title=ilike.{q_like}&order=created_at.desc&limit=1")
-    row_uuid = str(bills_rows[0]["id"]) if bills_rows else bill_id
-    q_uuid = urllib.parse.quote(row_uuid, safe="")
-    splits_rows = _get_json_optional(f"bill_splits?select=*&bill_id=eq.{q_uuid}")
-    items_rows = _get_json_optional(f"bill_items?select=*&bill_id=eq.{q_uuid}")
+    key = urllib.parse.quote(bill_id, safe="")
+    bills_rows = _get_json(f"bills?select=id,title,total_amount,status,currency,created_at&sync_id=eq.{key}")
+    splits_rows = _get_json(f"bill_splits?select=*&bill_id=eq.{key}")
     return {
         "bill_row": bills_rows[0] if bills_rows else None,
         "splits_rows": splits_rows,
-        "items_rows": items_rows,
     }
 
 
@@ -1996,14 +1984,14 @@ def run_e2e(
                     assert len(it.get("assignedParticipantIds") or []) >= 1, f"Item {it['name']} unclaimed!"
 
             splits_rows = sb_state["splits_rows"]
-            if splits_rows:
-                assert len(splits_rows) == total_diners, f"Expected {total_diners} bill_splits rows, got {len(splits_rows)}"
-                for sr in splits_rows:
-                    assert sr["status"] == "paid", f"bill_splits row not paid: {sr}"
-                splits_sum_cents = sum(int(round(float(sr["owed_amount"]) * 100)) for sr in splits_rows)
-                assert splits_sum_cents == expected_grand_total_cents, (
-                    f"bill_splits sum {splits_sum_cents}c != {expected_grand_total_cents}c"
-                )
+            assert splits_rows, "Missing split projection"
+            assert len(splits_rows) == total_diners, f"Expected {total_diners} bill_splits rows, got {len(splits_rows)}"
+            for sr in splits_rows:
+                assert sr["status"] == "paid", f"bill_splits row not paid: {sr}"
+            splits_sum_cents = sum(int(round(float(sr["owed_amount"]) * 100)) for sr in splits_rows)
+            assert splits_sum_cents == expected_grand_total_cents, (
+                f"bill_splits sum {splits_sum_cents}c != {expected_grand_total_cents}c"
+            )
 
             ram_benchmark = fleet.measure_fleet_ram_mb()
             memory_health = fleet.scan_logcat_memory_health()
@@ -2032,7 +2020,7 @@ def run_e2e(
                     "diff_cents": cloud_paid_sum_cents - expected_grand_total_cents,
                     "bill_splits_count": len(splits_rows),
                     "bill_splits_sum_cents": sum(int(round(float(sr["owed_amount"]) * 100)) for sr in splits_rows) if splits_rows else None,
-                    "bill_items_count": len(sb_state["items_rows"]),
+                    "receipt_items_count": len(cloud_bill["items"]),
                 },
             }
             report["settled_bill"] = settled_bill
