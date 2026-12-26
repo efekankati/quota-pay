@@ -760,3 +760,18 @@ export function clearRejoinRemovalFlags<T extends BillSession>(
   }
   return clone;
 }
+
+/**
+ * Returns true when switching from Equal Split (`even`) back to Itemized (`by_item`)
+ * must be locked to keep group shares consistent (other participants have joined or
+ * the bill is actively collecting/settled).
+ */
+export function isEqualSplitModeLocked(bill: BillSession | null | undefined): boolean {
+  if (!bill || bill.splitMode !== 'even') return false;
+  const hasOtherParticipants = (bill.participants || []).some(
+    (p) => !isOrganizerParticipant(bill, p)
+  );
+  if (hasOtherParticipants) return true;
+  if (bill.status === 'collecting' || bill.status === 'settled') return true;
+  return false;
+}
