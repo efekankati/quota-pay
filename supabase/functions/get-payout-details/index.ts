@@ -1,3 +1,5 @@
+import { identify, ownsSeat } from '../_shared/actor.ts';
+import type { BillSession } from '../../../src/types/bill.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { resolvePayoutOrganizer } from './organizer.ts';
 
@@ -61,6 +63,7 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Server configuration error' }, 500);
   }
 
+  let seatKey: unknown;
   let billId = '';
   let expectedOrganizerId: string | undefined;
   if (req.method === 'GET') {
@@ -68,7 +71,8 @@ Deno.serve(async (req: Request) => {
     billId = (url.searchParams.get('billId') || url.searchParams.get('bill_id') || '').trim();
   } else {
     try {
-      const body = (await req.json()) as { billId?: string; bill_id?: string; expectedOrganizerId?: string };
+      const body = (await req.json()) as { billId?: string; bill_id?: string; expectedOrganizerId?: string; seatKey?: string };
+      seatKey = body.seatKey;
       billId = String(body?.billId || body?.bill_id || '').trim();
       expectedOrganizerId = body?.expectedOrganizerId;
     } catch {
@@ -88,7 +92,7 @@ Deno.serve(async (req: Request) => {
   const { data: rows, error: billErr } = await supabaseAdmin
     .from('bills')
     .select('id, title, organizer_id, deleted_at')
-    .filter('title', 'ilike', `%"q_id":"${billId}"%`)
+    .eq('sync_id', billId)
     .order('created_at', { ascending: false })
     .limit(5);
 
@@ -96,6 +100,7 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Failed to look up bill' }, 500);
   }
 
+  const actor = await identify(supabaseAdmin, req, { seatKey });
   let organizerId: string | null = null;
 
   for (const row of rows || []) {
@@ -107,6 +112,13 @@ Deno.serve(async (req: Request) => {
       const qId = String(parsed?.q_id || bill.id || '');
       if (qId !== billId) continue;
 
+      const session = bill as unknown as BillSession & { expiresAt?: string };
+      if (!row.organizer_id || (session.expiresAt && !(Date.parse(session.expiresAt) > Date.now()))) continue;
+      if (actor.id !== row.organizer_id) {
+        const seats = session.participants.filter(p => !p.isOrganizer && p.id !== session.organizerId &&
+          !session.removedParticipantIds?.[p.id] && ownsSeat(p, actor));
+        if (seats.length !== 1) continue;
+      }
       organizerId = resolvePayoutOrganizer(billId, bill, row.organizer_id, expectedOrganizerId);
       break;
     } catch {
@@ -116,19 +128,6 @@ Deno.serve(async (req: Request) => {
 
   if (!organizerId) {
     return jsonResponse({ payout: null }, 200);
-  }
-
-  // If caller provided a JWT, verify it matches organizer or participant when possible.
-  // For unauthenticated guests arriving via a valid shared bill link (`quotapay.me/?bill=...`),
-  // return ONLY the minimal payout fields required to pay this active bill's organizer.
-  const authHeader = req.headers.get('Authorization') || req.headers.get('authorization');
-  const jwt = authHeader?.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
-  if (jwt) {
-    try {
-      await supabaseAdmin.auth.getUser(jwt);
-    } catch {
-      // Non-fatal: still allow minimal payout lookup for a valid active shared bill ID
-    }
   }
 
   const { data: payoutRow, error: payoutErr } = await supabaseAdmin

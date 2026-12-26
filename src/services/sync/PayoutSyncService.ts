@@ -1,3 +1,4 @@
+import { storedSeatKey } from '../storage/guestSession';
 import { getSupabaseClient } from '../supabase/supabaseClient';
 
 export interface PayoutDetailsRecord {
@@ -245,8 +246,9 @@ class PayoutSyncServiceImpl {
         if (error || sessionData?.session?.user?.id !== viewerId) return null;
       }
 
+      const seatKey = !viewerId && storedSeatKey(billId);
       const { data, error } = await supabase.functions.invoke('get-payout-details', {
-        body: { billId: billId.trim(), expectedOrganizerId: organizerId },
+        body: { billId: billId.trim(), expectedOrganizerId: organizerId, ...(seatKey ? { seatKey } : {}) },
       });
 
       if (error) {
