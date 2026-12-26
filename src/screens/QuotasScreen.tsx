@@ -72,7 +72,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
   onOpenIbanSetup,
 }) => {
   const { colors, isChristmasActive } = useThemeStore();
-  const { bills, groups, setActiveBill, deleteBill, getBillShareBreakdown, createGroup, deleteGroup } = useBillStore();
+  const { bills, groups, setActiveBill, deleteBill, createGroup, deleteGroup } = useBillStore();
   const { user } = useAuthStore();
   const { t, language } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
@@ -178,7 +178,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       if (filterMode === 'settled') return isSettled;
       return true;
     });
-  }, [validBills, selectedGroupId, searchQuery, language, filterMode, getBillShareBreakdown]);
+  }, [validBills, selectedGroupId, searchQuery, language, filterMode]);
 
   const selectedGroup = useMemo(
     () => (selectedGroupId ? (groups || []).find((g) => g.id === selectedGroupId) || null : null),
@@ -192,10 +192,8 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
 
   const groupDebtSummary = useMemo(() => {
     if (!selectedGroup) return null;
-    return simplifyGroupDebts(selectedGroupBills, (bill, pId) =>
-      getBillShareBreakdown(bill.id, pId).totalDue
-    );
-  }, [selectedGroup, selectedGroupBills, getBillShareBreakdown]);
+    return simplifyGroupDebts(selectedGroupBills);
+  }, [selectedGroup, selectedGroupBills]);
 
   const handleCopyGroupSummary = async () => {
     if (!selectedGroup || !groupDebtSummary) return;
@@ -283,7 +281,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
     return validBills.filter((bill) => {
       return !calculateBillAllocation(bill).isFullySettled;
     }).length;
-  }, [validBills, getBillShareBreakdown]);
+  }, [validBills]);
 
   const settledCount = validBills.length - activeCount;
 
@@ -743,17 +741,13 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
                   </Text>
                   <Text
                     style={[styles.groupSettlementSpend, { color: colors.textSecondary }]}
-                    numberOfLines={2}
                   >
                     {t('groupTotalSpendLabel')}
                     {' · '}
                     <Text style={[styles.groupSettlementSpendValue, { color: colors.textPrimary, fontVariant: ['tabular-nums'] }]}>
-                      {(groupDebtSummary.currencySummaries.length > 0
-                        ? groupDebtSummary.currencySummaries
-                        : [{ currency: 'EUR', totalSpend: groupDebtSummary.totalSpend }]
-                      )
-                        .map((s) => formatCurrency(s.totalSpend, s.currency))
-                        .join(' + ')}
+                      {groupDebtSummary.currencySummaries
+                        .map((s) => s.currency + ' ' + formatCurrency(s.totalSpend, s.currency))
+                        .join(' ? ')}
                     </Text>
                   </Text>
                 </View>

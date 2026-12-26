@@ -27,6 +27,7 @@ import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { toLocaleUpper } from '../utils/localeText';
+import { calculateBillAllocation } from '../utils/settlementIntegrity';
 import { formatCurrency } from '../utils/formatCurrency';
 import { Header } from '../components/common/Header';
 import { LegalFooter } from '../components/common/LegalFooter';
@@ -115,7 +116,8 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
     };
   }, []);
 
-  const share = getBillShareBreakdown(billId, participantId);
+  const entry = calculateBillAllocation(bill).byParticipantId[participantId];
+  const share = entry ? { ...entry, totalDue: entry.remainingDue } : getBillShareBreakdown(billId, participantId);
 
   const isGuestBrowser =
     Boolean(isGuest) ||
@@ -155,13 +157,13 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
   }, [billId, upsertBill]);
 
   React.useEffect(() => {
-    if (participant?.status === 'paid' && !isSubmittingSent && !isAlertVisible) {
+    if (entry?.isSettledInBillCurrency && !isSubmittingSent && !isAlertVisible) {
       const timer = setTimeout(() => {
         onPaymentSuccess(billId);
       }, 250);
       return () => clearTimeout(timer);
     }
-  }, [participant?.status, isSubmittingSent, isAlertVisible, billId, onPaymentSuccess]);
+  }, [entry?.isSettledInBillCurrency, isSubmittingSent, isAlertVisible, billId, onPaymentSuccess]);
   const organizerParticipant = organizerId ? (
     bill?.participants.find((p) => p.id === organizerId || p.userId === organizerId) ||
     bill?.participants.find((p) => p.isOrganizer)

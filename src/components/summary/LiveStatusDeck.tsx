@@ -4,12 +4,9 @@ import { Send } from 'lucide-react-native';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { BillSession, Participant } from '../../types/bill';
-import { useBillStore } from '../../store/useBillStore';
 import {
-  isOrganizerAutoSettled,
+  calculateBillAllocation,
   isOrganizerParticipant,
-  isParticipantEffectivelySettled,
-  isParticipantSettledInCurrency,
 } from '../../utils/settlementIntegrity';
 import { Trash2 } from 'lucide-react-native';
 import { Avatar } from '../common/Avatar';
@@ -38,19 +35,13 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
 }) => {
   const { colors } = useThemeStore();
   const { t, language } = useLanguageStore();
-  const { getBillShareBreakdown } = useBillStore();
+  const allocation = calculateBillAllocation(bill);
   const { lightImpact } = useHaptics();
 
   const billCurrency = bill.currency || 'EUR';
   const totalParticipants = bill.participants.length;
-  const settledCount = bill.participants.filter((participant) => {
-    return (
-      !participant.needsAdjustment &&
-      (isParticipantSettledInCurrency(participant, billCurrency) ||
-        isOrganizerAutoSettled(bill, participant))
-    );
-  }).length;
-  const allParticipantsSettled = totalParticipants > 0 && settledCount === totalParticipants;
+  const settledCount = bill.participants.filter(p => allocation.byParticipantId[p.id].isSettledInBillCurrency).length;
+  const allParticipantsSettled = allocation.isFullySettled;
 
   return (
     <View
@@ -85,13 +76,10 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
 
       <View style={styles.list}>
         {bill.participants.map((participant, idx) => {
-          const breakdown = getBillShareBreakdown(bill.id, participant.id);
+          const breakdown = allocation.byParticipantId[participant.id];
           const isOrg = isOrganizerParticipant(bill, participant);
           const isNeedsAdjustment = Boolean(participant.needsAdjustment);
-          const isPaid =
-            !isNeedsAdjustment &&
-            (isParticipantSettledInCurrency(participant, billCurrency) ||
-              isOrganizerAutoSettled(bill, participant));
+          const isPaid = breakdown.isSettledInBillCurrency;
           const isPendingVerification =
             !isPaid && !isNeedsAdjustment && participant.status === 'pending_confirmation';
           const methodTag = toLocaleUpper(
@@ -105,17 +93,7 @@ export const LiveStatusDeck: React.FC<LiveStatusDeckProps> = ({
               .trim(),
             language
           );
-          const displayAmount = isOrg
-            ? bill.isManual
-              ? isPaid && participant.paidAmount !== undefined
-                ? participant.paidAmount
-                : breakdown.totalDue > 0
-                ? breakdown.totalDue
-                : participant.owedAmount ?? participant.paidAmount ?? 0
-              : breakdown.totalDue
-            : isPaid && participant.paidAmount !== undefined && !bill.isManual
-            ? participant.paidAmount
-            : breakdown.totalDue;
+          const displayAmount = isPaid ? breakdown.totalDue : breakdown.remainingDue;
           const prevPaid = participant.previouslyPaidAmount || 0;
           const prevPaidCurrency = (participant.previouslyPaidCurrency || billCurrency).toUpperCase();
           const sameCurrencyAsBill = prevPaidCurrency === billCurrency.toUpperCase();

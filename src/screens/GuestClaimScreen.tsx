@@ -203,8 +203,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   if (bill && _guestAllocation) {
     bill.participants.forEach((p) => {
       if (isOrganizerParticipant(bill, p)) return;
-      if (!p.needsAdjustment && isParticipantSettledInCurrency(p, _guestBillCurrency)) return;
-      _friendsUnpaidMinor += _guestAllocation.byParticipantId[p.id]?.totalDueMinor ?? 0;
+
+      _friendsUnpaidMinor += _guestAllocation.byParticipantId[p.id]?.remainingDueMinor ?? 0;
     });
   }
 
@@ -935,7 +935,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
 
               <View style={[styles.guestChipsRow, { marginBottom: SPACING.lg }]}>
                 {unclaimedManualSlots.map((p, chipIdx) => {
-                  const slotShare = getBillShareBreakdown(bill.id, p.id).totalDue;
+                  const slotShare = _guestAllocation!.byParticipantId[p.id].totalDue;
                   return (
                     <TouchableOpacity
                       key={p.id}
@@ -1227,7 +1227,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                       const isInc = includedIds.includes(p.id);
                       const isMe = p.id === currentDiner.id;
                       const isOrg = isOrganizerParticipant(bill, p);
-                      const pShare = getBillShareBreakdown(bill.id, p.id);
+                      const pShare = _guestAllocation!.byParticipantId[p.id];
                       return (
                         <View
                           key={p.id}

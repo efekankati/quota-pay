@@ -201,10 +201,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   const billDiscounts = (bill.billDiscounts || []).filter(
     (d) => Number.isFinite(d.amount) && d.amount > 0
   );
-  const effectiveDiscountTotal =
-    billDiscounts.length > 0
-      ? Math.round(billDiscounts.reduce((sum, d) => sum + d.amount, 0) * 100) / 100
-      : Math.max(0, Math.round((bill.discountTotal ?? bill.taxSummary.discount ?? 0) * 100) / 100);
+  const effectiveDiscountTotal = billAllocation.effectiveDiscount;
   const canDeleteAnyItem = bill.items.length > 1;
   const categoryLabelMap: Record<ReceiptCategory, string> = {
     restaurant: t('categoryRestaurant'),
@@ -782,7 +779,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                       if (item.quantity > 1) {
                         lightImpact();
                         const nextQty = item.quantity - 1;
-                        const nextTotal = Math.round(nextQty * item.unitPrice * 100) / 100;
+                        const nextTotal = roundToCurrency(nextQty * item.unitPrice, billCurrency);
                         const draftItems = bill.items.map((it) =>
                           it.id === item.id ? { ...it, quantity: nextQty, totalPrice: nextTotal } : it
                         );
@@ -815,7 +812,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                     onPress={() => {
                       lightImpact();
                       const nextQty = item.quantity + 1;
-                      const nextTotal = Math.round(nextQty * item.unitPrice * 100) / 100;
+                      const nextTotal = roundToCurrency(nextQty * item.unitPrice, billCurrency);
                       const draftItems = bill.items.map((it) =>
                         it.id === item.id ? { ...it, quantity: nextQty, totalPrice: nextTotal } : it
                       );

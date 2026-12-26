@@ -26,11 +26,9 @@ import { RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useReceiptBlobUrl } from '../../utils/imageMemoryManager';
 import { toLocaleUpper } from '../../utils/localeText';
-import { formatCurrency, fromScaledMinorUnits, toScaledMinorUnits } from '../../utils/formatCurrency';
+import { formatCurrency } from '../../utils/formatCurrency';
 import {
   calculateBillAllocation,
-  isOrganizerAutoSettled,
-  isParticipantSettledInCurrency,
 } from '../../utils/settlementIntegrity';
 
 interface ReceiptContextMenuModalProps {
@@ -70,30 +68,9 @@ export const ReceiptContextMenuModal: React.FC<ReceiptContextMenuModalProps> = (
   const billCurrency = bill.currency || 'EUR';
   const allocation = calculateBillAllocation(bill);
   const grandTotal = allocation.payableTotal;
-  const totalPaidMinor = bill.participants.reduce((sum, p) => {
-    const isOrg = Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-    const settled =
-      !p.needsAdjustment &&
-      (isParticipantSettledInCurrency(p, billCurrency) || isOrganizerAutoSettled(bill, p));
-    if (!settled) return sum;
-    const dueMinor = allocation.byParticipantId[p.id]?.totalDueMinor ?? 0;
-    const recordedMinor =
-      p.paidAmount !== undefined ? toScaledMinorUnits(p.paidAmount, billCurrency) : dueMinor;
-    return sum + (isOrg ? (bill.isManual ? (dueMinor > 0 ? dueMinor : recordedMinor) : dueMinor) : recordedMinor);
-  }, 0);
-  const paidCount = bill.participants.filter(
-    (p) =>
-      !p.needsAdjustment &&
-      (isParticipantSettledInCurrency(p, billCurrency) || isOrganizerAutoSettled(bill, p))
-  ).length;
+  const paidCount = bill.participants.filter(p => allocation.byParticipantId[p.id].isSettledInBillCurrency).length;
   const totalCount = bill.participants.length;
-
-  // F16: Exact minor-unit comparison (no 5-cent grace tolerance)
-  const allMoneyCovered =
-    allocation.payableTotalMinor > 0 && totalPaidMinor >= allocation.payableTotalMinor;
-  const isSettled =
-    (bill.status === 'settled' || (paidCount === totalCount && totalCount > 0)) &&
-    allMoneyCovered;
+  const isSettled = allocation.isFullySettled;
   const formattedDate = new Date(bill.createdAt).toLocaleDateString(undefined, {
     day: 'numeric',
     month: 'short',

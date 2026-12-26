@@ -46,7 +46,6 @@ import {
   isEqualSplitModeLocked,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
-  isParticipantSettledInCurrency,
   shouldTriggerPaidParticipantWarning,
 } from '../utils/settlementIntegrity';
 import { Header } from '../components/common/Header';
@@ -172,19 +171,10 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
     selectedDiner?.id === bill.organizerId ||
     selectedDiner?.id === 'user_me';
 
-  const shareBreakdown = getBillShareBreakdown(bill.id, selectedParticipantId);
-  const grandTotal = bill.taxSummary.grandTotal;
-
-  // Proportional fee / coperto / tip calculation based on claimed item subtotal
-  const extraFeesTotal =
-    (bill.taxSummary.copertoTotal || 0) +
-    (bill.taxSummary.serviceCharge || 0);
-  const totalNonCopertoSubtotal = bill.items.reduce(
-    (sum, it) => (it.isCoperto ? sum : sum + it.totalPrice),
-    0
-  );
   const billCurrency = bill.currency || 'EUR';
   const billAllocation = calculateBillAllocation(bill);
+  const shareBreakdown = billAllocation.byParticipantId[selectedParticipantId] ?? getBillShareBreakdown(bill.id, selectedParticipantId);
+  const grandTotal = billAllocation.receiptTotal;
   const effectiveCategory: ReceiptCategory = resolveBillReceiptCategory(bill);
   const isRestaurantBill = effectiveCategory === 'restaurant';
   const showTipControls =
@@ -241,8 +231,8 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   let friendsUnpaidMinor = 0;
   bill.participants.forEach((p) => {
     const isOrg = isOrganizerParticipant(bill, p);
-    if (!isOrg && !(isParticipantSettledInCurrency(p, billCurrency) && !p.needsAdjustment)) {
-      friendsUnpaidMinor += billAllocation.byParticipantId[p.id]?.totalDueMinor ?? 0;
+    if (!isOrg) {
+      friendsUnpaidMinor += billAllocation.byParticipantId[p.id]?.remainingDueMinor ?? 0;
     }
   });
 
@@ -884,7 +874,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
 
                 {bill.participants.map((p) => {
                   const isInc = includedIds.includes(p.id);
-                  const pShare = getBillShareBreakdown(bill.id, p.id);
+                  const pShare = billAllocation.byParticipantId[p.id];
                   const isOrg = isOrganizerParticipant(bill, p);
                   return (
                     <TouchableOpacity

@@ -8,8 +8,6 @@ import { useBillStore } from '../../store/useBillStore';
 import {
   calculateBillAllocation,
   isBillHost,
-  isOrganizerAutoSettled,
-  isParticipantSettledInCurrency,
 } from '../../utils/settlementIntegrity';
 import { showAppAlert } from '../../store/useAlertStore';
 import { BillSession } from '../../types/bill';
@@ -22,7 +20,7 @@ import { useHaptics } from '../../hooks/useHaptics';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { ShareService } from '../../services/share/ShareService';
-import { formatCurrency, fromScaledMinorUnits, toScaledMinorUnits } from '../../utils/formatCurrency';
+import { formatCurrency, fromScaledMinorUnits } from '../../utils/formatCurrency';
 
 function normalizeLabel(value?: string): string {
   if (!value) return '';
@@ -52,7 +50,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
   const { colors, isChristmasActive } = useThemeStore();
   const { user } = useAuthStore();
   const { t } = useLanguageStore();
-  const { getBillShareBreakdown, deleteBill } = useBillStore();
+  const { deleteBill } = useBillStore();
   const { lightImpact, mediumImpact, heavyImpact } = useHaptics();
   const { isWideWeb } = useResponsiveLayout();
   const isHost = isBillHost(bill, user, false);
@@ -91,34 +89,11 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
   const billCurrency = bill.currency || 'EUR';
   const allocation = calculateBillAllocation(bill);
   const grandTotal = allocation.payableTotal;
-  const totalPaidMinor = bill.participants.reduce((sum, p) => {
-    const isOrg = Boolean(p.isOrganizer) || p.id === 'user_me' || p.id === bill.organizerId;
-    const isSettled =
-      !p.needsAdjustment &&
-      (isParticipantSettledInCurrency(p, billCurrency) || isOrganizerAutoSettled(bill, p));
-    if (isSettled) {
-      const dueMinor = allocation.byParticipantId[p.id]?.totalDueMinor ?? 0;
-      const recordedMinor =
-        p.paidAmount !== undefined ? toScaledMinorUnits(p.paidAmount, billCurrency) : dueMinor;
-      return sum + (isOrg ? (bill.isManual ? (dueMinor > 0 ? dueMinor : recordedMinor) : dueMinor) : recordedMinor);
-    }
-    return sum;
-  }, 0);
-  const totalPaidAmount = fromScaledMinorUnits(totalPaidMinor, billCurrency);
-  const paidCount = bill.participants.filter(
-    (p) =>
-      !p.needsAdjustment &&
-      (isParticipantSettledInCurrency(p, billCurrency) || isOrganizerAutoSettled(bill, p))
-  ).length;
+  const paidCount = bill.participants.filter(p => allocation.byParticipantId[p.id].isSettledInBillCurrency).length;
   const totalCount = bill.participants.length;
-
-  // F16: Exact minor-unit comparison (no 5-cent grace tolerance)
-  const allMoneyCovered =
-    allocation.payableTotalMinor > 0 && totalPaidMinor >= allocation.payableTotalMinor;
-  const isSettled =
-    (bill.status === 'settled' || (paidCount === totalCount && totalCount > 0)) &&
-    allMoneyCovered;
-
+  const isSettled = allocation.isFullySettled;
+  const totalPaidMinor = allocation.payableTotalMinor - allocation.totalOutstandingMinor;
+  const totalPaidAmount = fromScaledMinorUnits(totalPaidMinor, billCurrency);
   const progressRatio =
     allocation.payableTotalMinor > 0
       ? Math.min(totalPaidMinor / allocation.payableTotalMinor, 1)

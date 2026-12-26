@@ -27,7 +27,6 @@ import { formatCurrency, fromScaledMinorUnits } from '../../utils/formatCurrency
 import {
   calculateBillAllocation,
   isOrganizerParticipant,
-  isParticipantSettledInCurrency,
 } from '../../utils/settlementIntegrity';
 import { DeepLinkService } from '../../services/deepLink/DeepLinkService';
 import { ShareService } from '../../services/share/ShareService';
@@ -62,8 +61,8 @@ export const BrowserMockupModal: React.FC<BrowserMockupModalProps> = ({
   let friendsUnpaidMinor = 0;
   bill.participants.forEach((p) => {
     if (isOrganizerParticipant(bill, p)) return;
-    if (!p.needsAdjustment && isParticipantSettledInCurrency(p, billCurrency)) return;
-    friendsUnpaidMinor += allocation.byParticipantId[p.id]?.totalDueMinor ?? 0;
+
+    friendsUnpaidMinor += allocation.byParticipantId[p.id]?.remainingDueMinor ?? 0;
   });
   const remainingForFriends = Math.max(
     0,
