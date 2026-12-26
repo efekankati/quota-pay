@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 const hosts = ['quotapay.me', 'www.quotapay.me'];
 const paths = ['/auth/confirm', '/auth/callback', '/bill', '/claim', '/pay', '/s', '/join'];
 const pkg = 'me.quotapay.app';
-const expectedActivity = 'eu.quotapay.app.MainActivity';
+const expectedActivity = pkg + '.MainActivity';
 const endpoint = '/.well-known/assetlinks.json';
 const relation = 'delegate_permission/common.handle_all_urls';
 const mergedManifestPath =
@@ -92,6 +92,7 @@ function validateHeadersFile(headersPath, source) {
 
 function validateMergedManifest(manifestFile) {
   const xml = readFileSync(manifestFile, 'utf8');
+  assert.ok(xml.includes(`package="${pkg}"`), 'Merged manifest application ID mismatch');
   const activityMatch = xml.match(
     new RegExp(`<activity\\b([^>]*android:name="${expectedActivity.replace(/\./g, '\\.')}"[^>]*)>([\\s\\S]*?)<\\/activity>`)
   );
