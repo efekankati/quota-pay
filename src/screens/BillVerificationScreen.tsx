@@ -1003,7 +1003,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                   <TextInput
                     value={newItemPrice}
                     onChangeText={setNewItemPrice}
-                    placeholder="es. 14.50"
+                    placeholder={t('exampleNumber', { value: '14.50' })}
                     placeholderTextColor={colors.textTertiary}
                     keyboardType="decimal-pad"
                     style={[
@@ -1159,7 +1159,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                   <TextInput
                     value={editPrice}
                     onChangeText={setEditPrice}
-                    placeholder="es. 15.00"
+                    placeholder={t('exampleNumber', { value: '15.00' })}
                     placeholderTextColor={colors.textTertiary}
                     keyboardType="decimal-pad"
                     style={[

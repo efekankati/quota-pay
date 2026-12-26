@@ -111,7 +111,7 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
                     </Text>
                   ))}
                   <Text style={[styles.moreLines, { color: colors.accent }]}>
-                    + altre {sample.rawLines.length - 4} voci (Coperto, IVA, Totale)
+                    {t('moreReceiptLines', { count: sample.rawLines.length - 4 })}
                   </Text>
                 </View>
               </TouchableOpacity>

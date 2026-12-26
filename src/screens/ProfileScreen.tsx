@@ -835,7 +835,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             ]}
             numberOfLines={1}
           >
-            {user?.bankAccount?.iban || 'Add your IBAN'}
+            {user?.bankAccount?.iban || t('ibanPrompt')}
           </Text>
         </View>
 
@@ -1554,7 +1554,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   setIsPhotoMenuOpen(true);
                 }}
                 style={styles.avatarTouchWrapper}
-                accessibilityLabel="Modifica foto profilo"
+                accessibilityLabel={t('editAvatarLabel')}
               >
                 <View
                   style={[
@@ -1790,8 +1790,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               icon={<Sun size={18} color={colors.amber} />}
               iconBg={colors.amberLight}
               title={t('appPreferences')}
-              summary={modeLabel + ' · ' + activePaletteMeta.label + ' · ' + language.toUpperCase()}
-              badge={language.toUpperCase()}
+              summary={modeLabel + ' · ' + activePaletteMeta.label + ' · ' + toLocaleUpper(language, 'en')}
+              badge={toLocaleUpper(language, 'en')}
               badgeTone="neutral"
               expanded={expandedSections.preferences}
               onToggle={() => toggleSection('preferences')}
@@ -2005,7 +2005,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <TextInput
             value={nameInput}
             onChangeText={setNameInput}
-            placeholder="es. Ilaria di Piu Bella in Mondo"
+            placeholder={t('exampleName')}
             placeholderTextColor={colors.textTertiary}
             autoCapitalize="words"
             style={[
@@ -2026,7 +2026,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <TextInput
             value={emailInput}
             onChangeText={setEmailInput}
-            placeholder="es. ilaria@quota.eu"
+            placeholder={t('exampleEmail')}
             placeholderTextColor={colors.textTertiary}
             autoCapitalize="none"
             keyboardType="email-address"
@@ -2166,7 +2166,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             onChangeText={setRevolutTagInput}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="@mariorossi or https://revolut.me/mariorossi"
+            placeholder={t('handleExample', { url: 'https://revolut.me/mariorossi' })}
             placeholderTextColor={colors.textTertiary}
             style={[
               styles.textInput,
@@ -2188,7 +2188,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             onChangeText={setPaypalUsernameInput}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="mariorossi or https://paypal.me/mariorossi"
+            placeholder={t('handleExample', { url: 'https://paypal.me/mariorossi' })}
             placeholderTextColor={colors.textTertiary}
             style={[
               styles.textInput,
@@ -2210,7 +2210,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             onChangeText={setWiseTagInput}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="mariorossi or https://wise.com/pay/..."
+            placeholder={t('handleExample', { url: 'https://wise.com/pay/...' })}
             placeholderTextColor={colors.textTertiary}
             style={[
               styles.textInput,

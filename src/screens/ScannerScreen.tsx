@@ -236,13 +236,10 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         throw new Error(t('noItemsInReceipt'));
       }
 
-      const fallbackVenue =
-        parsed.receiptCategory && parsed.receiptCategory !== 'restaurant'
-          ? 'Receipt'
-          : 'Restaurant';
+      const fallbackVenue = t('ocrReceiptFallbackMerchant');
       const billTitle = parsed.restaurantName
-        ? `Bill: ${parsed.restaurantName}`
-        : `New ${fallbackVenue} Bill`;
+        ? t('expenseAtName', { name: parsed.restaurantName })
+        : t('newExpenseTitle');
 
       // Create the bill session only now that we have real, parsed receipt items
       const effectiveBillId = createBill(
@@ -250,7 +247,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         parsed.restaurantName || fallbackVenue,
         {
           id: user?.id || 'user_me',
-          name: user?.fullName || 'You (Organizer)',
+          name: user?.fullName || t('selfOrganizerName'),
           isOrganizer: true,
           status: 'pending',
         },

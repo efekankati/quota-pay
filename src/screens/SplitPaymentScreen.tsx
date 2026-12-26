@@ -271,7 +271,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
         title="Quota"
-        subtitle={bill?.restaurantName || 'Restaurant'}
+        subtitle={bill?.restaurantName || t('ocrReceiptFallbackMerchant')}
         showBack={!isGuestBrowser}
         onBack={onBack}
         hideAccountMenu={isGuestBrowser && !isAuthenticated}
@@ -316,7 +316,7 @@ const BillPayment: React.FC<SplitPaymentScreenProps & {
                 receiptCategory={bill?.receiptCategory}
                 onSelectTip={(tip) => setTipPercentage(billId, tip)}
                 onSelectCustomTip={(amount) => setTipCustomAmount(billId, amount)}
-                participantName={participant?.name || 'Guest'}
+                participantName={participant?.name || t('fallbackGuestName')}
                 isOrganizer={isOrganizer}
                 noHorizontalMargin={isWideWeb}
               />

@@ -21,7 +21,7 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useBillStore } from '../store/useBillStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
-import { toLocaleUpper } from '../utils/localeText';
+import { toLocaleLower, toLocaleUpper } from '../utils/localeText';
 import { formatCurrency } from '../utils/formatCurrency';
 import { showAppAlert } from '../store/useAlertStore';
 import { isBillOwnedByUser } from '../services/sync/BillSyncService';
@@ -259,11 +259,11 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       }
 
       // 1. Text search
-      const q = searchQuery.trim().toLowerCase();
+      const q = toLocaleLower(searchQuery.trim(), language);
       const matchesSearch =
         !q ||
-        bill.restaurantName.toLowerCase().includes(q) ||
-        bill.title.toLowerCase().includes(q);
+        toLocaleLower(bill.restaurantName, language).includes(q) ||
+        toLocaleLower(bill.title, language).includes(q);
 
       if (!matchesSearch) return false;
 
@@ -296,7 +296,7 @@ export const QuotasScreen: React.FC<QuotasScreenProps> = ({
       if (filterMode === 'settled') return isSettled;
       return true;
     });
-  }, [validBills, selectedGroupId, searchQuery, filterMode, getBillShareBreakdown]);
+  }, [validBills, selectedGroupId, searchQuery, language, filterMode, getBillShareBreakdown]);
 
   const selectedGroup = useMemo(
     () => (selectedGroupId ? (groups || []).find((g) => g.id === selectedGroupId) || null : null),

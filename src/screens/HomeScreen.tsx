@@ -1,3 +1,4 @@
+import { toLocaleLower } from '../utils/localeText';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
@@ -272,7 +273,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     deleteBill,
   } = useBillStore();
   const { user } = useAuthStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, isDesktopWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
 
@@ -328,8 +329,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const handleAddParticipant = () => {
     const trimmed = newParticipantName.trim();
     if (!trimmed) return;
-    if (participantsList.some((p) => p.toLowerCase() === trimmed.toLowerCase())) {
-      showAppAlert('Participant Exists', `${trimmed} is already added.`, [{ text: 'OK' }], 'info');
+    if (participantsList.some((p) => toLocaleLower(p, language) === toLocaleLower(trimmed, language))) {
+      showAppAlert(t('participantExistsTitle'), t('participantExistsBody', { name: trimmed }), [{ text: 'OK' }], 'info');
       return;
     }
     lightImpact();
@@ -348,7 +349,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       cleanTitle,
       {
         id: user?.id || 'user_me',
-        name: user?.fullName || 'You (Organizer)',
+        name: user?.fullName || t('selfOrganizerName'),
         isOrganizer: true,
         status: 'pending',
       },
@@ -429,20 +430,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         throw new Error(t('noItemsInReceipt'));
       }
 
-      const fallbackVenue =
-        parsed.receiptCategory && parsed.receiptCategory !== 'restaurant'
-          ? 'Receipt'
-          : 'Restaurant';
+      const fallbackVenue = t('ocrReceiptFallbackMerchant');
       const billTitle = parsed.restaurantName
-        ? `Bill: ${parsed.restaurantName}`
-        : `New ${fallbackVenue} Bill`;
+        ? t('expenseAtName', { name: parsed.restaurantName })
+        : t('newExpenseTitle');
 
       const newBillId = createBill(
         billTitle,
         parsed.restaurantName || fallbackVenue,
         {
           id: user?.id || 'user_me',
-          name: user?.fullName || 'You (Organizer)',
+          name: user?.fullName || t('selfOrganizerName'),
           isOrganizer: true,
           status: 'pending',
         },
@@ -555,7 +553,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         if (!asset.base64) {
           showAppAlert(
             t('aiErrorTitle'),
-            'Unable to read selected image.',
+            t('selectImageFailed'),
             [{ text: 'OK' }],
             'warning'
           );
@@ -1166,9 +1164,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   },
                 ]}
               >
-                <Avatar name={user?.fullName || 'You'} size={20} />
+                <Avatar name={user?.fullName || t('fallbackSelfName')} size={20} />
                 <Text style={[styles.rosterChipText, { color: colors.accent, fontWeight: '700' }]}>
-                  {user?.fullName?.split(' ')[0] || 'You'} {t('meBadge')}
+                  {user?.fullName?.split(' ')[0] || t('fallbackSelfName')} {t('meBadge')}
                 </Text>
                 <Crown size={12} color={colors.accent} />
               </View>

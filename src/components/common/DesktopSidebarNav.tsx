@@ -6,6 +6,7 @@ import { MainTabType } from './OneUIBottomNav';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useBillStore } from '../../store/useBillStore';
+import { toLocaleInitials } from '../../utils/localeText';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { FONT_FAMILIES, RADIUS, SPACING } from '../../config/theme';
 
@@ -23,7 +24,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
   const { colors, isChristmasActive, isDark } = useThemeStore();
   const { user } = useAuthStore();
   const { bills } = useBillStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
 
   const validBillCount = bills.filter(
     (b) =>
@@ -33,7 +34,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
       (b.manualTotalAmount && b.manualTotalAmount > 0)
   ).length;
 
-  const initials = user?.fullName?.slice(0, 2).toUpperCase() || 'QU';
+  const initials = toLocaleInitials(user?.fullName, language);
 
   const navItems: Array<{
     id: MainTabType;
@@ -68,7 +69,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
       <TouchableOpacity
         activeOpacity={0.8}
         accessibilityRole="button"
-        accessibilityLabel="Quota Pay Dashboard"
+        accessibilityLabel={t('homeNav')}
         onPress={() => onTabChange('home')}
         style={styles.brandRow}
       >
@@ -192,7 +193,7 @@ export const DesktopSidebarNav: React.FC<DesktopSidebarNavProps> = ({
               numberOfLines={1}
               style={[styles.userName, { color: colors.textPrimary }]}
             >
-              {user?.fullName || 'Quota Organizer'}
+              {user?.fullName || t('organizerBadge')}
             </Text>
             {user?.email ? (
               <Text

@@ -1,3 +1,4 @@
+import { toLocaleLower } from '../utils/localeText';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   View,
@@ -88,7 +89,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   onProceedToSummary,
 }) => {
   const { colors, shadows } = useThemeStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
   const { user } = useAuthStore();
   const { lightImpact, mediumImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
@@ -311,9 +312,9 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
   if (!bill) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <Header title="Bill Builder" showBack onBack={onBack} />
+        <Header title={t('editExpenseTitle')} showBack onBack={onBack} />
         <View style={styles.emptyContainer}>
-          <Text style={{ color: colors.textPrimary }}>Conto non trovato.</Text>
+          <Text style={{ color: colors.textPrimary }}>{t('expenseMissingBody')}</Text>
         </View>
       </View>
     );
@@ -534,10 +535,10 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     if (!targetName) return;
 
     const exists = bill.participants.some(
-      (p) => p.name.toLowerCase() === targetName.toLowerCase()
+      (p) => toLocaleLower(p.name, language) === toLocaleLower(targetName, language)
     );
     if (exists) {
-      showAppAlert('Participant Exists', `${targetName} is already in the participant list.`, [{ text: 'OK' }], 'info');
+      showAppAlert(t('participantExistsTitle'), t('participantExistsBody', { name: targetName }), [{ text: 'OK' }], 'info');
       return;
     }
 
@@ -682,7 +683,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         successNotification();
       }
     } catch (err: any) {
-      showAppAlert('Photo Error', err?.message || 'Could not select bill photo.', [{ text: 'OK' }], 'warning');
+      showAppAlert(t('appName'), t('selectImageFailed'), [{ text: 'OK' }], 'warning');
     }
   };
 
@@ -1010,7 +1011,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                   styles.iconButton,
                   { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                 ]}
-                accessibilityLabel="Show QR Code"
+                accessibilityLabel={t('tooltipQrCode')}
               >
                 <QrCode size={16} color={colors.accent} strokeWidth={2.4} />
               </TouchableOpacity>
@@ -1118,7 +1119,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       styles.billPhotoActionBtn,
                       { backgroundColor: colors.surface, borderColor: colors.border },
                     ]}
-                    accessibilityLabel="Change Bill Photo"
+                    accessibilityLabel={t('changeReceiptImage')}
                   >
                     <ImageIcon size={15} color={colors.textPrimary} />
                   </TouchableOpacity>
@@ -1128,7 +1129,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                       styles.billPhotoActionBtn,
                       { backgroundColor: colors.surface, borderColor: colors.border },
                     ]}
-                    accessibilityLabel="Remove Bill Photo"
+                    accessibilityLabel={t('removeReceiptImage')}
                   >
                     <Trash2 size={15} color={colors.crimson} />
                   </TouchableOpacity>
@@ -1158,7 +1159,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                     styles.cameraQuickBtn,
                     { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                   ]}
-                  accessibilityLabel="Take Bill Photo"
+                  accessibilityLabel={t('takeReceiptImage')}
                 >
                   <Camera size={16} color={colors.accent} />
                 </TouchableOpacity>
@@ -1862,7 +1863,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 {SUGGESTED_GUEST_NAMES.map((name) => {
                   const alreadyAdded = bill.participants.some(
-                    (p) => p.name.toLowerCase() === name.toLowerCase()
+                    (p) => toLocaleLower(p.name, language) === toLocaleLower(name, language)
                   );
                   if (alreadyAdded) return null;
 
@@ -2256,7 +2257,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <TouchableOpacity
                   onPress={handleRotateBillPhoto}
-                  accessibilityLabel="Rotate Receipt 90 degrees"
+                  accessibilityLabel={t('rotateReceiptImage')}
                   style={{
                     padding: 6,
                     borderRadius: RADIUS.sm,

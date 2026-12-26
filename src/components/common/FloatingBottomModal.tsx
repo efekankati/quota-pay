@@ -1,3 +1,4 @@
+import { useLanguageStore } from '../../store/useLanguageStore';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -41,6 +42,7 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
   children,
   maxWidth = 420,
 }) => {
+  const { t } = useLanguageStore();
   const { colors, mode } = useThemeStore();
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -226,7 +228,7 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
             style={styles.backdropTouch}
             activeOpacity={1}
             accessibilityRole="button"
-            accessibilityLabel="Close dialog"
+            accessibilityLabel={t('close')}
             onPress={() => {
               Keyboard.dismiss();
               onClose();

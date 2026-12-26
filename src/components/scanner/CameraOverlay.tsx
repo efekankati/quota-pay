@@ -1,3 +1,4 @@
+import { useLanguageStore } from '../../store/useLanguageStore';
 import React from 'react';
 import { View, StyleSheet, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +22,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
   onPickImage,
   isScanning,
 }) => {
+  const { t } = useLanguageStore();
   const { colors, shadows } = useThemeStore();
   const { lightImpact } = useHaptics();
   const insets = useSafeAreaInsets();
@@ -48,7 +50,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
             }
           }}
           style={[styles.smallActionCircle, { backgroundColor: colors.overlay }]}
-          accessibilityLabel="Pick Receipt from Photos"
+          accessibilityLabel={t('selectReceiptImage')}
         >
           <ImageIcon size={22} color="#FFFFFF" />
         </TouchableOpacity>
@@ -65,7 +67,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
             styles.shutterOuterRing,
             { borderColor: isScanning ? colors.amber : colors.accent },
           ]}
-          accessibilityLabel="Capture Receipt"
+          accessibilityLabel={t('takeReceiptImage')}
         >
           <View
             style={[
@@ -96,7 +98,7 @@ export const CameraOverlay: React.FC<CameraOverlayProps> = ({
               borderWidth: flashMode === 'on' ? 1 : 0,
             },
           ]}
-          accessibilityLabel="Toggle Flash"
+          accessibilityLabel={t('cameraFlashToggle')}
         >
           {flashMode === 'on' ? (
             <Zap size={20} color="#FFFFFF" />

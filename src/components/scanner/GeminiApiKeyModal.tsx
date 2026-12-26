@@ -130,7 +130,7 @@ export const GeminiApiKeyModal: React.FC<GeminiApiKeyModalProps> = ({
               styles.closeBtn,
               { backgroundColor: colors.surfaceElevated },
             ]}
-            accessibilityLabel="Close"
+            accessibilityLabel={t('close')}
           >
             <X size={16} color={colors.textSecondary} />
           </TouchableOpacity>
@@ -159,7 +159,7 @@ export const GeminiApiKeyModal: React.FC<GeminiApiKeyModalProps> = ({
           <Text
             style={[styles.inputLabel, { color: colors.textSecondary }]}
           >
-            GEMINI API KEY (AI STUDIO)
+            {t('geminiApiKeyTitle')}
           </Text>
           <View
             style={[
@@ -184,7 +184,7 @@ export const GeminiApiKeyModal: React.FC<GeminiApiKeyModalProps> = ({
             <TouchableOpacity
               onPress={() => setIsSecure(!isSecure)}
               style={styles.inputActionIcon}
-              accessibilityLabel="Toggle Visibility"
+              accessibilityLabel={t('toggleSecret')}
             >
               {isSecure ? (
                 <Eye size={18} color={colors.textSecondary} />

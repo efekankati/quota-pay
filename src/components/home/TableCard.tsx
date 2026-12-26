@@ -364,7 +364,7 @@ export const TableCard: React.FC<TableCardProps> = ({ bill, onPress, onLongPress
                   : undefined,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Show QR Code"
+              accessibilityLabel={t('tooltipQrCode')}
             >
               {({ pressed }) => (
                 <QrCode

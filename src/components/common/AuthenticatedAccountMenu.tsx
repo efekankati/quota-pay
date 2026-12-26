@@ -14,6 +14,7 @@ import {
 import { Bell, ChevronDown, LayoutDashboard, LogOut, User } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useThemeStore } from '../../store/useThemeStore';
+import { toLocaleInitials } from '../../utils/localeText';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
@@ -37,7 +38,7 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
 }) => {
   const { isAuthenticated, user, logout } = useAuthStore();
   const { colors } = useThemeStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
   const { lightImpact } = useHaptics();
   const { isWideWeb } = useResponsiveLayout();
   const { unreadCount, hasSetupAlerts } = useNotificationSummary();
@@ -62,7 +63,7 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
     user.fullName?.trim() ||
     user.email?.split('@')[0]?.trim() ||
     t('profileNav', 'Profile');
-  const initials = displayName.slice(0, 2).toUpperCase();
+  const initials = toLocaleInitials(displayName, language);
   const showAvatarBadge = embedNotifications && unreadCount > 0;
   const badgeLabel = unreadCount > 9 ? '9+' : String(unreadCount);
 

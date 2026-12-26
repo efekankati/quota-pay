@@ -362,7 +362,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               >
                 <FlagIcon code={currentLanguageInfo().code} size={18} />
                 <Text numberOfLines={1} style={[styles.langPillCode, { color: colors.textPrimary }]}>
-                  {currentLanguageInfo().code.toUpperCase()}
+                  {toLocaleUpper(currentLanguageInfo().code, 'en')}
                 </Text>
               </TouchableOpacity>
             </ActionTooltip>
@@ -780,16 +780,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </View>
                 <View style={styles.strengthMetaRow}>
                   <Text style={[styles.strengthLabel, { color: colors.textSecondary }]}>
-                    {t(
-                      `passwordStrength_${passwordStrength.level}`,
-                      passwordStrength.level === 'strong'
-                        ? 'Strong password'
-                        : passwordStrength.level === 'good'
-                          ? 'Good password'
-                          : passwordStrength.level === 'fair'
-                            ? 'Fair password'
-                            : 'Weak password'
-                    )}
+                    {t(`passwordStrength_${passwordStrength.level}`)}
                   </Text>
                 </View>
                 <View style={styles.criteriaWrap}>

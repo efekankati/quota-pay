@@ -1607,7 +1607,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                     setNewItemQuantity((q) => Math.max(1, q - 1));
                   }}
                   style={[styles.stepperBtn, { backgroundColor: colors.surface }]}
-                  accessibilityLabel="Decrease quantity"
+                  accessibilityLabel={t('stepDownQuantity')}
                 >
                   <Minus size={14} color={colors.textPrimary} />
                 </TouchableOpacity>
@@ -1623,7 +1623,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                     setNewItemQuantity((q) => q + 1);
                   }}
                   style={[styles.stepperBtn, { backgroundColor: colors.surface }]}
-                  accessibilityLabel="Increase quantity"
+                  accessibilityLabel={t('stepUpQuantity')}
                 >
                   <Plus size={14} color={colors.textPrimary} />
                 </TouchableOpacity>

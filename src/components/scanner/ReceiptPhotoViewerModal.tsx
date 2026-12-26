@@ -368,7 +368,7 @@ export const ReceiptPhotoViewerModal: React.FC<ReceiptPhotoViewerModalProps> = (
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 style={[styles.zoomBtn, !canZoomOut && { opacity: 0.38 }]}
                 accessibilityRole="button"
-                accessibilityLabel="Zoom out"
+                accessibilityLabel={t('zoomLess')}
               >
                 <Minus size={14} color={colors.textPrimary} />
               </TouchableOpacity>
@@ -380,7 +380,7 @@ export const ReceiptPhotoViewerModal: React.FC<ReceiptPhotoViewerModalProps> = (
                 hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
                 style={styles.zoomPercentBtn}
                 accessibilityRole="button"
-                accessibilityLabel="Reset zoom"
+                accessibilityLabel={t('zoomOriginal')}
               >
                 <Text style={[styles.zoomPercentText, { color: colors.textPrimary }]}>
                   {zoomPercent}%
@@ -395,7 +395,7 @@ export const ReceiptPhotoViewerModal: React.FC<ReceiptPhotoViewerModalProps> = (
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 style={[styles.zoomBtn, !canZoomIn && { opacity: 0.38 }]}
                 accessibilityRole="button"
-                accessibilityLabel="Zoom in"
+                accessibilityLabel={t('zoomMore')}
               >
                 <Plus size={14} color={colors.textPrimary} />
               </TouchableOpacity>
@@ -405,7 +405,7 @@ export const ReceiptPhotoViewerModal: React.FC<ReceiptPhotoViewerModalProps> = (
           <View style={styles.fallbackBox}>
             <FileText size={28} color={colors.textMuted} />
             <Text style={[styles.fallbackText, { color: colors.textSecondary }]}>
-              {hasError ? 'Could not load receipt photo.' : 'No receipt photo attached.'}
+              {hasError ? t('selectImageFailed') : t('noReceiptImage')}
             </Text>
           </View>
         )}

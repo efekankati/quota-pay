@@ -1,3 +1,4 @@
+import { toLocaleLower } from '../utils/localeText';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   View,
@@ -284,13 +285,13 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   }, []);
 
   const signedInDisplayName = useMemo(() => {
-    if (!user) return 'Guest';
+    if (!user) return t('fallbackGuestName');
     return (
       user.fullName?.trim() ||
       (user.email ? user.email.split('@')[0] : '') ||
-      'Guest'
+      t('fallbackGuestName')
     );
-  }, [user]);
+  }, [user, language, t]);
 
   const unclaimedManualSlots = useMemo(() => {
     return getUnclaimedManualPlaceholders(bill);
@@ -600,7 +601,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     lightImpact();
 
     const existing = guestParticipants.find(
-      (p) => p.name.toLowerCase() === trimmed.toLowerCase()
+      (p) => toLocaleLower(p.name, language) === toLocaleLower(trimmed, language)
     );
     if (existing) {
       if (isAuthenticated && user?.id) {
@@ -827,9 +828,9 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
 
           <Text style={[styles.settledDescription, { color: colors.textSecondary }]}>
             {t('guestOrganizerPaidDesc', {
-              name: organizer?.name.split(' ')[0] || 'The organizer',
-              amount: formatAmount(organizerPaidAmount),
-              remaining: formatAmount(remainingForFriends),
+              name: organizer?.name.split(' ')[0] || t('organizerBadge'),
+              amount: formatCurrency(organizerPaidAmount, billCurrency),
+              remaining: formatCurrency(remainingForFriends, billCurrency),
             })}
           </Text>
 
@@ -1124,10 +1125,10 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
               ]}
             >
-              <Avatar name={currentDiner?.name || 'You'} size={36} />
+              <Avatar name={currentDiner?.name || t('fallbackSelfName')} size={36} />
               <View style={{ flex: 1 }}>
                 <Text testID="guest-active-name" style={[styles.activeDinerGreeting, { color: colors.textPrimary }]}>
-                  {t('guestHello', { name: currentDiner?.name || 'Guest' })}
+                  {t('guestHello', { name: currentDiner?.name || t('fallbackGuestName') })}
                 </Text>
                 {isCurrentDinerPaid ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
@@ -1216,7 +1217,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                     </Text>
                     <Text style={[styles.equalSplitDetailText, { color: colors.textTertiary }]}>
                       {t('totalTableBillMeta', {
-                        total: formatAmount(grandTotal),
+                        total: formatCurrency(grandTotal, billCurrency),
                         count: includedIds.length,
                       })}
                     </Text>
@@ -1590,7 +1591,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                     isOrganizerSettled && isOrganizerFullyClaimed ? organizer : paidClaimers[0];
                   const lockLabel = primaryClaimer?.isOrganizer
                     ? t('guestItemOrganizerLocked')
-                    : t('coveredByAlreadyPaid', { name: primaryClaimer?.name || 'Guest' });
+                    : t('coveredByAlreadyPaid', { name: primaryClaimer?.name || t('fallbackGuestName') });
 
                   return (
                     <View

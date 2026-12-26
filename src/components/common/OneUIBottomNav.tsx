@@ -12,6 +12,7 @@ import { Home } from 'lucide-react-native';
 import { QuotaLogo } from './QuotaLogo';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useAuthStore } from '../../store/useAuthStore';
+import { toLocaleInitials } from '../../utils/localeText';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { useHaptics } from '../../hooks/useHaptics';
 import { FONT_FAMILIES, SHADOWS } from '../../config/theme';
@@ -35,7 +36,7 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
 }) => {
   const { colors } = useThemeStore();
   const { user } = useAuthStore();
-  const { t } = useLanguageStore();
+  const { t, language } = useLanguageStore();
   const { lightImpact } = useHaptics();
   const insets = useSafeAreaInsets();
   const nativeBottomPad =
@@ -50,7 +51,7 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
     }
   };
 
-  const initials = user?.fullName?.slice(0, 2).toUpperCase() || 'QU';
+  const initials = toLocaleInitials(user?.fullName, language);
 
   return (
     <View
