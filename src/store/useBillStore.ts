@@ -6,7 +6,6 @@ import {
   BillGroup,
   BillSession,
   LineItem,
-  P2PPaymentMethod,
   Participant,
   ReceiptCategory,
   UserShareBreakdown,
@@ -193,18 +192,45 @@ function withoutWrite(state: BillStoreState, id: string) {
   return { pendingWrites, pendingUpsertIds: state.pendingUpsertIds.filter(key => key !== id) };
 }
 
-async function sendWrite(get: () => BillStoreState, id: string) {
+const guestReportKey = (id: string) => `quota_guest_report_${id}`;
+
+async function sendWrite(get: () => BillStoreState, id: string): Promise<boolean> {
   const { ownerUserId, pendingWrites, bills, pendingDeleteIds, deletedBillIds } = get();
   const write = pendingWrites[id];
   const bill = bills.find(b => b.id === id);
   const epoch = scope;
-  if (!write || !bill || pendingDeleteIds.includes(id) || deletedBillIds[id]) return;
+  if (!write || !bill || pendingDeleteIds.includes(id) || deletedBillIds[id]) return false;
+  const current = () => epoch === scope && get().ownerUserId === ownerUserId && get().pendingWrites[id] === write;
+  const seat = bill.participants.find(p => p.id === write.actor);
+  const report = seat?.status === 'pending_confirmation';
+  if (!ownerUserId && report) {
+    // Anonymous clients retain only the intent. Reload requires a verified live link.
+    setPersistentItemSync(guestReportKey(id), JSON.stringify({
+      actor: seat.id, amount: seat.paidAmount, method: seat.paymentMethodUsed || seat.paymentMethod,
+      currency: bill.currency, structuralUpdatedAt: bill.structuralUpdatedAt,
+    }));
+  }
+  let rejected = 0;
   const ok = await BillSyncService.saveBillToCloud(bill, write.actor, {
     account: ownerUserId, create: write.create && bill.organizerId === ownerUserId,
+    onRejected: status => { rejected = status; },
   }).catch(() => false);
-  if (ok && epoch === scope && get().ownerUserId === ownerUserId && get().pendingWrites[id] === write) {
-    useBillStore.setState(withoutWrite(get(), id));
+  if (!current()) return false;
+  if (ok || rejected) {
+    if (!ownerUserId && report) removePersistentItemSync(guestReportKey(id));
+    if (rejected) {
+      const fresh = rejected === 403 || rejected === 404 ? null :
+        await BillSyncService.fetchBillFromCloud(id).catch(() => null);
+      if (!current()) return false;
+      useBillStore.setState({
+        ...withoutWrite(get(), id),
+        bills: fresh ? get().bills.map(b => b.id === id ? fresh : b) : get().bills.filter(b => b.id !== id),
+      });
+    } else {
+      useBillStore.setState(withoutWrite(get(), id));
+    }
   }
+  return ok;
 }
 
 interface BillStoreState {
@@ -309,9 +335,10 @@ interface BillStoreState {
   markParticipantPendingConfirmation: (
     billId: string,
     participantId: string,
-    methodUsed: P2PPaymentMethod,
+    methodUsed: NonNullable<Participant['paymentMethod']>,
     amount: number
-  ) => void;
+  ) => Promise<boolean>;
+  retryBill: (id: string) => Promise<boolean>;
   confirmParticipantPaid: (
     billId: string,
     participantId: string,
@@ -377,7 +404,7 @@ interface BillStoreState {
   resetStore: () => void;
   hydrateForUser: (userId: string | null) => Promise<void>;
   syncFromCloud: () => Promise<void>;
-  enqueueBillSave: (bill: BillSession, actorParticipantId?: string, create?: boolean) => void;
+  enqueueBillSave: (bill: BillSession, actorParticipantId?: string, create?: boolean) => Promise<boolean>;
 }
 
 // Clean initial dining sessions: start fresh for genuine user receipts
@@ -397,17 +424,20 @@ export const useBillStore = create<BillStoreState>()(
       deletedGroupIds: {},
       pendingGroupSync: false,
 
+  retryBill: id => sendWrite(get, id),
+
   enqueueBillSave: (bill, actorParticipantId, create = false) => {
     const state = get();
     if (!bill?.id || !state.bills.includes(bill) || (bill as SyncableBillSession).deletedAt ||
-        state.deletedBillIds[bill.id] || state.pendingDeleteIds.includes(bill.id)) return;
+        state.deletedBillIds[bill.id] || state.pendingDeleteIds.includes(bill.id)) return Promise.resolve(false);
     const owner = state.ownerUserId;
     const user = useAuthStore.getState().user;
-    if (owner && user?.id && user.id !== owner) return;
+    if (owner && user?.id && user.id !== owner) return Promise.resolve(false);
     const previous = state.pendingWrites[bill.id];
     const actor = actorParticipantId ?? previous?.actor;
-    if (owner && !isBillOwnedByUser(bill, owner, user?.email)) return;
-    if (!owner && !actor) return;
+    if (owner && bill.organizerId !== owner && (!actor || !bill.participants.some(p =>
+        p.id === actor && (p.userId || p.id) === owner))) return Promise.resolve(false);
+    if (!owner && !actor) return Promise.resolve(false);
     const revision = Math.max(Date.now(), (previous?.revision || 0) + 1);
     const stampedBill = { ...bill, updatedAt: new Date(revision).toISOString() };
     set({
@@ -415,7 +445,7 @@ export const useBillStore = create<BillStoreState>()(
       pendingUpsertIds: [...new Set([...state.pendingUpsertIds, bill.id])],
       pendingWrites: { ...state.pendingWrites, [bill.id]: { actor, revision, create: create || previous?.create } },
     });
-    void sendWrite(get, bill.id);
+    return sendWrite(get, bill.id);
   },
 
   setActiveBill: (billId) => set({ activeBillId: billId }),
@@ -755,6 +785,20 @@ export const useBillStore = create<BillStoreState>()(
       set({ bills: [bill, ...get().bills.filter(b => b.id !== billId)] });
     }
     set({ activeBillId: billId });
+    if (!user && !get().pendingWrites[billId]) {
+      const raw = getPersistentItemSync(guestReportKey(billId));
+      if (raw) {
+        try {
+          const saved = JSON.parse(raw);
+          const seat = bill.participants.find(p => p.id === saved.actor);
+          if (seat && saved.currency === bill.currency && saved.structuralUpdatedAt === bill.structuralUpdatedAt &&
+              saved.amount === calculateParticipantShare(bill, seat.id).totalDue && seat.status !== 'paid') {
+            if (seat.status === 'pending_confirmation') void get().enqueueBillSave(bill, seat.id);
+            else void get().markParticipantPendingConfirmation(billId, seat.id, saved.method, saved.amount);
+          } else removePersistentItemSync(guestReportKey(billId));
+        } catch { removePersistentItemSync(guestReportKey(billId)); }
+      }
+    }
     return bill;
   },
 
@@ -2094,6 +2138,8 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   markParticipantPaid: (billId, participantId, method, amount) => {
+    const owner = get().ownerUserId;
+    if (owner && !get().bills.some(b => b.id === billId && b.organizerId === owner)) return;
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
@@ -2145,7 +2191,14 @@ export const useBillStore = create<BillStoreState>()(
     }
   },
 
-  markParticipantPendingConfirmation: (billId, participantId, methodUsed, amount) => {
+  markParticipantPendingConfirmation: async (billId, participantId, methodUsed, amount) => {
+    const target = get().bills.find(b => b.id === billId);
+    const seat = target?.participants.find(p => p.id === participantId);
+    const owner = get().ownerUserId;
+    if (!target || !seat || isParticipantEffectivelySettled(seat) || seat.status === 'pending_confirmation' ||
+        target.status === 'settled' || !Number.isFinite(amount) || amount <= 0 ||
+        amount !== calculateParticipantShare(target, participantId).totalDue ||
+        (seat.userId && owner !== seat.userId && owner !== target.organizerId)) return false;
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;
@@ -2161,7 +2214,8 @@ export const useBillStore = create<BillStoreState>()(
             owedAmount: amount,
             paidAt: new Date().toISOString(),
             paymentMethod: methodUsed,
-            paymentMethodUsed: methodUsed,
+            paymentMethodUsed: methodUsed === 'cash' || methodUsed === 'sepa' || methodUsed === 'paypal' ||
+              methodUsed === 'wise' || methodUsed === 'revolut' ? methodUsed : undefined,
             needsAdjustment: false,
             adjustmentReason: undefined,
           };
@@ -2175,12 +2229,12 @@ export const useBillStore = create<BillStoreState>()(
       return { bills };
     });
     const updated = get().bills.find((b) => b.id === billId);
-    if (updated) {
-      get().enqueueBillSave(updated, participantId);
-    }
+    return updated ? get().enqueueBillSave(updated, participantId) : false;
   },
 
   confirmParticipantPaid: (billId, participantId, amount) => {
+    const owner = get().ownerUserId;
+    if (owner && !get().bills.some(b => b.id === billId && b.organizerId === owner)) return;
     set((state) => {
       const bills = state.bills.map((bill) => {
         if (bill.id !== billId) return bill;

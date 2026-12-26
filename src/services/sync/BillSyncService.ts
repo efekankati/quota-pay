@@ -8,6 +8,28 @@ import {
   isParticipantEffectivelySettled,
 } from '../../utils/settlementIntegrity';
 
+import { getPersistentItemSync, setPersistentItemSync } from '../storage/persistentStorage';
+
+function guestSeatKey(billId: string, actor?: string) {
+  if (!actor) return;
+  const name = `quota_seat_${billId}_${actor}`;
+  const existing = getPersistentItemSync(name);
+  if (existing) return existing;
+  const rng = typeof globalThis.crypto?.getRandomValues === 'function' ? globalThis.crypto : require('expo-crypto');
+  if (!rng?.getRandomValues) return;
+  const bytes = new Uint8Array(32);
+  rng.getRandomValues(bytes);
+  const key = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  setPersistentItemSync(name, key);
+  return key;
+}
+
+interface SaveOptions {
+  account?: string | null;
+  create?: boolean;
+  onRejected?: (status: number) => void;
+}
+
 export type SyncableBillSession = BillSession & {
   updatedAt?: string;
   organizerEmail?: string;
@@ -842,7 +864,7 @@ export class BillSyncServiceImpl {
   public saveBillToCloud(
     bill: BillSession,
     actorParticipantId?: string,
-    options: { account?: string | null; create?: boolean } = {}
+    options: SaveOptions = {}
   ): Promise<boolean> {
     if (!bill?.id || (bill as SyncableBillSession).deletedAt) return Promise.resolve(false);
     const id = bill.id;
@@ -893,10 +915,10 @@ export class BillSyncServiceImpl {
     actorParticipantId?: string,
     saveGen: number = 0,
     current: () => boolean = () => true,
-    options: { account?: string | null; create?: boolean } = {}
+    options: SaveOptions = {}
   ): Promise<boolean> {
     const supabase = this.client();
-    if (!supabase || !bill || !bill.id || !(await this.canAccessBillsRest(true))) {
+    if (!supabase || !bill || !bill.id) {
       return false;
     }
 
@@ -922,11 +944,15 @@ export class BillSyncServiceImpl {
       const joined = activeAuthUserId && isBillOwnedByUser(bill, activeAuthUserId, activeAuthEmail);
       if (this.isGuestRouteActive() || actorParticipantId || joined) {
         try {
+          const actor = actorParticipantId || bill.participants.find(p => p.userId === activeAuthUserId && activeAuthUserId)?.id;
+          const participant = bill.participants.find(p => p.id === actor);
           const { data: fnData, error: fnErr } = await supabase.functions.invoke('guest-bill-sync', {
             body: {
               action: 'claim_or_update',
               billId: bill.id,
-              actorParticipantId,
+              actorParticipantId: actor,
+              seatKey: !activeAuthUserId ? guestSeatKey(bill.id, actor) : undefined,
+              claimSeat: participant?.status === 'pending' && !participant?.seatKeyHash,
               bill: {
                 ...bill,
                 ...organizerPayoutFields({}),
@@ -936,6 +962,8 @@ export class BillSyncServiceImpl {
             },
           });
           if (fnErr || !fnData?.ok) {
+            const status = fnErr?.context?.status;
+            if (current() && [400, 403, 404, 422].includes(status)) options.onRejected?.(status);
             console.warn(
               '[BillSync] guest-bill-sync claim_or_update failed:',
               fnErr?.message || fnData?.error
@@ -948,6 +976,12 @@ export class BillSyncServiceImpl {
             (resolvedOrganizerId && syncedBill.organizerId !== resolvedOrganizerId)
           ) {
             return false;
+          }
+          if (participant?.status === 'pending_confirmation') {
+            const ack = syncedBill.participants.find(p => p.id === actor);
+            if (!ack || (ack.status !== 'pending_confirmation' && ack.status !== 'paid') ||
+                ack.paidAmount !== participant.paidAmount ||
+                (ack.paymentMethodUsed || ack.paymentMethod) !== (participant.paymentMethodUsed || participant.paymentMethod)) return false;
           }
           if (!current() || this.localSaveGen.get(bill.id) !== saveGen) return current();
           this.notifyListeners(syncedBill);
@@ -1749,53 +1783,19 @@ export class BillSyncServiceImpl {
   }
 
   /**
-   * Updates a split status to 'paid' in Supabase `bill_splits` table
-   * (The canonical `bills` row is already merged and broadcast by `markParticipantPaid`).
+   * Compatibility entry point for older payment sheets. A report never
+   * updates a split directly, even with an authenticated REST session.
    */
   public async markSplitPaidInCloud(
-    billId: string,
-    participantId: string,
-    splitId: string,
-    paidAmount: number,
-    paymentMethod: string
-  ): Promise<void> {
+    billId: string, participantId: string, splitId: string, paidAmount: number, paymentMethod: string
+  ): Promise<boolean> {
     const supabase = this.client();
-    const paidAt = new Date().toISOString();
-
-    if (supabase && (await this.canAccessBillsRest(true))) {
-      try {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const hasSession = Boolean(sessionData?.session?.user?.id);
-        if (hasSession) {
-          const { data: updated, error } = await supabase
-            .from('bill_splits')
-            .update({
-              status: 'paid',
-              owed_amount: paidAmount,
-              payment_method: paymentMethod,
-              paid_at: paidAt,
-            })
-            .or(`id.eq.${splitId},and(bill_id.eq.${billId},participant_id.eq.${participantId})`)
-            .select('id');
-          if (!error && updated && updated.length > 0) {
-            return;
-          }
-        }
-
-        await supabase.functions.invoke('guest-bill-sync', {
-          body: {
-            action: 'mark_split_paid',
-            billId,
-            participantId,
-            splitId,
-            paidAmount,
-            paymentMethod,
-          },
-        });
-      } catch (err) {
-        console.warn('[BillSync] markSplitPaidInCloud table update notice:', err);
-      }
-    }
+    if (!supabase) return false;
+    const { data, error } = await supabase.functions.invoke('guest-bill-sync', {
+      body: { action: 'mark_split_paid', billId, participantId, splitId, paidAmount, paymentMethod,
+        seatKey: guestSeatKey(billId, participantId) },
+    });
+    return !error && data?.ok === true;
   }
 
   /**

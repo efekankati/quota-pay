@@ -1,0 +1,6 @@
+{
+  "imports": {
+    "../../../src/utils/receiptEngine": "../../../src/utils/receiptEngine.ts",
+    "../../../src/types/bill": "../../../src/types/bill.ts"
+  }
+}

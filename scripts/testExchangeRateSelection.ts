@@ -56,7 +56,7 @@ test.beforeEach(() => {
   queued.length = 0;
   clearExchangeRateCache();
   auth.setState({ user: host, session: null, isAuthenticated: true, isLoading: false });
-  bills.setState({ bills: [], ownerUserId: host.id, enqueueBillSave: (bill) => queued.push(bill) });
+  bills.setState({ bills: [], ownerUserId: host.id, enqueueBillSave: async (bill) => { queued.push(bill); return true; } });
 });
 
 function mockRates() {

@@ -94,7 +94,7 @@ test.beforeEach(() => {
   queued.length = links.length = clipboard.length = 0;
   client = copyDelay = undefined;
   sync.resetSyncState();
-  bills.setState({ bills: [], enqueueBillSave: (bill) => queued.push(bill) });
+  bills.setState({ bills: [], enqueueBillSave: async (bill) => { queued.push(bill); return true; } });
   signIn(host);
 });
 

@@ -91,6 +91,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
     setItemClaimedQuantity,
     addParticipant,
     claimParticipantSlot,
+    enqueueBillSave,
     leaveTable,
     getBillShareBreakdown,
     upsertBill,
@@ -601,6 +602,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
           return;
         }
       }
+      if (!isAuthenticated) void enqueueBillSave(bill, existing.id);
       setIsManualClaimPromptActive(false);
       setSelectedGuestId(existing.id);
       if (isParticipantEffectivelySettled(existing) && onOpenSummary) {
@@ -661,6 +663,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       setTimeout(() => setAutoJoinToast(null), 3500);
     }
 
+    if (!isAuthenticated) void enqueueBillSave(bill, participantId);
     setIsManualClaimPromptActive(false);
     setSelectedGuestId(participantId);
     if (isParticipantEffectivelySettled(chosen) && onOpenSummary) {

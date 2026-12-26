@@ -107,7 +107,8 @@ test('D02 disk restart keeps latest snapshot and actor, prunes orphans and rejec
   const actor = bill.participants[1].id;
   const guest = { ...bill, organizerId: B, participants: bill.participants.map(p =>
     p.id === actor ? { ...p, userId: A } : { ...p, id: p.id === A ? B : p.id }) };
-  store.setState({ bills: [guest] });
+  guest.includedParticipantIds = guest.participants.map(p => p.id);
+  store.setState({ bills: [guest], pendingWrites: {}, pendingUpsertIds: [] });
   state().markParticipantPendingConfirmation(bill.id, actor, 'wise', 10);
   store.setState({ pendingUpsertIds: [bill.id, 'missing', 'foreign'], bills: [
     ...state().bills, { ...guest, id: 'foreign', participants: [] },
@@ -266,4 +267,102 @@ test('J03 lookup rejects mismatched server identity and expired split', async ()
   const remote = new BillSyncServiceImpl(() => client as any);
   assert.equal(await remote.fetchBillFromCloud('missing'), null);
   assert.equal((await remote.fetchBillBySplitId('split_bad')).bill, null);
+});
+
+test('D03 handler rejects foreign writes, reauthorizes conflicts, repairs lost acknowledgements', async () => {
+  const bill = create();
+  const seat = bill.participants[1];
+  seat.userId = B;
+  const other = bill.participants[2];
+  other.userId = 'other_user';
+  const originalTitle = JSON.stringify({ q_id: bill.id, bill });
+  const row = { id: 1, title: originalTitle, organizer_id: A };
+  let writes = 0, conflicts = 0, failSplit = false, changeOwner = false;
+  const splits = new Map<string, any>();
+  const db = {
+    auth: { getUser: async () => ({ data: { user: { id: B } } }) },
+    from(table: string) {
+      let patch: any;
+      const q: any = {
+        eq: () => q, is: () => q, filter: () => q, order: () => q, limit: async () => ({ data: [{ ...row }] }),
+        update: (value: any) => { patch = value; return q; },
+        select: () => {
+          if (!patch) return q;
+          if (table !== 'bills') throw Error('Unexpected update');
+          if (conflicts > 0) {
+            conflicts--;
+            const next = JSON.parse(row.title);
+            if (changeOwner) next.bill.participants[1].userId = 'someone_else';
+            next.bill.notes = 'Concurrent update ' + conflicts;
+            row.title = JSON.stringify(next);
+            return { data: [] };
+          }
+          writes++;
+          row.title = patch.title;
+          return { data: [{ id: row.id }] };
+        },
+        upsert: async (rows: any[]) => {
+          if (failSplit) return { error: { message: 'offline' } };
+          for (const r of rows) splits.set(r.participant_id, r);
+          return { error: null };
+        },
+      };
+      return q;
+    },
+  };
+  const loader = (Module as any)._load;
+  let handler!: (req: Request) => Promise<Response>;
+  try {
+    (Module as any)._load = function (name: string, ...args: unknown[]) {
+      if (name.startsWith('https://esm.sh/')) return { createClient: () => db };
+      return loader.call(this, name, ...args);
+    };
+    (globalThis as any).Deno = { env: { get: () => 'synthetic' }, serve: (fn: any) => { handler = fn; } };
+    require('../supabase/functions/guest-bill-sync/index.ts');
+    const invoke = async (body: any) => handler(new Request('https://local.invalid', {
+      method: 'POST', headers: { authorization: 'Bearer fixture' }, body: JSON.stringify(body),
+    }));
+    const report = { action: 'claim_or_update', billId: bill.id, actorParticipantId: seat.id,
+      bill: { ...bill, status: 'settled', organizerId: B, participants: [
+        { ...seat, status: 'pending_confirmation', paidAmount: 10, paymentMethodUsed: 'wise', paidAt: '2026-01-01T00:00:00Z' },
+        { ...other, status: 'paid', paid: true, paidAmount: 900, name: 'Tampered' },
+      ] } };
+    assert.equal((await invoke({ ...report, actorParticipantId: other.id })).status, 403);
+    assert.equal((await invoke({ action: 'mark_split_paid', billId: bill.id, participantId: other.id,
+      splitId: other.splitId, paidAmount: 10, paymentMethod: 'cash' })).status, 403);
+    assert.equal(row.title, originalTitle);
+    const stale = structuredClone(report);
+    stale.bill.participants[0].paidAmount = 999;
+    assert.equal((await invoke(stale)).status, 422);
+    conflicts = 1;
+    changeOwner = true;
+    assert.equal((await invoke(report)).status, 403);
+    row.title = originalTitle;
+    changeOwner = false;
+    conflicts = 5;
+    assert.equal((await invoke(report)).status, 409);
+    assert.equal(writes, 0);
+    conflicts = 1;
+    failSplit = true;
+    assert.equal((await invoke(report)).status, 500);
+    failSplit = false;
+    assert.equal((await invoke(report)).status, 200);
+    assert.equal((await invoke(report)).status, 200);
+    assert.equal(writes, 1, 'Retry after lost response or projection failure does not resubmit');
+    const saved = JSON.parse(row.title).bill;
+    assert.equal(saved.notes, 'Concurrent update 0');
+    assert.equal(saved.organizerId, A);
+    assert.equal(saved.status, 'collecting');
+    assert.deepEqual(saved.participants[2], JSON.parse(JSON.stringify(other)));
+    assert.equal(saved.participants[1].status, 'pending_confirmation');
+    assert.equal(saved.participants[1].paid, false);
+    assert.equal(saved.participants[1].paymentMethodUsed, 'wise');
+    assert.equal(saved.participants[1].paidAmount, 10);
+    assert.equal(splits.get(seat.id).status, 'unpaid');
+    assert.equal(splits.get(seat.id).paid_at, null);
+    assert.equal(splits.get(seat.id).owed_amount, 10);
+  } finally {
+    (Module as any)._load = loader;
+    delete (globalThis as any).Deno;
+  }
 });
