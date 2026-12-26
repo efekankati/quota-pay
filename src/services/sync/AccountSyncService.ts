@@ -525,7 +525,8 @@ class AccountSyncServiceImpl {
         useBillStore.getState().upsertBill(cloudBill);
         return;
       }
-      if (isBillOwnedByUser(cloudBill, userId, userEmail)) {
+      if (isBillOwnedByUser(cloudBill, userId, userEmail) ||
+          useBillStore.getState().bills.some((b: { id: string }) => b.id === cloudBill.id)) {
         useBillStore.getState().upsertBill(cloudBill);
       }
     });

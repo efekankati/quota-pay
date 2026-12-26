@@ -768,15 +768,17 @@ export class BillSyncServiceImpl {
       this.channel = channel;
 
       channel
-        // 1. Peer-to-peer low-latency WebSocket broadcast across all open tabs & Expo Go
+        // Broadcasts are untrusted hints. Fetch the authoritative row before
+        // applying any reported payment, removal or change of ownership.
         .on('broadcast', { event: 'bill_updated' }, (payload: any) => {
-          if (payload?.payload?.bill) {
-            const bill: BillSession = payload.payload.bill;
-            if (bill?.id && this.hasPendingLocalSave(bill.id)) {
-              return;
+          const id = payload?.payload?.billId ?? payload?.payload?.bill?.id;
+          if (!id || this.hasPendingLocalSave(id) || this.channel !== channel) return;
+          const epoch = this.epoch;
+          void this.fetchBillFromCloud(id).then(bill => {
+            if (bill && epoch === this.epoch && this.channel === channel && !this.hasPendingLocalSave(id)) {
+              this.notifyListeners(bill);
             }
-            this.notifyListeners(bill);
-          }
+          });
         })
         // 2. Database-level Postgres Changes on `public.bills` so every committed guest action
         // immediately propagates to all ~10 connected browsers and newcomers
@@ -788,6 +790,7 @@ export class BillSyncServiceImpl {
             table: 'bills',
           },
           (payload: any) => {
+            if (this.channel !== channel) return;
             try {
               if (payload?.eventType === 'DELETE') {
                 const oldRow = payload?.old;
@@ -879,7 +882,9 @@ export class BillSyncServiceImpl {
       try {
         const ok = await this.performSaveBillToCloud(bill, actorParticipantId, gen, current, options);
         if (!current()) return false;
-        this.updateSyncStatus(ok ? new Date().toISOString() : null, ok ? null : 'Bill save failed');
+        if (this.localSaveGen.get(id) === gen) {
+          this.updateSyncStatus(ok ? new Date().toISOString() : null, ok ? null : 'Bill save failed');
+        }
         return ok;
       } catch (error) {
         if (current()) this.updateSyncStatus(null, error instanceof Error ? error.message : 'Save failed');
@@ -900,9 +905,9 @@ export class BillSyncServiceImpl {
    * Waits for all in-flight bill save loops to drain before pulling from cloud.
    */
   public async waitForPendingSaves(): Promise<void> {
-    const active = Array.from(this.activeSaveLoops.values());
-    if (active.length > 0) {
-      await Promise.allSettled(active);
+    const epoch = this.epoch;
+    while (this.activeSaveLoops.size && epoch === this.epoch) {
+      await Promise.allSettled(this.activeSaveLoops.values());
     }
   }
 
@@ -990,7 +995,7 @@ export class BillSyncServiceImpl {
               await this.channel.send({
                 type: 'broadcast',
                 event: 'bill_updated',
-                payload: { bill: syncedBill },
+                payload: { billId: bill.id },
               });
             } catch {}
           }
@@ -1017,6 +1022,7 @@ export class BillSyncServiceImpl {
         return false;
       }
 
+      if (initialRows?.[0] && !initialRows[0].title) return false;
       if (initialRows?.[0]?.organizer_id && initialRows[0].organizer_id !== resolvedOrganizerId) {
         return false;
       }
@@ -1214,7 +1220,7 @@ export class BillSyncServiceImpl {
         this.notifyListeners(cloudSafeBill);
         if (this.channel && this.isChannelReady) {
           try {
-            await this.channel.send({ type: 'broadcast', event: 'bill_updated', payload: { bill: cloudSafeBill } });
+            await this.channel.send({ type: 'broadcast', event: 'bill_updated', payload: { billId: bill.id } });
           } catch {}
         }
       }
@@ -1236,6 +1242,7 @@ export class BillSyncServiceImpl {
   ): Promise<boolean> {
     const supabase = this.client();
     if (!supabase || !billId) return false;
+    const epoch = this.epoch;
 
     try {
       const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
@@ -1249,13 +1256,12 @@ export class BillSyncServiceImpl {
       if ((userId && userId !== callerId) ||
           (userEmail && userEmail.trim().toLowerCase() !== callerEmail?.trim().toLowerCase())) return false;
 
-      const epoch = this.epoch;
       await this.activeSaveLoops.get(billId);
       if (epoch !== this.epoch) return false;
       const { data: rows, error: selectErr } = await supabase
         .from('bills')
         .select('id, title, organizer_id')
-        .ilike('title', `%${billId}%`)
+        .ilike('title', `%"q_id":"${billId}"%`)
         .limit(5);
 
       if (selectErr) {
@@ -1264,6 +1270,7 @@ export class BillSyncServiceImpl {
         return false;
       }
 
+      if (epoch !== this.epoch) return false;
       if (!rows || rows.length === 0) return true;
 
       const deletedAt = new Date().toISOString();
@@ -1278,7 +1285,7 @@ export class BillSyncServiceImpl {
         } catch {}
 
         // Never let a non-host participant soft-delete/destroy the shared bill row remotely
-        if (!existingBill || existingBill.id !== billId) continue;
+        if (!existingBill || existingBill.id !== billId || epoch !== this.epoch) return false;
         if (existingBill.organizerId !== callerId || (row.organizer_id && row.organizer_id !== callerId)) {
           console.warn('[BillSync] Refused remote delete for non-host on bill:', billId);
           return true;
@@ -1314,9 +1321,11 @@ export class BillSyncServiceImpl {
         this.updateSyncStatus(null, updErr?.message || 'Delete conflict');
         return false;
       }
+      if (epoch !== this.epoch) return false;
       this.updateSyncStatus(new Date().toISOString(), null);
       return true;
     } catch (err) {
+      if (epoch !== this.epoch) return false;
       const msg = err instanceof Error ? err.message : 'Delete failed';
       console.warn('[BillSync] deleteBillInCloud failed:', msg);
       this.updateSyncStatus(null, msg);
@@ -1441,6 +1450,7 @@ export class BillSyncServiceImpl {
     deletedGroupIds: Record<string, number>;
     error?: string;
   }> {
+    const epoch = this.epoch;
     const supabase = this.client();
     const empty = {
       bills: [],
@@ -1485,6 +1495,7 @@ export class BillSyncServiceImpl {
           .or(orFilters.join(','))
           .order('created_at', { ascending: false }).order('id')
           .range(offset, offset + 99);
+        if (epoch !== this.epoch) return { ...empty, error: 'Session changed' };
         if (page.error) { error = page.error; break; }
         data.push(...(page.data || []));
         if (!page.data || page.data.length < 100) break;
@@ -1572,6 +1583,7 @@ export class BillSyncServiceImpl {
           billMap.set(id, lookup.bill);
         }
       }
+      if (epoch !== this.epoch) return { ...empty, error: 'Session changed' };
       const activeBills = Array.from(billMap.values()).filter((b) => !deletedIds.has(b.id));
       const activeGroups = latestGroups.filter((g) => !mergedDeletedGroupIds[g.id]);
       this.updateSyncStatus(new Date().toISOString(), null);
@@ -1743,8 +1755,9 @@ export class BillSyncServiceImpl {
     splitId: string
   ): Promise<{ bill: BillSession | null; participantId: string | null }> {
     const supabase = this.client();
+    const epoch = this.epoch;
     const validSplit = (bill: BillSession | null, id: string) =>
-      bill && isLiveInvitation(bill, bill.id) && bill.participants.some(p =>
+      epoch === this.epoch && bill && isLiveInvitation(bill, bill.id) && bill.participants.some(p =>
         p.id === id && !p.isOrganizer && !bill.removedParticipantIds?.[id] &&
         (p.splitId || `split_${bill.id.replace(/^bill_/, '')}_${id.replace(/^part_/, '')}`) === splitId);
     if (!supabase || !splitId) {

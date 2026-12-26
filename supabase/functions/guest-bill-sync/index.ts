@@ -33,7 +33,7 @@ async function identify(client: ReturnType<typeof createClient<any>>, req: Reque
   const jwt = req.headers.get('authorization')?.replace(/^Bearer /i, '');
   if (jwt) {
     const { data } = await client.auth.getUser(jwt);
-    if (data.user) return { id: data.user.id, email: data.user.email };
+    if (data.user) return { id: data.user.id, email: data.user.email_confirmed_at ? data.user.email : undefined };
   }
   // An anonymous seat uses a client-held random capability. Only its digest
   // is stored in the shared snapshot. Participant and split IDs are public.
@@ -55,9 +55,9 @@ function applyIntent(bill: StoredBill, body: Payload, actor: Actor): StoredBill 
   const legacy = body.action === 'mark_split_paid';
   const incoming = body.bill as StoredBill | undefined;
   const id = legacy ? body.participantId : body.actorParticipantId;
-  if (!isSafeId(id) || (!legacy && (incoming?.id !== bill.id || !Array.isArray(incoming.participants)))) return 400;
+  if (!isSafeId(id) || id === 'user_me' || id === bill.organizerId || (!legacy && (incoming?.id !== bill.id || !Array.isArray(incoming.participants)))) return 400;
   const seat = bill.participants.find(p => p.id === id);
-  const patch = incoming?.participants.find(p => p?.id === id);
+  const patch = legacy ? undefined : incoming?.participants.find(p => p?.id === id);
   if (bill.removedParticipantIds?.[id] || (seat && isOrganizerParticipant(bill, seat))) return 403;
   const owns = seat && ownsSeat(seat, actor);
   const unbound = !seat || (!seat.userId && !seat.email && !seat.seatKeyHash && !seat.joinedAt && seat.id.startsWith('part_'));
@@ -81,6 +81,7 @@ function applyIntent(bill: StoredBill, body: Payload, actor: Actor): StoredBill 
       return bill; // repair an interrupted split projection without a second parent mutation
     }
     if (bill.status === 'settled' || isParticipantEffectivelySettled(seat) ||
+        (legacy && seat.needsAdjustment) ||
         (bill.structuralUpdatedAt && incoming && incoming.structuralUpdatedAt !== bill.structuralUpdatedAt)) return 422;
     const reported: Participant = {
       ...seat, status: 'pending_confirmation', paid: false, paidAmount: due, owedAmount: due,
@@ -191,6 +192,7 @@ async function handleRequest(req: Request) {
     return jsonResponse({ error: 'Invalid JSON body' }, 400);
   }
 
+  if (!body || typeof body !== 'object') return jsonResponse({ error: 'Invalid payload' }, 400);
   const action = String(body.action || '').trim();
   const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -238,9 +240,11 @@ async function handleRequest(req: Request) {
   if (action === 'claim_or_update' || action === 'mark_split_paid') {
     const billId = body.billId;
     if (!isSafeId(billId)) return jsonResponse({ error: 'Invalid bill' }, 400);
+    let conflictedTitle: string | undefined;
     for (let attempt = 0; attempt < 3; attempt++) {
       const row = await findActiveBillRow(supabaseAdmin, billId);
       if (!row) return jsonResponse({ error: 'Unavailable' }, 404);
+      if (row.title === conflictedTitle) return jsonResponse({ error: 'Update refused' }, 500);
       const actor = await identify(supabaseAdmin, req, body);
       const next = applyIntent(row.bill, body, actor);
       if (typeof next === 'number') return jsonResponse({ error: 'Invalid or unauthorized intent' }, next);
@@ -250,11 +254,16 @@ async function handleRequest(req: Request) {
             status: next.status === 'settled' ? 'completed' : 'pending' })
           .eq('id', row.id).eq('title', row.title).is('deleted_at', null).select('id');
         if (error) return jsonResponse({ error: 'Update failed' }, 500);
-        if (!data?.length) continue;
+        if (!data?.length) {
+          conflictedTitle = row.title;
+          continue;
+        }
       }
       // The title contains the full report. Keep the existing binary split
       // contract until the organizer confirms payment.
-      const rows = next.participants.map(p => {
+      const reportedId = action === 'mark_split_paid' ? body.participantId : body.actorParticipantId;
+      const isReport = next.participants.some(p => p.id === reportedId && p.status === 'pending_confirmation');
+      const rows = next.participants.filter(p => !isReport || p.id === reportedId).map(p => {
         const settled = isParticipantEffectivelySettled(p);
         return {
           id: splitIdForSeat(next, p), bill_id: billId, organizer_id: next.organizerId,

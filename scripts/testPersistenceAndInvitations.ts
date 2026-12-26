@@ -277,7 +277,7 @@ test('D03 handler rejects foreign writes, reauthorizes conflicts, repairs lost a
   other.userId = 'other_user';
   const originalTitle = JSON.stringify({ q_id: bill.id, bill });
   const row = { id: 1, title: originalTitle, organizer_id: A };
-  let writes = 0, conflicts = 0, failSplit = false, changeOwner = false;
+  let writes = 0, conflicts = 0, failSplit = false, changeOwner = false, unchanged = false;
   const splits = new Map<string, any>();
   const db = {
     auth: { getUser: async () => ({ data: { user: { id: B } } }) },
@@ -293,7 +293,7 @@ test('D03 handler rejects foreign writes, reauthorizes conflicts, repairs lost a
             conflicts--;
             const next = JSON.parse(row.title);
             if (changeOwner) next.bill.participants[1].userId = 'someone_else';
-            next.bill.notes = 'Concurrent update ' + conflicts;
+            if (!unchanged) next.bill.notes = 'Concurrent update ' + conflicts;
             row.title = JSON.stringify(next);
             return { data: [] };
           }
@@ -319,8 +319,8 @@ test('D03 handler rejects foreign writes, reauthorizes conflicts, repairs lost a
     };
     (globalThis as any).Deno = { env: { get: () => 'synthetic' }, serve: (fn: any) => { handler = fn; } };
     require('../supabase/functions/guest-bill-sync/index.ts');
-    const invoke = async (body: any) => handler(new Request('https://local.invalid', {
-      method: 'POST', headers: { authorization: 'Bearer fixture' }, body: JSON.stringify(body),
+    const invoke = async (body: any, signed = true) => handler(new Request('https://local.invalid', {
+      method: 'POST', headers: signed ? { authorization: 'Bearer fixture' } : {}, body: JSON.stringify(body),
     }));
     const report = { action: 'claim_or_update', billId: bill.id, actorParticipantId: seat.id,
       bill: { ...bill, status: 'settled', organizerId: B, participants: [
@@ -334,6 +334,11 @@ test('D03 handler rejects foreign writes, reauthorizes conflicts, repairs lost a
     const stale = structuredClone(report);
     stale.bill.participants[0].paidAmount = 999;
     assert.equal((await invoke(stale)).status, 422);
+    conflicts = 2;
+    unchanged = true;
+    assert.equal((await invoke(report)).status, 500);
+    assert.equal(conflicts, 1, 'No retries without a changed revision');
+    unchanged = false;
     conflicts = 1;
     changeOwner = true;
     assert.equal((await invoke(report)).status, 403);
@@ -361,8 +366,117 @@ test('D03 handler rejects foreign writes, reauthorizes conflicts, repairs lost a
     assert.equal(splits.get(seat.id).status, 'unpaid');
     assert.equal(splits.get(seat.id).paid_at, null);
     assert.equal(splits.get(seat.id).owed_amount, 10);
+    const legacy = { action: 'mark_split_paid', billId: bill.id, participantId: seat.id,
+      splitId: seat.splitId, paidAmount: 10, paymentMethod: 'wise' };
+    assert.equal((await invoke({ ...legacy, splitId: other.splitId })).status, 403);
+    assert.equal((await invoke(legacy)).status, 200);
+    assert.equal(writes, 1);
+    const confirmed = structuredClone(saved);
+    confirmed.participants[1].status = 'paid';
+    confirmed.participants[1].paid = true;
+    row.title = JSON.stringify({ q_id: bill.id, bill: confirmed });
+    assert.equal((await invoke(legacy)).status, 422);
+    assert.equal(writes, 1);
+
+    // Drive the service and handler together with a real anonymous seat proof.
+    const unclaimed = structuredClone(bill);
+    delete unclaimed.participants[1].userId;
+    row.title = JSON.stringify({ q_id: bill.id, bill: unclaimed });
+    const remote = new BillSyncServiceImpl(() => ({
+      auth: { getSession: async () => ({ data: { session: null } }) },
+      functions: { invoke: async (_name: string, { body }: any) => {
+        const response = await invoke(body, false);
+        return { data: await response.json(), error: response.ok ? null : { context: response } };
+      } },
+    } as any));
+    assert.equal(await remote.saveBillToCloud(unclaimed, seat.id), true);
+    const claimed = JSON.parse(row.title).bill;
+    assert.ok(claimed.participants[1].seatKeyHash);
+    assert.equal((await invoke({ ...legacy, seatKey: '0'.repeat(64) }, false)).status, 403);
+    assert.equal((await invoke(legacy)).status, 403);
+    assert.equal(await remote.markSplitPaidInCloud(bill.id, seat.id, seat.splitId!, 10, 'cash'), true);
+    assert.equal(JSON.parse(row.title).bill.participants[1].status, 'pending_confirmation');
+    assert.equal(splits.get(seat.id).status, 'unpaid');
   } finally {
     (Module as any)._load = loader;
     delete (globalThis as any).Deno;
   }
+});
+
+test('D03 offline anonymous report survives disk restart and only resumes on the verified link', async () => {
+  const bill = create();
+  const actor = bill.participants[1].id;
+  await auth.getState().logout();
+  store.setState({ bills: [bill] });
+  const queued = test.mock.method(sync, 'saveBillToCloud', async () => false);
+  assert.equal(await state().markParticipantPendingConfirmation(bill.id, actor, 'paypal', 10), false);
+  assert.equal(state().bills[0].participants[1].status, 'pending_confirmation');
+  state().resetStore();
+  disk.clearMemoryStorageCacheForTests();
+  const lookup = test.mock.method(sync, 'fetchBillFromCloud', async () => null as BillSession | null);
+  assert.equal(await state().rejoinBill(bill.id), null);
+  assert.equal(queued.mock.callCount(), 1);
+  lookup.mock.mockImplementation(async () => bill);
+  await state().rejoinBill(bill.id);
+  assert.equal(queued.mock.callCount(), 2);
+  assert.equal(queued.mock.calls[1].arguments[1], actor);
+  assert.equal(state().bills[0].participants[1].paymentMethodUsed, 'paypal');
+});
+
+test('D02/J02 reset cancels queued writes and notifications across accounts', async () => {
+  const bill = create();
+  const gate = deferred<boolean>();
+  const started = deferred<void>();
+  const service = new BillSyncServiceImpl(() => null);
+  const seen: string[] = [];
+  test.mock.method(service as any, 'performSaveBillToCloud', async (_b: any, actor: string) => {
+    seen.push(actor);
+    started.resolve();
+    return gate.promise;
+  });
+  const first = service.saveBillToCloud(bill, 'old');
+  const next = service.saveBillToCloud(bill, 'queued');
+  await started.promise;
+  service.resetSyncState();
+  gate.resolve(true);
+  assert.deepEqual(await Promise.all([first, next]), [false, false]);
+  assert.deepEqual(seen, ['old']);
+  assert.equal(service.getLastSyncedAt(), null);
+  assert.equal(service.hasPendingLocalSave(bill.id), false);
+});
+
+test('D01/D02 revocation and realtime deletion outrank cached bills and pending saves', async () => {
+  const local = create();
+  const id = local.id;
+  state().upsertBill({ id, deletedAt: new Date().toISOString() } as any);
+  state().upsertBill(local);
+  assert.deepEqual(state().pendingUpsertIds, []);
+  assert.equal(state().bills.length, 0);
+  assert.ok(state().deletedBillIds[id]);
+  const guest = { ...local, id: 'guest_bill', organizerId: B,
+    participants: [{ ...local.participants[1], userId: A }] };
+  state().upsertBill(guest);
+  state().upsertBill({ ...guest, participants: [] });
+  assert.equal(state().bills.length, 0);
+});
+
+test('D03 unauthorized or stale reports do not leave a phantom payment in the outbox', async () => {
+  const bill = create();
+  const seat = bill.participants[1];
+  const guest = { ...bill, organizerId: B, participants: bill.participants.map(p =>
+    p === seat ? { ...p, userId: A } : p) };
+  store.setState({ bills: [guest], pendingWrites: {}, pendingUpsertIds: [] });
+  const save = test.mock.method(sync, 'saveBillToCloud', async (_b, _actor, options) => {
+    options?.onRejected?.(422);
+    return false;
+  });
+  test.mock.method(sync, 'fetchBillFromCloud', async () => guest);
+  assert.equal(await state().markParticipantPendingConfirmation(bill.id, seat.id, 'cash', 700), false);
+  assert.equal(save.mock.callCount(), 0);
+  assert.equal(await state().markParticipantPendingConfirmation(bill.id, seat.id, 'cash', 10), false);
+  assert.equal(save.mock.callCount(), 1);
+  assert.deepEqual(state().pendingUpsertIds, []);
+  assert.equal(state().bills[0].participants[1].status, 'pending');
+  state().confirmParticipantPaid(bill.id, seat.id, 10);
+  assert.equal(state().bills[0].participants[1].status, 'pending');
 });

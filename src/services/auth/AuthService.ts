@@ -1062,10 +1062,18 @@ export class AuthService {
     removePersistentItemSync(SESSION_COOKIE_BACKUP_KEY);
 
     const supabase = getSupabaseClient();
+    let failed = false;
     if (supabase) {
       try {
-        await supabase.auth.signOut({ scope: 'local' });
-      } catch {}
+        const { error } = await supabase.auth.signOut({ scope: 'local' });
+        // Network revocation can fail after the local sign-out succeeded.
+        if (error) {
+          const check = await supabase.auth.getSession();
+          failed = !!check.error || !!check.data.session;
+        }
+      } catch {
+        failed = true;
+      }
     }
 
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -1099,6 +1107,7 @@ export class AuthService {
         }
       } catch {}
     }
+    if (failed) throw new Error('Local session teardown failed');
   }
 
   /**

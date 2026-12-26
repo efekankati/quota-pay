@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { Platform } from 'react-native';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
 import {
   BillDiscount,
   BillGroup,
@@ -285,7 +285,7 @@ interface BillStoreState {
   clearBillDeletionTombstone: (billId: string) => void;
   rejoinBill: (
     billId: string,
-    options?: { host?: boolean; current?: () => boolean; participantId?: string | null }
+    options?: { host?: boolean; current?: () => boolean; participantId?: string | null; splitId?: string }
   ) => Promise<BillSession | null>;
   setItems: (
     billId: string,
@@ -411,7 +411,7 @@ interface BillStoreState {
 const INITIAL_BILLS: BillSession[] = [];
 
 export const useBillStore = create<BillStoreState>()(
-  persist(
+  persist<BillStoreState, [], [], Partial<BillStoreState>>(
     (set, get) => ({
       bills: INITIAL_BILLS,
       groups: [],
@@ -432,7 +432,7 @@ export const useBillStore = create<BillStoreState>()(
         state.deletedBillIds[bill.id] || state.pendingDeleteIds.includes(bill.id)) return Promise.resolve(false);
     const owner = state.ownerUserId;
     const user = useAuthStore.getState().user;
-    if (owner && user?.id && user.id !== owner) return Promise.resolve(false);
+    if (owner && user?.id !== owner) return Promise.resolve(false);
     const previous = state.pendingWrites[bill.id];
     const actor = actorParticipantId ?? previous?.actor;
     if (owner && bill.organizerId !== owner && (!actor || !bill.participants.some(p =>
@@ -682,6 +682,12 @@ export const useBillStore = create<BillStoreState>()(
 
     set((state) => ({
       bills: [newBill, ...state.bills],
+      // Persist creation provenance with the first snapshot, even if the
+      // process exits between publishing the bill and dispatching the save.
+      ...(state.ownerUserId && state.ownerUserId === newBill.organizerId ? {
+        pendingWrites: { ...state.pendingWrites, [newId]: { create: true, revision: Date.now() } },
+        pendingUpsertIds: [...state.pendingUpsertIds, newId],
+      } : {}),
       activeBillId: newId,
     }));
     get().enqueueBillSave(newBill, undefined, true);
@@ -703,10 +709,9 @@ export const useBillStore = create<BillStoreState>()(
     }
     const currentUser = useAuthStore.getState().user;
     const targetBill = get().bills.find((b) => b.id === billId);
-    const shouldDeleteRemotely =
-      !currentUser?.id ||
-      !targetBill ||
-      isBillHost(targetBill, currentUser, false);
+    if (!targetBill) return;
+    const shouldDeleteRemotely = !!currentUser?.id && currentUser.id === get().ownerUserId &&
+      targetBill.organizerId === currentUser.id;
 
     set((state) => {
       const target = state.bills.find((b) => b.id === billId);
@@ -741,7 +746,7 @@ export const useBillStore = create<BillStoreState>()(
         get().ownerUserId,
         currentUser?.email
       ).then((ok) => {
-        if (ok && epoch === scope) {
+        if (ok && epoch === scope && get().pendingDeleteIds.includes(billId)) {
           set((s) => ({
             pendingDeleteIds: s.pendingDeleteIds.filter((id) => id !== billId),
           }));
@@ -775,13 +780,18 @@ export const useBillStore = create<BillStoreState>()(
     const bill = await BillSyncService.fetchBillFromCloud(billId).catch(() => null);
     if (!current() || !isLiveInvitation(bill, billId) || get().pendingDeleteIds.includes(billId)) return null;
     if (options?.host && (!user || bill.organizerId !== user)) return null;
+    if (user && bill.removedParticipantIds?.[user]) return null;
     if (options?.participantId && !bill.participants.some(p =>
         p.id === options.participantId && !bill.removedParticipantIds?.[p.id] &&
+        (!options.splitId || (p.splitId || `split_${billId.replace(/^bill_/, '')}_${p.id.replace(/^part_/, '')}`) === options.splitId) &&
         (!p.userId || p.userId === user))) return null;
     // A verified live link can undo a guest's local removal. A URL snapshot
     // cannot authorize access, erase a server deletion or restore a host bill.
     get().clearBillDeletionTombstone(billId);
-    if (!get().pendingWrites[billId]) {
+    const pending = get().pendingWrites[billId];
+    if (pending && bill.organizerId !== user && pending.actor &&
+        bill.participants.some(p => p.id === pending.actor && p.userId && p.userId !== user)) return null;
+    if (!pending) {
       set({ bills: [bill, ...get().bills.filter(b => b.id !== billId)] });
     }
     set({ activeBillId: billId });
@@ -2195,6 +2205,7 @@ export const useBillStore = create<BillStoreState>()(
     const target = get().bills.find(b => b.id === billId);
     const seat = target?.participants.find(p => p.id === participantId);
     const owner = get().ownerUserId;
+    if (owner && target?.organizerId !== owner && seat && !seat.userId && seat.id !== owner) return false;
     if (!target || !seat || isParticipantEffectivelySettled(seat) || seat.status === 'pending_confirmation' ||
         target.status === 'settled' || !Number.isFinite(amount) || amount <= 0 ||
         amount !== calculateParticipantShare(target, participantId).totalDue ||
@@ -2369,7 +2380,12 @@ export const useBillStore = create<BillStoreState>()(
 
   upsertBill: (incomingBill) => {
     const asSyncable = incomingBill as SyncableBillSession;
-    if (asSyncable?.deletedAt) {
+    const { ownerUserId, bills } = get();
+    const previous = bills.find(b => b.id === incomingBill.id);
+    const lostAccess = ownerUserId && previous && previous.organizerId !== ownerUserId &&
+      isBillOwnedByUser(previous, ownerUserId) && !isBillOwnedByUser(incomingBill, ownerUserId) &&
+      !get().pendingWrites[incomingBill.id];
+    if (asSyncable?.deletedAt || lostAccess) {
       set((state) => ({
         ...withoutWrite(state, incomingBill.id),
         deletedBillIds: { ...state.deletedBillIds, [incomingBill.id]: Date.now() },
@@ -2434,13 +2450,14 @@ export const useBillStore = create<BillStoreState>()(
     }));
     const ownerId = get().ownerUserId;
     if (ownerId) {
+      const groups = get().groups;
       void BillSyncService.saveUserGroupsToCloud(
         ownerId,
         get().groups,
         useAuthStore.getState().user?.email,
         get().deletedGroupIds
       ).then((ok) => {
-        if (ok) set({ pendingGroupSync: false });
+        if (ok && groups === get().groups && ownerId === get().ownerUserId) set({ pendingGroupSync: false });
       });
     }
     return newId;
@@ -2466,13 +2483,14 @@ export const useBillStore = create<BillStoreState>()(
     }));
     const ownerId = get().ownerUserId;
     if (ownerId) {
+      const groups = get().groups;
       void BillSyncService.saveUserGroupsToCloud(
         ownerId,
         get().groups,
         useAuthStore.getState().user?.email,
         get().deletedGroupIds
       ).then((ok) => {
-        if (ok) set({ pendingGroupSync: false });
+        if (ok && groups === get().groups && ownerId === get().ownerUserId) set({ pendingGroupSync: false });
       });
     }
     affectedIds.forEach((bId) => {
@@ -2516,6 +2534,7 @@ export const useBillStore = create<BillStoreState>()(
       return { success: true, queued: true };
     }
 
+    const groups = get().groups;
     const ok = await BillSyncService.saveUserGroupsToCloud(
       ownerId,
       get().groups,
@@ -2523,7 +2542,7 @@ export const useBillStore = create<BillStoreState>()(
       get().deletedGroupIds
     );
     if (ok) {
-      set({ pendingGroupSync: false });
+      if (groups === get().groups && ownerId === get().ownerUserId) set({ pendingGroupSync: false });
       return { success: true };
     }
 
@@ -2762,6 +2781,7 @@ export const useBillStore = create<BillStoreState>()(
       // Pull before retry so authoritative tombstones always outrank the outbox.
       const guests = get().bills.filter(b => b.organizerId !== ownerId &&
         isBillOwnedByUser(b, ownerId, userEmail) && !get().pendingWrites[b.id]);
+      const beforeRead = new Map(get().bills.map(b => [b.id, b]));
       const snapshot = await BillSyncService.fetchUserCloudSnapshot(ownerId, userEmail, guests.map(b => b.id));
       if (!current() || snapshot.error) return;
 
@@ -2785,7 +2805,7 @@ export const useBillStore = create<BillStoreState>()(
           continue;
         }
         const cloudBill = cloudById.get(localBill.id);
-        if (cloudBill && !stillPendingUpserts.has(localBill.id)) {
+        if (cloudBill && !stillPendingUpserts.has(localBill.id) && beforeRead.get(localBill.id) === localBill) {
           const localTs = localBill.updatedAt
             ? Date.parse(localBill.updatedAt)
             : Date.parse(localBill.createdAt || '0');
@@ -2908,14 +2928,14 @@ export const useBillStore = create<BillStoreState>()(
       // Namespace from the serialized state itself. A logout/reset must never
       // overwrite the previous user's durable outbox with the empty next state.
       skipHydration: true,
-      storage: createJSONStorage(() => ({
+      storage: {
         getItem: () => null, // hydrateForUser reads after identity resolution
         removeItem: () => {},
         setItem: (_, value) => {
-          const owner = JSON.parse(value).state.ownerUserId;
-          if (owner) setPersistentItemSync(getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, owner), value);
+          const owner = value.state.ownerUserId;
+          if (owner) setPersistentItemSync(getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, owner), JSON.stringify(value));
         },
-      })),
+      },
       partialize: (state) => ({
         pendingWrites: state.pendingWrites,
         bills: state.bills.map((b) => ({

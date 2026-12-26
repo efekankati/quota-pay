@@ -417,13 +417,20 @@ export const RootNavigator: React.FC = () => {
         if (!id || !seat) return setLinkFailed(true);
       }
       const bill = id && await useBillStore.getState().rejoinBill(id, {
-        host: invitation.host, participantId: seat, current,
+        host: invitation.host, participantId: seat, splitId: invitation.split, current,
       });
       if (!current()) return;
       if (!bill) return setLinkFailed(true);
       setActiveBillId(bill.id);
       if (seat) setActiveParticipantId(seat);
-      if (invitation.split) {
+      const participant = bill.participants.find(p => p.id === seat);
+      if (participant && !participant.isOrganizer && !participant.userId && !participant.seatKeyHash &&
+          participant.id !== user?.id && participant.status !== 'paid') {
+        // An open placeholder needs a seat claim before it can report payment.
+        setIsGuestSession(true);
+        setActiveParticipantId('user_me');
+        setCurrentScreen('guest_claim');
+      } else if (invitation.split) {
         setIsGuestSession(true);
         setHistory([]);
         setCurrentScreen('payment');
@@ -562,10 +569,17 @@ export const RootNavigator: React.FC = () => {
       const pathname = window.location?.pathname;
       const legalRoute = parseLegalPath(pathname);
       const internalRoute = parseInternalWebPath(pathname);
-      const pathBillId = parseBillIdFromPath(pathname);
-      if (pathBillId) {
-        requestInvitation({ id: pathBillId, host: true });
+      const link = DeepLinkService.parseBillUrl(window.location.href);
+      if (link.billId || link.claimId) {
+        const host = !link.isGuest && !link.claimId;
+        setIsGuestSession(!host);
+        setCurrentScreen(link.claimId ? 'payment' : host ? 'summary' : 'guest_claim');
+        requestInvitation(link.billId
+          ? { id: link.billId, host, seat: link.claimId || undefined }
+          : { split: link.claimId! });
+        return;
       }
+      requestInvitation(/\/(bill|pay|join)\//i.test(pathname) ? {} : null);
       if (legalRoute) {
         setCurrentScreen(legalRoute);
       } else if (!isAuthenticated && isWebLoginPath(pathname)) {
