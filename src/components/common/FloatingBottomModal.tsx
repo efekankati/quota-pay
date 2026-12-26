@@ -2,6 +2,7 @@ import { useLanguageStore } from '../../store/useLanguageStore';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
+  ScrollView,
   StyleSheet,
   Modal,
   Animated,
@@ -23,6 +24,8 @@ interface FloatingBottomModalProps {
   onClose: () => void;
   children: React.ReactNode;
   maxWidth?: number;
+  /** Enable for forms without their own scroll container. */
+  scrollable?: boolean;
 }
 
 /**
@@ -41,6 +44,7 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
   onClose,
   children,
   maxWidth = 420,
+  scrollable = false,
 }) => {
   const { t } = useLanguageStore();
   const { colors, mode } = useThemeStore();
@@ -258,7 +262,11 @@ export const FloatingBottomModal: React.FC<FloatingBottomModalProps> = ({
             Platform.OS === 'web' ? ({ isolation: 'isolate' } as any) : undefined,
           ]}
         >
-          {children}
+          {scrollable ? (
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
+              {children}
+            </ScrollView>
+          ) : children}
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>

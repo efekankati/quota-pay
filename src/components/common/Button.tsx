@@ -162,7 +162,6 @@ export const Button: React.FC<ButtonProps> = ({
         <>
           {icon}
           <Text
-            numberOfLines={1}
             adjustsFontSizeToFit
             minimumFontScale={0.8}
             style={[styles.baseText, variantStyles.text, textStyle]}
@@ -192,7 +191,6 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     flexShrink: 1,
     textAlign: 'center',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   disabledButton: {
     opacity: 0.5,

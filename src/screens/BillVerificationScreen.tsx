@@ -94,6 +94,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
   const { lightImpact, heavyImpact, successNotification } = useHaptics();
   const { width, isWideWeb, workspaceMaxWidth, workspaceGutter } = useResponsiveLayout();
   const insets = useSafeAreaInsets();
+  const [footerHeight, setFooterHeight] = useState(0);
   const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
   const isNarrowMobile = width < 430;
 
@@ -402,6 +403,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
         ]}
         contentContainerStyle={[
           styles.scrollContent,
+          !isWideWeb && footerHeight > 0 ? { paddingBottom: footerHeight + SPACING.md } : undefined,
           isWideWeb && {
             maxWidth: workspaceMaxWidth,
             width: '100%',
@@ -681,7 +683,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                 ]}
               >
                 <PlusCircle size={14} color={colors.accent} />
-                <Text style={[styles.addItemBtnText, { color: colors.accent }]} numberOfLines={1}>
+                <Text style={[styles.addItemBtnText, { color: colors.accent }]}>
                   {t('addItemModalTitle')}
                 </Text>
               </TouchableOpacity>
@@ -737,7 +739,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                   )}
               </View>
 
-              <Text style={[styles.itemSubText, { color: colors.textTertiary }]} numberOfLines={1}>
+              <Text style={[styles.itemSubText, { color: colors.textTertiary }]}>
                 {item.quantity}x • {formatCurrency(item.unitPrice, billCurrency)} {t('eachUnit')}
               </Text>
             </View>
@@ -754,12 +756,11 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                       color: colors.textTertiary,
                       textDecorationLine: 'line-through',
                     }}
-                    numberOfLines={1}
                   >
                     {formatCurrency(item.originalPrice, billCurrency)}
                   </Text>
                 )}
-              <Text style={[styles.itemTotalPriceText, { color: colors.textPrimary }]} numberOfLines={1}>
+              <Text style={[styles.itemTotalPriceText, { color: colors.textPrimary }]}>
                 {formatCurrency(item.totalPrice, billCurrency)}
               </Text>
 
@@ -875,6 +876,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
 
       {/* Floating Bottom Acceptance Bar */}
       <View
+        onLayout={({ nativeEvent }) => setFooterHeight(Math.ceil(nativeEvent.layout.height))}
         style={[
           styles.bottomStickyBar,
           SHADOWS.floating,
@@ -883,12 +885,12 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
           nativeBottomInset > 0 ? { paddingBottom: SPACING.md + nativeBottomInset } : undefined,
         ]}
       >
-        <View style={[styles.bottomBarInner, isWideWeb && styles.bottomBarInnerDesktop]}>
+        <View style={[styles.bottomBarInner, isWideWeb ? styles.bottomBarInnerDesktop : styles.stackedFooter]}>
           <View style={styles.bottomInfo}>
-            <Text style={[styles.bottomTotalLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+            <Text style={[styles.bottomTotalLabel, { color: colors.textSecondary }]}>
               {t('verifiedTotals')}
             </Text>
-            <Text testID="verification-bottom-total" style={[styles.bottomGrandTotal, { color: colors.accent }]} numberOfLines={1}>
+            <Text testID="verification-bottom-total" style={[styles.bottomGrandTotal, { color: colors.accent }]}>
               {formatCurrency(bill.taxSummary.grandTotal, billCurrency)}
             </Text>
           </View>
@@ -904,7 +906,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
             ]}
           >
             <CheckCircle2 size={18} color="#FFFFFF" strokeWidth={2.5} />
-            <Text style={styles.acceptCtaBtnText} numberOfLines={1}>
+            <Text style={styles.acceptCtaBtnText}>
               {t('acceptAndProceedToSplit')}
             </Text>
             <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
@@ -1061,7 +1063,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
                   { backgroundColor: colors.accent },
                 ]}
               >
-                <Text numberOfLines={1} style={styles.modalPrimaryBtnText}>{t('addItemBtn')}</Text>
+                <Text style={styles.modalPrimaryBtnText}>{t('addItemBtn')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1330,6 +1332,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   addItemBtn: {
+    maxWidth: '60%',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
@@ -1340,9 +1343,9 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   addItemBtnText: {
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '600',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   itemsList: {
     gap: SPACING.xs,
@@ -1380,7 +1383,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: '#FF5A1F',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   itemSubText: {
     fontSize: 12,
@@ -1473,9 +1475,13 @@ const styles = StyleSheet.create({
   bottomBarInnerDesktop: {
     maxWidth: 960,
   },
+  stackedFooter: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
   bottomInfo: {
-    flexShrink: 0,
-    minWidth: 95,
+    flexShrink: 1,
+    minWidth: 0,
   },
   bottomTotalLabel: {
     fontSize: 11,
@@ -1487,7 +1493,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   acceptCtaBtn: {
-    flex: 1,
+    flexGrow: 1,
     flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1504,11 +1510,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xxl,
   },
   acceptCtaBtnText: {
+    textAlign: 'center',
     fontSize: 13,
     fontWeight: '600',
     color: '#FFFFFF',
     flexShrink: 1,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 
   /* Modals */

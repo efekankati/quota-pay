@@ -99,6 +99,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
   const insets = useSafeAreaInsets();
+  const [footerHeight, setFooterHeight] = useState(0);
   const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
 
   // Match the guest user's phone system language on mount
@@ -719,6 +720,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         style={{ flex: 1, minHeight: 0 }}
         contentContainerStyle={[
           styles.scrollContent,
+          selectedGuestId && currentDiner && footerHeight > 0 ? { paddingBottom: footerHeight + SPACING.md } : undefined,
           isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
         ]}
       >
@@ -1956,6 +1958,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   {/* Floating Bottom Settlement Bar (when diner is selected) */}
   {selectedGuestId && currentDiner && (
     <View
+      onLayout={({ nativeEvent }) => setFooterHeight(Math.ceil(nativeEvent.layout.height))}
       style={[
         styles.bottomStickyBar,
         SHADOWS.floating,
@@ -1967,14 +1970,15 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       <View
         style={[
           styles.bottomBarInner,
+          !isWideWeb && styles.stackedFooter,
           isWideWeb && { maxWidth: 860 },
         ]}
       >
       <View style={styles.bottomInfo}>
-        <Text testID="guest-share-total-text" style={[styles.bottomLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+        <Text testID="guest-share-total-text" style={[styles.bottomLabel, { color: colors.textSecondary }]}>
           {t('guestYourShareBreakdown', { total: formatCurrency(displayedTotalDue, billCurrency) })}
         </Text>
-        <Text testID="guest-share-breakdown-text" style={[styles.bottomSubtext, { color: colors.textTertiary }]} numberOfLines={1}>
+        <Text testID="guest-share-breakdown-text" style={[styles.bottomSubtext, { color: colors.textTertiary }]}>
           {bill.splitMode === 'even'
             ? t('dividedEvenlySubtext')
             : showFooterCoperto && myDiscountShare > 0
@@ -2013,7 +2017,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               ]}
             >
               <CheckCircle2 size={18} color={colors.accent} />
-              <Text style={[styles.payCtaBtnText, { color: colors.accent }]} numberOfLines={1}>
+              <Text style={[styles.payCtaBtnText, { color: colors.accent }]}>
                 {t('paidAndSettledStatus')}
               </Text>
             </View>
@@ -2031,7 +2035,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               ]}
             >
               <Clock size={18} color={colors.amber} />
-              <Text style={[styles.payCtaBtnText, { color: colors.amber }]} numberOfLines={1}>
+              <Text style={[styles.payCtaBtnText, { color: colors.amber }]}>
                 {t('pendingVerificationStatus', 'Marked Paid — Verify')}
               </Text>
             </View>
@@ -2059,7 +2063,6 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                   styles.payCtaBtnText,
                   { color: displayedTotalDue > 0 ? '#FFFFFF' : colors.textTertiary },
                 ]}
-                numberOfLines={1}
               >
                 {displayedTotalDue > 0
                   ? t('guestClaimCta', { amount: formatCurrency(displayedTotalDue, billCurrency) })
@@ -2462,9 +2465,13 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     width: '100%',
   },
+  stackedFooter: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
   bottomInfo: {
-    flexShrink: 0,
-    minWidth: 100,
+    flexShrink: 1,
+    minWidth: 0,
   },
   bottomLabel: {
     fontSize: 13,
@@ -2474,7 +2481,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   payCtaBtn: {
-    flex: 1,
+    flexGrow: 1,
     flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -2485,10 +2492,10 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   payCtaBtnText: {
+    textAlign: 'center',
     fontSize: 13,
     fontWeight: '700',
     flexShrink: 1,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
 
   /* Equal Split Guest Styles */

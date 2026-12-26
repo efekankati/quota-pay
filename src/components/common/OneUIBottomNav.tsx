@@ -88,7 +88,7 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
           />
         </View>
         <Text
-          numberOfLines={1}
+          numberOfLines={2}
           adjustsFontSizeToFit
           minimumFontScale={0.8}
           style={[
@@ -120,7 +120,7 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
           />
         </View>
         <Text
-          numberOfLines={1}
+          numberOfLines={2}
           adjustsFontSizeToFit
           minimumFontScale={0.8}
           style={[
@@ -181,7 +181,7 @@ export const OneUIBottomNav: React.FC<OneUIBottomNavProps> = ({
           </View>
         </View>
         <Text
-          numberOfLines={1}
+          numberOfLines={2}
           adjustsFontSizeToFit
           minimumFontScale={0.8}
           style={[
@@ -248,7 +248,6 @@ const styles = StyleSheet.create({
     letterSpacing: -0.1,
     flexShrink: 1,
     textAlign: 'center',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   qLogoBadge: {
     width: 26,

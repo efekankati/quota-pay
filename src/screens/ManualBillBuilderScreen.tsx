@@ -1197,7 +1197,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 strokeWidth={2.4}
               />
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 adjustsFontSizeToFit
                 minimumFontScale={0.8}
                 style={[
@@ -1229,7 +1229,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                 strokeWidth={2.4}
               />
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 adjustsFontSizeToFit
                 minimumFontScale={0.8}
                 style={[
@@ -2061,7 +2061,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           ]}
         >
           <Zap size={18} color="#FFFFFF" strokeWidth={3} style={{ flexShrink: 0 }} />
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.generateBtnText}>
+          <Text  adjustsFontSizeToFit minimumFontScale={0.8} style={styles.generateBtnText}>
             {t('generateSplitAndShareCta')}
           </Text>
           <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} style={{ flexShrink: 0 }} />
@@ -2522,6 +2522,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   segmentTab: {
+    minWidth: 0,
     flex: 1,
     minHeight: 44,
     paddingVertical: 8,
@@ -3029,7 +3030,6 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     flexShrink: 1,
     textAlign: 'center',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   modalOverlay: {
     flex: 1,

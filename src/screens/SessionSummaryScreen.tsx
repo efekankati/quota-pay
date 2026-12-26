@@ -786,7 +786,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       <Share2 size={16} color={colors.onAccent} style={styles.noShrink} />
                       <Text
                         style={[styles.primaryActionText, { color: colors.onAccent }]}
-                        numberOfLines={1}
                       >
                         {t('shareLinkShort', 'Share Link')}
                       </Text>
@@ -827,7 +826,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       <QrCode size={16} color={colors.textPrimary} style={styles.noShrink} />
                       <Text
                         style={[styles.primaryActionText, { color: colors.textPrimary }]}
-                        numberOfLines={1}
                       >
                         {t('qrCodeShort', 'QR Code')}
                       </Text>
@@ -868,7 +866,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       <Copy size={14} color={colors.textSecondary} style={styles.noShrink} />
                       <Text
                         style={[styles.secondaryActionText, { color: colors.textPrimary }]}
-                        numberOfLines={1}
                       >
                         {t('copySummaryShort', 'Copy Summary')}
                       </Text>
@@ -907,7 +904,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         <Pencil size={14} color={colors.textSecondary} style={styles.noShrink} />
                         <Text
                           style={[styles.secondaryActionText, { color: colors.textPrimary }]}
-                          numberOfLines={1}
                         >
                           {t('editItemsShort', 'Edit Items')}
                         </Text>
@@ -936,7 +932,6 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         <Pencil size={14} color={colors.textSecondary} style={styles.noShrink} />
                         <Text
                           style={[styles.secondaryActionText, { color: colors.textPrimary }]}
-                          numberOfLines={1}
                         >
                           {t('editMyItemsBtn')}
                         </Text>
@@ -1600,7 +1595,8 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   primaryActionBtn: {
-    height: 44,
+    paddingVertical: 8,
+    minHeight: 44,
     borderRadius: 12,
     borderWidth: 1,
     flexDirection: 'row',
@@ -1610,10 +1606,11 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   primaryActionText: {
+    textAlign: 'center',
+    flexShrink: 1,
     fontSize: 14,
     fontWeight: '600',
     letterSpacing: -0.1,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   secondaryActionRow: {
     flexDirection: 'row',
@@ -1621,7 +1618,8 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   secondaryActionBtn: {
-    height: 40,
+    paddingVertical: 8,
+    minHeight: 40,
     borderRadius: 12,
     borderWidth: 1,
     flexDirection: 'row',
@@ -1631,10 +1629,11 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   secondaryActionText: {
+    textAlign: 'center',
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '500',
     letterSpacing: -0.1,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   summaryToastBanner: {
     marginTop: 10,

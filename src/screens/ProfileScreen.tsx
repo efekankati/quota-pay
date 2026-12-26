@@ -1621,18 +1621,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             {isWideWeb ? (
               <View style={styles.desktopHeroRight}>
                 <View style={[styles.statMiniBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle }]}>
-                  <Text numberOfLines={1} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
+                  <Text numberOfLines={2} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
                     {toLocaleUpper(t('toCollect', 'To Collect'), language)}
                   </Text>
-                  <Text numberOfLines={1} style={[styles.statMiniValue, { color: colors.amber }]}>
+                  <Text numberOfLines={2} style={[styles.statMiniValue, { color: colors.amber }]}>
                     {formatCurrency(accountBalances.toCollect, 'EUR')}
                   </Text>
                 </View>
                 <View style={[styles.statMiniBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.borderSubtle }]}>
-                  <Text numberOfLines={1} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
+                  <Text numberOfLines={2} style={[styles.statMiniLabel, { color: colors.textTertiary }]}>
                     {toLocaleUpper(t('settled', 'Settled'), language)}
                   </Text>
-                  <Text numberOfLines={1} style={[styles.statMiniValue, { color: colors.accent }]}>
+                  <Text numberOfLines={2} style={[styles.statMiniValue, { color: colors.accent }]}>
                     {formatCurrency(accountBalances.settled, 'EUR')}
                   </Text>
                 </View>
@@ -1878,6 +1878,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
       {/* Photo Picker Menu Modal */}
       <FloatingBottomModal
+        scrollable
         visible={isPhotoMenuOpen}
         onClose={() => setIsPhotoMenuOpen(false)}
         maxWidth={400}
@@ -1976,6 +1977,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
       {/* Floating Edit Profile Details Modal */}
       <FloatingBottomModal
+        scrollable
         visible={isEditingProfile}
         onClose={() => setIsEditingProfile(false)}
       >
@@ -2076,6 +2078,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
       {/* Floating Edit IBAN Modal */}
       <FloatingBottomModal
+        scrollable
         visible={isEditingIban}
         onClose={() => setIsEditingIban(false)}
       >
@@ -2426,7 +2429,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.3,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   desktopHeroRight: {
     flexDirection: 'row',
@@ -2435,6 +2437,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   statMiniBox: {
+    flexShrink: 1,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
     borderRadius: RADIUS.md,
@@ -2446,13 +2449,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.4,
     marginBottom: 2,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   statMiniValue: {
     fontSize: 16,
     fontWeight: '800',
     letterSpacing: -0.3,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   editProfileIconBtnDesktop: {
     width: 40,
@@ -2529,6 +2530,7 @@ const styles = StyleSheet.create({
     gap: 0,
   },
   diagRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -2574,7 +2576,6 @@ const styles = StyleSheet.create({
   diagPendingBadgeText: {
     fontSize: 10,
     fontWeight: '700',
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   diagSyncRightGroup: {
     flex: 1,
@@ -2596,10 +2597,10 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   diagKey: {
+    flexShrink: 1,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.5,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : {}),
   },
   diagVal: {
     fontFamily: 'monospace',

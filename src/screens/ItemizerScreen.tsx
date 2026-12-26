@@ -103,6 +103,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
   const { lightImpact, successNotification } = useHaptics();
   const { isWideWeb, workspaceGutter } = useResponsiveLayout();
   const insets = useSafeAreaInsets();
+  const [footerHeight, setFooterHeight] = useState(0);
   const nativeBottomInset = Platform.OS === 'web' ? 0 : insets.bottom;
 
   const bill = bills.find((b) => b.id === billId) || bills[0];
@@ -519,7 +520,7 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
       <FlatList
         data={splitMode === 'even' ? [] : filteredItems}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.itemsScroll}
+        contentContainerStyle={[styles.itemsScroll, footerHeight > 0 && { paddingBottom: footerHeight + SPACING.xl }]}
         initialNumToRender={12}
         maxToRenderPerBatch={10}
         windowSize={5}
@@ -1176,8 +1177,10 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
 
       {/* Floating Bottom Bar with Live Subtotal & Proceed CTA */}
       <View
+        onLayout={({ nativeEvent }) => setFooterHeight(Math.ceil(nativeEvent.layout.height))}
         style={[
           styles.bottomBar,
+          !isWideWeb && styles.stackedFooter,
           isWideWeb && [
             styles.bottomBarDesktop,
             SHADOWS.floating,
@@ -1213,16 +1216,16 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
           </Text>
           {splitMode === 'even' ? (
             isOrganizerSelected ? (
-              <Text style={[styles.bottomSubtext, { color: colors.textTertiary }]} numberOfLines={1}>
+              <Text style={[styles.bottomSubtext, { color: colors.textTertiary }]}>
                 {t('remainingToCollect')}: {formatCurrency(remainingToCollectFromFriends, billCurrency)}
               </Text>
             ) : (
-              <Text style={[styles.bottomSubtext, { color: colors.textTertiary }]} numberOfLines={1}>
+              <Text style={[styles.bottomSubtext, { color: colors.textTertiary }]}>
                 {t('dividedEvenlySubtext')}
               </Text>
             )
           ) : showFooterCoperto && myDiscountShare > 0 ? (
-            <Text style={[styles.bottomSubtext, { color: colors.accent }]} numberOfLines={1}>
+            <Text style={[styles.bottomSubtext, { color: colors.accent }]}>
               {t('itemizerBreakdownFullSubtitle', {
                 items: formatCurrency(shareBreakdown.itemsShare, billCurrency),
                 coperto: formatCurrency(displayedCopertoShare, billCurrency),
@@ -1230,21 +1233,21 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
               })}
             </Text>
           ) : showFooterCoperto ? (
-            <Text style={[styles.bottomSubtext, { color: colors.accent }]} numberOfLines={1}>
+            <Text style={[styles.bottomSubtext, { color: colors.accent }]}>
               {t('itemizerBreakdownSubtitle', {
                 items: formatCurrency(shareBreakdown.itemsShare, billCurrency),
                 coperto: formatCurrency(displayedCopertoShare, billCurrency),
               })}
             </Text>
           ) : myDiscountShare > 0 ? (
-            <Text style={[styles.bottomSubtext, { color: colors.accent }]} numberOfLines={1}>
+            <Text style={[styles.bottomSubtext, { color: colors.accent }]}>
               {t('itemizerBreakdownDiscountSubtitle', {
                 items: formatCurrency(shareBreakdown.itemsShare, billCurrency),
                 discount: formatCurrency(myDiscountShare, billCurrency),
               })}
             </Text>
           ) : isOrganizerSelected ? (
-            <Text style={[styles.bottomSubtext, { color: colors.textTertiary }]} numberOfLines={1}>
+            <Text style={[styles.bottomSubtext, { color: colors.textTertiary }]}>
               {t('remainingToCollect')}: {formatCurrency(remainingToCollectFromFriends, billCurrency)}
             </Text>
           ) : null}
@@ -1269,7 +1272,6 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             <Share2 size={18} color="#FFFFFF" strokeWidth={2.5} />
             <Text
               style={[styles.organizerProceedBtnText, { color: '#FFFFFF' }]}
-              numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.8}
             >
@@ -1291,7 +1293,6 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
             <Share2 size={18} color="#FFFFFF" strokeWidth={2.5} />
             <Text
               style={styles.organizerProceedBtnText}
-              numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.8}
             >
@@ -1314,7 +1315,6 @@ export const ItemizerScreen: React.FC<ItemizerScreenProps> = ({
           >
             <Text
               style={styles.payProceedBtnText}
-              numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.8}
             >
@@ -1557,10 +1557,14 @@ const styles = StyleSheet.create({
     flexBasis: 'auto',
     paddingHorizontal: SPACING.xxl,
   },
+  stackedFooter: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
   bottomInfo: {
     justifyContent: 'center',
-    flexShrink: 0,
-    minWidth: 95,
+    flexShrink: 1,
+    minWidth: 0,
   },
   bottomLabel: {
     fontSize: 11,
@@ -1577,7 +1581,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   organizerProceedBtn: {
-    flex: 1,
+    flexGrow: 1,
     flexShrink: 1,
     minHeight: 42,
     paddingVertical: 8,
@@ -1596,7 +1600,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   payProceedBtn: {
-    flex: 1,
+    flexGrow: 1,
     flexShrink: 1,
     minHeight: 42,
     paddingVertical: 8,
