@@ -22,7 +22,7 @@ export function isBillOrganizedByUser(
   if (!bill) return false;
   if (userId && bill.organizerId === userId) return true;
   const normEmail = userEmail?.trim().toLowerCase();
-  if (normEmail && (bill as SyncableBillSession).organizerEmail?.trim().toLowerCase() === normEmail) {
+  if ((!bill.organizerId || bill.organizerId === 'user_me') && normEmail && (bill as SyncableBillSession).organizerEmail?.trim().toLowerCase() === normEmail) {
     return true;
   }
   return false;
@@ -40,7 +40,9 @@ export function isBillOwnedByUser(
     Array.isArray(bill.participants) &&
       bill.participants.some((p) => {
         const pExt = p as Participant & { userId?: string; email?: string };
-        if (userId && (p.id === userId || pExt.userId === userId)) return true;
+        if (bill.removedParticipantIds?.[p.id]) return false;
+        if (pExt.userId) return pExt.userId === userId;
+        if (userId && p.id === userId) return true;
         if (normEmail && pExt.email?.trim().toLowerCase() === normEmail) return true;
         return false;
       })
@@ -54,11 +56,8 @@ export class BillSyncServiceImpl {
   private splitChannels: Map<string, any> = new Map();
   private inFlightFetches: Map<string, Promise<BillSession | null>> = new Map();
   private localSaveGen: Map<string, number> = new Map();
-  private pendingSavePayloads: Map<
-    string,
-    { bill: BillSession; actorParticipantId?: string; gen: number }
-  > = new Map();
-  private activeSaveLoops: Map<string, Promise<void>> = new Map();
+  private epoch = 0;
+  private activeSaveLoops = new Map<string, Promise<boolean>>();
   private recentlyWrittenPayloads: Map<string, string[]> = new Map();
   private inFlightActors: Map<string, { actorId: string; billSnapshot: BillSession }> = new Map();
   private lastLocalMutationAt: Map<string, number> = new Map();
@@ -114,7 +113,7 @@ export class BillSyncServiceImpl {
   }
 
   public hasPendingLocalSave(billId: string): boolean {
-    return this.activeSaveLoops.has(billId) || this.pendingSavePayloads.has(billId);
+    return this.activeSaveLoops.has(billId);
   }
 
   public teardownChannels(): void {
@@ -145,7 +144,9 @@ export class BillSyncServiceImpl {
   }
 
   public resetSyncState(): void {
-    this.pendingSavePayloads.clear();
+    this.epoch++;
+    this.activeSaveLoops.clear();
+    this.lastSyncedAt = this.lastSyncError = null;
     this.inFlightActors.clear();
     this.recentlyWrittenPayloads.clear();
     this.localSaveGen.clear();
@@ -781,11 +782,11 @@ export class BillSyncServiceImpl {
                 const parsed = JSON.parse(row.title);
                 if (parsed?.bill) {
                   const incoming = parsed.bill as SyncableBillSession;
-                  if (parsed.deletedAt && !incoming.deletedAt) {
-                    incoming.deletedAt = parsed.deletedAt;
+                  if ((parsed.deletedAt || row.deleted_at) && !incoming.deletedAt) {
+                    incoming.deletedAt = parsed.deletedAt || row.deleted_at;
                   }
                   if (
-                    incoming?.id &&
+                    !incoming.deletedAt && incoming?.id &&
                     (this.isOwnWrittenPayload(incoming.id, row.title) ||
                       this.hasPendingLocalSave(incoming.id))
                   ) {
@@ -829,62 +830,41 @@ export class BillSyncServiceImpl {
    * Coalesces pending writes per billId through a single drain loop so intermediate taps
    * never build a stale serial backlog or overwrite newer local mutations.
    */
-  public async saveBillToCloud(
+  // Each caller owns its acknowledgement. Different actors and revisions are
+  // serialized, never folded into another caller's result.
+  public saveBillToCloud(
     bill: BillSession,
-    actorParticipantId?: string
+    actorParticipantId?: string,
+    options: { account?: string | null; create?: boolean } = {}
   ): Promise<boolean> {
-    if (!bill || !bill.id) return false;
-    const billId = bill.id;
-    const nextGen = (this.localSaveGen.get(billId) || 0) + 1;
-    this.localSaveGen.set(billId, nextGen);
-
-    const prevPending = this.pendingSavePayloads.get(billId);
-    const effectiveActorId =
-      prevPending && prevPending.actorParticipantId === undefined
-        ? undefined
-        : actorParticipantId;
-
-    this.pendingSavePayloads.set(billId, {
-      bill,
-      actorParticipantId: effectiveActorId,
-      gen: nextGen,
+    if (!bill?.id || (bill as SyncableBillSession).deletedAt) return Promise.resolve(false);
+    const id = bill.id;
+    const epoch = this.epoch;
+    const gen = (this.localSaveGen.get(id) || 0) + 1;
+    this.localSaveGen.set(id, gen);
+    if (actorParticipantId) this.inFlightActors.set(id, { actorId: actorParticipantId, billSnapshot: bill });
+    const tail = this.activeSaveLoops.get(id) ?? Promise.resolve();
+    const current = () => epoch === this.epoch;
+    const task = tail.then(async () => {
+      if (!current()) return false;
+      try {
+        const ok = await this.performSaveBillToCloud(bill, actorParticipantId, gen, current, options);
+        if (!current()) return false;
+        this.updateSyncStatus(ok ? new Date().toISOString() : null, ok ? null : 'Bill save failed');
+        return ok;
+      } catch (error) {
+        if (current()) this.updateSyncStatus(null, error instanceof Error ? error.message : 'Save failed');
+        return false;
+      }
+    }).finally(() => {
+      if (this.activeSaveLoops.get(id) === task) {
+        this.activeSaveLoops.delete(id);
+        this.inFlightActors.delete(id);
+        this.localSaveGen.delete(id);
+      }
     });
-
-    if (effectiveActorId) {
-      this.inFlightActors.set(billId, {
-        actorId: effectiveActorId,
-        billSnapshot: bill,
-      });
-    } else {
-      this.inFlightActors.delete(billId);
-    }
-
-    let lastSuccess = false;
-    let loop = this.activeSaveLoops.get(billId);
-    if (!loop) {
-      let createdLoop: Promise<void> | null = null;
-      createdLoop = (async () => {
-        try {
-          while (this.pendingSavePayloads.has(billId)) {
-            const entry = this.pendingSavePayloads.get(billId)!;
-            this.pendingSavePayloads.delete(billId);
-            lastSuccess = await this.performSaveBillToCloud(
-              entry.bill,
-              entry.actorParticipantId,
-              entry.gen
-            );
-          }
-        } finally {
-          if (createdLoop && this.activeSaveLoops.get(billId) === createdLoop) {
-            this.activeSaveLoops.delete(billId);
-          }
-        }
-      })();
-      this.activeSaveLoops.set(billId, createdLoop);
-      loop = createdLoop;
-    }
-    await loop;
-    return lastSuccess;
+    this.activeSaveLoops.set(id, task);
+    return task;
   }
 
   /**
@@ -904,15 +884,12 @@ export class BillSyncServiceImpl {
   private async performSaveBillToCloud(
     bill: BillSession,
     actorParticipantId?: string,
-    saveGen?: number
+    saveGen: number = 0,
+    current: () => boolean = () => true,
+    options: { account?: string | null; create?: boolean } = {}
   ): Promise<boolean> {
     const supabase = this.client();
     if (!supabase || !bill || !bill.id || !(await this.canAccessBillsRest(true))) {
-      if (bill?.id) this.inFlightActors.delete(bill.id);
-      if (supabase && bill?.id) {
-        console.warn('[BillSync] Skipped saveBillToCloud for bill (no active session):', bill.id);
-        this.updateSyncStatus(null, 'No active Supabase session');
-      }
       return false;
     }
 
@@ -922,14 +899,13 @@ export class BillSyncServiceImpl {
     let activeAuthEmail: string | undefined;
     try {
       const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-      if (sessionErr) {
-        console.warn('[BillSync] getSession error during saveBillToCloud:', sessionErr.message);
-      }
+      if (sessionErr) return false;
       activeAuthUserId = sessionData?.session?.user?.id;
       activeAuthEmail = sessionData?.session?.user?.email?.trim().toLowerCase();
     } catch (err) {
-      console.warn('[BillSync] Session check failed during saveBillToCloud:', err);
+      return false;
     }
+    if (!current() || (options.account !== undefined && options.account !== (activeAuthUserId ?? null))) return false;
 
     // An email match or a joined seat allows participation, never an owner write.
     const resolvedOrganizerId = payoutOrganizerId(bill);
@@ -957,7 +933,6 @@ export class BillSyncServiceImpl {
               '[BillSync] guest-bill-sync claim_or_update failed:',
               fnErr?.message || fnData?.error
             );
-            this.updateSyncStatus(null, fnErr?.message || 'Guest sync failed');
             return false;
           }
           const syncedBill = fnData.bill as BillSession | undefined;
@@ -965,12 +940,9 @@ export class BillSyncServiceImpl {
             syncedBill?.id !== bill.id ||
             (resolvedOrganizerId && syncedBill.organizerId !== resolvedOrganizerId)
           ) {
-            this.inFlightActors.delete(bill.id);
             return false;
           }
-          if (actorParticipantId) {
-            this.inFlightActors.delete(bill.id);
-          }
+          if (!current() || this.localSaveGen.get(bill.id) !== saveGen) return current();
           this.notifyListeners(syncedBill);
           if (this.channel && this.isChannelReady) {
             try {
@@ -981,29 +953,26 @@ export class BillSyncServiceImpl {
               });
             } catch {}
           }
-          this.updateSyncStatus(new Date().toISOString(), null);
           return true;
         } catch (err) {
           console.warn('[BillSync] guest-bill-sync exception:', err);
-          this.updateSyncStatus(null, err instanceof Error ? err.message : 'Guest sync failed');
           return false;
         }
       }
 
-      this.inFlightActors.delete(bill.id);
       return false;
     }
 
     try {
       const { data: initialRows, error: initialSelectError } = await supabase
         .from('bills')
-        .select('id, title, organizer_id')
-        .ilike('title', `%${bill.id}%`)
+        .select('id, title, organizer_id, deleted_at')
+        .ilike('title', `%"q_id":"${bill.id}"%`)
         .order('created_at', { ascending: false })
         .limit(1);
+      if (!current() || initialRows?.[0]?.deleted_at || (!initialRows?.length && !options.create)) return false;
       if (initialSelectError) {
         console.warn('[BillSync] Initial select error:', initialSelectError);
-        this.updateSyncStatus(null, initialSelectError.message);
         return false;
       }
 
@@ -1022,22 +991,24 @@ export class BillSyncServiceImpl {
       };
 
       let didWriteCloud = false;
-      const maxAttempts = rowId !== null ? 24 : 1;
+      const maxAttempts = rowId !== null ? 4 : 1;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         if (attempt > 0 && rowId !== null) {
           const jitterMs = 35 + Math.floor(Math.random() * 140);
           await new Promise((resolve) => setTimeout(resolve, jitterMs));
-          const { data: freshRows } = await supabase
+          const { data: freshRows, error: refreshError } = await supabase
             .from('bills')
-            .select('id, title, organizer_id')
+            .select('id, title, organizer_id, deleted_at')
             .eq('id', rowId)
             .limit(1);
+          if (refreshError || !freshRows?.[0] || freshRows[0].deleted_at) return false;
           if (freshRows?.[0]?.organizer_id && freshRows[0].organizer_id !== resolvedOrganizerId) {
             return false;
           }
           existingTitle = freshRows && freshRows.length > 0 ? freshRows[0].title : existingTitle;
         }
 
+        if (!current()) return false;
         mergedBill = bill;
         if (existingTitle) {
           try {
@@ -1045,18 +1016,11 @@ export class BillSyncServiceImpl {
             const existingIsDeleted = Boolean(
               parsedExisting?.deletedAt || parsedExisting?.bill?.deletedAt
             );
-            if (parsedExisting?.bill && !existingIsDeleted) {
-              if (parsedExisting.bill.id !== bill.id || parsedExisting.bill.organizerId !== resolvedOrganizerId) {
-                return false;
-              }
-              mergedBill = this.mergeBillSessions(
-                parsedExisting.bill as BillSession,
-                bill,
-                actorParticipantId
-              );
-            }
+            if (existingIsDeleted || parsedExisting?.bill?.id !== bill.id ||
+                parsedExisting.bill.organizerId !== resolvedOrganizerId) return false;
+            mergedBill = this.mergeBillSessions(parsedExisting.bill, bill, actorParticipantId);
           } catch {
-            mergedBill = bill;
+            return false;
           }
         }
 
@@ -1113,16 +1077,14 @@ export class BillSyncServiceImpl {
               .select('id, title')
               .eq('id', rowId)
               .limit(1);
-            if (checkRow && checkRow.length > 0 && checkRow[0].title === existingTitle) {
+            if (!checkRow?.length || checkRow[0].title === existingTitle) {
               console.warn('[BillSync] RLS blocked mutation on bills UPDATE for bill:', bill.id);
-              this.updateSyncStatus(null, 'RLS blocked mutation');
               return false;
             }
           }
 
-          if (casError && attempt === maxAttempts - 1) {
+          if (casError) {
             console.warn('[BillSync] CAS update error after retries:', casError);
-            this.updateSyncStatus(null, casError.message);
             return false;
           }
         } else {
@@ -1142,7 +1104,6 @@ export class BillSyncServiceImpl {
             .limit(1);
           if (insertError) {
             console.warn('[BillSync] Insert bill error:', insertError);
-            this.updateSyncStatus(null, insertError.message);
             return false;
           }
           if (inserted && inserted.length > 0) {
@@ -1150,214 +1111,76 @@ export class BillSyncServiceImpl {
             didWriteCloud = true;
           } else {
             console.warn('[BillSync] RLS blocked mutation on bills INSERT for bill:', bill.id);
-            this.updateSyncStatus(null, 'RLS blocked mutation');
             return false;
           }
           break;
         }
       }
 
-      const grandTotal =
-        cloudSafeBill.splitMode === 'even'
-          ? (cloudSafeBill.manualTotalAmount ?? cloudSafeBill.taxSummary?.grandTotal ?? 0)
-          : (cloudSafeBill.taxSummary?.grandTotal || cloudSafeBill.manualTotalAmount || 0);
+      if (!didWriteCloud || !current()) return false;
+      const removedIds = Object.keys(cloudSafeBill.removedParticipantIds || {})
+        .filter(id => !cloudSafeBill.participants.some(p => p.id === id));
+      const splitsRows = cloudSafeBill.participants.map((p) => {
+        const splitId =
+          p.splitId ||
+          `split_${cloudSafeBill.id.replace(/^bill_/, '')}_${p.id.replace(/^part_/, '')}`;
+        const isSettled = isParticipantEffectivelySettled(p);
+        const resolvedOwedAmount = calculateParticipantShare(cloudSafeBill, p.id).totalDue;
 
-      // Recompute participant owed amounts from canonical bill totals so stale splits never persist
-      const computedOwedByParticipant = new Map<string, number>();
-      if (cloudSafeBill.splitMode === 'even') {
-        const allIds = cloudSafeBill.participants.map((pt) => pt.id);
-        const included =
-          Array.isArray(cloudSafeBill.includedParticipantIds) &&
-          cloudSafeBill.includedParticipantIds.length > 0
-            ? cloudSafeBill.includedParticipantIds.filter((id) => allIds.includes(id))
-            : allIds;
-        const count = included.length || 1;
-        const totalCents = Math.round(grandTotal * 100);
-        const base = Math.floor(totalCents / count);
-        const rem = totalCents % count;
-        cloudSafeBill.participants.forEach((p) => {
-          const idx = included.indexOf(p.id);
-          computedOwedByParticipant.set(
-            p.id,
-            idx === -1 ? 0 : (base + (idx < rem ? 1 : 0)) / 100
-          );
-        });
-      } else {
-        const centsMap = new Map<string, number>();
-        const claimedSet = new Set<string>();
-        cloudSafeBill.participants.forEach((p) => centsMap.set(p.id, 0));
-        (cloudSafeBill.items || []).forEach((it) => {
-          if (it.isCoperto) return;
-          const assignedIds = it.assignedParticipantIds || [];
-          const claimedMap = it.claimedQuantities || {};
-          const totalClaimed = Object.values(claimedMap).reduce((s, q) => s + (q || 0), 0);
-          if (totalClaimed > 0 && totalClaimed <= it.quantity) {
-            cloudSafeBill.participants.forEach((p) => {
-              const q = claimedMap[p.id] || 0;
-              if (q > 0) {
-                claimedSet.add(p.id);
-                centsMap.set(p.id, (centsMap.get(p.id) || 0) + Math.round(q * it.unitPrice * 100));
-              }
-            });
-          } else if (assignedIds.length > 0) {
-            const sorted = [...assignedIds].sort();
-            const totalCents = Math.round(it.totalPrice * 100);
-            const base = Math.floor(totalCents / sorted.length);
-            const rem = totalCents % sorted.length;
-            sorted.forEach((pid, idx) => {
-              claimedSet.add(pid);
-              centsMap.set(pid, (centsMap.get(pid) || 0) + base + (idx < rem ? 1 : 0));
-            });
-          }
-        });
-        const copertoItem = (cloudSafeBill.items || []).find((it) => it.isCoperto);
-        if (copertoItem && copertoItem.totalPrice > 0 && claimedSet.size > 0) {
-          const divisor = Math.max(
-            copertoItem.quantity || 1,
-            claimedSet.size,
-            cloudSafeBill.participants.length
-          );
-          const totalCents = Math.round(copertoItem.totalPrice * 100);
-          const sortedIds = [...cloudSafeBill.participants.map((p) => p.id)].sort();
-          const base = Math.floor(totalCents / divisor);
-          const rem = totalCents % divisor;
-          cloudSafeBill.participants.forEach((p) => {
-            if (!claimedSet.has(p.id)) return;
-            const idx = sortedIds.indexOf(p.id);
-            centsMap.set(p.id, (centsMap.get(p.id) || 0) + base + (idx !== -1 && idx < rem ? 1 : 0));
-          });
-        }
-        cloudSafeBill.participants.forEach((p) => {
-          computedOwedByParticipant.set(p.id, Math.round(centsMap.get(p.id) || 0) / 100);
-        });
+        return {
+          id: splitId,
+          bill_id: cloudSafeBill.id,
+          ...(resolvedOrganizerId ? { organizer_id: resolvedOrganizerId } : {}),
+          participant_id: p.id,
+          participant_name: p.name,
+          owed_amount: resolvedOwedAmount,
+          status: isSettled ? 'paid' : 'unpaid',
+          payment_method: isSettled ? p.paymentMethodUsed || p.paymentMethod || null : null,
+          paid_at: isSettled ? p.paidAt || null : null,
+        };
+      });
+
+      if (splitsRows.length > 0) {
+        const { error: splitsError } = await supabase
+          .from('bill_splits')
+          .upsert(splitsRows, { onConflict: 'id' });
+        if (splitsError || !current()) return false;
       }
 
-      cloudSafeBill = {
-        ...cloudSafeBill,
-        participants: cloudSafeBill.participants.map((p) => {
-          const freshOwed = computedOwedByParticipant.get(p.id);
-          const resolvedFresh = freshOwed !== undefined ? freshOwed : (p.owedAmount ?? 0);
-          return {
-            ...p,
-            owedAmount: resolvedFresh,
-          };
-        }),
-      };
-
-      // Only notify local store & broadcast once this save reflects the latest local mutation
-      const isLatestLocalGen =
-        saveGen === undefined ||
-        (this.localSaveGen.get(bill.id) === saveGen && !this.pendingSavePayloads.has(bill.id));
-      if (actorParticipantId) {
-        const currentPending = this.inFlightActors.get(bill.id);
-        if (
-          currentPending?.actorId === actorParticipantId &&
-          (currentPending.billSnapshot === bill || isLatestLocalGen)
-        ) {
-          this.inFlightActors.delete(bill.id);
-        }
+      if (cloudSafeBill.items?.length) {
+        const itemsRows = cloudSafeBill.items.map((it) => ({
+          id: it.id,
+          bill_id: cloudSafeBill.id,
+          name: it.name,
+          quantity: it.quantity,
+          unit_price: it.unitPrice,
+          total_price: it.totalPrice,
+          is_coperto: Boolean(it.isCoperto),
+          assigned_participant_ids: it.assignedParticipantIds || [],
+        }));
+        const { error: itemsError } = await supabase
+          .from('bill_items')
+          .upsert(itemsRows, { onConflict: 'id' });
+        if (itemsError || !current()) return false;
       }
-      if (isLatestLocalGen) {
-        this.notifyListeners(mergedBill);
+      // Destructive cleanup is last. A retry replays idempotent upserts first.
+      if (removedIds.length) {
+        const { error } = await supabase.from('bill_splits').delete()
+          .eq('bill_id', bill.id).in('participant_id', removedIds);
+        if (error || !current()) return false;
+      }
+      if (this.localSaveGen.get(bill.id) === saveGen) {
+        this.notifyListeners(cloudSafeBill);
         if (this.channel && this.isChannelReady) {
           try {
-            await this.channel.send({
-              type: 'broadcast',
-              event: 'bill_updated',
-              payload: { bill: cloudSafeBill },
-            });
+            await this.channel.send({ type: 'broadcast', event: 'bill_updated', payload: { bill: cloudSafeBill } });
           } catch {}
         }
       }
-
-      // 2. Persist Participant Rows in `bill_splits`
-      try {
-        const removedIds = Object.keys(cloudSafeBill.removedParticipantIds || {});
-        if (removedIds.length > 0) {
-          const { error: deleteSplitsErr } = await supabase
-            .from('bill_splits')
-            .delete()
-            .eq('bill_id', cloudSafeBill.id)
-            .in('participant_id', removedIds);
-          if (deleteSplitsErr) {
-            console.warn('[BillSync] bill_splits cleanup notice:', deleteSplitsErr.message);
-          }
-        }
-
-        const splitsRows = cloudSafeBill.participants.map((p) => {
-          const splitId =
-            p.splitId ||
-            `split_${cloudSafeBill.id.replace(/^bill_/, '')}_${p.id.replace(/^part_/, '')}`;
-          const isSettled = isParticipantEffectivelySettled(p);
-          const freshOwed = computedOwedByParticipant.get(p.id) ?? calculateParticipantShare(cloudSafeBill, p.id).totalDue;
-          const resolvedOwedAmount =
-            isSettled && p.paidAmount !== undefined && !cloudSafeBill.isManual
-              ? p.paidAmount
-              : p.owedAmount !== undefined
-              ? p.owedAmount
-              : freshOwed;
-
-          return {
-            id: splitId,
-            bill_id: cloudSafeBill.id,
-            ...(resolvedOrganizerId ? { organizer_id: resolvedOrganizerId } : {}),
-            participant_id: p.id,
-            participant_name: p.name,
-            owed_amount: resolvedOwedAmount,
-            status: isSettled ? 'paid' : 'unpaid',
-            payment_method: isSettled ? p.paymentMethod || null : null,
-            paid_at: isSettled ? p.paidAt || null : null,
-          };
-        });
-
-        if (splitsRows.length > 0) {
-          const { error: splitsError } = await supabase
-            .from('bill_splits')
-            .upsert(splitsRows, { onConflict: 'id' });
-          if (splitsError) {
-            console.warn('[BillSync] bill_splits upsert error:', splitsError);
-          }
-        }
-      } catch (errSplits) {
-        console.warn('[BillSync] bill_splits upsert notice:', errSplits);
-      }
-
-      // 3. Persist Line Items in `bill_items` if itemized
-      if (cloudSafeBill.items && cloudSafeBill.items.length > 0) {
-        try {
-          const itemsRows = cloudSafeBill.items.map((it) => ({
-            id: it.id,
-            bill_id: cloudSafeBill.id,
-            name: it.name,
-            quantity: it.quantity,
-            unit_price: it.unitPrice,
-            total_price: it.totalPrice,
-            is_coperto: Boolean(it.isCoperto),
-            assigned_participant_ids: it.assignedParticipantIds || [],
-          }));
-          const { error: itemsError } = await supabase
-            .from('bill_items')
-            .upsert(itemsRows, { onConflict: 'id' });
-          if (itemsError) {
-            console.warn('[BillSync] bill_items upsert error:', itemsError);
-          }
-        } catch (errItems) {
-          console.warn('[BillSync] bill_items upsert notice:', errItems);
-        }
-      }
-      this.updateSyncStatus(new Date().toISOString(), null);
-      return didWriteCloud;
+      return true;
     } catch (err) {
       console.warn('[BillSync] saveBillToCloud failed:', err);
-      this.updateSyncStatus(null, err instanceof Error ? err.message : 'Save failed');
       return false;
-    } finally {
-      if (actorParticipantId && bill?.id) {
-        const currentPending = this.inFlightActors.get(bill.id);
-        if (currentPending?.actorId === actorParticipantId && currentPending.billSnapshot === bill) {
-          this.inFlightActors.delete(bill.id);
-        }
-      }
     }
   }
 
@@ -1385,6 +1208,9 @@ export class BillSyncServiceImpl {
       if ((userId && userId !== callerId) ||
           (userEmail && userEmail.trim().toLowerCase() !== callerEmail?.trim().toLowerCase())) return false;
 
+      const epoch = this.epoch;
+      await this.activeSaveLoops.get(billId);
+      if (epoch !== this.epoch) return false;
       const { data: rows, error: selectErr } = await supabase
         .from('bills')
         .select('id, title, organizer_id')
@@ -1563,9 +1389,11 @@ export class BillSyncServiceImpl {
    */
   public async fetchUserCloudSnapshot(
     userId: string,
-    userEmail?: string | null
+    userEmail?: string | null,
+    guestIds: string[] = []
   ): Promise<{
     bills: SyncableBillSession[];
+    revokedIds?: Set<string>;
     deletedIds: Set<string>;
     groups: BillGroup[];
     hasGroupsManifest: boolean;
@@ -1608,12 +1436,18 @@ export class BillSyncServiceImpl {
         orFilters.push(`title.ilike.%${normEmail}%`);
       }
 
-      const { data, error } = await supabase
-        .from('bills')
-        .select('title, created_at')
-        .or(orFilters.join(','))
-        .order('created_at', { ascending: false })
-        .limit(100);
+      const data = [];
+      let error;
+      for (let offset = 0; ; offset += 100) {
+        const page = await supabase.from('bills')
+          .select('title, created_at, deleted_at')
+          .or(orFilters.join(','))
+          .order('created_at', { ascending: false }).order('id')
+          .range(offset, offset + 99);
+        if (page.error) { error = page.error; break; }
+        data.push(...(page.data || []));
+        if (!page.data || page.data.length < 100) break;
+      }
 
       if (error) {
         console.warn('[BillSync] fetchUserCloudSnapshot query error:', error.message);
@@ -1621,6 +1455,7 @@ export class BillSyncServiceImpl {
         return { ...empty, error: error.message };
       }
 
+      const revokedIds = new Set<string>();
       const billMap = new Map<string, SyncableBillSession>();
       const deletedIds = new Set<string>();
       let latestGroups: BillGroup[] = [];
@@ -1652,7 +1487,7 @@ export class BillSyncServiceImpl {
           }
 
           const bill = parsed?.bill as SyncableBillSession | undefined;
-          const isDeleted = Boolean(parsed?.deletedAt || bill?.deletedAt);
+          const isDeleted = Boolean(row.deleted_at || parsed?.deletedAt || bill?.deletedAt);
           if (isDeleted) {
             const delId = parsed?.q_id || bill?.id;
             if (delId && (!bill || isBillOwnedByUser(bill, userId, normEmail))) {
@@ -1661,6 +1496,9 @@ export class BillSyncServiceImpl {
             continue;
           }
 
+          if (bill?.id && !isBillOwnedByUser(bill, userId, normEmail)) {
+            revokedIds.add(bill.id);
+          }
           if (bill && bill.id && isBillOwnedByUser(bill, userId, normEmail)) {
             bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
             const existing = billMap.get(bill.id);
@@ -1679,11 +1517,26 @@ export class BillSyncServiceImpl {
         }
       }
 
+      // RLS may hide a removed guest entirely from the account query. A
+      // successful targeted lookup can distinguish that from an incomplete page.
+      for (const id of guestIds) {
+        if (billMap.has(id) || deletedIds.has(id)) continue;
+        const { data: lookup, error: lookupError } = await supabase.functions.invoke('guest-bill-sync', {
+          body: { action: 'fetch_bill', billId: id },
+        });
+        if (lookupError || !lookup || !('bill' in lookup)) continue;
+        if (!lookup.bill || lookup.bill.id !== id || !isBillOwnedByUser(lookup.bill, userId, normEmail)) {
+          revokedIds.add(id);
+        } else {
+          billMap.set(id, lookup.bill);
+        }
+      }
       const activeBills = Array.from(billMap.values()).filter((b) => !deletedIds.has(b.id));
       const activeGroups = latestGroups.filter((g) => !mergedDeletedGroupIds[g.id]);
       this.updateSyncStatus(new Date().toISOString(), null);
       return {
         bills: activeBills,
+        revokedIds,
         deletedIds,
         groups: activeGroups,
         hasGroupsManifest,
