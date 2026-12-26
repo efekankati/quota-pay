@@ -358,8 +358,8 @@ export const AuthenticatedAccountMenu: React.FC<AuthenticatedAccountMenuProps> =
                 activeOpacity={0.8}
                 onPress={() => {
                   lightImpact();
-                  closeMenu(() => {
-                    void logout();
+                  closeMenu(async () => {
+                    try { await logout(); } catch { /* Auth store clears the session on failure. */ }
                   });
                 }}
                 style={[

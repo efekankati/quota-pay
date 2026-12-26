@@ -448,8 +448,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         {
           text: t('logOutBtn'),
           style: 'destructive',
-          onPress: () => {
-            logout();
+          onPress: async () => {
+            try { await logout(); } catch { showAppAlert(t('appName'), t('error')); }
           },
         },
       ],
