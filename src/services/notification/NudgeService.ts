@@ -9,6 +9,7 @@ export interface NudgeParams {
   participantName: string;
   phoneNumber?: string;
   amountDue: number;
+  currency?: string;
   restaurantName: string;
   billId: string;
   participantId: string;
@@ -25,7 +26,7 @@ export class NudgeService {
   public static generateMessageText(params: NudgeParams, lang?: SupportedLanguage): string {
     const payLink = DeepLinkService.getUniversalLink(params.billId, params.participantId);
     const activeLang = lang || useLanguageStore.getState().language;
-    const formattedAmount = formatCurrency(params.amountDue, 'EUR');
+    const formattedAmount = formatCurrency(params.amountDue, params.currency || 'EUR');
 
     switch (activeLang) {
       case 'tr':

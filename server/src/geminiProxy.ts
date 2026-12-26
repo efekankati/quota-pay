@@ -646,7 +646,7 @@ IMPORTANT EXTRACTION RULES:
         }
       }
 
-      const discountTotal =
+      const explicitDiscountTotal =
         Math.round(serverBillDiscounts.reduce((s, d) => s + d.amount, 0) * 100) / 100;
 
       const copertoTotal =
@@ -656,11 +656,26 @@ IMPORTANT EXTRACTION RULES:
 
       const calculatedTotal = Math.max(
         0,
-        Math.round((items.reduce((sum, it) => sum + it.totalPrice, 0) - discountTotal) * 100) / 100
+        Math.round((items.reduce((sum, it) => sum + it.totalPrice, 0) - explicitDiscountTotal) * 100) / 100
       );
       let finalTotal = Number(parsedJson.total) || calculatedTotal;
       if (finalTotal <= 0) {
         finalTotal = calculatedTotal;
+      }
+
+      // F04: Preserve authoritative printed total when items exceed net receipt total
+      // by emitting an explicit balancing billDiscount entry once.
+      let discountTotal = explicitDiscountTotal;
+      if (finalTotal > 0 && calculatedTotal > finalTotal + 0.004) {
+        const gap = Math.round((calculatedTotal - finalTotal) * 100) / 100;
+        if (gap > 0) {
+          serverBillDiscounts.push({
+            id: `disc_reconcile_${serverBillDiscounts.length + 1}`,
+            label: 'Receipt Discount',
+            amount: gap,
+          });
+          discountTotal = Math.round((explicitDiscountTotal + gap) * 100) / 100;
+        }
       }
 
       if (items.length === 0 && finalTotal > 0) {

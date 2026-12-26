@@ -1,5 +1,6 @@
 {
   "imports": {
+    "../../../src/utils/formatCurrency": "../../../src/utils/formatCurrency.ts",
     "../../../src/utils/receiptEngine": "../../../src/utils/receiptEngine.ts",
     "../../../src/types/bill": "../../../src/types/bill.ts"
   }

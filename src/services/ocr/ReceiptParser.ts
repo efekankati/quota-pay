@@ -2,6 +2,11 @@ import { ParsedItemCandidate, ParsedReceiptData } from '../../types/ocr';
 import { ReceiptCategory } from '../../types/bill';
 import { detectCurrencyFromText } from '../../utils/currencyDetection';
 import {
+  fromScaledMinorUnits,
+  roundToCurrency,
+  toScaledMinorUnits,
+} from '../../utils/formatCurrency';
+import {
   detectReceiptCategory,
   isDiscountLineCandidate,
   isExplicitCoverOrServiceFee,
@@ -162,11 +167,14 @@ export class ReceiptParser {
       rawLines: cleanedLines,
     });
 
-    // 4. Run Two-Tier Discount & Strict Coperto Normalizer
+    const detectedCurrency = detectCurrencyFromText(cleanedLines.join('\n'));
+
+    // 4. Run Two-Tier Discount & Strict Coperto Normalizer in detected currency scale
     const normalized = normalizeReceiptItemsAndDiscounts({
       items: rawCandidates,
       receiptCategory,
       afterSubtotalStartIndex,
+      currency: detectedCurrency,
     });
 
     const items: ParsedItemCandidate[] = normalized.items.map((it) => ({
@@ -184,27 +192,44 @@ export class ReceiptParser {
       confidence: it.confidence,
     }));
 
-    // 5. Fallback calculations if total was obscured or missing
-    const itemsSum = Math.round(items.reduce((sum, item) => sum + item.totalPrice, 0) * 100) / 100;
-    const netCalculatedTotal = Math.max(
-      0,
-      Math.round((itemsSum - normalized.discountTotal) * 100) / 100
+    // 5. Fallback & reconciliation calculations
+    const itemsSumMinor = items.reduce(
+      (sum, item) => sum + toScaledMinorUnits(item.totalPrice, detectedCurrency),
+      0
     );
+    const explicitDiscountMinor = toScaledMinorUnits(normalized.discountTotal, detectedCurrency);
+    const netCalculatedMinor = Math.max(0, itemsSumMinor - explicitDiscountMinor);
+    const netCalculatedTotal = fromScaledMinorUnits(netCalculatedMinor, detectedCurrency);
 
     if (grandTotal === 0 || (netCalculatedTotal > 0 && grandTotal < netCalculatedTotal * 0.7)) {
       grandTotal = netCalculatedTotal;
     }
 
+    const billDiscounts = [...normalized.billDiscounts];
+    let discountTotalMinor = explicitDiscountMinor;
+    const grandTotalMinor = toScaledMinorUnits(grandTotal, detectedCurrency);
+    if (grandTotalMinor > 0 && netCalculatedMinor > grandTotalMinor) {
+      const gapMinor = netCalculatedMinor - grandTotalMinor;
+      billDiscounts.push({
+        id: `disc_reconcile_${billDiscounts.length + 1}`,
+        label: 'Receipt Discount',
+        amount: fromScaledMinorUnits(gapMinor, detectedCurrency),
+      });
+      discountTotalMinor += gapMinor;
+    }
+
     if (subtotal === 0) {
-      subtotal = Math.round((grandTotal / 1.1) * 100) / 100;
+      subtotal = roundToCurrency(grandTotal / 1.1, detectedCurrency);
     }
 
     if (vatAmount === 0 && grandTotal > 0) {
-      const estimatedNet = Math.round((grandTotal / 1.1) * 100) / 100;
-      vatAmount = Math.round((grandTotal - estimatedNet) * 100) / 100;
+      const estimatedNet = roundToCurrency(grandTotal / 1.1, detectedCurrency);
+      vatAmount = fromScaledMinorUnits(
+        Math.max(0, grandTotalMinor - toScaledMinorUnits(estimatedNet, detectedCurrency)),
+        detectedCurrency
+      );
     }
 
-    const detectedCurrency = detectCurrencyFromText(cleanedLines.join('\n'));
     const fallbackMerchant = receiptCategory === 'restaurant' ? 'Restaurant' : 'Receipt';
 
     return {
@@ -213,8 +238,8 @@ export class ReceiptParser {
       vatNumber,
       currency: detectedCurrency,
       items,
-      billDiscounts: normalized.billDiscounts,
-      discountTotal: normalized.discountTotal,
+      billDiscounts,
+      discountTotal: fromScaledMinorUnits(discountTotalMinor, detectedCurrency),
       copertoTotal: normalized.copertoTotal,
       copertoCount: normalized.copertoCount,
       subtotal,

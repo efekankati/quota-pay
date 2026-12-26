@@ -6,6 +6,14 @@ import {
   normalizeWiseTag,
 } from '../auth/AuthService';
 import { generateQrMatrix } from '../../utils/qrCodeGenerator';
+import {
+  formatRawDecimal,
+  getCurrencyDecimals,
+  getCurrencyScale,
+  isSafeMinorUnitInteger,
+  isSupportedCurrencyCode,
+  MAX_SAFE_MINOR_UNITS,
+} from '../../utils/formatCurrency';
 import { organizerIban } from './SepaPayoutService';
 
 export interface SepaEpcQrParams {
@@ -65,48 +73,70 @@ function truncateToUtf8Bytes(str: string, maxBytes: number): string {
   return result;
 }
 
-const ZERO_DECIMAL_CURRENCIES = new Set(['JPY', 'HUF', 'TWD', 'KRW']);
+function normalizeSupportedCurrency(currency?: string | null): string | null {
+  if (typeof currency !== 'string') return null;
+  const clean = currency.trim().toUpperCase();
+  return isSupportedCurrencyCode(clean) ? clean : null;
+}
 
-function normalizeCurrency(currency = 'EUR'): string {
-  const clean = (currency || 'EUR').trim().toUpperCase();
-  return clean.length === 3 ? clean : 'EUR';
+function validateExactMinorUnits(amount: number, currency?: string | null): {
+  currency: string;
+  minor: number;
+  decimals: 0 | 2 | 3;
+} | null {
+  const cleanCurrency = normalizeSupportedCurrency(currency);
+  if (!cleanCurrency) return null;
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return null;
+  const decimals = getCurrencyDecimals(cleanCurrency);
+  const scale = getCurrencyScale(cleanCurrency);
+  const scaled = amount * scale;
+  if (!Number.isFinite(scaled) || scaled > MAX_SAFE_MINOR_UNITS) return null;
+  const minor = Math.round(scaled);
+  if (minor <= 0 || !isSafeMinorUnitInteger(minor)) return null;
+  if (Math.abs(scaled - minor) > 1e-6) return null;
+  if (Number((minor / scale).toFixed(decimals)) !== amount) return null;
+  return { currency: cleanCurrency, minor, decimals };
 }
 
 /**
- * Formats an amount in minor units (cents) for APIs like Revolut.me:
- * - Zero-decimal currencies (JPY, HUF, TWD, KRW): integer string (e.g. "2790")
- * - Standard 2-decimal currencies (EUR, USD, GBP, CHF): Math.round(amount * 100) (e.g. 27.9 -> "2790")
+ * Formats an amount in exact integer minor units for APIs like Revolut.me:
+ * - Zero-decimal currencies (JPY, KRW, ...): integer string (e.g. "2790")
+ * - Two-decimal currencies (EUR, USD, GBP, CHF, TRY, ...): e.g. 27.9 -> "2790"
+ * - Three-decimal currencies (BHD, KWD, OMR, JOD, TND): e.g. 1.234 -> "1234"
+ * Throws RangeError on invalid, non-finite, non-positive, sub-minor, out-of-bounds,
+ * or unsupported currency inputs.
  */
 export function toMinorUnits(amount: number, currency = 'EUR'): string {
-  const safeAmount = Number.isFinite(amount) && amount > 0 ? amount : 0.01;
-  const cleanCurrency = normalizeCurrency(currency);
-  if (ZERO_DECIMAL_CURRENCIES.has(cleanCurrency)) {
-    return String(Math.max(1, Math.round(safeAmount)));
+  const validated = validateExactMinorUnits(amount, currency);
+  if (!validated) {
+    throw new RangeError(
+      `Invalid payment amount (${String(amount)}) or unsupported currency (${String(currency)}).`
+    );
   }
-  return String(Math.max(1, Math.round(safeAmount * 100)));
+  return String(validated.minor);
 }
 
 /**
- * Formats an amount in decimal units using '.' separator (never locale commas):
- * - Zero-decimal currencies: integer string
- * - Standard 2-decimal currencies: amount.toFixed(2) (e.g. 27.9 -> "27.90")
+ * Formats an amount in exact raw dot-decimal units (never locale commas):
+ * - Zero-decimal currencies: integer string (e.g. "1234")
+ * - Two-decimal currencies: e.g. 27.9 -> "27.90"
+ * - Three-decimal currencies: e.g. 1.234 -> "1.234"
+ * Throws RangeError on invalid, non-finite, non-positive, sub-minor, out-of-bounds,
+ * or unsupported currency inputs.
  */
 export function toDecimalUnits(amount: number, currency = 'EUR'): string {
-  const safeAmount = Number.isFinite(amount) && amount > 0 ? amount : 0.01;
-  const cleanCurrency = normalizeCurrency(currency);
-  if (ZERO_DECIMAL_CURRENCIES.has(cleanCurrency)) {
-    return String(Math.max(1, Math.round(safeAmount)));
+  const validated = validateExactMinorUnits(amount, currency);
+  if (!validated) {
+    throw new RangeError(
+      `Invalid payment amount (${String(amount)}) or unsupported currency (${String(currency)}).`
+    );
   }
-  return Math.max(0.01, safeAmount).toFixed(2);
+  return formatRawDecimal(validated.minor / getCurrencyScale(validated.currency), validated.decimals);
 }
 
 /** Never round a different payable amount into a checkout instruction. */
 export function isExactPaymentAmount(amount: number, currency: string): boolean {
-  if (!Number.isFinite(amount) || amount <= 0 || !/^[A-Z]{3}$/.test(currency)) return false;
-  const minor = Number(toMinorUnits(amount, currency));
-  const scale = ZERO_DECIMAL_CURRENCIES.has(currency) ? 1 : 100;
-  return Number.isSafeInteger(minor) && minor / scale === amount &&
-    Number(toDecimalUnits(amount, currency)) === amount;
+  return validateExactMinorUnits(amount, currency) !== null;
 }
 
 /** Copy and EPC both use the same validated, unformatted transfer fields. */
@@ -141,9 +171,13 @@ export class P2PPaymentService {
   ): string | null {
     const cleanUsername = normalizePaypalUsername(username)?.replace(/\s+/g, '');
     if (!cleanUsername) return null;
-    const cleanCurrency = normalizeCurrency(currency);
-    const decimalAmount = toDecimalUnits(amount, cleanCurrency);
-    return `https://paypal.me/${encodeURIComponent(cleanUsername)}/${decimalAmount}${cleanCurrency}`;
+    const validated = validateExactMinorUnits(amount, currency);
+    if (!validated) return null;
+    const decimalAmount = formatRawDecimal(
+      validated.minor / getCurrencyScale(validated.currency),
+      validated.decimals
+    );
+    return `https://paypal.me/${encodeURIComponent(cleanUsername)}/${decimalAmount}${validated.currency}`;
   }
 
   /**
@@ -157,10 +191,11 @@ export class P2PPaymentService {
   ): string | null {
     const cleanTag = normalizeRevolutTag(tag);
     if (!cleanTag) return null;
-    const cleanCurrency = normalizeCurrency(currency);
+    const validated = validateExactMinorUnits(amount, currency);
+    if (!validated) return null;
     const cleanNote = (note || 'Quota Bill').trim();
-    const minorAmount = toMinorUnits(amount, cleanCurrency);
-    return `https://revolut.me/${encodeURIComponent(cleanTag)}?amount=${minorAmount}&currency=${cleanCurrency}&note=${encodeURIComponent(cleanNote)}`;
+    const minorAmount = String(validated.minor);
+    return `https://revolut.me/${encodeURIComponent(cleanTag)}?amount=${minorAmount}&currency=${validated.currency}&note=${encodeURIComponent(cleanNote)}`;
   }
 
   /**
@@ -177,9 +212,14 @@ export class P2PPaymentService {
     const normalized = normalizeWiseTag(wiseTagOrLink);
     if (!normalized) return null;
 
-    const cleanCurrency = normalizeCurrency(currency);
+    const validated = validateExactMinorUnits(amount, currency);
+    if (!validated) return null;
+    const cleanCurrency = validated.currency;
     const cleanNote = (note || 'Quota Bill').trim();
-    const decimalAmount = toDecimalUnits(amount, cleanCurrency);
+    const decimalAmount = formatRawDecimal(
+      validated.minor / getCurrencyScale(cleanCurrency),
+      validated.decimals
+    );
 
     if (/^https?:\/\/(www\.)?wise\.com\/pay\//i.test(normalized)) {
       // Replace any amount embedded in a saved business link. Appending would
@@ -264,7 +304,9 @@ export class P2PPaymentService {
     currency = 'EUR',
     signal?: AbortSignal
   ): Promise<boolean> {
-    const cleanCurrency = normalizeCurrency(currency);
+    const validated = validateExactMinorUnits(amount, currency);
+    if (!validated) return false;
+    const cleanCurrency = validated.currency;
     const url = this.buildRevolutMeUrl(tag, amount, note, cleanCurrency);
     if (!url || signal?.aborted) return false;
     try {
@@ -289,7 +331,9 @@ export class P2PPaymentService {
     currency = 'EUR',
     signal?: AbortSignal
   ): Promise<boolean> {
-    const cleanCurrency = normalizeCurrency(currency);
+    const validated = validateExactMinorUnits(amount, currency);
+    if (!validated) return false;
+    const cleanCurrency = validated.currency;
     const built = this.buildWiseUrl(wiseTagOrLink, amount, note, cleanCurrency);
     if (!built || signal?.aborted) return false;
     if (!built.isFullOpenLink) {

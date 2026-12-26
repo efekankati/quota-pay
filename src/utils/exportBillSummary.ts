@@ -3,7 +3,17 @@ import * as Print from 'expo-print';
 import { BillSession } from '../types/bill';
 import { SupportedLanguage, TRANSLATIONS, TranslationKey } from '../i18n/translations';
 import { useLanguageStore } from '../store/useLanguageStore';
-import { formatAmount, getCurrencySymbol as resolveCurrencySymbol } from './formatCurrency';
+import {
+  formatAmount,
+  formatCurrency,
+  getCurrencyDecimals,
+  getCurrencySymbol as resolveCurrencySymbol,
+} from './formatCurrency';
+import {
+  calculateBillAllocation,
+  isOrganizerAutoSettled,
+  isParticipantSettledInCurrency,
+} from './settlementIntegrity';
 import { formatExchangeRate } from '../services/currency/ExchangeRateService';
 
 export type PdfTranslateFn = (
@@ -144,7 +154,10 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
   const locale = options?.locale || BCP47_LOCALES[lang] || 'en-GB';
   const t: PdfTranslateFn = options?.t || createFallbackTranslator(lang);
 
-  const sym = getCurrencySymbol(bill.currency);
+  const billCurrency = bill.currency || 'EUR';
+  const decimals = getCurrencyDecimals(billCurrency);
+  const allocation = calculateBillAllocation(bill);
+  const sym = getCurrencySymbol(billCurrency);
   const participantMap = new Map(bill.participants.map((p) => [p.id, p.name]));
   const dateStr = formatBillDate(bill.createdAt, locale);
   const billMetaText = formatBillTitleMeta(bill.title, bill.restaurantName, t);
@@ -169,8 +182,8 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
               <tr>
                 <td class="col-item wrap">${escapeHtml(item.name)}</td>
                 <td class="col-qty num">${escapeHtml(item.quantity)}</td>
-                <td class="col-unit num">${escapeHtml(sym)}${formatAmount(item.unitPrice)}</td>
-                <td class="col-total num"><strong>${escapeHtml(sym)}${formatAmount(item.totalPrice)}</strong></td>
+                <td class="col-unit num">${escapeHtml(formatCurrency(item.unitPrice, billCurrency, { decimals }))}</td>
+                <td class="col-total num"><strong>${escapeHtml(formatCurrency(item.totalPrice, billCurrency, { decimals }))}</strong></td>
                 <td class="col-claimed wrap">${escapeHtml(names)}</td>
                 <td class="col-status wrap">${escapeHtml(resolveItemPaidStatus(bill, claimedArr, t))}</td>
               </tr>
@@ -181,8 +194,8 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
         <tr>
           <td class="col-item wrap">${escapeHtml(bill.title || bill.restaurantName)}</td>
           <td class="col-qty num">1</td>
-          <td class="col-unit num">${escapeHtml(sym)}${formatAmount(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0)}</td>
-          <td class="col-total num"><strong>${escapeHtml(sym)}${formatAmount(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0)}</strong></td>
+          <td class="col-unit num">${escapeHtml(formatCurrency(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0, billCurrency, { decimals }))}</td>
+          <td class="col-total num"><strong>${escapeHtml(formatCurrency(bill.manualTotalAmount ?? bill.taxSummary?.grandTotal ?? 0, billCurrency, { decimals }))}</strong></td>
           <td class="col-claimed wrap">${escapeHtml(bill.participants.map((p) => p.name).join(', '))}</td>
           <td class="col-status wrap">${escapeHtml(resolveBillStatusLabel(bill.status, t))}</td>
         </tr>
@@ -190,13 +203,24 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
 
   const participantRowsHtml = bill.participants
     .map((p) => {
-      const statusLabel = resolveParticipantStatusLabel(p.status, t);
-      const amount = p.paidAmount ?? p.owedAmount ?? 0;
+      const alloc = allocation.byParticipantId[p.id];
+      const isSettled =
+        !p.needsAdjustment &&
+        (isParticipantSettledInCurrency(p, billCurrency) || isOrganizerAutoSettled(bill, p));
+      const statusLabel = p.needsAdjustment
+        ? t('needsAdjustmentBadge', 'Needs adjustment')
+        : isSettled
+        ? t('pdfStatusPaid', 'Paid')
+        : resolveParticipantStatusLabel(p.status, t);
+      const amount =
+        isSettled && p.paidAmount !== undefined && p.paidAmount > 0
+          ? p.paidAmount
+          : alloc?.totalDue ?? p.owedAmount ?? 0;
       return `
         <tr>
           <td class="p-col-name wrap">${escapeHtml(p.name)}</td>
           <td class="p-col-status wrap">${escapeHtml(statusLabel)}</td>
-          <td class="p-col-recorded num">${escapeHtml(sym)}${formatAmount(amount)}</td>
+          <td class="p-col-recorded num">${escapeHtml(formatCurrency(amount, billCurrency, { decimals }))}</td>
         </tr>
       `;
     })
@@ -204,12 +228,12 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
 
   const subtotal = bill.taxSummary?.subtotal ?? 0;
   const coperto = (bill.taxSummary?.copertoTotal ?? 0) + (bill.taxSummary?.serviceCharge ?? 0);
-  const discount =
-    Array.isArray(bill.billDiscounts) && bill.billDiscounts.length > 0
-      ? Math.round(bill.billDiscounts.reduce((s, d) => s + (d.amount || 0), 0) * 100) / 100
-      : bill.discountTotal ?? bill.taxSummary?.discount ?? 0;
+  const discount = allocation.effectiveDiscount;
   const vat = bill.taxSummary?.totalVat ?? 0;
-  const grandTotal = bill.taxSummary?.grandTotal ?? bill.manualTotalAmount ?? 0;
+  const grandTotal = allocation.receiptTotal;
+  const tipTotal = allocation.totalTip;
+  const payableTotal = allocation.payableTotal;
+  const unallocatedTotal = allocation.unallocatedPreTip;
   const showCopertoInPdf = coperto > 0 || !bill.receiptCategory || bill.receiptCategory === 'restaurant';
 
   const fxNoteHtml =
@@ -384,11 +408,13 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
   </table>
 
   <div class="totals">
-    <div class="totals-row"><span>${escapeHtml(t('subtotal', 'Subtotal'))}</span><span>${escapeHtml(sym)}${formatAmount(subtotal)}</span></div>
-    ${showCopertoInPdf ? `<div class="totals-row"><span>${escapeHtml(t('pdfCopertoService', 'Coperto / Service'))}</span><span>${escapeHtml(sym)}${formatAmount(coperto)}</span></div>` : ''}
-    ${discount > 0 ? `<div class="totals-row"><span>${escapeHtml(t('discountRow', 'Discount'))}</span><span>-${escapeHtml(sym)}${formatAmount(discount)}</span></div>` : ''}
-    <div class="totals-row"><span>${escapeHtml(t('vat', 'VAT'))}</span><span>${escapeHtml(sym)}${formatAmount(vat)}</span></div>
-    <div class="totals-row totals-grand"><span>${escapeHtml(t('pdfGrandTotal', 'Grand Total'))}</span><span>${escapeHtml(sym)}${formatAmount(grandTotal)}</span></div>
+    <div class="totals-row"><span>${escapeHtml(t('subtotal', 'Subtotal'))}</span><span>${escapeHtml(sym)}${formatAmount(subtotal, decimals)}</span></div>
+    ${showCopertoInPdf ? `<div class="totals-row"><span>${escapeHtml(t('pdfCopertoService', 'Coperto / Service'))}</span><span>${escapeHtml(sym)}${formatAmount(coperto, decimals)}</span></div>` : ''}
+    ${discount > 0 ? `<div class="totals-row"><span>${escapeHtml(t('discountRow', 'Discount'))}</span><span>-${escapeHtml(sym)}${formatAmount(discount, decimals)}</span></div>` : ''}
+    <div class="totals-row"><span>${escapeHtml(t('vat', 'VAT'))}</span><span>${escapeHtml(sym)}${formatAmount(vat, decimals)}</span></div>
+    ${tipTotal > 0 ? `<div class="totals-row"><span>${escapeHtml(t('tipSectionLabel', 'Tip'))}</span><span>${escapeHtml(sym)}${formatAmount(tipTotal, decimals)}</span></div>` : ''}
+    ${unallocatedTotal > 0 ? `<div class="totals-row"><span>${escapeHtml(t('pdfStatusUnclaimed', 'Unclaimed'))}</span><span>${escapeHtml(sym)}${formatAmount(unallocatedTotal, decimals)}</span></div>` : ''}
+    <div class="totals-row totals-grand"><span>${escapeHtml(tipTotal > 0 ? t('totalDueLabel', 'Total Payable') : t('pdfGrandTotal', 'Grand Total'))}</span><span>${escapeHtml(sym)}${formatAmount(tipTotal > 0 ? payableTotal : grandTotal, decimals)}</span></div>
   </div>
 
   <h2>${escapeHtml(t('pdfSectionParticipants', 'Participants'))}</h2>

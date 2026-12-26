@@ -1,5 +1,5 @@
 import type { BillSession, Participant } from '../../../src/types/bill.ts';
-import { applySettlementInvalidation, calculateParticipantShare, isOrganizerParticipant,
+import { applySettlementInvalidation, calculateBillAllocation, isOrganizerParticipant,
   isParticipantEffectivelySettled } from '../../../src/utils/settlementIntegrity.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
@@ -72,7 +72,7 @@ function applyIntent(bill: StoredBill, body: Payload, actor: Actor): StoredBill 
     if (!seat || !owns) return 403;
     const method = legacy ? body.paymentMethod : patch?.paymentMethodUsed ?? patch?.paymentMethod;
     const amount = legacy ? body.paidAmount : patch?.paidAmount;
-    const due = calculateParticipantShare(bill, id).totalDue;
+    const due = calculateBillAllocation(bill).byParticipantId[id]?.totalDue ?? 0;
     if (typeof method !== 'string' || !methods.has(method) || !Number.isFinite(due) || due <= 0 ||
         typeof amount !== 'number' || amount !== due || (incoming?.currency && incoming.currency !== bill.currency) ||
         (patch?.splitId && patch.splitId !== splitIdForSeat(bill, seat))) return 422;
@@ -84,7 +84,8 @@ function applyIntent(bill: StoredBill, body: Payload, actor: Actor): StoredBill 
         (legacy && seat.needsAdjustment) ||
         (bill.structuralUpdatedAt && incoming && incoming.structuralUpdatedAt !== bill.structuralUpdatedAt)) return 422;
     const reported: Participant = {
-      ...seat, status: 'pending_confirmation', paid: false, paidAmount: due, owedAmount: due,
+      ...seat, status: 'pending_confirmation', paid: false, paidAmount: due, paidCurrency: bill.currency,
+      owedAmount: due,
       needsAdjustment: false, adjustmentReason: undefined, paidAt: now,
       paymentMethod: method as Participant['paymentMethod'],
       paymentMethodUsed: ['paypal','wise','cash','sepa','revolut'].includes(method)
@@ -263,12 +264,13 @@ async function handleRequest(req: Request) {
       // contract until the organizer confirms payment.
       const reportedId = action === 'mark_split_paid' ? body.participantId : body.actorParticipantId;
       const isReport = next.participants.some(p => p.id === reportedId && p.status === 'pending_confirmation');
+      const nextAllocation = calculateBillAllocation(next);
       const rows = next.participants.filter(p => !isReport || p.id === reportedId).map(p => {
         const settled = isParticipantEffectivelySettled(p);
         return {
           id: splitIdForSeat(next, p), bill_id: billId, organizer_id: next.organizerId,
           participant_id: p.id, participant_name: p.name,
-          owed_amount: calculateParticipantShare(next, p.id).totalDue,
+          owed_amount: nextAllocation.byParticipantId[p.id]?.totalDue ?? 0,
           status: settled ? 'paid' : 'unpaid',
           payment_method: settled ? p.paymentMethodUsed || p.paymentMethod || null : null,
           paid_at: settled ? p.paidAt || null : null,
