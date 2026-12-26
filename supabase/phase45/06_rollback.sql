@@ -36,5 +36,11 @@ alter table public.bill_splits rename column participant_name to guest_name;
 alter table public.bill_splits rename column owed_amount to amount;
 -- Restore a former physical FK only from its reviewed 01 definition. Keep the
 -- parent uniqueness, precision and owner protections, and payout RPC lockdown.
+do $revoke_rpc$
+begin
+  if to_regprocedure('public.check_retired_bills(text[])') is not null then
+    revoke execute on function public.check_retired_bills(text[]) from public, anon, authenticated;
+  end if;
+end $revoke_rpc$;
 notify pgrst, 'reload schema';
 commit;

@@ -37,6 +37,7 @@ begin
   end if;
   if exists(select from public.bill_splits) or exists(select from public.bills
     where (title::jsonb->>'type'='quota_groups' and not title::jsonb ? 'bill'
+      and jsonb_typeof(title::jsonb->'groups')='array'
       and title::jsonb->>'userId'=organizer_id and title::jsonb->>'q_id'='groups_'||organizer_id) is not true)
     then raise exception 'Requires empty financial tables. Never cast or reassign legacy bills'; end if;
   if (select count(*) from pg_constraint where contype='p' and conrelid in
@@ -168,4 +169,40 @@ end $fn$;
 revoke all on function quota_phase45.guard_split() from public,anon,authenticated;
 create trigger phase45_split before insert or update on public.bill_splits
   for each row execute function quota_phase45.guard_split();
+
+-- Authorization-aware read-only RPC so authenticated clients can verify exact
+-- candidate bill IDs against the private retirement registry without exposing it.
+-- Returns ONLY matches from the supplied list (max 200). Paused until 04 grants EXECUTE.
+create or replace function public.check_retired_bills(p_sync_ids text[])
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  valid_ids text[];
+begin
+  if (select auth.uid()) is null then
+    raise exception 'Authentication required' using errcode = '42501';
+  end if;
+  if coalesce(array_length(p_sync_ids, 1), 0) > 200 then
+    raise exception 'Too many bill identifiers (max 200)' using errcode = '22023';
+  end if;
+  select coalesce(array_agg(distinct s), array[]::text[])
+    into valid_ids
+    from unnest(coalesce(p_sync_ids, array[]::text[])) as s
+    where s is not null and s ~ '^[A-Za-z0-9_-]{4,128}$';
+  return jsonb_build_object(
+    'capability', 'phase45_v1',
+    'generation', 'phase45_reset_v1',
+    'retired_ids', coalesce(
+      (select jsonb_agg(r.sync_id order by r.sync_id)
+         from quota_phase45.retired r
+        where r.sync_id = any(valid_ids)),
+      '[]'::jsonb
+    )
+  );
+end $fn$;
+revoke all on function public.check_retired_bills(text[]) from public, anon, authenticated;
 commit;

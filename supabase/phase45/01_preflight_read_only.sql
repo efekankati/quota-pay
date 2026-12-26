@@ -54,6 +54,24 @@ begin
 end $baseline$;
 select count(*) as group_manifests, encode(sha256(convert_to(string_agg(title,'' order by id),'UTF8')),'hex') as groups_hash
 from public.bills where title::jsonb->>'type'='quota_groups';
+-- Keep every manifest, including unmatched owners. Review before authorizing cutover.
+select count(*) as unmatched_manifest_owners from public.bills b
+where title::jsonb->>'type'='quota_groups' and not exists(
+  select from auth.users u where u.id::text=b.organizer_id);
+-- Non-PII structural diagnostics for unmatched manifests (no emails, names or group titles).
+select b.id as physical_id,
+  case
+    when b.organizer_id = 'user_me' then 'user_me'
+    when b.organizer_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then 'uuid'
+    else 'other_legacy'
+  end as organizer_kind,
+  case when jsonb_typeof(b.title::jsonb->'groups')='array'
+    then jsonb_array_length(b.title::jsonb->'groups') else null end as group_count,
+  b.title::jsonb->>'updatedAt' as manifest_updated_at
+from public.bills b
+where b.title::jsonb->>'type'='quota_groups' and not exists(
+  select from auth.users u where u.id::text=b.organizer_id)
+order by b.id;
 -- Empty expected. Review any new required fields and verify both id primary keys.
 with expected(t,c,typ) as (values
  ('bills','title','text'),('bills','organizer_id','text'),('bills','deleted_at','timestamptz'),
@@ -71,24 +89,50 @@ union all select table_name,column_name,'unexpected or incompatible' from cols x
     (column_name='organizer_email' and udt_name<>'text') or (column_name='updated_at' and udt_name<>'timestamptz') or
     (column_name not in ('id','title','total_amount','currency','status','updated_at','organizer_id','organizer_email')
        and is_nullable='NO' and column_default is null and is_generated='NEVER')));
--- Stop if a group exists only on a targeted bill.
-select b.id as bill_with_unprotected_group from public.bills b
+-- Exactly one association on a targeted bill must be reviewed privately and archived by 02.
+select b.id as bill_with_unprotected_group, b.organizer_id, ref.source, ref.gid, ref.gname
+from public.bills b
 cross join lateral (values
- (nullif(b.title::jsonb#>>'{bill,groupId}',''),nullif(b.title::jsonb#>>'{bill,groupName}','')),
- (nullif(to_jsonb(b)->>'group_id',''),nullif(to_jsonb(b)->>'group_name',''))
-) ref(gid,gname)
+ ('bill',nullif(b.title::jsonb#>>'{bill,groupId}',''),nullif(b.title::jsonb#>>'{bill,groupName}','')),
+ ('columns',nullif(to_jsonb(b)->>'group_id',''),nullif(to_jsonb(b)->>'group_name',''))
+) ref(source,gid,gname)
 where (ref.gid is not null or ref.gname is not null) and not exists(
- select from public.bills m, jsonb_array_elements(m.title::jsonb->'groups') g
+ select from public.bills m, jsonb_array_elements(case when jsonb_typeof(m.title::jsonb->'groups')='array' then m.title::jsonb->'groups' else '[]'::jsonb end) g
  where m.title::jsonb->>'type'='quota_groups' and m.organizer_id=b.organizer_id
  and g->>'id'=ref.gid and (ref.gname is null or g->>'name'=ref.gname));
--- Export this inventory, including physical IDs and q_id, then review privately.
-select b.id, doc->>'q_id' as sync_id,
- case when doc->>'type'='quota_groups' and not doc ? 'bill' then 'KEEP GROUPS'
- when not (doc ?| array['type','groups','deletedGroupIds']) and doc->>'q_id'=doc#>>'{bill,id}'
- and jsonb_typeof(doc#>'{bill,participants}')='array' and jsonb_typeof(doc#>'{bill,items}')='array'
- then 'REVIEW BILL' else 'STOP' end as disposition,
- (select count(*) from public.bill_splits s where s.bill_id::text=b.id::text) as children
-from public.bills b cross join lateral (select title::jsonb doc) j order by b.id;
+-- Export all physical IDs, including every copy of each logical ID. Any STOP blocks 02.
+with envelopes as (
+  select id, organizer_id, status, title::jsonb doc, title::jsonb->'bill' payload
+  from public.bills
+), classified as (
+  select id, doc->>'q_id' as q_id, payload->>'id' as internal_id,
+    case when doc ? 'q_id' then doc->>'q_id' else payload->>'id' end as sync_id,
+    not (doc ? 'q_id') as fallback,
+    case when doc->>'type'='quota_groups' and not doc ? 'bill'
+      and jsonb_typeof(doc->'groups')='array'
+      and doc->>'q_id'='groups_' || (doc->>'userId') and doc->>'userId'=organizer_id
+      then 'KEEP GROUPS'
+    when not (doc ?| array['type','groups','deletedGroupIds'])
+      and jsonb_typeof(payload->'id')='string' and payload->>'id' ~ '^[A-Za-z0-9_-]{4,128}$'
+      and left(payload->>'id',7)<>'groups_'
+      and (not doc ? 'q_id' or (jsonb_typeof(doc->'q_id')='string' and doc->>'q_id'=payload->>'id'))
+      then case
+        when jsonb_typeof(payload->'participants')='array' and jsonb_typeof(payload->'items')='array'
+          then 'REVIEW BILL'
+        -- Exact compact legacy deletion marker. Never infer deletion from a missing array.
+        when status='completed' and doc - array['q_id','bill','deletedAt']='{}'::jsonb
+          and payload - array['id','deletedAt','organizerId','organizerEmail']='{}'::jsonb
+          and payload ? 'organizerEmail' and payload->>'organizerId'=organizer_id
+          and doc->>'q_id'=payload->>'id' and doc->>'deletedAt'=payload->>'deletedAt'
+          and doc->>'deletedAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$'
+          then 'REVIEW TOMBSTONE'
+        else 'STOP' end
+    else 'STOP' end as disposition
+  from envelopes
+)
+select c.*,count(*) over(partition by sync_id) as physical_copies,
+ (select count(*) from public.bill_splits s where s.bill_id::text=c.id::text) as children
+from classified c order by id;
 select s.id,s.bill_id,b.id is null as orphan from public.bill_splits s
 left join public.bills b on s.bill_id::text=b.id::text order by s.id;
 -- 02 recomputes this exact snapshot under exclusive locks. Never auto-populate approval.

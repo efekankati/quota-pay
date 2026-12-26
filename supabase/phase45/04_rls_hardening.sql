@@ -8,6 +8,7 @@ declare p record;
 begin
   if not exists(select from pg_trigger where tgrelid='public.bills'::regclass and tgname='phase45_guard' and tgenabled='O')
     or not exists(select from pg_trigger where tgrelid='public.bill_splits'::regclass and tgname='phase45_split' and tgenabled='O')
+    or to_regprocedure('public.check_retired_bills(text[])') is null
     then raise exception 'Missing alignment guards'; end if;
   -- Permissive policies OR together. Replace the entire reviewed two-table set.
   for p in select * from pg_policies where schemaname='public' and tablename in ('bills','bill_splits')
@@ -16,6 +17,8 @@ begin
     revoke all on function public.get_organizer_payout_details(text) from public, anon, authenticated;
     grant execute on function public.get_organizer_payout_details(text) to service_role;
   end if;
+  revoke all on function public.check_retired_bills(text[]) from public, anon;
+  grant execute on function public.check_retired_bills(text[]) to authenticated, service_role;
 end $policies$;
 alter table public.bills enable row level security;
 alter table public.bill_splits enable row level security;

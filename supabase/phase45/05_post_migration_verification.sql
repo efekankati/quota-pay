@@ -39,7 +39,20 @@ begin
 end $baseline$;
 select count(*) as group_manifests, encode(sha256(convert_to(string_agg(title,'' order by id),'UTF8')),'hex') as groups_hash
 from public.bills where title::jsonb->>'type'='quota_groups';
-select count(*) as retired, count(b.sync_id) as resurrected from quota_phase45.retired r left join public.bills b using(sync_id);
+-- The clean bootstrap has no archive. A legacy reset must retain its one private reference.
+do $archive$
+begin
+  if to_regclass('quota_phase45.orphan_group_refs') is not null or exists(select from quota_phase45.retired) then
+    if (select count(*) from quota_phase45.retired)<>143
+      or (select count(*) from quota_phase45.orphan_group_refs)<>1
+      or not (select relrowsecurity from pg_class where oid='quota_phase45.orphan_group_refs'::regclass)
+      or exists(select from unnest(array['anon','authenticated','service_role']) r
+        where has_table_privilege(r,'quota_phase45.orphan_group_refs','SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))
+      then raise exception 'Unexpected retirement or orphan archive state'; end if;
+  end if;
+end $archive$;
+select count(*) as retired, count(b.sync_id) as resurrected from quota_phase45.retired r left join public.bills b
+  on r.sync_id=b.sync_id or r.sync_id=b.title::jsonb#>>'{bill,id}';
 select wanted as missing_constraint from unnest(array['split_parent','split_seat','split_valid','split_external_key',
   'bills_sync_key','bills_owner_key','bills_total_valid']) wanted where not exists(
   select from pg_constraint where conrelid in ('public.bills'::regclass,'public.bill_splits'::regclass)
@@ -49,6 +62,13 @@ select wanted as missing_guard from unnest(array['phase45_guard','phase45_split'
     and tgname=wanted and tgenabled='O');
 select p.oid::regprocedure as exposed_payout from pg_proc p where p.oid=to_regprocedure('public.get_organizer_payout_details(text)')
   and (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute'));
+select 'public.check_retired_bills(text[])' as invalid_retirement_rpc
+where to_regprocedure('public.check_retired_bills(text[])') is null
+  or not exists(select from pg_proc p where p.oid=to_regprocedure('public.check_retired_bills(text[])')
+    and p.prosecdef
+    and not has_function_privilege('public',p.oid,'execute')
+    and not has_function_privilege('anon',p.oid,'execute')
+    and has_function_privilege('authenticated',p.oid,'execute'));
 -- Missing or incompatible fields. For numeric, reject a fixed scale.
 with required(t,c,typ) as (values
  ('bills','sync_id','text'),('bills','title','text'),('bills','organizer_id','text'),('bills','organizer_email','text'),
@@ -68,7 +88,13 @@ select t,op from unnest(array['bills','bill_splits']) t cross join unnest(array[
 where (select count(*) from pg_policies where schemaname='public' and tablename=t and cmd=op)<>1;
 select t as missing_realtime from unnest(array['bills','bill_splits','user_account_state','user_payout_details']) t
 where not exists(select from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename=t);
-select b.id from public.bills b left join auth.users u on u.id::text=b.organizer_id where u.id is null
+select b.id,
+  case
+    when u.id is null and b.title::jsonb->>'type'='quota_groups' then 'unmatched_manifest_owner'
+    when u.id is null then 'unmatched_bill_owner'
+    else 'identity_mismatch'
+  end as kind
+from public.bills b left join auth.users u on u.id::text=b.organizer_id where u.id is null
   or (b.title::jsonb ? 'bill' and (b.sync_id is distinct from b.title::jsonb#>>'{bill,id}' or
     b.organizer_id is distinct from b.title::jsonb#>>'{bill,organizerId}'));
 -- After queues drain, no orphan, missing, stale or prematurely paid splits.
