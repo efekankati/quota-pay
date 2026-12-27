@@ -4,7 +4,7 @@ import { makeRedirectUri } from 'expo-auth-session';
 import type { Session as SupabaseSession, User as SupabaseUser } from '@supabase/supabase-js';
 import { BankAccount, PaymentHandles, UserProfile } from '../../types/user';
 import { ENV } from '../../config/env';
-import { getSupabaseClient } from '../supabase/supabaseClient';
+import { getSupabaseClient, getSupabaseSessionKey } from '../supabase/supabaseClient';
 import { PayoutSyncService } from '../sync/PayoutSyncService';
 import {
   getPersistentItemSync,
@@ -2368,9 +2368,23 @@ export class AuthService {
   }
 
   public static async deleteAccount(
-    currentUser?: UserProfile | null
-  ): Promise<{ success: boolean; error?: string }> {
+    currentUser?: UserProfile | null,
+    isCurrent: () => boolean = () => true
+  ): Promise<{ success: boolean; error?: string; superseded?: boolean }> {
     const supabase = getSupabaseClient();
+    const startingSession = this.currentSession;
+    const backup = getPersistentItemSync(SESSION_COOKIE_BACKUP_KEY);
+    const stillCurrent = () => isCurrent() && this.currentSession === startingSession &&
+      getPersistentItemSync(SESSION_COOKIE_BACKUP_KEY) === backup;
+    let accessToken: string | undefined;
+    let sdkKey: string | undefined;
+    let originalSdkSession: string | null = null;
+    const failure = (error: string) => ({
+      success: false,
+      error,
+      ...(!stillCurrent() || (sdkKey && getPersistentItemSync(sdkKey) !== originalSdkSession)
+        ? { superseded: true } : {}),
+    });
     const isSyntheticBypass =
       ENV.BYPASS_AUTH && (!currentUser?.id || currentUser.id === 'user_me');
     if (!isSyntheticBypass) {
@@ -2378,7 +2392,6 @@ export class AuthService {
         return { success: false, error: 'Unable to verify the account for deletion.' };
       }
       try {
-        let accessToken: string | undefined;
         let sessionUserId: string | undefined;
         const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
         if (!sessionErr && sessionData?.session?.access_token) {
@@ -2398,6 +2411,15 @@ export class AuthService {
             error: 'Invalid or expired session token',
           };
         }
+        if (!stillCurrent()) return { success: false, superseded: true };
+        sdkKey = getSupabaseSessionKey();
+        originalSdkSession = getPersistentItemSync(sdkKey);
+        if (originalSdkSession) {
+          const stored = JSON.parse(originalSdkSession);
+          if (stored.user?.id !== currentUser.id || stored.access_token !== accessToken) {
+            return { success: false, superseded: true };
+          }
+        }
         const { data, error } = await supabase.functions.invoke('delete-account', {
           method: 'POST',
           headers: {
@@ -2405,20 +2427,40 @@ export class AuthService {
           },
         });
         if (error) {
-          return {
-            success: false,
-            error: error.message || 'Unable to delete account on server.',
-          };
+          return failure(error.message || 'Unable to delete account on server.');
         }
         if (data?.deleted !== true || data.error) {
-          return { success: false, error: String(data?.error || 'Account deletion was not confirmed.') };
+          return failure(String(data?.error || 'Account deletion was not confirmed.'));
         }
       } catch (err: any) {
-        return {
-          success: false,
-          error: err?.message || 'Unable to delete account on server.',
-        };
+        return failure(err?.message || 'Unable to delete account on server.');
       }
+    }
+
+    // The server already deleted this identity. A generic signOut would
+    // target whichever session the SDK finds when its async work runs.
+    let current = stillCurrent();
+    let sameUserReplacement = this.currentSession !== startingSession &&
+      this.currentSession?.user.id === currentUser?.id;
+    if (sdkKey) {
+      const raw = getPersistentItemSync(sdkKey);
+      if (raw !== originalSdkSession) {
+        current = false;
+        try {
+          if (raw && JSON.parse(raw).user?.id === currentUser?.id) sameUserReplacement = true;
+        } catch {
+          // Unknown storage belongs to neither a verified session nor a verified owner.
+        }
+      } else if (current && raw) {
+        removePersistentItemSync(sdkKey);
+      }
+    }
+    if (current) {
+      this.currentSession = null;
+      removePersistentItemSync(SESSION_COOKIE_BACKUP_KEY);
+    } else if (sameUserReplacement) {
+      // A replacement session may have created fresh data in this namespace.
+      return { success: true, superseded: true };
     }
 
     // Purge only the deleted user's local account-scoped persistence keys
@@ -2439,14 +2481,14 @@ export class AuthService {
     try {
       const raw = getPersistentItemSync(ACCOUNTS_VAULT_KEY);
       if (raw) {
-        const vault = JSON.parse(raw) as Record<string, unknown>;
+        const vault = JSON.parse(raw) as Record<string, Partial<EncryptedAccountRecord>>;
         const emailKey = currentUser?.email?.trim().toLowerCase();
         if (emailKey) {
           const emailSha = sha256Hex(emailKey);
-          if (vault[emailSha]) {
+          if (vault[emailSha] && (!vault[emailSha].userId || vault[emailSha].userId === currentUser?.id)) {
             delete vault[emailSha];
           }
-          if (vault[emailKey]) {
+          if (vault[emailKey] && (!vault[emailKey].userId || vault[emailKey].userId === currentUser?.id)) {
             delete vault[emailKey];
           }
         }
@@ -2458,8 +2500,7 @@ export class AuthService {
       }
     } catch {}
 
-    await this.signOut();
-    return { success: true };
+    return current ? { success: true } : { success: true, superseded: true };
   }
 
   public static async signOut(): Promise<void> {

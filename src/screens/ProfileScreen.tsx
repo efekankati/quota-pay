@@ -472,6 +472,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             setIsDeletingAccount(true);
             const res = await deleteAccount();
             setIsDeletingAccount(false);
+            if (res.superseded) return;
             if (!res.success) {
               showAppAlert(
                 t('appName'),

@@ -13,7 +13,7 @@ let mockSupabaseClient: any = null;
     return { createClient: () => null };
   }
   if (name.endsWith('/supabaseClient')) {
-    return { getSupabaseClient: () => mockSupabaseClient, supabase: mockSupabaseClient };
+    return { getSupabaseSessionKey: () => 'sb-local-auth-token', getSupabaseClient: () => mockSupabaseClient, supabase: mockSupabaseClient };
   }
   if (name === 'react-native') {
     return {
@@ -550,3 +550,134 @@ for (const fault of ['missing client', 'missing identity', 'missing acknowledgem
     assert.equal(persistent.getPersistentItemSync(key), 'local');
   });
 }
+
+const { useAuthStore, AUTH_STORAGE_KEY } = require('../src/store/useAuthStore') as typeof import('../src/store/useAuthStore');
+const { useBillStore } = require('../src/store/useBillStore') as typeof import('../src/store/useBillStore');
+
+function signal() {
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  return { waiting, release };
+}
+
+for (const scenario of ['switch', 'new login', 'other tab', 'same user', 'same user tab', 'logout', 'stale failure', 'tab failure', 'newer error failure', 'failure', 'success']) {
+  test('delayed account deletion - ' + scenario, async () => {
+    const entered = signal();
+    const response = signal();
+    const failing = scenario.includes('failure');
+    let active: { user: { id: string }; access_token: string } | null = null;
+    const signOuts: string[] = [];
+    let authorized = false;
+    const key = (uid: string) => persistent.getUserScopedStorageKey('quota_bills_v2', uid);
+    function login(id: string, marker: string) {
+      const user = { id, email: marker + '@test.invalid' } as any;
+      active = { user, access_token: marker };
+      persistent.setPersistentItemSync('sb-local-auth-token', JSON.stringify(active));
+      const session = AuthService.createSession(user, 'email', marker);
+      AuthService.persistSessionCookieBackup(session);
+      useAuthStore.setState({ user, session, isAuthenticated: true, isLoading: true, error: 'newer state' });
+      persistent.setActiveStorageUserId(id);
+      useBillStore.setState({ ownerUserId: id, activeBillId: marker });
+    }
+    mockSupabaseClient = {
+      auth: {
+        getSession: async () => ({ data: { session: active }, error: null }),
+        signOut: async () => { persistent.removePersistentItemSync('sb-local-auth-token'); signOuts.push(active?.user.id ?? 'none'); active = null; return { error: null }; },
+      },
+      functions: { invoke: async (name: string, options: any) => {
+        authorized = name === 'delete-account' && options.headers.Authorization === 'Bearer original';
+        entered.release();
+        await response.waiting;
+        return failing ? { error: { message: 'deletion failed' } } : { data: { deleted: true } };
+      } },
+    };
+    login(USER_WITH_PAYOUT, 'original');
+    const deletion = useAuthStore.getState().deleteAccount();
+    await entered.waiting;
+    if (scenario === 'switch') await useAuthStore.getState().switchAccount();
+    if (scenario === 'logout') await useAuthStore.getState().logout();
+    if (scenario === 'same user') login(USER_WITH_PAYOUT, 'replacement');
+    if (['switch', 'new login', 'stale failure'].includes(scenario)) login(OTHER_USER, 'replacement');
+    if (scenario === 'newer error failure') useAuthStore.setState({ isLoading: true, error: 'newer request' });
+    if (scenario === 'same user tab') {
+      persistent.setPersistentItemSync('sb-local-auth-token',
+        JSON.stringify({ user: { id: USER_WITH_PAYOUT }, access_token: 'replacement' }));
+      persistent.setPersistentItemSync(key(USER_WITH_PAYOUT), 'fresh session data');
+    }
+    if (scenario === 'tab failure') {
+      persistent.setPersistentItemSync('sb-local-auth-token',
+        JSON.stringify({ user: { id: OTHER_USER }, access_token: 'replacement' }));
+    }
+    if (scenario === 'other tab') {
+      active = { user: { id: OTHER_USER }, access_token: 'replacement' };
+      persistent.setPersistentItemSync('sb-local-auth-token', JSON.stringify(active));
+      persistent.setPersistentItemSync(AUTH_STORAGE_KEY, JSON.stringify({ state: { user: active.user } }));
+      persistent.setPersistentItemSync('quota_session_v3_cookie', JSON.stringify({ user: active.user, token: 'replacement' }));
+    }
+    const before = useAuthStore.getState();
+    const auth = persistent.getPersistentItemSync(AUTH_STORAGE_KEY);
+    const cookie = persistent.getPersistentItemSync('quota_session_v3_cookie');
+    const otherBills = persistent.getPersistentItemSync(key(OTHER_USER));
+    const storedSession = persistent.getPersistentItemSync('sb-local-auth-token');
+    const previousCalls = signOuts.length;
+    response.release();
+    const result = await deletion;
+    assert.equal(authorized, true);
+    assert.equal(result.success, !failing);
+    const after = useAuthStore.getState();
+    if (scenario === 'failure') {
+      assert.equal(after.error, 'deletion failed');
+      assert.equal(after.isLoading, false);
+      assert.equal(after.user?.id, USER_WITH_PAYOUT);
+      assert.ok(persistent.getPersistentItemSync(key(USER_WITH_PAYOUT)));
+    } else if (scenario === 'success') {
+      assert.equal(after.isAuthenticated, false);
+      assert.equal(persistent.getPersistentItemSync('sb-local-auth-token'), null);
+      assert.equal(useBillStore.getState().ownerUserId, null);
+      assert.equal(persistent.getPersistentItemSync('quota_session_v3_cookie'), null);
+    } else {
+      assert.equal(signOuts.length, previousCalls);
+      assert.equal(persistent.getPersistentItemSync('sb-local-auth-token') === storedSession, true);
+      assert.equal(after.session === before.session, true);
+      assert.equal(after.isLoading, before.isLoading);
+      assert.equal(after.error, before.error);
+      assert.equal(persistent.getPersistentItemSync(AUTH_STORAGE_KEY) === auth, true);
+      assert.equal(persistent.getPersistentItemSync('quota_session_v3_cookie') === cookie, true);
+      assert.equal(persistent.getPersistentItemSync(key(OTHER_USER)) === otherBills, true);
+      if (scenario === 'same user tab') assert.equal(persistent.getPersistentItemSync(key(USER_WITH_PAYOUT)), 'fresh session data');
+      if (scenario === 'same user') assert.ok(persistent.getPersistentItemSync(key(USER_WITH_PAYOUT)));
+      if (scenario === 'switch' || scenario === 'new login') assert.equal(useBillStore.getState().ownerUserId, OTHER_USER);
+    }
+    if (!failing && !scenario.startsWith('same user')) assert.equal(persistent.getPersistentItemSync(key(USER_WITH_PAYOUT)), null);
+  });
+}
+
+test('Supabase SDK uses A for deletion and reads the replacement session after completion', async () => {
+  const { createClient } = require('@supabase/supabase-js');
+  const storageKey = 'sb-local-auth-token';
+  const save = (uid: string) => persistent.setPersistentItemSync(storageKey, JSON.stringify({
+    access_token: 'synthetic-' + uid, refresh_token: 'offline', expires_at: 4102444800, user: { id: uid },
+  }));
+  save(USER_WITH_PAYOUT);
+  let requests = 0;
+  let authorized = false;
+  mockSupabaseClient = createClient('http://127.0.0.1:54421', 'offline', {
+    auth: { storageKey, storage: persistent.supabaseAuthStorage, autoRefreshToken: false, detectSessionInUrl: false },
+    global: {
+      fetch: async (url: string, init: RequestInit) => {
+        requests++;
+        authorized = String(url).endsWith('/functions/v1/delete-account') &&
+          new Headers(init.headers).get('authorization') === 'Bearer synthetic-' + USER_WITH_PAYOUT;
+        save(OTHER_USER);
+        return Response.json({ deleted: true });
+      },
+    },
+  });
+  const result = await AuthService.deleteAccount({ id: USER_WITH_PAYOUT } as any);
+  assert.equal(authorized, true);
+  assert.equal(requests, 1);
+  assert.equal(result.success, true);
+  assert.equal(result.superseded, true);
+  assert.equal((await mockSupabaseClient.auth.getSession()).data.session?.user.id, OTHER_USER);
+  await mockSupabaseClient.auth.dispose();
+});
