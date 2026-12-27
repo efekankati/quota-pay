@@ -38,7 +38,17 @@ Deno.serve(async (req: Request) => {
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  const expoPushUrl = Deno.env.get('EXPO_PUSH_API_URL')?.trim() || DEFAULT_EXPO_PUSH_URL;
+  const customPushUrl = Deno.env.get('EXPO_PUSH_API_URL')?.trim() || '';
+  const isLocalGateway =
+    typeof supabaseUrl === 'string' &&
+    /^http:\/\/(kong|supabase_kong|127\.0\.0\.1|localhost)(:|\/|$)/i.test(supabaseUrl);
+  if (isLocalGateway && !customPushUrl) {
+    return new Response(
+      JSON.stringify({ error: 'EXPO_PUSH_API_URL local test double required in local Supabase' }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+  const expoPushUrl = customPushUrl || DEFAULT_EXPO_PUSH_URL;
 
   if (!supabaseUrl || !serviceRoleKey) {
     return new Response(

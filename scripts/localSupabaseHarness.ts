@@ -177,7 +177,7 @@ export function startLocalSupabase(repoRoot = process.cwd(), existingWorkdir?: s
     try {
       const startRes = runCmd(
         'npx',
-        ['--yes', 'supabase', 'start', '--workdir', workdir, '--exclude', 'studio,mailpit,logflare,vector'],
+        ['--yes', 'supabase', 'start', '--workdir', workdir, '--exclude', 'studio,mailpit,logflare,vector,edge-runtime'],
         { timeoutMs: 360_000 }
       );
       if (startRes.status !== 0) {
@@ -336,13 +336,13 @@ export function startFunctionsServe(
   extraEnv: Record<string, string>
 ): { process: ChildProcessWithoutNullStreams; envFilePath: string; stop: () => void } {
   const envFilePath = path.join(env.workdir, 'functions.local.env');
-  const lines = [
-    `SUPABASE_URL=http://kong:8000`,
-    `SUPABASE_SERVICE_ROLE_KEY=${env.serviceRoleKey}`,
-    `SUPABASE_ANON_KEY=${env.anonKey}`,
-    ...Object.entries(extraEnv).map(([k, v]) => `${k}=${v}`),
-  ];
-  writeFileSync(envFilePath, lines.join('\n') + '\n', 'utf8');
+  // Supabase CLI 3.8.0 injects SUPABASE_* automatically and rejects/warns on overriding them.
+  const lines = Object.entries(extraEnv)
+    .filter(([k]) => !/^SUPABASE_/i.test(k))
+    .map(([k, v]) => `${k}=${v}`);
+  const envContent = lines.join('\n') + (lines.length ? '\n' : '');
+  writeFileSync(envFilePath, envContent, 'utf8');
+  writeFileSync(path.join(env.workdir, 'supabase', 'functions', '.env'), envContent, 'utf8');
 
   const isWin = process.platform === 'win32';
   const child = spawn(
