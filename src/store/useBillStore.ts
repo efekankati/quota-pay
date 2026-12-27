@@ -1,3 +1,6 @@
+import { remoteReceiptUrl } from '../utils/receiptUrl';
+import { pendingReceiptId } from '../services/storage/receiptFiles';
+import { discardReceipt, uploadPendingReceipt } from '../services/sync/ReceiptImageUploadService';
 import { guestSession } from '../services/storage/guestSession';
 import { create } from 'zustand';
 import { Platform } from 'react-native';
@@ -225,6 +228,8 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
 export const BILL_STORAGE_BASE_KEY = 'quota_bills_v2';
 
 interface PendingWrite {
+  uploadedReceipt?: string;
+  receiptOnly?: boolean;
   retirementDeferred?: boolean;
   writeId?: string;
   actor?: string;
@@ -235,6 +240,55 @@ interface PendingWrite {
 let scope = 0;
 let readSequence = 0;
 let invitationSequence = 0;
+
+// The cloud intentionally omits an unuploaded preview. A newer host replacement wins.
+function withPreview(local: BillSession | undefined, incoming: BillSession, ack = false): BillSession {
+  if (!local?.receiptImageUrl || local.viewer || incoming.viewer ||
+      local.organizerId !== incoming.organizerId) return incoming;
+  if ((local.syncRevision ?? 0) > (incoming.syncRevision ?? 0)) {
+    return { ...incoming, receiptImageUrl: local.receiptImageUrl, receiptImageWidth: local.receiptImageWidth,
+      receiptImageHeight: local.receiptImageHeight, receiptImageAspectRatio: local.receiptImageAspectRatio };
+  }
+  if (incoming.receiptImageUrl ||
+      (!ack && (incoming.hostRevision ?? 0) > (local.hostRevision ?? 0))) return incoming;
+  if (!/^(file|blob|content|assets-library|ph):/i.test(local.receiptImageUrl)) return incoming;
+  return { ...incoming, receiptImageUrl: local.receiptImageUrl };
+}
+
+// A picker may reuse a source URI before the asynchronous copy completes.
+const staging = new Map<string, symbol>();
+
+async function syncReceipt(id: string, uri: string | undefined, base64?: string) {
+  const epoch = scope;
+  const get = useBillStore.getState;
+  const owner = get().ownerUserId;
+  if (!owner) return;
+  const token = base64 ? Symbol() : undefined;
+  if (token) staging.set(id, token);
+  const current = () => {
+    const state = get();
+    const bill = state.bills.find(b => b.id === id);
+    if (token && staging.get(id) !== token) return false;
+    return epoch === scope && state.ownerUserId === owner && useAuthStore.getState().user?.id === owner &&
+      !!bill && isBillOrganizedByUser(bill, owner) && bill.receiptImageUrl === uri &&
+      !state.deletedBillIds[id] && !state.retiredBillIds[id] && !state.pendingDeleteIds.includes(id) &&
+      !state.pendingWrites[id]?.uploadedReceipt && !state.pendingWrites[id]?.retirementDeferred &&
+      !loadCacheMigrationState(owner).deferredRetirementIds?.includes(id);
+  };
+  const url = await uploadPendingReceipt(owner, id, uri, base64, current, durableUri => {
+    uri = durableUri;
+    useBillStore.setState(state => ({
+      bills: state.bills.map(b => b.id === id ? { ...b, receiptImageUrl: uri } : b),
+    }));
+  });
+  const valid = current();
+  if (token && staging.get(id) === token) staging.delete(id);
+  if (!valid || !url || !remoteReceiptUrl(url)) return;
+  // Keep the preview until the parent and its children are acknowledged. The outbox
+  // carries the URL across restarts without another Storage upload.
+  const bill = get().bills.find(b => b.id === id)!;
+  await get().enqueueBillSave(bill, undefined, false, { uploadedReceipt: url, receiptOnly: true });
+}
 
 function withoutWrite(state: BillStoreState, id: string) {
   const pendingWrites = { ...state.pendingWrites };
@@ -294,7 +348,11 @@ async function submitWrite(get: () => BillStoreState, id: string, recoveryCurren
   };
   const ok = await BillSyncService.saveBillToCloud(bill, write.actor, {
     writeId: write.writeId,
-    prepare: () => current() ? get().bills.find(b => b.id === id) : undefined,
+    receiptOnly: write.receiptOnly,
+    prepare: () => {
+      const latest = current() ? get().bills.find(b => b.id === id) : undefined;
+      return latest && write.uploadedReceipt ? { ...latest, receiptImageUrl: write.uploadedReceipt } : latest;
+    },
     onCommitted: committed,
     onAccepted: ack => {
       if (ack.viewer) committed(ack);
@@ -345,7 +403,7 @@ async function submitWrite(get: () => BillStoreState, id: string, recoveryCurren
         ...withoutWrite(state, id),
         syncConflicts: { ...state.syncConflicts, [id]: false },
         bills: snapshot ? state.bills.map(b => b.id === id &&
-          (snapshot.syncRevision ?? 0) >= (b.syncRevision ?? 0) ? snapshot : b) : state.bills,
+          (snapshot.syncRevision ?? 0) >= (b.syncRevision ?? 0) ? withPreview(b, snapshot, true) : b) : state.bills,
       }));
     }
   }
@@ -482,7 +540,8 @@ interface BillStoreState {
       manualTotalAmount?: number;
       splitMode?: 'even' | 'by_item';
       isManual?: boolean;
-    }
+    },
+    receiptBase64?: string
   ) => void;
   setSplitMode: (billId: string, splitMode: 'even' | 'by_item') => void;
   setManualTotalAmount: (billId: string, amount: number) => void;
@@ -531,7 +590,7 @@ interface BillStoreState {
   resetStore: () => void;
   hydrateForUser: (userId: string | null) => Promise<void>;
   syncFromCloud: () => Promise<void>;
-  enqueueBillSave: (bill: BillSession, actorParticipantId?: string, create?: boolean) => Promise<boolean>;
+  enqueueBillSave: (bill: BillSession, actorParticipantId?: string, create?: boolean, receipt?: Pick<PendingWrite, 'uploadedReceipt' | 'receiptOnly'>) => Promise<boolean>;
 }
 
 // Clean initial dining sessions: start fresh for genuine user receipts
@@ -555,7 +614,7 @@ export const useBillStore = create<BillStoreState>()(
 
   retryBill: id => sendWrite(get, id),
 
-  enqueueBillSave: (bill, actorParticipantId, create = false) => {
+  enqueueBillSave: (bill, actorParticipantId, create = false, receipt) => {
     const state = get();
     if (!bill?.id || !state.bills.includes(bill) || (bill as SyncableBillSession).deletedAt ||
         state.deletedBillIds[bill.id] || state.retiredBillIds[bill.id] || state.pendingDeleteIds.includes(bill.id)) return Promise.resolve(false);
@@ -575,7 +634,14 @@ export const useBillStore = create<BillStoreState>()(
     set({
       bills: state.bills.map(b => b === bill ? stampedBill : b),
       pendingUpsertIds: [...new Set([...state.pendingUpsertIds, bill.id])],
-      pendingWrites: { ...state.pendingWrites, [bill.id]: { actor, revision, writeId: generateBillId(), create: create || previous?.create } },
+      pendingWrites: {
+        ...state.pendingWrites,
+        [bill.id]: {
+          actor, revision, writeId: generateBillId(), create: create || previous?.create,
+          uploadedReceipt: receipt ? receipt.uploadedReceipt : previous?.uploadedReceipt,
+          receiptOnly: receipt?.receiptOnly && (!previous || previous.receiptOnly),
+        },
+      },
     });
     return sendWrite(get, bill.id);
   },
@@ -958,7 +1024,8 @@ export const useBillStore = create<BillStoreState>()(
     if (pending && bill.organizerId !== user && pending.actor &&
         bill.participants.some(p => p.id === pending.actor && p.userId && p.userId !== user)) return null;
     if (!pending) {
-      set({ bills: [bill, ...get().bills.filter(b => b.id !== billId)] });
+      const previous = get().bills.find(b => b.id === billId);
+      set({ bills: [withPreview(previous, bill), ...get().bills.filter(b => b.id !== billId)] });
     }
     set({ activeBillId: billId });
     if (!user && !get().pendingWrites[billId]) {
@@ -982,8 +1049,9 @@ export const useBillStore = create<BillStoreState>()(
     return bill;
   },
 
-  updateBillMetadata: (billId, data) => {
+  updateBillMetadata: (billId, data, receiptBase64) => {
     const nowIso = new Date().toISOString();
+    if (data.receiptImageUrl !== undefined) staging.delete(billId);
     set((state) => ({
       bills: state.bills.map((b) => {
         if (b.id !== billId) return b;
@@ -1045,7 +1113,13 @@ export const useBillStore = create<BillStoreState>()(
     }));
     const updated = get().bills.find((b) => b.id === billId);
     if (updated) {
-      get().enqueueBillSave(updated);
+      const receipt = data.receiptImageUrl !== undefined
+        ? { receiptOnly: Object.keys(data).every(key => key.startsWith('receiptImage')) }
+        : undefined;
+      get().enqueueBillSave(updated, undefined, false, receipt);
+      if (receiptBase64 && (receipt || !updated.receiptImageUrl)) {
+        void syncReceipt(billId, updated.receiptImageUrl, receiptBase64);
+      }
     }
   },
 
@@ -2925,7 +2999,7 @@ export const useBillStore = create<BillStoreState>()(
         if (state.pendingWrites[incomingBill.id] ||
             (previous?.syncRevision ?? 0) > (incomingBill.syncRevision ?? 0)) return state;
         if (JSON.stringify(previous) === JSON.stringify(incomingBill)) return state;
-        return { bills: previous ? state.bills.map(b => b === previous ? incomingBill : b) : [incomingBill, ...state.bills] };
+        return { bills: previous ? state.bills.map(b => b === previous ? withPreview(previous, incomingBill) : b) : [incomingBill, ...state.bills] };
       }
       const effectiveIncoming = BillSyncService.applyPendingLocalActor(incomingBill);
       const existingIndex = state.bills.findIndex((b) => b.id === effectiveIncoming.id);
@@ -2953,7 +3027,7 @@ export const useBillStore = create<BillStoreState>()(
         }
 
         const updated = [...state.bills];
-        updated[existingIndex] = mergedBill;
+        updated[existingIndex] = withPreview(existing, mergedBill);
         return { bills: updated, activeBillId: state.activeBillId || effectiveIncoming.id };
       }
       return {
@@ -3232,6 +3306,8 @@ export const useBillStore = create<BillStoreState>()(
         writes = parsed.state.pendingWrites || {};
         const candidateBills: SyncableBillSession[] = Array.isArray(parsed.state.bills) ? parsed.state.bills : [];
         localBills = candidateBills.map(bill => {
+          bill.receiptImageUrl = !bill.viewer && bill.organizerId === normalizedId
+            ? sanitizeReceiptUrlForPersistence(bill.receiptImageUrl) : remoteReceiptUrl(bill.receiptImageUrl);
           // A legacy alias alone proves nothing. Require a bound organizer or a
           // locally created record from this exact account namespace.
           const org = bill.participants?.find(p => p.isOrganizer);
@@ -3414,7 +3490,7 @@ export const useBillStore = create<BillStoreState>()(
             cloudBill.viewer || cloudTs >= localTs
               ? BillSyncService.mergeBillSessions(localBill, cloudBill)
               : BillSyncService.mergeBillSessions(cloudBill, localBill);
-          mergedMap.set(localBill.id, resolved);
+          mergedMap.set(localBill.id, withPreview(localBill, resolved));
           cloudById.delete(localBill.id);
         } else if (isBillOwnedByUser(localBill, ownerId, userEmail)) {
           cloudById.delete(localBill.id);
@@ -3549,6 +3625,14 @@ export const useBillStore = create<BillStoreState>()(
             stored.actor !== pending.actor || stored.create !== pending.create) continue;
         await sendWrite(get, id, current);
       }
+      // Only resume after tombstones and the existing outbox have been reconciled.
+      if (!current()) return;
+      for (const bill of get().bills) {
+        if (!get().pendingWrites[bill.id] && bill.receiptImageUrl &&
+            pendingReceiptId(ownerId, bill.id, bill.receiptImageUrl)) {
+          void syncReceipt(bill.id, bill.receiptImageUrl);
+        }
+      }
     } catch (err) {
       console.warn('[BillStore] syncFromCloud failed:', err);
     }
@@ -3572,7 +3656,8 @@ export const useBillStore = create<BillStoreState>()(
         pendingWrites: state.pendingWrites,
         bills: state.bills.map((b) => ({
           ...b,
-          receiptImageUrl: sanitizeReceiptUrlForPersistence(b.receiptImageUrl),
+          receiptImageUrl: sanitizeReceiptUrlForPersistence(b.receiptImageUrl) ??
+            state.pendingWrites[b.id]?.uploadedReceipt,
         })),
         groups: state.groups || [],
         activeBillId: state.activeBillId,
@@ -3587,6 +3672,21 @@ export const useBillStore = create<BillStoreState>()(
     }
   )
 );
+
+// Retain pending files on logout/account switch. Remove only our scoped copy
+// after acknowledgement, replacement, deletion or retirement.
+useBillStore.subscribe((next, prev) => {
+  const owner = prev.ownerUserId;
+  if (!owner || owner !== next.ownerUserId || prev.bills === next.bills) return;
+  for (const bill of prev.bills) {
+    const uri = bill.receiptImageUrl;
+    if (uri && (uri.startsWith('blob:') || pendingReceiptId(owner, bill.id, uri)) &&
+        next.bills.find(b => b.id === bill.id)?.receiptImageUrl !== uri) {
+      if (uri.startsWith('blob:')) revokeBlobUrl(uri);
+      else discardReceipt(owner, bill.id, uri);
+    }
+  }
+});
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('storage', (event) => {

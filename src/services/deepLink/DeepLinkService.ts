@@ -1,3 +1,4 @@
+import { remoteReceiptUrl } from '../../utils/receiptUrl';
 import { Platform, NativeModules } from 'react-native';
 import Constants from 'expo-constants';
 import { ENV } from '../../config/env';
@@ -164,9 +165,7 @@ export class DeepLinkService {
    */
   public static encodeBillData(bill: BillSession): string {
     try {
-      const isRemoteImg =
-        bill.receiptImageUrl &&
-        (bill.receiptImageUrl.startsWith('http://') || bill.receiptImageUrl.startsWith('https://'));
+      const image = remoteReceiptUrl(bill.receiptImageUrl);
 
       const payout = organizerPayoutFields(billPayout(bill));
       const billDiscountTotal = getEffectiveBillDiscountTotal(bill);
@@ -188,7 +187,7 @@ export class DeepLinkService {
           : billDiscountTotal > 0
           ? { dt: billDiscountTotal }
           : {}),
-        ...(isRemoteImg ? { img: bill.receiptImageUrl } : {}),
+        ...(image ? { img: image } : {}),
         ...(bill.currency === 'EUR' && payout.organizerIban && payout.organizerAccountHolder
           ? { ib: payout.organizerIban, bn: payout.organizerBankName, ah: payout.organizerAccountHolder }
           : {}),
@@ -392,7 +391,7 @@ export class DeepLinkService {
               : 0,
           tipPercentage: raw.tp || 0,
           tipCustomAmount: raw.tc || undefined,
-          receiptImageUrl: raw.img,
+          receiptImageUrl: remoteReceiptUrl(raw.img),
           ...organizerPayoutFields(rawId && raw.oid && raw.oid !== 'user_me' && raw.cur === 'EUR'
             ? { iban: raw.ib, bankName: raw.bn, ibanHolderName: raw.ah }
             : {}),
@@ -434,7 +433,7 @@ export class DeepLinkService {
           organizerId: raw.o || 'user_me',
           copertoPerPerson: raw.cp !== undefined ? raw.cp : 0,
           tipPercentage: raw.tp !== undefined ? raw.tp : 0,
-          receiptImageUrl: raw.img,
+          receiptImageUrl: remoteReceiptUrl(raw.img),
           participants: (raw.p || []).map((p: any) => ({
             id: p.i,
             name: p.n,

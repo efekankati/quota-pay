@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { remoteReceiptUrl } from './receiptUrl';
 import { Platform } from 'react-native';
 
 const activeBlobUrls = new Set<string>();
@@ -20,6 +21,7 @@ export function base64ToBlobUrl(
     base64OrUri.startsWith('file:') ||
     base64OrUri.startsWith('content:') ||
     base64OrUri.startsWith('ph:') ||
+    base64OrUri.startsWith('assets-library:') ||
     ((base64OrUri.startsWith('http://') || base64OrUri.startsWith('https://')) &&
       base64OrUri.length < 2048)
   ) {
@@ -34,7 +36,7 @@ export function base64ToBlobUrl(
     typeof atob !== 'function'
   ) {
     // On native iOS/Android, never keep raw multi-MB base64 if a file:// URI wasn't provided
-    return base64OrUri.startsWith('data:') ? '' : base64OrUri;
+    return '';
   }
 
   try {
@@ -97,16 +99,12 @@ export function revokeAllTrackedBlobUrls(): void {
   activeBlobUrls.clear();
 }
 
-/**
- * Strips inline `data:image/...;base64,...` buffers and ephemeral `blob:` URLs before
- * serializing a BillSession to `localStorage` or Supabase Postgres / WebSocket broadcast.
- */
+/** Device references are only meaningful inside the organizer's native cache. */
 export function sanitizeReceiptUrlForPersistence(url?: string | null): string | undefined {
-  if (!url || typeof url !== 'string') return undefined;
-  if (url.startsWith('data:') || url.startsWith('blob:') || url.length > 2048) {
-    return undefined;
+  if (Platform.OS !== 'web' && typeof url === 'string' && /^(file|content|ph|assets-library):/i.test(url)) {
+    return url;
   }
-  return url;
+  return remoteReceiptUrl(url);
 }
 
 /**
@@ -141,9 +139,7 @@ export function useReceiptBlobUrl(sourceUri?: string | null): string | undefined
       if (createdObjectUrl) {
         revokeBlobUrl(createdObjectUrl);
       }
-      if (sourceUri.startsWith('blob:')) {
-        revokeBlobUrl(sourceUri);
-      }
+      // A caller-supplied blob belongs to the bill and may have other viewers.
     };
   }, [sourceUri]);
 

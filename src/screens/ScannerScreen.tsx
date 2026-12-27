@@ -31,9 +31,8 @@ import { showAppAlert } from '../store/useAlertStore';
 import { useHaptics } from '../hooks/useHaptics';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
 import { normalizeCurrencyCode, detectCurrencyFromText } from '../utils/currencyDetection';
-import { ReceiptImageUploadService } from '../services/sync/ReceiptImageUploadService';
 import { SoundService } from '../services/audio/SoundService';
-import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
+import { base64ToBlobUrl } from '../utils/imageMemoryManager';
 import { processReceiptImage } from '../utils/receiptImageProcessor';
 import type { CropRect } from '../utils/receiptBoundaryDetector';
 import { RADIUS, SPACING, TYPOGRAPHY } from '../config/theme';
@@ -68,7 +67,6 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   const [analyzingError, setAnalyzingError] = useState<string | null>(null);
   const [pendingBillId, setPendingBillId] = useState<string | null>(null);
   const activeBillIdRef = useRef<string>('');
-  const activeBlobUrlRef = useRef<string | null>(null);
   const lastCaptureRef = useRef<{ base64: string; uri?: string; width?: number; height?: number; fromCamera?: boolean } | null>(null);
   const cameraContainerSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
   const guideRectRef = useRef<CropRect | null>(null);
@@ -116,13 +114,6 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         })();
       }
     }
-
-    return () => {
-      if (activeBlobUrlRef.current) {
-        revokeBlobUrl(activeBlobUrlRef.current);
-        activeBlobUrlRef.current = null;
-      }
-    };
   }, []);
 
   const handleBack = () => {
@@ -269,11 +260,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       setPendingBillId(effectiveBillId);
 
       // Convert raw image buffer/URI to lightweight Blob Object URL (never store base64 in global state)
-      if (activeBlobUrlRef.current) {
-        revokeBlobUrl(activeBlobUrlRef.current);
-      }
       const managedBlobUrl = base64ToBlobUrl(cleanUri || cleanBase64, 'image/jpeg');
-      activeBlobUrlRef.current = managedBlobUrl || null;
 
       // Populate items and active bill metadata (including normalized dimensions & aspect ratio)
       setItems(effectiveBillId, lineItems, parsed.copertoTotal, parsed.total, {
@@ -290,28 +277,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         receiptImageWidth: processed.width,
         receiptImageHeight: processed.height,
         receiptImageAspectRatio: processed.aspectRatio,
-      });
-
-      // Automatically upload clean upright receipt JPEG to Supabase Storage in the background
-      // so both organizer (across devices/reloads) and guests can view the receipt itself.
-      if (cleanBase64) {
-        void ReceiptImageUploadService.uploadReceiptImage({
-          billId: effectiveBillId,
-          base64: cleanBase64,
-          mimeType: 'image/jpeg',
-          width: processed.width,
-          height: processed.height,
-          aspectRatio: processed.aspectRatio,
-        }).then((uploaded) => {
-          if (!uploaded?.publicUrl) return;
-          updateBillMetadata(effectiveBillId, {
-            receiptImageUrl: uploaded.publicUrl,
-            receiptImageWidth: uploaded.width ?? processed.width,
-            receiptImageHeight: uploaded.height ?? processed.height,
-            receiptImageAspectRatio: uploaded.aspectRatio ?? processed.aspectRatio,
-          });
-        });
-      }
+      }, cleanBase64);
 
       // Populate real parsed preview for the Live OCR Split reveal (using normalized store bill)
       const normalizedBill = useBillStore.getState().bills.find((b) => b.id === effectiveBillId);

@@ -5,6 +5,7 @@ import type { Session as SupabaseSession, User as SupabaseUser } from '@supabase
 import { BankAccount, PaymentHandles, UserProfile } from '../../types/user';
 import { ENV } from '../../config/env';
 import { getSupabaseClient, getSupabaseSessionKey } from '../supabase/supabaseClient';
+import { discardAccountReceipts } from '../storage/receiptFiles';
 import { PayoutSyncService } from '../sync/PayoutSyncService';
 import {
   getPersistentItemSync,
@@ -2465,6 +2466,7 @@ export class AuthService {
 
     // Purge only the deleted user's local account-scoped persistence keys
     if (currentUser?.id) {
+      discardAccountReceipts(currentUser.id);
       for (const baseKey of [
         'quota_bills_v2',
         'quota_cache_migration_v1',
