@@ -298,12 +298,25 @@ async function run() {
     seedCleanAppSchema(env, owner.id, guest.id, stranger.id);
     await new Promise((r) => setTimeout(r, 1500));
 
-    // Seed storage + payout + bills for doomed user BEFORE delete-account test
+    // Seed storage (>100 objects across nested folders to exercise real Storage pagination)
+    // + payout + bills for doomed user BEFORE delete-account test
     const doomedClient = await authenticatedClient(env, doomed.email, 'SynthPass!12345');
     const upload1 = await doomedClient.storage.from('receipt-images').upload(`${doomed.id}/avatar/1.jpg`, new Uint8Array([1, 2, 3]), { contentType: 'image/jpeg', upsert: true });
     assert.ifError(upload1.error);
-    const upload2 = await doomedClient.storage.from('receipt-images').upload(`${doomed.id}/bill_del/2.jpg`, new Uint8Array([4, 5, 6]), { contentType: 'image/jpeg', upsert: true });
+    const upload2 = await doomedClient.storage.from('receipt-images').upload(`${doomed.id}/bill_del/nested/2.jpg`, new Uint8Array([4, 5, 6]), { contentType: 'image/jpeg', upsert: true });
     assert.ifError(upload2.error);
+    // Insert 103 additional synthetic objects under doomed's prefix via batches so Storage pagination (>100) runs against real Supabase Storage
+    const batchUploads = Array.from({ length: 103 }, (_, i) =>
+      `${doomed.id}/paged/img_${String(i).padStart(3, '0')}.jpg`
+    );
+    for (let i = 0; i < batchUploads.length; i += 20) {
+      await Promise.all(
+        batchUploads.slice(i, i + 20).map(async (objPath) => {
+          const r = await doomedClient.storage.from('receipt-images').upload(objPath, new Uint8Array([7]), { contentType: 'image/jpeg', upsert: true });
+          assert.ifError(r.error);
+        })
+      );
+    }
     const ownerClient = await authenticatedClient(env, owner.email, 'SynthPass!12345');
     const ownerUpload = await ownerClient.storage.from('receipt-images').upload(`${owner.id}/avatar/keep.jpg`, new Uint8Array([9, 9, 9]), { contentType: 'image/jpeg', upsert: true });
     assert.ifError(ownerUpload.error);
@@ -655,7 +668,7 @@ async function run() {
     const delRes = await callFn(env, 'delete-account', { bearer: doomed.accessToken });
     assert.equal(delRes.status, 200, `delete-account failed: ${JSON.stringify(delRes)}`);
     assert.equal(delRes.json.deleted, true);
-    assert.equal(delRes.json.removedObjects, 2);
+    assert.equal(delRes.json.removedObjects, 105);
 
     const residualDoomed = JSON.parse(
       runPsql(

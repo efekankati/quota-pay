@@ -79,18 +79,32 @@ Keep `439953230` and `409495122` **`disabled_manually`** until the entire cutove
 2. Do **not** drop `phase45_pause` early — only `04_rls_hardening.sql` lifts it after `03` succeeds.
 3. Even after `04`, `quota_phase45.migration_control.client_cleanup_enabled` remains **`false`** (`capability: 'phase45_inactive'`) so **no client can begin irreversible local cache pruning** until `07_activate_client_cache_cleanup.sql` is explicitly approved after verification (Section 19).
 
-## 7. Verify Encryption & Refresh the Full 6-Artifact Backup Under Write Freeze
+## 7. Verify Encryption, Private ACLs & Refresh the Full 6-Artifact Backup Under Write Freeze
 
 > [!IMPORTANT]
-> The prior 3-file example (`financial.dump`, `application.dump`, `schema.sql`) did **not** match the original verified 6-artifact recovery baseline. Always produce **all 6 artifacts** (`roles.sql`, `schema.sql`, `data.sql`, `managed-schema.dump`, `application.dump`, `financial.dump`), verify Windows EFS encryption **before** writing any sensitive dump, and generate machine-readable SHA-256 checksums.
+> Always produce **all 6 artifacts** matching the previously verified external recovery backup (`Phase45-20261226-230904\backup`):
+> - `roles.sql` (relevant role definitions & settings, **excluding role passwords** via `--no-role-passwords`)
+> - `schema.sql` (application DDL, functions, policies, grants — including private recovery schema `quota_reset_backup`)
+> - `data.sql` (`COPY` data export matching the proven Supabase CLI pipeline)
+> - `application.dump` (custom-format archive covering `public` **AND** private recovery schema `quota_reset_backup` + `quota_phase45` if present)
+> - `financial.dump` (custom-format archive covering `public.bills`, `public.bill_splits`, **AND** `quota_reset_backup.bills`, `quota_reset_backup.bill_splits`)
+> - `managed-schema.dump` (custom-format `--schema-only` archive covering `auth` and `storage` definitions)
+>
+> **Prefer the proven Supabase CLI `--dry-run` pipelines** (`npx.cmd supabase db dump --dry-run --role-only`, `--dry-run`, `--dry-run --data-only --use-copy`) paired with portable PostgreSQL `17.12` tools (`--quote-all-identifiers`, `--no-role-passwords`, LF line-ending handling on Windows). Keep the Windows EFS encryption certificate & private key recoverable (`cipher.exe /X`).
 
 `[HOSTED]` / `[LOCAL]`
 
 ```powershell
-# 1. Create backup folder outside Git and VERIFY Windows EFS encryption BEFORE dumping any data
+# 1. Create backup folder outside Git, restrict NTFS permissions to current account ONLY,
+#    and VERIFY Windows EFS encryption BEFORE dumping any data.
 $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$BackupDir = Join-Path $env:LOCALAPPDATA "QuotaPay\Phase45-Cutover-$Stamp"
+$BackupDir = Join-Path $env:LOCALAPPDATA "QuotaPay\Phase45-Cutover-$Stamp\backup"
 New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
+
+# Private account-only NTFS ACL (remove inherited Users / Authenticated Users access)
+$OwnerPrincipal = "$($env:USERDOMAIN)\$($env:USERNAME)"
+icacls.exe $BackupDir /inheritance:r /grant:r "${OwnerPrincipal}:(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE) { throw "ABORT: Failed to restrict NTFS ACL on $BackupDir" }
 
 # Attempt to enable EFS encryption on directory
 cipher.exe /E $BackupDir | Out-Null
@@ -103,35 +117,57 @@ Remove-Item $Probe -Force
 if (-not ($Attrs -band [System.IO.FileAttributes]::Encrypted)) {
   throw "ABORT: Windows EFS encryption is NOT active on $BackupDir (attrs=$Attrs). Store backup on a BitLocker-encrypted volume or encrypt with AES-256 (e.g. 7-Zip/age) before proceeding."
 }
-Write-Host "Verified EFS encryption active on $BackupDir"
+Write-Host "Verified EFS encryption & private NTFS ACL on $BackupDir"
+
+# Check optional private schemas before passing --schema flags
+$ExtraSchemas = @()
+$HasResetBackup = (psql.exe -X -Atc "SELECT to_regnamespace('quota_reset_backup') IS NOT NULL" -d "service=quota_source") -eq "t"
+if ($HasResetBackup) { $ExtraSchemas += "--schema=quota_reset_backup" }
+$HasPhase45 = (psql.exe -X -Atc "SELECT to_regnamespace('quota_phase45') IS NOT NULL" -d "service=quota_source") -eq "t"
+if ($HasPhase45) { $ExtraSchemas += "--schema=quota_phase45" }
 
 # 2. Export all 6 recovery artifacts (using protected pg_service.conf entry; NO inline passwords)
-#    (a) roles.sql
-pg_dumpall.exe --dbname="service=quota_source" --roles-only --file="$BackupDir\roles.sql"
+#    (a) roles.sql — excludes role password hashes via PostgreSQL --no-role-passwords
+#        (Equivalent to `npx.cmd supabase db dump --role-only` pipeline, which also sets --no-role-passwords)
+pg_dumpall.exe --dbname="service=quota_source" --roles-only --no-role-passwords --quote-all-identifiers --no-comments --file="$BackupDir\roles.sql"
 if ($LASTEXITCODE) { throw "roles.sql failed" }
 
-#    (b) schema.sql (full DDL)
-pg_dump.exe --dbname="service=quota_source" --schema-only --file="$BackupDir\schema.sql"
+#    (b) schema.sql (application DDL, functions, policies, grants — incl. quota_reset_backup, excl. platform internals)
+#        (Equivalent to `npx.cmd supabase db dump --dry-run` pipeline with platform --exclude-schema list)
+pg_dump.exe --dbname="service=quota_source" --schema-only --quote-all-identifiers --schema=public @ExtraSchemas --file="$BackupDir\schema.sql"
 if ($LASTEXITCODE) { throw "schema.sql failed" }
 
-#    (c) data.sql (full plain data export)
-pg_dump.exe --dbname="service=quota_source" --data-only --column-inserts --file="$BackupDir\data.sql"
+#    (c) data.sql (COPY data export — matches proven Supabase CLI `--data-only --use-copy` format;
+#        excludes non-restorable platform migration/vector tables)
+pg_dump.exe --dbname="service=quota_source" --data-only --quote-all-identifiers `
+  --exclude-schema="information_schema|pg_*|graphql|graphql_public|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault|etl|extensions|pgbouncer|realtime|supabase_migrations|_analytics|_realtime|_supavisor" `
+  --exclude-table="auth.schema_migrations" `
+  --exclude-table="storage.migrations" `
+  --exclude-table="supabase_functions.migrations" `
+  --exclude-table="storage.buckets_vectors" `
+  --exclude-table="storage.vector_indexes" `
+  --schema="*" `
+  --file="$BackupDir\data.sql"
 if ($LASTEXITCODE) { throw "data.sql failed" }
 
-#    (d) managed-schema.dump (auth & storage schemas, custom format)
-pg_dump.exe --dbname="service=quota_source" --format=custom --schema=auth --schema=storage --file="$BackupDir\managed-schema.dump"
-if ($LASTEXITCODE) { throw "managed-schema.dump failed" }
-
-#    (e) application.dump (public schema, custom format)
-pg_dump.exe --dbname="service=quota_source" --format=custom --schema=public --file="$BackupDir\application.dump"
+#    (d) application.dump (native public + private recovery schemas and data, custom format)
+pg_dump.exe --dbname="service=quota_source" --format=custom --quote-all-identifiers --schema=public @ExtraSchemas --file="$BackupDir\application.dump"
 if ($LASTEXITCODE) { throw "application.dump failed" }
 
-#    (f) financial.dump (bills + bill_splits scoped archive, custom format)
-pg_dump.exe --dbname="service=quota_source" --format=custom --table=public.bills --table=public.bill_splits --file="$BackupDir\financial.dump"
+#    (e) financial.dump (both financial tables + their private recovery copies, custom format)
+$FinTables = @("--table=public.bills", "--table=public.bill_splits")
+if ($HasResetBackup) {
+  $FinTables += @("--table=quota_reset_backup.bills", "--table=quota_reset_backup.bill_splits")
+}
+pg_dump.exe --dbname="service=quota_source" --format=custom --quote-all-identifiers @FinTables --file="$BackupDir\financial.dump"
 if ($LASTEXITCODE) { throw "financial.dump failed" }
 
-# 3. Generate machine-readable SHA256SUMS.txt (<hash> *<file>) and SHA256SUMS.json
-$Files = @("roles.sql","schema.sql","data.sql","managed-schema.dump","application.dump","financial.dump")
+#    (f) managed-schema.dump (Auth & Storage schema definitions ONLY, custom format)
+pg_dump.exe --dbname="service=quota_source" --format=custom --schema-only --quote-all-identifiers --schema=auth --schema=storage --file="$BackupDir\managed-schema.dump"
+if ($LASTEXITCODE) { throw "managed-schema.dump failed" }
+
+# 3. Generate machine-readable SHA256SUMS, SHA256SUMS.txt (<hash> *<file>) and SHA256SUMS.json
+$Files = @("roles.sql","schema.sql","data.sql","application.dump","financial.dump","managed-schema.dump")
 $SumLines = @()
 $SumObjects = @()
 foreach ($F in $Files) {
@@ -141,16 +177,35 @@ foreach ($F in $Files) {
   $SumLines += "$H *$F"
   $SumObjects += [pscustomobject]@{ file = $F; sha256 = $H; bytes = $Size }
 }
+$SumLines | Set-Content -Path (Join-Path $BackupDir "SHA256SUMS") -Encoding ASCII
 $SumLines | Set-Content -Path (Join-Path $BackupDir "SHA256SUMS.txt") -Encoding ASCII
 $SumObjects | ConvertTo-Json -Depth 3 | Set-Content -Path (Join-Path $BackupDir "SHA256SUMS.json") -Encoding UTF8
 ```
 
-## 8. Verify Checksums, Archive Streams & Recovery Coverage
+## 8. Verify Encryption, ACLs, Password Exclusion, Checksums, Archive Streams & Restoration Checks
 
-`[LOCAL]` Run reproducible verification against `SHA256SUMS.txt` and decode all 3 custom archives:
+`[LOCAL]` Run reproducible verification against `SHA256SUMS.txt`, verify NTFS ACLs & EFS encryption on every file, confirm zero role password hashes leaked into `roles.sql`, verify private recovery table coverage inside custom archives, and decode all 3 custom dumps:
 
 ```powershell
-# Reproducible SHA-256 verification
+# 1. Confirm EFS encryption attribute on all 6 artifacts + checksum files
+Get-ChildItem -Path $BackupDir -File | ForEach-Object {
+  if (-not ($_.Attributes -band [System.IO.FileAttributes]::Encrypted)) {
+    throw "UNENCRYPTED ARTIFACT DETECTED: $($_.Name)"
+  }
+}
+
+# 2. Confirm NTFS ACL grants no broad principal access
+$AclText = (icacls.exe $BackupDir) -join "`n"
+if ($AclText -match 'BUILTIN\\Users|Everyone|NT AUTHORITY\\Authenticated Users') {
+  throw "ABORT: Overly permissive NTFS ACL on $BackupDir`n$AclText"
+}
+
+# 3. Confirm roles.sql contains zero password hashes
+if (Select-String -Path (Join-Path $BackupDir "roles.sql") -Pattern "PASSWORD\s*'" -Quiet) {
+  throw "ABORT: Password literal detected in roles.sql (verify --no-role-passwords)"
+}
+
+# 4. Reproducible SHA-256 verification
 Get-Content (Join-Path $BackupDir "SHA256SUMS.txt") | ForEach-Object {
   if ($_ -match '^([a-f0-9]{64}) \*(.+)$') {
     $Expected = $Matches[1]
@@ -163,16 +218,31 @@ Get-Content (Join-Path $BackupDir "SHA256SUMS.txt") | ForEach-Object {
   }
 }
 
-# Full catalog & stream-decode checks for custom dumps
-foreach ($Dump in @("managed-schema.dump","application.dump","financial.dump")) {
+# 5. Full catalog, private recovery table coverage & stream-decode checks for custom dumps
+foreach ($Dump in @("application.dump","financial.dump","managed-schema.dump")) {
   $Path = Join-Path $BackupDir $Dump
-  pg_restore.exe --list $Path | Out-Null
+  $Catalog = pg_restore.exe --list $Path
   if ($LASTEXITCODE) { throw "Catalog failed for $Dump" }
+  if ($Dump -in @("application.dump","financial.dump")) {
+    if (-not ($Catalog -match 'TABLE DATA quota_reset_backup bills')) {
+      throw "Missing quota_reset_backup.bills in $Dump"
+    }
+    if (-not ($Catalog -match 'TABLE DATA quota_reset_backup bill_splits')) {
+      throw "Missing quota_reset_backup.bill_splits in $Dump"
+    }
+  }
   pg_restore.exe --file=- $Path > $null
   if ($LASTEXITCODE) { throw "Stream decode failed for $Dump" }
   Write-Host "STREAM_OK $Dump"
 }
 ```
+
+**Isolated non-production restoration verification checklist (before cutover):**
+1. Restore into a disposable local PostgreSQL / PGlite instance (never target the hosted project).
+2. Normalize Windows CRLF if loading CLI-generated SQL pipelines across POSIX tools.
+3. Verify table row counts and sorted row content SHA-256 fingerprints match the source.
+4. Verify all RLS flags, policies (incl. all 8 financial policies), client grants, and public application functions match the source.
+5. Run `supabase/phase45/01_preflight_read_only.sql` against the restored database and confirm exact 187-row classification with `0` `STOP` rows.
 
 **Outside database dump coverage (verify separately):**
 - Storage object bytes (`receipt-images` bucket)
@@ -190,49 +260,21 @@ psql.exe -X -v ON_ERROR_STOP=1 -d "service=quota_source" -f supabase/phase45/01_
 
 ## 10. Standalone Read-Only Owner SQL Diagnostics (Run Before Cutover)
 
-`[READ-ONLY]` Run these non-PII diagnostics privately as owner before authorizing `02`:
+`[READ-ONLY]` Execute the standalone read-only SQL file [`../supabase/phase45/00_owner_diagnostics_read_only.sql`](../supabase/phase45/00_owner_diagnostics_read_only.sql) privately as database owner before authorizing `02`:
 
-```sql
--- A. Unmatched protected group manifest diagnostic (NO emails, names, or group titles)
-SELECT b.id AS physical_id,
-       CASE
-         WHEN b.organizer_id = 'user_me' THEN 'user_me'
-         WHEN b.organizer_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN 'uuid'
-         ELSE 'other_legacy'
-       END AS organizer_kind,
-       CASE WHEN jsonb_typeof(b.title::jsonb->'groups') = 'array'
-            THEN jsonb_array_length(b.title::jsonb->'groups') ELSE NULL END AS group_count,
-       b.title::jsonb->>'updatedAt' AS manifest_updated_at,
-       b.created_at,
-       b.updated_at
-  FROM public.bills b
- WHERE b.title::jsonb->>'type' = 'quota_groups'
-   AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id::text = b.organizer_id)
- ORDER BY b.id;
-
--- B. Live schema & FK audit for account-deletion cleanup targets (payout, vault, state, push, welcome, storage)
-SELECT tc.table_schema, tc.table_name, kcu.column_name,
-       ccu.table_schema AS ref_schema, ccu.table_name AS ref_table,
-       rc.delete_rule
-  FROM information_schema.table_constraints tc
-  JOIN information_schema.key_column_usage kcu
-    ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-  JOIN information_schema.referential_constraints rc
-    ON tc.constraint_name = rc.constraint_name AND tc.constraint_schema = rc.constraint_schema
-  JOIN information_schema.constraint_column_usage ccu
-    ON rc.unique_constraint_name = ccu.constraint_name AND rc.unique_constraint_schema = ccu.constraint_schema
- WHERE tc.constraint_type = 'FOREIGN KEY'
-   AND tc.table_name IN ('user_payout_details','quota_accounts','user_account_state','user_push_tokens','welcome_email_log','bills','bill_splits')
- ORDER BY 1, 2, 3;
-
--- C. Confirm user_payout_details / quota_accounts / storage RLS & triggers
-SELECT c.relnamespace::regnamespace AS schema_name, c.relname, c.relrowsecurity, c.relforcerowsecurity
-  FROM pg_class c
- WHERE c.relkind IN ('r','p')
-   AND ((c.relnamespace = 'public'::regnamespace AND c.relname IN ('user_payout_details','quota_accounts','user_account_state','user_push_tokens','welcome_email_log'))
-     OR (c.relnamespace = to_regnamespace('storage') AND c.relname = 'objects'))
- ORDER BY 1, 2;
+```powershell
+psql.exe -X -v ON_ERROR_STOP=1 -d "service=quota_source" `
+  -f supabase/phase45/00_owner_diagnostics_read_only.sql `
+  > "$BackupDir\00_owner_diagnostics_output.txt" 2>&1
 ```
+
+The file executes strictly inside `BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY; ... COMMIT;` (zero DDL/DML, zero PII or financial amounts) and audits:
+1. **Unmatched protected `quota_groups` manifests:** `physical_id`, `organizer_kind`, `group_count`, `all_groups_structurally_valid`, `other_bill_rows_same_organizer`, `manifest_updated_at`, `is_soft_deleted`, `created_at`, `updated_at` (no emails, names, or group titles).
+2. **Inbound & outbound foreign keys + delete/update rules (`pg_constraint` `contype = 'f'`):** covers `public.{bills, bill_splits, bill_items, user_payout_details, quota_accounts, user_account_state, user_push_tokens, welcome_email_log}`, `storage.{objects, buckets}`, `auth.users` (inbound), `quota_reset_backup.*`, and `quota_phase45.*`.
+3. **Non-internal triggers (`pg_trigger` where `NOT t.tgisinternal`):** inspects `public`, `storage.{objects, buckets}`, `auth.users`, `quota_reset_backup`, and `quota_phase45` with `enabled_state`, `function_signature`, and `pg_get_triggerdef`.
+4. **Row-Level Security posture (`relrowsecurity`, `relforcerowsecurity`):** across all target tables.
+5. **Active RLS policies (`pg_policies`):** across `public`, `storage.{objects, buckets}`, `quota_reset_backup`, and `quota_phase45`.
+6. **Table, routine & private-schema privileges:** checks `PUBLIC`, `anon`, `authenticated`, and `service_role` grants plus `has_function_privilege` on `public.get_organizer_payout_details` and `public.check_retired_bills` and `has_schema_privilege` on `quota_reset_backup` / `quota_phase45`.
 
 Confirm baseline inventory from `01_preflight_output.txt`:
 - `total = 187`, `placeholders = 113`, `unmatched_uuid = 16`, `matching_auth = 55`, `nulls = 0`, `blanks = 0`
@@ -314,20 +356,30 @@ foreach ($Function in @("guest-bill-sync", "get-payout-details", "send-payment-r
 | `send-payment-reminders` | `verify_jwt = true`; cron `service_role` Bearer **only** | Rejects `anon` and user JWTs (`403`). Refuses external `exp.host` on local gateways without `EXPO_PUSH_API_URL`. |
 | `delete-account` | `verify_jwt = true`; authenticated user JWT **only** | Deletes `receipt-images/<uid>/`, `bill_splits`, `bills`, `user_payout_details`, `user_account_state`, `user_push_tokens`, `quota_accounts`; verifies `0` residual rows before `auth.admin.deleteUser`. |
 
-## 17. Release Artifacts — Clear Distinction (Do NOT Confuse)
+## 17. Release Artifacts & Android Version Audit — Clear Distinction
 
 | Artifact | Purpose | Build / Deploy Mechanism | Current Status |
 |---|---|---|---|
-| **Local APK** | Direct sideload / QA testing | `android/gradlew.bat assembleDebug` (note: no release keystore stored in repo) | Not distributed; JS/Hermes export verified (`6.2 MB`) |
-| **Google Play AAB** | Google Play closed testing / production track | `eas build --platform android --profile production` (`build-android-apk.yml`, remote keystore + remote `appVersionSource`) | Not built/published |
+| **Local QA APK** | Direct sideload / QA testing | `android/gradlew.bat :app:assembleDebug` from a **short Windows path** (e.g. `C:\q`) or Linux/macOS — note: workspace path hits Ninja 260-char `MAX_PATH` on `safeareacontext` | JS/Hermes export & merged manifests verified; `assembleDebug` blocked by Windows `MAX_PATH` on current workspace path |
+| **Google Play Closed-Testing AAB** | Google Play closed testing track | `eas build --platform android --profile production` (remote keystore + `appVersionSource: "remote"`) | Not built/published; requires `eas build:version:set` first |
+| **Production AAB** | Google Play production track | Promote tested closed-testing AAB in Play Console (or build from tagged release commit) | Not built/published |
 | **Expo OTA Update** | JS/asset update to installed APKs matching `runtimeVersion: "1.2.0"` | `eas update` (`.github/workflows/ota-update.yml` `439953230` — currently `disabled_manually`) | **Paused / NO-GO** until cutover & real-device checks pass |
-| **Web Container Image** | Production web app + Express server (`https://quotapay.me`) | `ghcr.io/efekankati/quota-pay` (`.github/workflows/deploy.yml` `409495122` — currently `disabled_manually`) | **Paused / NO-GO**; local export & Express smoke verified (`200` on all 5 endpoints) |
+| **Web Container Image** | Production web app + Express server (`https://quotapay.me`) | `ghcr.io/efekankati/quota-pay` (`.github/workflows/deploy.yml` `409495122` — currently `disabled_manually`) | **Paused / NO-GO**; local export verified |
 
-### Android `versionCode` Status (Future Release Operation Only)
-- `app.json` (`expo.android.versionCode`): **`12`** (unchanged)
-- `android/app/build.gradle` (`defaultConfig.versionCode`): **`13`** (unchanged)
-- `eas.json`: `cli.appVersionSource: "remote"` and `autoIncrement: true` on `production`, `preview-cloud`, `preview-proxmox`
-- Do **not** bump `versionCode` during database migration prep; reconcile/bump only as a separate future release commit when submitting a new Google Play AAB.
+### Android Release Version Audit (Do NOT Bump During Database Prep)
+- **Authoritative release `applicationId`:** `me.quotapay.app` (`app.json` `expo.android.package`).
+- **Authoritative CNG Activity class:** `me.quotapay.app.MainActivity` (generated cleanly by `npx expo prebuild --platform android` from `app.json`). Historical Play Console screenshots (`versionCode 13` AAB built 2026-12-21) showed `eu.quotapay.app.MainActivity` only because the untracked local `android/` directory was never re-prebuilt after `abb3010` changed `app.json` to `me.quotapay.app`.
+- **`app.json` (`expo.android.versionCode`):** **`12`** (ignored by EAS while `appVersionSource: "remote"`, still exposed via `expo-constants`).
+- **Historical local `android/app/build.gradle` (`versionCode`):** **`13`** (was a manual edit in untracked `android/`; clean prebuild generates `12` from `app.json`).
+- **EAS Build (`eas.json`):** `cli.appVersionSource: "remote"`, `autoIncrement: true` on `production`, `preview`, `preview-cloud`, `preview-proxmox`. Read-only `eas build:version:get --platform android --profile production` confirms **no remote version is configured yet for `me.quotapay.app`** (historical EAS builds up to 2026-12-17 targeted `eu.quotapay.app` with `appBuildVersion` `6`–`10`).
+- **Runtime version:** `"1.2.0"` (static string in `app.json`; zero native dependency upgrades in Phase 4.5–4.7A).
+- **Signing:** `credentialsSource: "remote"` in `eas.json` uses EAS-managed upload keystore; Google Play App Signing re-signs distributed APKs with the 4 SHA-256 fingerprints pinned in `public/.well-known/assetlinks.json`.
+
+### Future Release Procedures (Execute ONLY After Owner Cutover Approval)
+1. **Local QA APK:** Copy/worktree repo to short path (e.g. `C:\q`), run `npx.cmd expo prebuild --platform android --clean`, then `android\gradlew.bat :app:assembleDebug` (or `eas build --platform android --profile preview --local`).
+2. **Google Play Closed-Testing AAB:** First initialize EAS remote version floor **strictly above** Play Console's highest uploaded `versionCode` (e.g. `eas build:version:set --platform android --profile production` to `13` so `autoIncrement: true` builds `14`), then run `eas build --platform android --profile production` and upload to **Closed testing** only. Reconcile `app.json` `versionCode` separately in a release commit if desired.
+3. **Production AAB:** Promote the verified closed-testing AAB inside Google Play Console after all 41 rows of `docs/PHASE_4_7_DEVICE_TEST_MATRIX.md` pass.
+4. **Compatible OTA Update:** Verify target APKs share `runtimeVersion: "1.2.0"` and contain the clean App Links manifest, then run `eas update --channel production --environment production` (native manifest/permission changes such as `AndroidManifest.xml` or `RECORD_AUDIO` require a new AAB, **never** OTA).
 
 ## 18. Web & Android Compatibility Deployment (Before Activating Cache Cleanup)
 

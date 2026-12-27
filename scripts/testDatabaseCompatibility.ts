@@ -212,6 +212,19 @@ function client(uid?: string) {
         data: { user: [guest, host, stranger].includes(id) ? { id } : null },
       }),
     },
+    async rpc(fn: string, args?: Record<string, unknown>) {
+      try {
+        await role(uid ? 'authenticated' : 'anon', uid || '');
+        const out = await rows(`select public.${quoted(fn)}($1::text[]) as result`, [
+          (args as { p_sync_ids?: string[] } | undefined)?.p_sync_ids ?? [],
+        ]);
+        await db.exec('reset role');
+        return { data: out[0]?.result ?? null, error: null };
+      } catch (error) {
+        await db.exec('reset role').catch(() => {});
+        return { data: null, error };
+      }
+    },
     from(table: string) {
       let op = 'select',
         cols = '*',
@@ -479,19 +492,62 @@ async function exercise(upgraded: boolean) {
         ('{"q_id":"bill_fresh","bill":{"id":"bill_old_100"}}',$1)`, [host]),
       (error: any) => error.code === 'QP045',
     );
+    // Before SQL script 07 activates client cache cleanup (`client_cleanup_enabled = false`),
+    // QP045 MUST defer non-destructively (never calling onRetired or onRejected(404)).
+    let rejectedPre07 = 0;
+    let retiredPre07 = '';
+    let deferredPre07 = '';
+    assert.equal(
+      await service.saveBillToCloud(fixture('bill_old_1'), undefined, {
+        create: true,
+        onRejected: (code: number) => {
+          rejectedPre07 = code;
+        },
+        onRetired: (id: string) => {
+          retiredPre07 = id;
+        },
+        onRetirementDeferred: (id: string) => {
+          deferredPre07 = id;
+        },
+      }),
+      false,
+    );
+    assert.equal(lastError.code, 'QP045');
+    assert.equal(rejectedPre07, 0);
+    assert.equal(retiredPre07, '');
+    assert.equal(deferredPre07, 'bill_old_1');
+    assert.equal(await count("bills where sync_id='bill_old_1'"), 0);
+
+    // After SQL script 07 activates client cache cleanup (`client_cleanup_enabled = true`),
+    // QP045 confirms active capability and triggers onRetired + onRejected(404).
+    const active07Sql = readFileSync('supabase/phase45/07_activate_client_cache_cleanup.sql', 'utf8')
+      .replace('boolean := false', 'boolean := true');
+    await db.exec(active07Sql);
     let rejected = 0;
+    let retiredId = '';
+    let deferredPost07 = '';
     assert.equal(
       await service.saveBillToCloud(fixture('bill_old_1'), undefined, {
         create: true,
         onRejected: (code: number) => {
           rejected = code;
         },
+        onRetired: (id: string) => {
+          retiredId = id;
+        },
+        onRetirementDeferred: (id: string) => {
+          deferredPost07 = id;
+        },
       }),
       false,
     );
     assert.equal(lastError.code, 'QP045');
     assert.equal(rejected, 404);
+    assert.equal(retiredId, 'bill_old_1');
+    assert.equal(deferredPost07, '');
     assert.equal(await count("bills where sync_id='bill_old_1'"), 0);
+    // Reset control gate back to inactive so subsequent checks see the default post-04 state if needed
+    await db.exec('update quota_phase45.migration_control set client_cleanup_enabled = false, activated_at = null where singleton;');
   }
   const manual = {
     ...fixture(),

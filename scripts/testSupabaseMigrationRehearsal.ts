@@ -17,6 +17,7 @@ import {
 const PHASE45_DIR = 'supabase/phase45';
 const readPhase45 = (prefix: string) => {
   const file = {
+    '00': '00_owner_diagnostics_read_only.sql',
     '01': '01_preflight_read_only.sql',
     '02': '02_backup_and_cleanup_test_bills.sql',
     '03': '03_schema_alignment.sql',
@@ -374,6 +375,22 @@ async function run() {
     // Wait briefly for schema cache
     await new Promise((r) => setTimeout(r, 1500));
 
+    // Step A0: 00_owner_diagnostics_read_only.sql (strictly read-only, zero PII, includes storage.objects & non-internal triggers)
+    const diagPre = runPsql(env, readPhase45('00'));
+    const diagPreText = diagPre.stdout + '\n' + diagPre.stderr;
+    assert.match(diagPreText, /1_unmatched_group_manifests/, '00 diagnostic missing unmatched manifest section');
+    assert.match(diagPreText, /2_foreign_keys/, '00 diagnostic missing foreign key section');
+    assert.match(diagPreText, /storage\s*\|\s*objects/, '00 diagnostic must audit storage.objects');
+    assert.match(diagPreText, /3_non_internal_triggers/, '00 diagnostic missing non-internal trigger section');
+    assert.match(diagPreText, /4_rls_posture/, '00 diagnostic missing RLS posture section');
+    assert.match(diagPreText, /5_rls_policies/, '00 diagnostic missing RLS policies section');
+    assert.match(diagPreText, /6a_table_privileges/, '00 diagnostic missing table privileges section');
+    assert.match(diagPreText, /6b_routine_privileges/, '00 diagnostic missing routine privileges section');
+    assert.match(diagPreText, /6c_private_schema_usage/, '00 diagnostic missing private schema usage section');
+    // Confirm 00 caused zero row mutations
+    assert.equal(runPsql(env, 'select count(*) from public.bills;', { tuplesOnly: true }).stdout.trim(), '187');
+    console.log('[rehearsal] 00_owner_diagnostics_read_only.sql verified pre-migration (read-only, 0 mutations)');
+
     // Step A: 01_preflight_read_only.sql
     const preflightOut = runPsql(env, readPhase45('01'));
     const preflightText = preflightOut.stdout + '\n' + preflightOut.stderr;
@@ -462,6 +479,14 @@ async function run() {
     const verifyOut = runPsql(env, readPhase45('05'));
     const verifyText = verifyOut.stdout + '\n' + verifyOut.stderr;
     const preserved05 = parsePreservedNotices(verifyText);
+
+    // Re-run 00_owner_diagnostics_read_only.sql post-04 to verify non-internal triggers (phase45_guard, phase45_split) & storage.objects
+    const diagPost = runPsql(env, readPhase45('00'));
+    const diagPostText = diagPost.stdout + '\n' + diagPost.stderr;
+    assert.match(diagPostText, /phase45_guard/, '00 diagnostic must detect phase45_guard trigger post-04');
+    assert.match(diagPostText, /phase45_split/, '00 diagnostic must detect phase45_split trigger post-04');
+    assert.match(diagPostText, /check_retired_bills/, '00 diagnostic must inspect check_retired_bills routine privileges');
+    console.log('[rehearsal] 00_owner_diagnostics_read_only.sql verified post-04 (non-internal triggers + RPC privileges)');
 
     // Every single Preserve table count & SHA256 digest must match 01 byte-for-byte
     for (const [rel, base] of Object.entries(preserved01)) {

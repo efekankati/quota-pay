@@ -180,5 +180,5 @@ Once `FigaroPlacementAdapter.parse_output()` normalizes the `/solve` JSON respon
 2. `generate_placement_env(plan)` writes `docker/.env.placement` with scenario-specific `AI_PROXY_UPSTREAM` and `FRONTEND_UPSTREAM` targets.
 3. `validate()`, `plan()`, `apply()`, and `sync_edge_upstreams()` reconcile AWS Spot (`eu-south-1`) and Proxmox VE (`pve`) nodes to match the verified placement decision.
 
-For the full engineering audit of upstream `figaro-offline` bottlenecks and why `quota-figaro-orchestrator` wraps it externally via this lightweight HTTP boundary, see [FIGARO_OFFLINE_OPTIMIZATION_REPORT.md](file:///c:/Users/efeka/.gemini/antigravity-ide/scratch/quota/docs/FIGARO_OFFLINE_OPTIMIZATION_REPORT.md).
+For the full engineering audit of upstream `figaro-offline` bottlenecks and why `quota-figaro-orchestrator` wraps it externally via this lightweight HTTP boundary, see [FIGARO_OFFLINE_OPTIMIZATION_REPORT.md](./FIGARO_OFFLINE_OPTIMIZATION_REPORT.md).
 
