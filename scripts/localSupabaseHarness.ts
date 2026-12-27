@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHmac } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -30,7 +30,7 @@ export interface LocalSupabaseEnv {
 function augmentedEnv(): NodeJS.ProcessEnv {
   const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') || 'PATH';
   const extraDirs = [
-    'C:\\Program Files\\Docker\\Docker\\resources\\bin',
+    process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'Docker', 'Docker', 'resources', 'bin') : '',
     process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Docker', 'Docker', 'resources', 'bin') : '',
   ].filter(Boolean);
   const current = process.env[pathKey] || '';
@@ -95,7 +95,10 @@ function writeIsolatedWorkspace(repoRoot: string): string {
 
   // Copy ONLY Edge Functions + minimal shared src/types + src/utils needed by Deno.
   // Never copy .env files, historical migrations, or private backups.
-  cpSync(path.join(repoRoot, 'supabase', 'functions'), path.join(supabaseDir, 'functions'), { recursive: true });
+  cpSync(path.join(repoRoot, 'supabase', 'functions'), path.join(supabaseDir, 'functions'), {
+    recursive: true,
+    filter: source => !/^\.env(?:\.|$)/i.test(path.basename(source)),
+  });
   mkdirSync(path.join(workdir, 'src'), { recursive: true });
   cpSync(path.join(repoRoot, 'src', 'types'), path.join(workdir, 'src', 'types'), { recursive: true });
   cpSync(path.join(repoRoot, 'src', 'utils'), path.join(workdir, 'src', 'utils'), { recursive: true });
@@ -369,12 +372,4 @@ export function startFunctionsServe(
 export function getPgVersion(env: LocalSupabaseEnv): string {
   const res = runPsql(env, 'show server_version;', { tuplesOnly: true });
   return res.stdout.trim();
-}
-
-export function saveSharedState(env: LocalSupabaseEnv, filePath: string): void {
-  writeFileSync(filePath, JSON.stringify(env, null, 2), 'utf8');
-}
-
-export function loadSharedState(filePath: string): LocalSupabaseEnv {
-  return JSON.parse(readFileSync(filePath, 'utf8')) as LocalSupabaseEnv;
 }
