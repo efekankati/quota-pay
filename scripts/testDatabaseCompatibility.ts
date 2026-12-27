@@ -92,7 +92,9 @@ async function legacy() {
     select (case when i>138 then jsonb_build_object('q_id',k,'deletedAt',stamp,'bill',
         jsonb_build_object('id',k,'organizerId',owner_id,'organizerEmail','old@test.invalid','deletedAt',stamp))
       else (case when i=100 then '{}'::jsonb else jsonb_build_object('q_id',k) end) ||
-        jsonb_build_object('bill',jsonb_build_object('id',k,'participants','[]'::jsonb,'items','[]'::jsonb) ||
+        jsonb_build_object('bill',jsonb_build_object('id',k,'participants',
+          case when i=135 then jsonb_build_array(jsonb_build_object('id','part_guest','userId','${guest}','name','Guest')) else '[]'::jsonb end,
+          'items','[]'::jsonb) ||
           case when i=101 then '{"groupId":"lost","groupName":"Archive me"}'::jsonb
                when i=135 then '{"groupId":"keep"}'::jsonb else '{}'::jsonb end) end)::text,
       1,case when i>138 then 'completed' else 'pending' end,'EUR',owner_id from fixture;
@@ -619,27 +621,68 @@ async function exercise(upgraded: boolean) {
     if (result.rows[0]?.retired !== undefined) assert.equal(result.rows[0].resurrected, 0);
     else assert.deepEqual(result.rows, []);
   }
-  // Verify check_retired_bills RPC authorization, boundedness and exact matching
+  // Verify check_retired_bills RPC starts INACTIVE (server-controlled activation gate)
   await role('anon');
   await assert.rejects(
     rows("select public.check_retired_bills(array['bill_old_1']) as res"),
     /permission denied/,
   );
   await role('authenticated', host);
+  const inactiveRes = (
+    await rows(
+      "select public.check_retired_bills(array['bill_old_1','bill_old_135','bill_fresh_1']) as res",
+    )
+  )[0].res;
+  assert.deepEqual(inactiveRes, {
+    capability: 'phase45_inactive',
+    active: false,
+    generation: 'phase45_reset_v1',
+    retired_ids: [],
+  });
+  await db.exec('reset role');
+  // 07 must fail closed by default
+  await abort(sql(7), /activation approval required/);
+  // Approve 07 and verify principal-scoped retirement authorization
+  const activate = sql(7).replace('boolean := false', 'boolean := true');
+  await db.exec(activate);
+
+  await role('authenticated', host);
   const rpcRes = (
     await rows(
-      "select public.check_retired_bills(array['bill_old_1','bill_fresh_1','bill_old_100','bad id!']) as res",
+      "select public.check_retired_bills(array['bill_old_1','bill_fresh_1','bill_old_100','bill_old_135','bad id!']) as res",
     )
   )[0].res;
   assert.deepEqual(rpcRes, {
     capability: 'phase45_v1',
+    active: true,
     generation: 'phase45_reset_v1',
-    retired_ids: upgraded ? ['bill_old_1', 'bill_old_100'] : [],
+    retired_ids: upgraded ? ['bill_old_1', 'bill_old_135'] : [],
   });
   await assert.rejects(
     rows("select public.check_retired_bills(array(select 'bill_'||i from generate_series(1,201) i))"),
     (error: any) => error.code === '22023',
   );
+  // Cross-user privacy: guest sees ONLY bill_old_135 (participated), stranger sees []
+  await role('authenticated', guest);
+  const guestRpcRes = (
+    await rows(
+      "select public.check_retired_bills(array['bill_old_1','bill_old_100','bill_old_135']) as res",
+    )
+  )[0].res;
+  assert.deepEqual(guestRpcRes.retired_ids, upgraded ? ['bill_old_135'] : []);
+  await role('authenticated', stranger);
+  const strangerRpcRes = (
+    await rows(
+      "select public.check_retired_bills(array['bill_old_1','bill_old_100','bill_old_135']) as res",
+    )
+  )[0].res;
+  assert.deepEqual(strangerRpcRes.retired_ids, []);
+  // Private tables remain inaccessible to all client roles and service_role
+  for (const name of ['anon', 'authenticated', 'service_role']) {
+    await role(name, name === 'authenticated' ? host : '');
+    await assert.rejects(rows('select * from quota_phase45.retired_principals'), /permission denied/);
+    await assert.rejects(rows('select * from quota_phase45.migration_control'), /permission denied/);
+  }
   await db.exec('reset role');
   // Repeated execution of 02 and 03 must fail closed
   if (upgraded) {
@@ -658,6 +701,9 @@ async function exercise(upgraded: boolean) {
   assert.equal(await count('bill_splits'), 0);
   await db.exec('reset role');
   await db.exec(rollback);
+  const ctrlAfterRollback = (await rows('select client_cleanup_enabled, activated_at from quota_phase45.migration_control where singleton'))[0];
+  assert.equal(ctrlAfterRollback.client_cleanup_enabled, false);
+  assert.equal(ctrlAfterRollback.activated_at, null);
   await role('authenticated', host);
   await assert.rejects(
     rows("select public.check_retired_bills(array['bill_old_1'])"),
@@ -716,7 +762,9 @@ async function unmatchedManifestCase() {
       select (case when i>138 then jsonb_build_object('q_id',k,'deletedAt',stamp,'bill',
           jsonb_build_object('id',k,'organizerId',owner_id,'organizerEmail','old@test.invalid','deletedAt',stamp))
         else (case when i=100 then '{}'::jsonb else jsonb_build_object('q_id',k) end) ||
-          jsonb_build_object('bill',jsonb_build_object('id',k,'participants','[]'::jsonb,'items','[]'::jsonb) ||
+          jsonb_build_object('bill',jsonb_build_object('id',k,'participants',
+          case when i=135 then jsonb_build_array(jsonb_build_object('id','part_guest','userId','${guest}','name','Guest')) else '[]'::jsonb end,
+          'items','[]'::jsonb) ||
             case when i=101 then '{"groupId":"lost","groupName":"Archive me"}'::jsonb
                  when i=135 then '{"groupId":"keep"}'::jsonb else '{}'::jsonb end) end)::text,
         1,case when i>138 then 'completed' else 'pending' end,'EUR',owner_id from fixture;

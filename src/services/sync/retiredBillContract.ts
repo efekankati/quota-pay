@@ -66,7 +66,15 @@ export function parseRetiredBillCheckResponse(
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { capabilityAvailable: false, reason: 'invalid_payload' };
   }
-  const obj = raw as { capability?: unknown; generation?: unknown; retired_ids?: unknown };
+  const obj = raw as {
+    capability?: unknown;
+    active?: unknown;
+    generation?: unknown;
+    retired_ids?: unknown;
+  };
+  if (obj.capability === 'phase45_inactive' || obj.active === false) {
+    return { capabilityAvailable: false, reason: 'cleanup_not_activated' };
+  }
   if (obj.capability !== RETIREMENT_CAPABILITY_ID) {
     return { capabilityAvailable: false, reason: 'unsupported_capability' };
   }

@@ -41,6 +41,7 @@ select count(*) as group_manifests, encode(sha256(convert_to(string_agg(title,''
 from public.bills where title::jsonb->>'type'='quota_groups';
 -- The clean bootstrap has no archive. A legacy reset must retain its one private reference.
 do $archive$
+declare tbl text;
 begin
   if to_regclass('quota_phase45.orphan_group_refs') is not null or exists(select from quota_phase45.retired) then
     if (select count(*) from quota_phase45.retired)<>143
@@ -50,7 +51,15 @@ begin
         where has_table_privilege(r,'quota_phase45.orphan_group_refs','SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))
       then raise exception 'Unexpected retirement or orphan archive state'; end if;
   end if;
+  foreach tbl in array array['quota_phase45.retired','quota_phase45.retired_principals','quota_phase45.migration_control'] loop
+    if to_regclass(tbl) is null
+      or not (select relrowsecurity from pg_class where oid=tbl::regclass)
+      or exists(select from unnest(array['anon','authenticated','service_role']) r
+        where has_table_privilege(r,tbl,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))
+      then raise exception 'Missing or exposed private table %', tbl; end if;
+  end loop;
 end $archive$;
+select client_cleanup_enabled, generation, activated_at from quota_phase45.migration_control;
 select count(*) as retired, count(b.sync_id) as resurrected from quota_phase45.retired r left join public.bills b
   on r.sync_id=b.sync_id or r.sync_id=b.title::jsonb#>>'{bill,id}';
 select wanted as missing_constraint from unnest(array['split_parent','split_seat','split_valid','split_external_key',
@@ -66,6 +75,8 @@ select 'public.check_retired_bills(text[])' as invalid_retirement_rpc
 where to_regprocedure('public.check_retired_bills(text[])') is null
   or not exists(select from pg_proc p where p.oid=to_regprocedure('public.check_retired_bills(text[])')
     and p.prosecdef
+    and exists(select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg
+      where cfg ~ '^search_path=(""|''''|)$')
     and not has_function_privilege('public',p.oid,'execute')
     and not has_function_privilege('anon',p.oid,'execute')
     and has_function_privilege('authenticated',p.oid,'execute'));

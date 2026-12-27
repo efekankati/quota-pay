@@ -81,7 +81,24 @@ create schema if not exists quota_phase45;
 revoke all on schema quota_phase45 from public, anon, authenticated;
 create table if not exists quota_phase45.retired (sync_id text primary key);
 alter table quota_phase45.retired enable row level security;
-revoke all on quota_phase45.retired from public, anon, authenticated;
+revoke all on quota_phase45.retired from public, anon, authenticated, service_role;
+create table if not exists quota_phase45.retired_principals (
+  sync_id text not null references quota_phase45.retired(sync_id) on delete cascade,
+  user_id text not null check (length(btrim(user_id)) > 0 and user_id <> 'user_me'),
+  primary key (sync_id, user_id)
+);
+alter table quota_phase45.retired_principals enable row level security;
+revoke all on quota_phase45.retired_principals from public, anon, authenticated, service_role;
+create table if not exists quota_phase45.migration_control (
+  singleton boolean primary key default true check (singleton),
+  client_cleanup_enabled boolean not null default false,
+  generation text not null default 'phase45_reset_v1' check (length(btrim(generation)) > 0),
+  activated_at timestamptz
+);
+alter table quota_phase45.migration_control enable row level security;
+revoke all on quota_phase45.migration_control from public, anon, authenticated, service_role;
+insert into quota_phase45.migration_control(singleton, client_cleanup_enabled, generation)
+  values (true, false, 'phase45_reset_v1') on conflict (singleton) do nothing;
 -- Physical IDs select rows. Logical IDs can repeat and are retired as a set.
 create temp table inventory on commit drop as
 with envelopes as (
@@ -162,6 +179,31 @@ begin
   get diagnostics n = row_count;
   if n<>143 or exists(select sync_id from targets except select sync_id from quota_phase45.retired)
     then raise exception 'Retirement mismatch'; end if;
+  -- Bind retired sync IDs strictly to non-placeholder owning/participating user IDs
+  -- so check_retired_bills(text[]) never leaks unrelated users' historical bill IDs.
+  insert into quota_phase45.retired_principals(sync_id, user_id)
+  select distinct t.sync_id, btrim(u.uid)
+  from targets t
+  join public.bills b on b.id = t.id
+  cross join lateral (
+    select b.organizer_id as uid
+    union all
+    select b.title::jsonb#>>'{bill,organizerId}'
+    union all
+    select p->>'userId'
+      from jsonb_array_elements(
+        case when jsonb_typeof(b.title::jsonb#>'{bill,participants}')='array'
+          then b.title::jsonb#>'{bill,participants}' else '[]'::jsonb end
+      ) p
+    union all
+    select case when p->>'id' !~ '^part_' then p->>'id' else null end
+      from jsonb_array_elements(
+        case when jsonb_typeof(b.title::jsonb#>'{bill,participants}')='array'
+          then b.title::jsonb#>'{bill,participants}' else '[]'::jsonb end
+      ) p
+  ) u
+  where u.uid is not null and length(btrim(u.uid)) > 0 and btrim(u.uid) <> 'user_me'
+  on conflict (sync_id, user_id) do nothing;
   insert into quota_phase45.orphan_group_refs(physical_id,sync_id,organizer_id,source,group_id,group_name)
     select t.id::text,t.sync_id,u.organizer_id,u.source,u.gid,u.gname
     from unprotected u join targets t on t.id=u.bill_with_unprotected_group;

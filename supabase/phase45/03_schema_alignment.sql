@@ -74,7 +74,24 @@ create schema if not exists quota_phase45;
 revoke all on schema quota_phase45 from public, anon, authenticated;
 create table if not exists quota_phase45.retired (sync_id text primary key);
 alter table quota_phase45.retired enable row level security;
-revoke all on quota_phase45.retired from public, anon, authenticated;
+revoke all on quota_phase45.retired from public, anon, authenticated, service_role;
+create table if not exists quota_phase45.retired_principals (
+  sync_id text not null references quota_phase45.retired(sync_id) on delete cascade,
+  user_id text not null check (length(btrim(user_id)) > 0 and user_id <> 'user_me'),
+  primary key (sync_id, user_id)
+);
+alter table quota_phase45.retired_principals enable row level security;
+revoke all on quota_phase45.retired_principals from public, anon, authenticated, service_role;
+create table if not exists quota_phase45.migration_control (
+  singleton boolean primary key default true check (singleton),
+  client_cleanup_enabled boolean not null default false,
+  generation text not null default 'phase45_reset_v1' check (length(btrim(generation)) > 0),
+  activated_at timestamptz
+);
+alter table quota_phase45.migration_control enable row level security;
+revoke all on quota_phase45.migration_control from public, anon, authenticated, service_role;
+insert into quota_phase45.migration_control(singleton, client_cleanup_enabled, generation)
+  values (true, false, 'phase45_reset_v1') on conflict (singleton) do nothing;
 alter table public.bills enable row level security;
 alter table public.bill_splits enable row level security;
 drop policy if exists phase45_pause on public.bills;
@@ -171,7 +188,10 @@ create trigger phase45_split before insert or update on public.bill_splits
   for each row execute function quota_phase45.guard_split();
 
 -- Authorization-aware read-only RPC so authenticated clients can verify exact
--- candidate bill IDs against the private retirement registry without exposing it.
+-- candidate bill IDs associated with their OWN account against the private
+-- retirement registry without exposing unrelated users' historical IDs.
+-- Stays inactive (`active: false`, `capability: 'phase45_inactive'`) until
+-- `07_activate_client_cache_cleanup.sql` explicitly enables cleanup after verification.
 -- Returns ONLY matches from the supplied list (max 200). Paused until 04 grants EXECUTE.
 create or replace function public.check_retired_bills(p_sync_ids text[])
 returns jsonb
@@ -181,13 +201,28 @@ security definer
 set search_path = ''
 as $fn$
 declare
+  v_uid text := (select auth.uid())::text;
+  v_enabled boolean := false;
+  v_gen text := 'phase45_reset_v1';
   valid_ids text[];
 begin
-  if (select auth.uid()) is null then
+  if v_uid is null or length(btrim(v_uid)) = 0 then
     raise exception 'Authentication required' using errcode = '42501';
   end if;
   if coalesce(array_length(p_sync_ids, 1), 0) > 200 then
     raise exception 'Too many bill identifiers (max 200)' using errcode = '22023';
+  end if;
+  select c.client_cleanup_enabled, c.generation
+    into v_enabled, v_gen
+    from quota_phase45.migration_control c
+   where c.singleton;
+  if not coalesce(v_enabled, false) then
+    return jsonb_build_object(
+      'capability', 'phase45_inactive',
+      'active', false,
+      'generation', coalesce(v_gen, 'phase45_reset_v1'),
+      'retired_ids', '[]'::jsonb
+    );
   end if;
   select coalesce(array_agg(distinct s), array[]::text[])
     into valid_ids
@@ -195,11 +230,18 @@ begin
     where s is not null and s ~ '^[A-Za-z0-9_-]{4,128}$';
   return jsonb_build_object(
     'capability', 'phase45_v1',
-    'generation', 'phase45_reset_v1',
+    'active', true,
+    'generation', coalesce(v_gen, 'phase45_reset_v1'),
     'retired_ids', coalesce(
       (select jsonb_agg(r.sync_id order by r.sync_id)
          from quota_phase45.retired r
-        where r.sync_id = any(valid_ids)),
+        where r.sync_id = any(valid_ids)
+          and exists (
+            select 1
+              from quota_phase45.retired_principals rp
+             where rp.sync_id = r.sync_id
+               and rp.user_id = v_uid
+          )),
       '[]'::jsonb
     )
   );

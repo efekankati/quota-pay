@@ -2780,6 +2780,9 @@ export const useBillStore = create<BillStoreState>()(
     const now = Date.now();
     const state = get();
     const ownerId = state.ownerUserId;
+    if (ownerId && useAuthStore.getState().user?.id !== ownerId) {
+      return false;
+    }
 
     for (const bill of state.bills) {
       if (retiredSet.has(bill.id) && bill.receiptImageUrl) {
@@ -3515,6 +3518,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     try {
       const ownerId = useBillStore.getState().ownerUserId;
       if (!ownerId || !event.key) return;
+      if (useAuthStore.getState().user?.id !== ownerId) return;
       const migrationKey = getCacheMigrationStorageKey(ownerId);
       const billsKey = getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, ownerId);
       if (event.key !== migrationKey && event.key !== billsKey) return;

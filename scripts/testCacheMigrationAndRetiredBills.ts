@@ -638,12 +638,95 @@ test('36-37: legitimate new bill on migrated backend & stale in-flight operation
 
 test('parseRetiredBillCheckResponse rejects malformed/spoofed payloads and intersects strictly with requested IDs', () => {
   const parsed = parseRetiredBillCheckResponse(
-    { capability: RETIREMENT_CAPABILITY_ID, generation: GEN, retired_ids: ['bill_a', 'bill_spoofed'] },
+    { capability: RETIREMENT_CAPABILITY_ID, active: true, generation: GEN, retired_ids: ['bill_a', 'bill_spoofed'] },
     ['bill_a', 'bill_b']
   );
   assert.deepEqual(parsed, { capabilityAvailable: true, generation: GEN, retiredIds: ['bill_a'] });
+  assert.deepEqual(
+    parseRetiredBillCheckResponse(
+      { capability: 'phase45_inactive', active: false, generation: GEN, retired_ids: ['bill_a'] },
+      ['bill_a']
+    ),
+    { capabilityAvailable: false, reason: 'cleanup_not_activated' }
+  );
+  assert.deepEqual(
+    parseRetiredBillCheckResponse(
+      { capability: RETIREMENT_CAPABILITY_ID, active: false, generation: GEN, retired_ids: ['bill_a'] },
+      ['bill_a']
+    ),
+    { capabilityAvailable: false, reason: 'cleanup_not_activated' }
+  );
   assert.equal(parseRetiredBillCheckResponse(null, ['bill_a']).capabilityAvailable, false);
   assert.equal(parseRetiredBillCheckResponse({ capability: 'old', generation: GEN, retired_ids: [] }, []).capabilityAvailable, false);
   assert.equal(parseRetiredBillCheckResponse({ capability: RETIREMENT_CAPABILITY_ID, generation: '', retired_ids: [] }, []).capabilityAvailable, false);
   assert.equal(parseRetiredBillCheckResponse({ capability: RETIREMENT_CAPABILITY_ID, generation: GEN, retired_ids: ['bad id!'] }, ['bill_a']).capabilityAvailable, false);
+});
+
+test('server-controlled inactive gate, >200 candidate batching, partial batch failure & delayed post-logout sync', async () => {
+  // 1. Server gate inactive -> local cache untouched & migration stays idle
+  seedAccountBills(A, { bills: [makeBill('bill_gate_keep')] });
+  mockSupabase = makeSupabase({
+    rpcData: { capability: 'phase45_inactive', active: false, generation: GEN, retired_ids: [] },
+  });
+  await useBillStore.getState().hydrateForUser(A);
+  assert.deepEqual(useBillStore.getState().bills.map((b) => b.id), ['bill_gate_keep']);
+  assert.equal(loadCacheMigrationState(A).status, 'idle');
+
+  // 2. >200 candidate identifiers chunk into batches of 200 and retire only exact matches
+  const manyBills = Array.from({ length: 450 }, (_, i) => makeBill(`bill_many_${String(i).padStart(4, '0')}`));
+  const batchSizes: number[] = [];
+  seedAccountBills(A, { bills: manyBills });
+  mockSupabase = makeSupabase({
+    retiredIds: new Set(['bill_many_0005', 'bill_many_0205', 'bill_many_0449']),
+    onRpc: (ids) => { batchSizes.push(ids.length); },
+  });
+  await useBillStore.getState().hydrateForUser(A);
+  assert.deepEqual(batchSizes, [200, 200, 50]);
+  assert.equal(useBillStore.getState().bills.length, 447);
+  assert.equal(loadCacheMigrationState(A).status, 'completed');
+  assert.deepEqual(loadCacheMigrationState(A).retiredBillIds, ['bill_many_0005', 'bill_many_0205', 'bill_many_0449']);
+
+  // 3. Partial batch failure (batch 1 succeeds, batch 2 fails) fails closed without deleting anything or marking completed
+  persistent.removePersistentItemSync(getCacheMigrationStorageKey(A));
+  seedAccountBills(A, { bills: manyBills });
+  let callIndex = 0;
+  mockSupabase = {
+    ...makeSupabase({ retiredIds: new Set(['bill_many_0005', 'bill_many_0205']) }),
+    rpc: async (_name: string, args: any) => {
+      callIndex++;
+      if (callIndex === 2) {
+        return { data: null, error: { code: '500', message: 'simulated batch failure' } };
+      }
+      const reqIds: string[] = args?.p_sync_ids || [];
+      return {
+        data: {
+          capability: RETIREMENT_CAPABILITY_ID,
+          active: true,
+          generation: GEN,
+          retired_ids: reqIds.filter((id) => id === 'bill_many_0005' || id === 'bill_many_0205'),
+        },
+        error: null,
+      };
+    },
+  };
+  await useBillStore.getState().hydrateForUser(A);
+  assert.equal(useBillStore.getState().bills.length, 450);
+  assert.equal(loadCacheMigrationState(A).status, 'idle');
+
+  // 4. Retry succeeds cleanly
+  mockSupabase = makeSupabase({ retiredIds: new Set(['bill_many_0005', 'bill_many_0205']) });
+  await useBillStore.getState().syncFromCloud();
+  assert.equal(useBillStore.getState().bills.length, 448);
+  assert.equal(loadCacheMigrationState(A).status, 'completed');
+
+  // 5. Delayed applyAuthoritativeRetirement / storage event after logout is a no-op
+  // Simulate auth clearing user BEFORE bill store finishes resetting ownerUserId
+  useBillStore.setState({ ownerUserId: A, bills: [makeBill('bill_after_logout')] });
+  useAuthStore.setState({ user: null, isAuthenticated: false });
+  assert.equal(useBillStore.getState().applyAuthoritativeRetirement(['bill_after_logout']), false);
+  assert.equal(useBillStore.getState().bills.length, 1);
+  for (const listener of storageListeners) {
+    listener({ key: getCacheMigrationStorageKey(A) });
+  }
+  assert.equal(useBillStore.getState().bills.length, 1);
 });
