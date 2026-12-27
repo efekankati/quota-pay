@@ -151,6 +151,7 @@ function buildSyntheticMergedManifest(options: {
 
   return `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${pkg}">
+    <uses-permission android:name="android.permission.CAMERA" />
     <application android:name="${pkg}.MainApplication">
         <activity android:name="${activity}" android:exported="${exported}" android:launchMode="singleTask">
             <intent-filter>
@@ -193,6 +194,16 @@ test('merged manifest validator distinguishes missing build artifacts from genui
     const validResult = validator.inspectMergedManifestArtifact(validPath);
     assert.equal(validResult.status, 'verified');
     assert.equal(validResult.validated, true);
+
+    const permissionsPath = path.join(dir, 'permissions.xml');
+    for (const tag of ['uses-permission', 'uses-permission-sdk-23']) {
+      writeFileSync(permissionsPath, buildSyntheticMergedManifest().replace(
+        '<application ', `<${tag} android:name="android.permission.RECORD_AUDIO" /><application `
+      ));
+      assert.throws(() => validator.validateMergedManifest(permissionsPath), /Unexpected RECORD_AUDIO/);
+    }
+    writeFileSync(permissionsPath, buildSyntheticMergedManifest().replace('permission.CAMERA', 'permission.INTERNET'));
+    assert.throws(() => validator.validateMergedManifest(permissionsPath), /Missing CAMERA/);
 
     const wrongActivityPath = path.join(dir, 'wrong-activity.xml');
     writeFileSync(wrongActivityPath, buildSyntheticMergedManifest({ activity: 'eu.quotapay.app.MainActivity' }), 'utf8');

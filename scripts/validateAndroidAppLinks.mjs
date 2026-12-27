@@ -51,6 +51,9 @@ function validateAssociation(doc, source) {
 function validateAndroid(expo) {
   assert.equal(expo.android.package, pkg);
   assert.equal(expo.scheme, 'quota');
+  const camera = expo.plugins.find((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-camera');
+  assert.equal(camera?.[1]?.recordAudioAndroid, false, 'Camera must not request microphone access');
+  assert.ok(expo.android.blockedPermissions.includes('android.permission.RECORD_AUDIO'));
   const filters = expo.android.intentFilters.filter(
     (f) => f.autoVerify || f.data.some((d) => ['http', 'https'].includes(d.scheme))
   );
@@ -95,6 +98,10 @@ function validateHeadersFile(headersPath, source) {
 function validateMergedManifest(manifestFile) {
   const xml = readFileSync(manifestFile, 'utf8');
   assert.ok(xml.includes(`package="${pkg}"`), 'Merged manifest application ID mismatch');
+  const permissions = [...xml.matchAll(/<uses-permission(?:-sdk-?\d+)?\s[^>]*?android:name\s*=\s*["']([^"']+)["']/g)]
+    .map((match) => match[1]);
+  assert.ok(!permissions.includes('android.permission.RECORD_AUDIO'), 'Unexpected RECORD_AUDIO permission');
+  assert.ok(permissions.includes('android.permission.CAMERA'), 'Missing CAMERA permission for scanning');
   const activityMatch = xml.match(
     new RegExp(`<activity\\b([^>]*android:name="${expectedActivity.replace(/\./g, '\\.')}"[^>]*)>([\\s\\S]*?)<\\/activity>`)
   );
@@ -137,7 +144,7 @@ function validateMergedManifest(manifestFile) {
     ...paths.flatMap((p) => ['path=' + p, (p.startsWith('/auth/') ? 'path=' : 'pathPrefix=') + p + '/']),
   ];
   assert.deepEqual(actualAttrs.sort(), expectedAttrs.sort(), 'Merged release manifest data scope mismatch');
-  console.log('Merged release manifest verified:', manifestFile);
+  console.log('Android manifest verified:', manifestFile);
 }
 
 async function live(host) {
