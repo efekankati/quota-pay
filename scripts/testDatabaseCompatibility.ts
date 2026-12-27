@@ -100,7 +100,7 @@ async function legacy() {
       1,case when i>138 then 'completed' else 'pending' end,'EUR',owner_id from fixture;
     insert into bills(title,total_amount,status,currency,organizer_id)
     select jsonb_build_object('type','quota_groups','userId',id,'q_id','groups_'||id,
-      'groups','[{"id":"keep"}]'::jsonb)::text,0,'completed','EUR',id::text from auth.users;
+      'groups','[{"id":"keep","name":"Trip","createdAt":"2026-12-01T10:00:00.000Z"}]'::jsonb)::text,0,'completed','EUR',id::text from auth.users;
   `);
   const manifests = await rows("select * from bills where title::jsonb ? 'groups' order by id");
   const result = await db.exec(sql(1));
@@ -135,8 +135,17 @@ async function legacy() {
   await db.exec("delete from bills where title='new'");
   // Give each invalid synthetic inventory its own matching digest to exercise
   // the classification guards independently of the snapshot drift check.
-  async function rejectFixture(change: string, reason: RegExp) {
+  async function rejectFixture(change: string, reason: RegExp, invalidManifest = false) {
     await db.exec('begin; ' + change);
+    if (invalidManifest) {
+      // Reuse the surrounding fixture transaction without committing its changes.
+      const diagnosis = await db.exec(sql(0).replace(/^BEGIN .*;$/m, '').replace('COMMIT;', ''));
+      const manifests = diagnosis.find((r: any) => r.rows[0]?.manifest_valid !== undefined).rows;
+      assert.equal(manifests.filter((row: any) => !row.manifest_valid).length, 1);
+      const preflight = await db.exec(sql(1).replace(/^begin .*;$/m, '').replace('commit;', ''));
+      const inventory = preflight.find((r: any) => r.rows[0]?.disposition).rows;
+      assert.equal(inventory.filter((row: any) => row.disposition === 'STOP').length, 1);
+    }
     const snapshotQuery = sql(1).slice(sql(1).indexOf('with documents as ('), sql(1).lastIndexOf('commit;'));
     const digest = (await rows(snapshotQuery))[0].snapshot_sha256;
     await abort(approved.replace('begin;', '').replace(snapshot, digest), reason);
@@ -160,9 +169,21 @@ async function legacy() {
   await rejectFixture(`update bills set organizer_id=''
     where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, /organizer diagnostics|Unrecognized records/);
   await rejectFixture(`update bills set title=(title::jsonb || '{"userId":"${stranger}"}')::text
-    where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, invalid);
+    where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, invalid, true);
   await rejectFixture(`update bills set title=(title::jsonb || '{"groups":"not_an_array"}')::text
-    where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, invalid);
+    where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, invalid, true);
+  await rejectFixture(`update bills set title=(title::jsonb || '{"q_id":"groups_wrong"}')::text
+    where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, invalid, true);
+  const group = { id: 'keep', name: 'Trip', createdAt: '2026-12-01T10:00:00.000Z' };
+  for (const groups of [
+    [null], [group, group], [{ ...group, id: 1 }], [{ ...group, id: ' ' }],
+    [{ ...group, name: null }], [{ ...group, name: '\t' }], [{ ...group, emoji: 7 }],
+    [{ ...group, createdAt: undefined }], [{ ...group, createdAt: 123 }],
+    [{ ...group, createdAt: '2026-02-30' }], [{ ...group, createdAt: 'infinity' }],
+  ]) {
+    await rejectFixture(`update bills set title=jsonb_set(title::jsonb,'{groups}','${JSON.stringify(groups)}')::text
+      where title::jsonb->>'q_id'='groups_${host}'`, invalid, true);
+  }
   await rejectFixture(`with dup as (select id, title from bills where title::jsonb->>'type'='quota_groups' and organizer_id<>'${host}' limit 1)
     update bills set title=(select title from dup)
     where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, invalid);
@@ -826,10 +847,10 @@ async function unmatchedManifestCase() {
         1,case when i>138 then 'completed' else 'pending' end,'EUR',owner_id from fixture;
       insert into bills(title,total_amount,status,currency,organizer_id)
       select jsonb_build_object('type','quota_groups','userId',id,'q_id','groups_'||id,
-        'groups','[{"id":"keep"}]'::jsonb)::text,0,'completed','EUR',id::text from auth.users;
+        'groups','[{"id":"keep","name":"Trip","createdAt":"2026-12-01T10:00:00.000Z"}]'::jsonb)::text,0,'completed','EUR',id::text from auth.users;
       insert into bills(title,total_amount,status,currency,organizer_id)
       values (jsonb_build_object('type','quota_groups','userId','${missingOwner}','q_id','groups_${missingOwner}',
-        'groups','[{"id":"orphan_grp"}]'::jsonb)::text,0,'completed','EUR','${missingOwner}');
+        'groups','[{"id":"orphan_grp","name":"Preserved","createdAt":"2026-12-01"}]'::jsonb)::text,0,'completed','EUR','${missingOwner}');
     `);
     const preflight = await db.exec(sql(1));
     const unmatchedCount = preflight.find((r: any) => r.rows[0]?.unmatched_manifest_owners !== undefined).rows[0]

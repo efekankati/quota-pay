@@ -109,7 +109,21 @@ with envelopes as (
     case when doc ? 'q_id' then doc->>'q_id' else payload->>'id' end as sync_id,
     not (doc ? 'q_id') as fallback,
     case when doc->>'type'='quota_groups' and not doc ? 'bill'
+      and jsonb_typeof(doc->'userId')='string'
+      and organizer_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
       and jsonb_typeof(doc->'groups')='array'
+      and (select count(*)=count(distinct g->>'id')
+              and coalesce(bool_and((
+                jsonb_typeof(g)='object'
+                and jsonb_typeof(g->'id')='string' and g->>'id' ~ '[^[:space:]]'
+                and jsonb_typeof(g->'name')='string' and g->>'name' ~ '[^[:space:]]'
+                and (not g ? 'emoji' or jsonb_typeof(g->'emoji')='string')
+                and jsonb_typeof(g->'createdAt')='string'
+                and g->>'createdAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-][0-9]{2}:[0-5][0-9]))?$'
+                and pg_input_is_valid(g->>'createdAt','timestamptz')
+              ) is true), true)
+           from jsonb_array_elements(case when jsonb_typeof(doc->'groups')='array'
+             then doc->'groups' else '[]'::jsonb end) g)
       and doc->>'q_id'='groups_' || (doc->>'userId') and doc->>'userId'=organizer_id
       then 'KEEP GROUPS'
     when not (doc ?| array['type','groups','deletedGroupIds'])

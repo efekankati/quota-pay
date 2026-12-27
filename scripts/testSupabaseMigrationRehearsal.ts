@@ -14,6 +14,20 @@ import {
   type LocalSupabaseEnv,
 } from './localSupabaseHarness';
 
+function assertManifestDiagnostics(output: string) {
+  const rows = output.split(/\r?\n/).filter(line => /1_(un)?matched_group_manifests/.test(line))
+    .map(line => line.split('|').map(field => field.trim()));
+  assert.equal(rows.length, 5);
+  assert.deepEqual(rows.map(row => Number(row[7])).sort(), [0, 1, 1, 1, 2]);
+  assert.equal(rows.filter(row => row[3] === 't').length, 4);
+  for (const row of rows) {
+    assert.equal(row[2], 'uuid');
+    assert.equal(row[3], row[0] === '1_unmatched_group_manifests' ? 'f' : 't');
+    assert.deepEqual(row.slice(4, 7), ['t', 't', 't'], 'organizer, sync ID and array');
+    assert.deepEqual(row.slice(8, 10), ['t', 't'], 'group structure and manifest');
+  }
+}
+
 const PHASE45_DIR = 'supabase/phase45';
 const readPhase45 = (prefix: string) => {
   const file = {
@@ -103,14 +117,15 @@ alter table public.bills enable row level security;
 alter table public.bill_splits enable row level security;
 
 -- Exactly 8 legacy permissive policies
-create policy legacy_bills_select on public.bills for select using (true);
+create policy legacy_bills_select on public.bills for select using
+  (organizer_id=auth.uid()::text or organizer_email=(auth.jwt()->>'email'));
 create policy legacy_bills_insert on public.bills for insert with check (true);
 create policy legacy_bills_update on public.bills for update using (true);
 create policy legacy_bills_delete on public.bills for delete using (true);
-create policy legacy_splits_select on public.bill_splits for select using (true);
-create policy legacy_splits_insert on public.bill_splits for insert with check (true);
-create policy legacy_splits_update on public.bill_splits for update using (true);
-create policy legacy_splits_delete on public.bill_splits for delete using (true);
+create policy legacy_splits_select on public.bill_splits for select using (organizer_id=auth.uid()::text);
+create policy legacy_splits_insert on public.bill_splits for insert with check (organizer_id=auth.uid()::text);
+create policy legacy_splits_update on public.bill_splits for update using (organizer_id=auth.uid()::text);
+create policy legacy_splits_delete on public.bill_splits for delete using (organizer_id=auth.uid()::text);
 grant select, insert, update, delete on public.bills, public.bill_splits to anon, authenticated, service_role;
 
 -- Supporting application tables (must remain byte-for-byte unchanged during migration)
@@ -281,12 +296,18 @@ select
 from fixture;
 
 -- 5 protected quota_groups manifests: 4 valid Auth owners + 1 unmatched UUID owner
-insert into public.bills(title, total_amount, status, currency, organizer_id) values
-  (jsonb_build_object('type','quota_groups','userId','${owner1.id}','q_id','groups_${owner1.id}','groups',jsonb_build_array(jsonb_build_object('id','keep_o1','name','Owner1 Group')),'updatedAt','2026-12-01T10:00:00.000Z')::text, 0, 'completed', 'EUR', '${owner1.id}'),
-  (jsonb_build_object('type','quota_groups','userId','${owner2.id}','q_id','groups_${owner2.id}','groups',jsonb_build_array(jsonb_build_object('id','keep_o2','name','Owner2 Group')),'updatedAt','2026-12-01T10:00:00.000Z')::text, 0, 'completed', 'EUR', '${owner2.id}'),
-  (jsonb_build_object('type','quota_groups','userId','${owner3.id}','q_id','groups_${owner3.id}','groups',jsonb_build_array(jsonb_build_object('id','keep_o3','name','Owner3 Group')),'updatedAt','2026-12-01T10:00:00.000Z')::text, 0, 'completed', 'EUR', '${owner3.id}'),
-  (jsonb_build_object('type','quota_groups','userId','${owner4.id}','q_id','groups_${owner4.id}','groups',jsonb_build_array(jsonb_build_object('id','keep_o4','name','Owner4 Group')),'updatedAt','2026-12-01T10:00:00.000Z')::text, 0, 'completed', 'EUR', '${owner4.id}'),
-  (jsonb_build_object('type','quota_groups','userId','${UNMATCHED_MANIFEST_OWNER}','q_id','groups_${UNMATCHED_MANIFEST_OWNER}','groups',jsonb_build_array(jsonb_build_object('id','unmatched_grp','name','Unmatched Synthetic')),'updatedAt','2026-11-15T09:00:00.000Z')::text, 0, 'completed', 'EUR', '${UNMATCHED_MANIFEST_OWNER}');
+insert into public.bills(title, total_amount, status, currency, organizer_id)
+select jsonb_build_object('type','quota_groups','userId',uid,'q_id','groups_'||uid,
+  'groups',groups,'deletedGroupIds','{}'::jsonb,'updatedAt','2026-12-01T10:00:00.000Z')::text,
+  0,'completed','EUR',uid
+from (values
+  ('${owner2.id}', '[]'::jsonb),
+  ('${owner1.id}', '[{"id":"keep_o1","name":"Trip","createdAt":"2026-11-01T00:00:00.000Z"},
+                     {"id":"trip_2","name":"Dinner","emoji":"\\ud83c\\udf55","createdAt":"2026-11-02T10:00:00+01:00"}]'::jsonb),
+  ('${owner3.id}', '[{"id":"keep_o3","name":"Train","createdAt":"2026-11-03T10:00:00Z"}]'::jsonb),
+  ('${owner4.id}', '[{"id":"keep_o4","name":"Taxi","createdAt":"2026-11-04T10:00:00Z"}]'::jsonb),
+  ('${UNMATCHED_MANIFEST_OWNER}', '[{"id":"unmatched_grp","name":"Preserved","createdAt":"2026-11-05T10:00:00Z"}]'::jsonb)
+) as fixture(uid,groups);
 
 -- Untouched internal recovery schema copy (matching hosted quota_reset_backup)
 create schema quota_reset_backup;
@@ -378,6 +399,7 @@ async function run() {
     // Step A0: 00_owner_diagnostics_read_only.sql (strictly read-only, zero PII, includes storage.objects & non-internal triggers)
     const diagPre = runPsql(env, readPhase45('00'));
     const diagPreText = diagPre.stdout + '\n' + diagPre.stderr;
+    assertManifestDiagnostics(diagPreText);
     assert.match(diagPreText, /1_unmatched_group_manifests/, '00 diagnostic missing unmatched manifest section');
     assert.match(diagPreText, /2_foreign_keys/, '00 diagnostic missing foreign key section');
     assert.match(diagPreText, /storage\s*\|\s*objects/, '00 diagnostic must audit storage.objects');
@@ -483,6 +505,7 @@ async function run() {
     // Re-run 00_owner_diagnostics_read_only.sql post-04 to verify non-internal triggers (phase45_guard, phase45_split) & storage.objects
     const diagPost = runPsql(env, readPhase45('00'));
     const diagPostText = diagPost.stdout + '\n' + diagPost.stderr;
+    assertManifestDiagnostics(diagPostText);
     assert.match(diagPostText, /phase45_guard/, '00 diagnostic must detect phase45_guard trigger post-04');
     assert.match(diagPostText, /phase45_split/, '00 diagnostic must detect phase45_split trigger post-04');
     assert.match(diagPostText, /check_retired_bills/, '00 diagnostic must inspect check_retired_bills routine privileges');

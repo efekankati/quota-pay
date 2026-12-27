@@ -1,5 +1,5 @@
 -- ============================================================================
--- Quota Pay — Standalone Read-Only Owner SQL Diagnostics (Phase 4.7A)
+-- Quota Pay — Standalone Read-Only Owner SQL Diagnostics (Phase 4.7B)
 -- ============================================================================
 -- Strictly READ-ONLY:
 --   - Runs inside a REPEATABLE READ READ ONLY transaction.
@@ -16,52 +16,52 @@
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 
 -- ----------------------------------------------------------------------------
--- 1. Unmatched protected quota_groups manifest structural audit (NO PII)
+-- 1. Auth membership is separate from structural validity. Compare the
+-- generated sync_id too when present after 03. Keep BillGroup in sync with 01/02.
 -- ----------------------------------------------------------------------------
-SELECT '1_unmatched_group_manifests' AS diagnostic_section,
-       b.id AS physical_id,
-       CASE
-         WHEN b.organizer_id = 'user_me' THEN 'user_me'
-         WHEN b.organizer_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN 'uuid'
-         ELSE 'other_legacy'
-       END AS organizer_kind,
-       CASE
-         WHEN b.title IS NOT NULL
-          AND b.title ~ '^\s*\{'
-          AND jsonb_typeof(b.title::jsonb -> 'groups') = 'array'
-           THEN jsonb_array_length(b.title::jsonb -> 'groups')
-         ELSE NULL
-       END AS group_count,
-       CASE
-         WHEN b.title IS NOT NULL
-          AND b.title ~ '^\s*\{'
-          AND jsonb_typeof(b.title::jsonb -> 'groups') = 'array'
-           THEN NOT EXISTS (
-             SELECT 1
-               FROM jsonb_array_elements(b.title::jsonb -> 'groups') AS g
-              WHERE coalesce(btrim(g ->> 'id'), '') = ''
-                 OR coalesce(jsonb_typeof(g -> 'memberNames'), '') <> 'array'
-           )
-         ELSE false
-       END AS all_groups_structurally_valid,
-       (SELECT count(*)
-          FROM public.bills b2
-         WHERE b2.organizer_id = b.organizer_id
-           AND b2.id <> b.id) AS other_bill_rows_same_organizer,
-       b.title::jsonb ->> 'updatedAt' AS manifest_updated_at,
-       (b.deleted_at IS NOT NULL) AS is_soft_deleted,
-       b.created_at,
-       b.updated_at
-  FROM public.bills b
- WHERE b.title IS NOT NULL
-   AND b.title ~ '^\s*\{'
-   AND b.title::jsonb ->> 'type' = 'quota_groups'
-   AND NOT EXISTS (
-     SELECT 1
-       FROM auth.users u
-      WHERE u.id::text = b.organizer_id
-   )
- ORDER BY b.id;
+with manifests as (
+  select b.*, to_jsonb(b) as row_data, b.title::jsonb as doc,
+         exists(select from auth.users u where u.id::text=b.organizer_id) as auth_owner_matches
+  from public.bills b where b.title::jsonb->>'type'='quota_groups'
+), checks as (
+  select m.*,
+    (jsonb_typeof(doc->'userId')='string' and doc->>'userId'=organizer_id
+      and organizer_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') is true as organizer_matches,
+    (doc->>'q_id'='groups_'||organizer_id
+      and (not row_data ? 'sync_id' or row_data->>'sync_id'=doc->>'q_id')
+      and count(*) over (partition by doc->>'q_id')=1) is true as sync_id_matches,
+    (jsonb_typeof(doc->'groups')='array') is true as groups_is_array,
+    (jsonb_typeof(doc->'groups')='array'
+      and (select count(*)=count(distinct g->>'id')
+              and coalesce(bool_and((
+                jsonb_typeof(g)='object'
+                and jsonb_typeof(g->'id')='string' and g->>'id' ~ '[^[:space:]]'
+                and jsonb_typeof(g->'name')='string' and g->>'name' ~ '[^[:space:]]'
+                and (not g ? 'emoji' or jsonb_typeof(g->'emoji')='string')
+                and jsonb_typeof(g->'createdAt')='string'
+                and g->>'createdAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-][0-9]{2}:[0-5][0-9]))?$'
+                and pg_input_is_valid(g->>'createdAt','timestamptz')
+              ) is true), true)
+           from jsonb_array_elements(case when jsonb_typeof(doc->'groups')='array'
+             then doc->'groups' else '[]'::jsonb end) g)) is true as all_groups_structurally_valid
+  from manifests m
+)
+select case when auth_owner_matches then '1_matched_group_manifests'
+            else '1_unmatched_group_manifests' end as diagnostic_section,
+       id as physical_id,
+       case when organizer_id='user_me' then 'user_me'
+            when organizer_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then 'uuid'
+            else 'other_legacy' end as organizer_kind,
+       auth_owner_matches, organizer_matches, sync_id_matches, groups_is_array,
+       case when groups_is_array then jsonb_array_length(doc->'groups') end as group_count,
+       all_groups_structurally_valid,
+       (not doc ? 'bill' and organizer_matches and sync_id_matches
+          and all_groups_structurally_valid) as manifest_valid,
+       (select count(*) from public.bills b2 where b2.organizer_id=c.organizer_id
+          and b2.id<>c.id) as other_bill_rows_same_organizer,
+       doc->>'updatedAt' as manifest_updated_at, deleted_at is not null as is_soft_deleted,
+       created_at, updated_at
+from checks c order by id;
 
 -- ----------------------------------------------------------------------------
 -- 2. Inbound AND outbound foreign keys + delete rules (incl. storage.objects)
