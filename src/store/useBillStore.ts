@@ -48,10 +48,25 @@ import {
 import {
   setPersistentItemSync,
   getPersistentItemSync,
+  readPersistentPrimarySync,
   getUserScopedStorageKey,
   removePersistentItemSync,
   setActiveStorageUserId,
 } from '../services/storage/persistentStorage';
+import { clearGuestBillStorage } from '../services/storage/guestSession';
+import {
+  CACHE_MIGRATION_BASE_KEY,
+  cleanupRetiredManualDraft,
+  clearDeferredRetirementIds,
+  getCacheMigrationStorageKey,
+  getCachedRetiredBillIds,
+  loadCacheMigrationState,
+  markCacheMigrationCompleted,
+  markCacheMigrationInProgress,
+  recordAuthoritativeRetiredIds,
+  recordDeferredRetirementId,
+} from '../services/storage/cacheMigration';
+import { loadManualBillDraft } from '../services/storage/manualBillDraft';
 import { convertBillAmounts } from '../services/currency/ExchangeRateService';
 import { organizerPayoutFields, payoutOrganizerId } from '../services/payment/organizerPayout';
 import { normalizeCurrencyCode, SUPPORTED_CURRENCIES } from '../utils/currencyDetection';
@@ -210,6 +225,7 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
 export const BILL_STORAGE_BASE_KEY = 'quota_bills_v2';
 
 interface PendingWrite {
+  retirementDeferred?: boolean;
   writeId?: string;
   actor?: string;
   create?: boolean;
@@ -229,23 +245,27 @@ function withoutWrite(state: BillStoreState, id: string) {
 const guestReportKey = (id: string) => `quota_guest_report_${id}`;
 
 const attempts = new WeakMap<PendingWrite, Promise<boolean>>();
-function sendWrite(get: () => BillStoreState, id: string): Promise<boolean> {
+function sendWrite(get: () => BillStoreState, id: string, recoveryCurrent?: () => boolean): Promise<boolean> {
   const write = get().pendingWrites[id];
   if (!write) return Promise.resolve(false);
+  if (write.retirementDeferred && !recoveryCurrent) return Promise.resolve(false);
   const existing = attempts.get(write);
   if (existing) return existing;
-  const task = submitWrite(get, id).finally(() => attempts.delete(write));
+  const task = submitWrite(get, id, recoveryCurrent).finally(() => attempts.delete(write));
   attempts.set(write, task);
   return task;
 }
 
-async function submitWrite(get: () => BillStoreState, id: string): Promise<boolean> {
+async function submitWrite(get: () => BillStoreState, id: string, recoveryCurrent?: () => boolean): Promise<boolean> {
   const { ownerUserId, pendingWrites, bills, pendingDeleteIds, deletedBillIds } = get();
   const write = pendingWrites[id];
   const bill = bills.find(b => b.id === id);
   const epoch = scope;
   if (!write || !bill || pendingDeleteIds.includes(id) || deletedBillIds[id]) return false;
-  const current = () => epoch === scope && get().ownerUserId === ownerUserId && get().pendingWrites[id] === write;
+  const currentAccount = () => epoch === scope && get().ownerUserId === ownerUserId &&
+    (!ownerUserId || useAuthStore.getState().user?.id === ownerUserId) && (!recoveryCurrent || recoveryCurrent());
+  const current = () => currentAccount() && get().pendingWrites[id] === write;
+  if (!current()) return false;
   const seat = bill.participants.find(p => p.id === write.actor);
   const report = seat?.status === 'pending_confirmation';
   if (!ownerUserId && report) {
@@ -256,9 +276,11 @@ async function submitWrite(get: () => BillStoreState, id: string): Promise<boole
     }));
   }
   let rejected = 0;
+  let retired = false;
+  let deferred = false;
   let accepted: BillSession | undefined;
   const committed = (ack: BillSession) => {
-    if (scope !== epoch || !get().pendingWrites[id]) return;
+    if (!currentAccount() || !get().pendingWrites[id]) return;
     // Carry only the ordering metadata into a newer local edit. Its contents
     // must still rebase against any intervening changes from other clients.
     useBillStore.setState(state => ({
@@ -279,9 +301,32 @@ async function submitWrite(get: () => BillStoreState, id: string): Promise<boole
       accepted = ack;
     },
     account: ownerUserId, create: write.create && bill.organizerId === ownerUserId,
+    onRetired: (retiredId, generation) => {
+      if (!current()) return;
+      retired = true;
+      get().applyAuthoritativeRetirement([retiredId], { generation });
+    },
+    onRetirementDeferred: deferredId => {
+      if (!current()) return;
+      deferred = true;
+      const saved = ownerUserId && recordDeferredRetirementId(ownerUserId, deferredId);
+      // A failed handoff must retain the original revision and idempotency key.
+      useBillStore.setState(state => ({
+        ...(saved ? withoutWrite(state, deferredId) : {
+          pendingWrites: { ...state.pendingWrites, [id]: { ...write, retirementDeferred: true } },
+        }),
+        syncConflicts: { ...state.syncConflicts, [deferredId]: true },
+      }));
+    },
     onRejected: status => { rejected = status; },
   }).catch(() => false);
+  if (retired || deferred) return false;
   if (!current()) return false;
+  if (ownerUserId && (recoveryCurrent || loadCacheMigrationState(ownerUserId).deferredRetirementIds?.includes(id))) {
+    // A generic rejection cannot establish retirement. Keep the local revision intact.
+    if (!ok || rejected) return false;
+    if (!clearDeferredRetirementIds(ownerUserId, [id])) return false;
+  }
   if (ok || rejected) {
     if (!ownerUserId && report) guestSession.remove(guestReportKey(id));
     if (rejected) {
@@ -317,6 +362,7 @@ interface BillStoreState {
   pendingUpsertIds: string[];
   pendingDeleteIds: string[];
   deletedBillIds: Record<string, number>;
+  retiredBillIds: Record<string, number>;
   deletedGroupIds: Record<string, number>;
   pendingGroupSync: boolean;
 
@@ -466,6 +512,10 @@ interface BillStoreState {
   getActiveBill: () => BillSession | null;
   getTotalBalances: () => TotalBalancesResult;
   retireInvitation: (id: string) => void;
+  applyAuthoritativeRetirement: (
+    billIds: string[],
+    options?: { generation?: string | null }
+  ) => boolean;
   receiveInvitation: (bill: BillSession) => void;
   upsertBill: (bill: BillSession) => void;
   createGroup: (name: string, emoji?: string) => string;
@@ -499,6 +549,7 @@ export const useBillStore = create<BillStoreState>()(
       pendingUpsertIds: [],
       pendingDeleteIds: [],
       deletedBillIds: {},
+      retiredBillIds: {},
       deletedGroupIds: {},
       pendingGroupSync: false,
 
@@ -507,7 +558,7 @@ export const useBillStore = create<BillStoreState>()(
   enqueueBillSave: (bill, actorParticipantId, create = false) => {
     const state = get();
     if (!bill?.id || !state.bills.includes(bill) || (bill as SyncableBillSession).deletedAt ||
-        state.deletedBillIds[bill.id] || state.pendingDeleteIds.includes(bill.id)) return Promise.resolve(false);
+        state.deletedBillIds[bill.id] || state.retiredBillIds[bill.id] || state.pendingDeleteIds.includes(bill.id)) return Promise.resolve(false);
     const owner = state.ownerUserId;
     const user = useAuthStore.getState().user;
     if (owner && user?.id !== owner) return Promise.resolve(false);
@@ -879,7 +930,7 @@ export const useBillStore = create<BillStoreState>()(
     const user = useAuthStore.getState().user?.id;
     const current = () => sequence === invitationSequence && epoch === scope &&
       user === useAuthStore.getState().user?.id && (options?.current?.() ?? true);
-    if (!billId || get().pendingDeleteIds.includes(billId)) return null;
+    if (!billId || get().pendingDeleteIds.includes(billId) || get().retiredBillIds[billId]) return null;
     const bill = options?.verifiedBill ?? await BillSyncService.fetchBillFromCloud(billId).catch(() => null);
     if (!current() || !isLiveInvitation(bill, billId) || get().pendingDeleteIds.includes(billId)) return null;
     if (options?.host && (!user || bill.organizerId !== user)) return null;
@@ -2742,7 +2793,90 @@ export const useBillStore = create<BillStoreState>()(
   },
 
   retireInvitation: id => {
+    // An expired or missing guest link says nothing about the organizer's
+    // own draft or offline create. Only a tombstone or retirement can remove it.
+    const { ownerUserId, bills } = get();
+    if (ownerUserId && bills.some(b => b.id === id && !b.viewer && b.organizerId === ownerUserId)) return;
+    clearGuestBillStorage(id);
     get().upsertBill({ id, deletedAt: new Date().toISOString() } as SyncableBillSession);
+  },
+
+  applyAuthoritativeRetirement: (billIds, options) => {
+    const cleanIds = Array.from(
+      new Set(billIds.map((raw) => (typeof raw === 'string' ? raw.trim() : '')).filter(Boolean))
+    );
+    if (cleanIds.length === 0) return true;
+    const retiredSet = new Set(cleanIds);
+    const now = Date.now();
+    const state = get();
+    const ownerId = state.ownerUserId;
+    if (ownerId && useAuthStore.getState().user?.id !== ownerId) {
+      return false;
+    }
+
+    for (const bill of state.bills) {
+      if (retiredSet.has(bill.id) && bill.receiptImageUrl) {
+        revokeBlobUrl(bill.receiptImageUrl);
+      }
+    }
+    for (const id of cleanIds) {
+      clearGuestBillStorage(id);
+    }
+
+    const nextPendingWrites = { ...state.pendingWrites };
+    const nextSyncConflicts = { ...state.syncConflicts };
+    const nextDeletedIds = { ...state.deletedBillIds };
+    const nextRetiredIds = { ...state.retiredBillIds };
+
+    for (const id of cleanIds) {
+      delete nextPendingWrites[id];
+      delete nextSyncConflicts[id];
+      if (!nextDeletedIds[id]) nextDeletedIds[id] = now;
+      if (!nextRetiredIds[id]) nextRetiredIds[id] = now;
+    }
+
+    const nextBills = state.bills.filter((b) => !retiredSet.has(b.id));
+    const nextPendingUpserts = state.pendingUpsertIds.filter((id) => !retiredSet.has(id));
+    const nextPendingDeletes = state.pendingDeleteIds.filter((id) => !retiredSet.has(id));
+    const nextActiveId =
+      state.activeBillId && retiredSet.has(state.activeBillId) ? null : state.activeBillId;
+
+    set({
+      bills: nextBills,
+      activeBillId: nextActiveId,
+      pendingWrites: nextPendingWrites,
+      pendingUpsertIds: nextPendingUpserts,
+      pendingDeleteIds: nextPendingDeletes,
+      syncConflicts: nextSyncConflicts,
+      deletedBillIds: nextDeletedIds,
+      retiredBillIds: nextRetiredIds,
+    });
+
+    if (!ownerId) {
+      return true;
+    }
+
+    cleanupRetiredManualDraft(ownerId, retiredSet);
+    const recorded = recordAuthoritativeRetiredIds(ownerId, cleanIds, options?.generation, now);
+    if (!recorded) return false;
+
+    // Verify durable bill-store read-back before callers mark migration complete
+    try {
+      const key = getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, ownerId);
+      const raw = readPersistentPrimarySync(key);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (parsed?.state?.ownerUserId !== ownerId) return false;
+      const persistedBills: Array<{ id?: string }> = Array.isArray(parsed?.state?.bills)
+        ? parsed.state.bills
+        : [];
+      if (persistedBills.some((b) => b?.id && retiredSet.has(b.id))) return false;
+      const persistedRetired: Record<string, number> = parsed?.state?.retiredBillIds || {};
+      return cleanIds.every((id) => Boolean(persistedRetired[id])) &&
+        clearDeferredRetirementIds(ownerId, cleanIds);
+    } catch {
+      return false;
+    }
   },
 
   receiveInvitation: bill => {
@@ -2773,8 +2907,7 @@ export const useBillStore = create<BillStoreState>()(
       isBillOwnedByUser(previous, ownerUserId) && !isBillOwnedByUser(incomingBill, ownerUserId) &&
       !get().pendingWrites[incomingBill.id];
     if (asSyncable?.deletedAt || lostAccess) {
-      guestSession.remove(guestReportKey(incomingBill.id));
-      guestSession.remove('quota_guest_seat_' + incomingBill.id);
+      clearGuestBillStorage(incomingBill.id);
       set((state) => ({
         ...withoutWrite(state, incomingBill.id),
         deletedBillIds: { ...state.deletedBillIds, [incomingBill.id]: Date.now() },
@@ -2787,7 +2920,7 @@ export const useBillStore = create<BillStoreState>()(
       return;
     }
     set((state) => {
-      if (state.deletedBillIds[incomingBill.id] || state.pendingDeleteIds.includes(incomingBill.id)) return state;
+      if (state.deletedBillIds[incomingBill.id] || state.retiredBillIds[incomingBill.id] || state.pendingDeleteIds.includes(incomingBill.id)) return state;
       if (incomingBill.viewer || incomingBill.syncRevision !== undefined || previous?.syncRevision !== undefined) {
         if (state.pendingWrites[incomingBill.id] ||
             (previous?.syncRevision ?? 0) > (incomingBill.syncRevision ?? 0)) return state;
@@ -3034,6 +3167,7 @@ export const useBillStore = create<BillStoreState>()(
       pendingUpsertIds: [],
       pendingDeleteIds: [],
       deletedBillIds: {},
+      retiredBillIds: {},
       deletedGroupIds: {},
       pendingGroupSync: false,
     });
@@ -3062,6 +3196,7 @@ export const useBillStore = create<BillStoreState>()(
         pendingUpsertIds: [],
         pendingDeleteIds: [],
         deletedBillIds: {},
+        retiredBillIds: {},
         deletedGroupIds: {},
         pendingGroupSync: false,
       });
@@ -3083,6 +3218,7 @@ export const useBillStore = create<BillStoreState>()(
     let localPendingUpserts: string[] = [];
     let localPendingDeletes: string[] = [];
     let localDeletedIds: Record<string, number> = {};
+    let localRetiredIds: Record<string, number> = {};
     let localDeletedGroupIds: Record<string, number> = {};
     let localPendingGroupSync = false;
     let localActiveId: string | null = null;
@@ -3120,6 +3256,9 @@ export const useBillStore = create<BillStoreState>()(
         if (parsed?.state?.deletedBillIds && typeof parsed.state.deletedBillIds === 'object') {
           localDeletedIds = parsed.state.deletedBillIds;
         }
+        if (parsed?.state?.retiredBillIds && typeof parsed.state.retiredBillIds === 'object') {
+          localRetiredIds = { ...parsed.state.retiredBillIds };
+        }
         if (typeof parsed?.state?.pendingGroupSync === 'boolean') {
           localPendingGroupSync = parsed.state.pendingGroupSync;
         }
@@ -3127,7 +3266,18 @@ export const useBillStore = create<BillStoreState>()(
       }
     } catch {}
 
-    localBills = localBills.filter(b => !localDeletedIds[b.id] && !localPendingDeletes.includes(b.id));
+    const cachedRetired = getCachedRetiredBillIds(normalizedId);
+    cachedRetired.forEach((id) => {
+      if (!localRetiredIds[id]) localRetiredIds[id] = Date.now();
+      if (!localDeletedIds[id]) localDeletedIds[id] = Date.now();
+    });
+    localBills = localBills.filter(
+      (b) => !localDeletedIds[b.id] && !localRetiredIds[b.id] && !localPendingDeletes.includes(b.id)
+    );
+    localPendingDeletes = localPendingDeletes.filter((id) => !localRetiredIds[id]);
+    if (localActiveId && localRetiredIds[localActiveId]) {
+      localActiveId = null;
+    }
     const pendingWrites: Record<string, PendingWrite> = {};
     for (const bill of localBills) {
       if (!localPendingUpserts.includes(bill.id) && !writes[bill.id]?.create) continue;
@@ -3145,6 +3295,7 @@ export const useBillStore = create<BillStoreState>()(
       pendingUpsertIds: Object.keys(pendingWrites),
       pendingDeleteIds: localPendingDeletes,
       deletedBillIds: localDeletedIds,
+      retiredBillIds: localRetiredIds,
       deletedGroupIds: localDeletedGroupIds,
       pendingGroupSync: localPendingGroupSync,
     });
@@ -3161,9 +3312,58 @@ export const useBillStore = create<BillStoreState>()(
     try {
       const epoch = scope;
       const sequence = ++readSequence;
-      const current = () => scope === epoch && get().ownerUserId === ownerId && sequence === readSequence;
+      const current = () => scope === epoch && get().ownerUserId === ownerId &&
+        useAuthStore.getState().user?.id === ownerId && sequence === readSequence;
       await BillSyncService.waitForPendingSaves();
       if (!current()) return;
+
+      // Authoritative Phase 4.6 cache migration check before draining queues.
+      // Stays strictly inactive when the server capability is absent, offline, or invalid.
+      const preMigrationState = loadCacheMigrationState(ownerId);
+      const deferredBefore = preMigrationState.deferredRetirementIds || [];
+      const draftBillId = loadManualBillDraft(undefined, ownerId)?.billId ?? null;
+      const candidateIds = [
+        ...get().bills.map((b) => b.id),
+        ...Object.keys(get().pendingWrites),
+        ...(get().pendingUpsertIds || []),
+        ...(get().pendingDeleteIds || []),
+        ...deferredBefore,
+        ...(get().activeBillId ? [get().activeBillId!] : []),
+        ...(draftBillId ? [draftBillId] : []),
+      ];
+      const retirementCheck = await BillSyncService.checkRetiredBills(ownerId, candidateIds);
+      if (!current()) return;
+      if (retirementCheck.capabilityAvailable && retirementCheck.generation) {
+        const migrationState = loadCacheMigrationState(ownerId);
+        // A crash can separate a durable retirement from removal of the
+        // corresponding hold, including a QP045 with no principal binding.
+        const confirmed = new Set(migrationState.retiredBillIds);
+        const interrupted = deferredBefore.filter(id => confirmed.has(id) && !retirementCheck.retiredIds.has(id));
+        if (interrupted.length) get().applyAuthoritativeRetirement(interrupted);
+        if (!current()) return;
+        const needsRun =
+          migrationState.generation !== retirementCheck.generation ||
+          migrationState.status !== 'completed' ||
+          retirementCheck.retiredIds.size > 0;
+        if (needsRun) {
+          const retiredList = Array.from(retirementCheck.retiredIds);
+          const startedOk = markCacheMigrationInProgress(
+            ownerId,
+            retirementCheck.generation,
+            retiredList
+          );
+          if (startedOk) {
+            const retiredApplied = get().applyAuthoritativeRetirement(retiredList, {
+              generation: retirementCheck.generation,
+            });
+            if (!current()) return;
+            if (retiredApplied) {
+              markCacheMigrationCompleted(ownerId, retirementCheck.generation, retiredList);
+            }
+          }
+        }
+      }
+
       if (get().pendingGroupSync) {
         const groups = get().groups;
         const ok = await BillSyncService.saveUserGroupsToCloud(ownerId, groups, userEmail, get().deletedGroupIds);
@@ -3185,9 +3385,10 @@ export const useBillStore = create<BillStoreState>()(
       const cloudById = new Map<string, SyncableBillSession>();
       snapshot.bills.forEach((b) => cloudById.set(b.id, b));
 
-      const stillPendingUpserts = new Set(get().pendingUpsertIds);
+      const stillPendingUpserts = new Set([...get().pendingUpsertIds, ...deferredBefore]);
       const stillPendingDeletes = new Set(get().pendingDeleteIds);
       const localTombstones = { ...get().deletedBillIds };
+      const localRetired = { ...get().retiredBillIds };
       [...snapshot.deletedIds, ...(snapshot.revokedIds || [])].forEach((id) => {
         if (!localTombstones[id]) localTombstones[id] = Date.now();
       });
@@ -3197,7 +3398,7 @@ export const useBillStore = create<BillStoreState>()(
 
       // Absence from a page is not a deletion or evidence of an unsent create.
       for (const localBill of currentLocal) {
-        if (localTombstones[localBill.id] || stillPendingDeletes.has(localBill.id)) {
+        if (localTombstones[localBill.id] || localRetired[localBill.id] || stillPendingDeletes.has(localBill.id)) {
           if (localBill.receiptImageUrl) revokeBlobUrl(localBill.receiptImageUrl);
           continue;
         }
@@ -3227,6 +3428,7 @@ export const useBillStore = create<BillStoreState>()(
       for (const cloudBill of cloudById.values()) {
         if (
           !localTombstones[cloudBill.id] &&
+          !localRetired[cloudBill.id] &&
           !stillPendingDeletes.has(cloudBill.id) &&
           isBillOwnedByUser(cloudBill, ownerId, userEmail)
         ) {
@@ -3295,12 +3497,10 @@ export const useBillStore = create<BillStoreState>()(
 
       const prevActiveId = get().activeBillId;
       const nextActiveId =
-        prevActiveId && mergedMap.has(prevActiveId)
-          ? prevActiveId
-          : sanitizedBills[0]?.id || null;
+        prevActiveId && mergedMap.has(prevActiveId) ? prevActiveId : null;
 
       const pendingWrites = Object.fromEntries(Object.entries(get().pendingWrites)
-        .filter(([id]) => mergedMap.has(id) && !localTombstones[id] && !stillPendingDeletes.has(id)));
+        .filter(([id]) => mergedMap.has(id) && !localTombstones[id] && !localRetired[id] && !stillPendingDeletes.has(id)));
       set({
         pendingWrites,
         pendingUpsertIds: Object.keys(pendingWrites),
@@ -3308,11 +3508,46 @@ export const useBillStore = create<BillStoreState>()(
         groups: Array.from(groupMap.values()),
         activeBillId: nextActiveId,
         deletedBillIds: localTombstones,
+        retiredBillIds: localRetired,
         deletedGroupIds: mergedDeletedGroupIds,
       });
-      for (const id of Object.keys(pendingWrites)) {
+      // A completed scan does not drain the backlog. Pull tombstones first, then
+      // process each durable revision at most once in this sync. Leave additions
+      // made during the RPC for the next scan.
+      const before = new Set(deferredBefore);
+      const held = new Set(loadCacheMigrationState(ownerId).deferredRetirementIds);
+      const active = retirementCheck.capabilityAvailable && retirementCheck.generation;
+      for (const id of new Set([...Object.keys(pendingWrites), ...deferredBefore])) {
         if (!current()) return;
-        if (pendingWrites[id] === get().pendingWrites[id]) await sendWrite(get, id);
+        const write = pendingWrites[id];
+        if (write !== get().pendingWrites[id] || retirementCheck.retiredIds.has(id)) continue;
+        if (!held.has(id) && !write?.retirementDeferred) {
+          if (write) await sendWrite(get, id);
+          continue;
+        }
+        if (!active || (held.has(id) && !before.has(id))) continue;
+        if (!write) {
+          // A legacy deferred ID carries no guest seat or authority. Only the
+          // canonical host can retry a guarded create for an unattributed ID.
+          const bill = get().bills.find(b => b.id === id);
+          if (!bill || bill.viewer || payoutOrganizerId(bill) !== ownerId ||
+              get().retiredBillIds[id] || get().deletedBillIds[id] || get().pendingDeleteIds.includes(id)) continue;
+          const retry = { create: true, revision: Date.now(), writeId: generateBillId(), retirementDeferred: true };
+          set(state => ({
+            pendingWrites: { ...state.pendingWrites, [id]: retry },
+            pendingUpsertIds: [...state.pendingUpsertIds, id],
+          }));
+        }
+        // A restarted attempt must reuse the same idempotency key. Do not send
+        // if this revision failed to persist or another tab replaced it.
+        const raw = readPersistentPrimarySync(getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, ownerId));
+        const persisted = raw && JSON.parse(raw)?.state;
+        const stored = persisted?.pendingWrites?.[id];
+        const pending = get().pendingWrites[id];
+        if (persisted?.ownerUserId !== ownerId || !stored || !pending ||
+            stored.revision !== pending.revision || stored.writeId !== pending.writeId ||
+            stored.actor !== pending.actor || stored.create !== pending.create) continue;
+        await sendWrite(get, id, current);
       }
     } catch (err) {
       console.warn('[BillStore] syncFromCloud failed:', err);
@@ -3345,12 +3580,34 @@ export const useBillStore = create<BillStoreState>()(
         pendingUpsertIds: state.pendingUpsertIds || [],
         pendingDeleteIds: state.pendingDeleteIds || [],
         deletedBillIds: state.deletedBillIds || {},
+        retiredBillIds: state.retiredBillIds || {},
         deletedGroupIds: state.deletedGroupIds || {},
         pendingGroupSync: state.pendingGroupSync || false,
       }),
     }
   )
 );
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (event) => {
+    try {
+      const ownerId = useBillStore.getState().ownerUserId;
+      if (!ownerId || !event.key) return;
+      if (useAuthStore.getState().user?.id !== ownerId) return;
+      const migrationKey = getCacheMigrationStorageKey(ownerId);
+      const billsKey = getUserScopedStorageKey(BILL_STORAGE_BASE_KEY, ownerId);
+      if (event.key !== migrationKey && event.key !== billsKey) return;
+      const confirmed = getCachedRetiredBillIds(ownerId);
+      if (confirmed.size === 0) return;
+      const currentRetired = useBillStore.getState().retiredBillIds;
+      const newlyRetired = Array.from(confirmed).filter((id) => !currentRetired[id]);
+      if (newlyRetired.length > 0) {
+        useBillStore.getState().applyAuthoritativeRetirement(newlyRetired);
+      }
+    } catch {}
+  });
+}
+void CACHE_MIGRATION_BASE_KEY;
 
 if (typeof __DEV__ !== 'undefined' && __DEV__) {
   (globalThis as any).__QUOTA_BILL_STORE__ = useBillStore;

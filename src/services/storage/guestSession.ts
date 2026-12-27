@@ -30,3 +30,21 @@ export function storedSeatKey(id: string) {
   const seat = guestSession.get('quota_guest_seat_' + id);
   return seat ? guestSession.get('quota_seat_' + id + '_' + seat) ?? undefined : undefined;
 }
+
+/**
+ * Removes ONLY guest session keys scoped to a single retired or unavailable bill ID.
+ * Never calls `sessionStorage.clear()`, `localStorage.clear()`, or deletes other bills' state.
+ */
+export function clearGuestBillStorage(billId: string): void {
+  if (!billId) return;
+  const seatPrefix = `quota_seat_${billId}_`;
+  const activeSeat = guestSession.get(`quota_guest_seat_${billId}`);
+  if (activeSeat) {
+    guestSession.remove(`${seatPrefix}${activeSeat}`);
+  }
+  // The legacy key joins two IDs with underscores. Only the exact seat
+  // pointer disambiguates it from another bill with a longer ID.
+  guestSession.remove(`quota_guest_seat_${billId}`);
+  guestSession.remove(`quota_guest_report_${billId}`);
+  guestSession.remove(`quota_tab_guest_${billId}`);
+}

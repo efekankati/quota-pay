@@ -1,130 +1,91 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Brightness from 'expo-brightness';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 
 const KEEP_AWAKE_TAG = 'quota-qr-fullscreen';
+type Restore = () => Promise<void>;
 
-/**
- * Screen Brightness & Display Contrast Service
- * Handles setting brightness to 100% (maximum) when QR codes are displayed
- * and seamlessly restoring original brightness when dismissed.
- */
-export class BrightnessService {
-  private static originalBrightness: number | null = null;
-  private static wasUsingSystemBrightness: boolean = true;
-  private static wakeLockSentinel: any = null;
-
-  /**
-   * Sets screen brightness to maximum (1.0).
-   * Returns a cleanup function that restores original brightness.
-   */
-  static async setBrightnessToMax(): Promise<() => Promise<void>> {
-    // 1. Web Platform handling
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      try {
-        if ('wakeLock' in navigator && (navigator as any).wakeLock) {
-          BrightnessService.wakeLockSentinel = await (navigator as any).wakeLock.request('screen');
-        }
-      } catch {
-        // WakeLock may not be allowed without user interaction or if unsupported
-      }
-
-      return async () => {
-        try {
-          if (BrightnessService.wakeLockSentinel) {
-            await BrightnessService.wakeLockSentinel.release();
-            BrightnessService.wakeLockSentinel = null;
-          }
-        } catch {}
-      };
-    }
-
-    // 2. Native Expo / React Native handling (iOS & Android)
+async function boost(visible: () => boolean): Promise<Restore | undefined> {
+  if (Platform.OS === 'web') {
     try {
-      activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
-
-      if (Platform.OS === 'android') {
-        // On Android, check if activity is using system brightness before overriding.
-        // Avoid calling getBrightnessAsync() when in automatic mode as Android 9+ throws SettingNotFoundException.
-        try {
-          BrightnessService.wasUsingSystemBrightness =
-            await Brightness.isUsingSystemBrightnessAsync();
-          if (!BrightnessService.wasUsingSystemBrightness) {
-            BrightnessService.originalBrightness = await Brightness.getBrightnessAsync();
-          }
-        } catch {
-          BrightnessService.wasUsingSystemBrightness = true;
-        }
-
-        // Override current activity window brightness to 100% (1.0)
-        await Brightness.setBrightnessAsync(1.0);
-      setTimeout(() => {
-        Brightness.setBrightnessAsync(1.0).catch(() => {});
-      }, 80);
-        // Re-apply after modal window attaches so Android WindowManager refreshes window attributes
-        setTimeout(() => {
-          Brightness.setBrightnessAsync(1.0).catch(() => {});
-        }, 80);
-        setTimeout(() => {
-          Brightness.setBrightnessAsync(1.0).catch(() => {});
-        }, 250);
-
-        // Also attempt system brightness boost if WRITE_SETTINGS permission is already granted
-        try {
-          const perm = await Brightness.getPermissionsAsync();
-          if (perm.granted) {
-            await Brightness.setSystemBrightnessAsync(1.0);
-          }
-        } catch {}
-
-        return async () => {
-          try {
-            deactivateKeepAwake(KEEP_AWAKE_TAG);
-          } catch {}
-          try {
-            if (BrightnessService.wasUsingSystemBrightness) {
-              await Brightness.restoreSystemBrightnessAsync();
-            } else if (BrightnessService.originalBrightness !== null) {
-              await Brightness.setBrightnessAsync(BrightnessService.originalBrightness);
-              BrightnessService.originalBrightness = null;
-            } else {
-              await Brightness.restoreSystemBrightnessAsync();
-            }
-          } catch {}
-        };
-      }
-
-      // iOS handling
-      try {
-        const current = await Brightness.getBrightnessAsync();
-        BrightnessService.originalBrightness = current;
-      } catch {
-        BrightnessService.originalBrightness = 0.5;
-      }
-
-      await Brightness.setBrightnessAsync(1.0);
-      setTimeout(() => {
-        Brightness.setBrightnessAsync(1.0).catch(() => {});
-      }, 80);
-
-      return async () => {
-        try {
-          deactivateKeepAwake(KEEP_AWAKE_TAG);
-        } catch {}
-        try {
-          if (BrightnessService.originalBrightness !== null) {
-            await Brightness.setBrightnessAsync(BrightnessService.originalBrightness);
-            BrightnessService.originalBrightness = null;
-          }
-        } catch {}
-      };
+      const lock = await navigator.wakeLock?.request('screen');
+      return lock && (() => lock.release());
     } catch {
-      return async () => {
-        try {
-          deactivateKeepAwake(KEEP_AWAKE_TAG);
-        } catch {}
-      };
+      return undefined;
     }
+  }
+
+  let restore: Restore | undefined;
+  const release = async () => {
+    try {
+      await restore?.();
+    } finally {
+      await deactivateKeepAwake(KEEP_AWAKE_TAG);
+    }
+  };
+  try {
+    await activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
+    // Android's restoreSystemBrightnessAsync clears the activity override.
+    // Neither it nor setBrightnessAsync changes Settings.System.
+    const followsSystem = Platform.OS === 'android' && await Brightness.isUsingSystemBrightnessAsync();
+    const previous = followsSystem ? null : await Brightness.getBrightnessAsync();
+    if (!visible()) {
+      await release();
+      return undefined;
+    }
+    restore = previous === null
+      ? () => Brightness.restoreSystemBrightnessAsync()
+      : () => Brightness.setBrightnessAsync(previous);
+    await Brightness.setBrightnessAsync(1);
+    return release;
+  } catch {
+    // The native setter may reject after applying the override.
+    await release().catch(() => {});
+    return undefined;
   }
 }
 
+export class BrightnessService {
+  private static users = 0;
+  private static active = false;
+  private static subscription?: ReturnType<typeof AppState.addEventListener>;
+  private static restore?: Restore;
+  private static pending = Promise.resolve();
+
+  // Serialize native changes so a rapid close/reopen cannot snapshot the
+  // previous boost as the user's original brightness.
+  private static reconcile(): Promise<void> {
+    const visible = () => this.users > 0 && this.active;
+    this.pending = this.pending.then(async () => {
+      if (visible() && !this.restore) this.restore = await boost(visible);
+      if (!visible() && this.restore) {
+        const restore = this.restore;
+        this.restore = undefined;
+        await restore();
+      }
+    }).catch(() => {});
+    return this.pending;
+  }
+
+  // Return cleanup synchronously, including while the native read is pending.
+  static setBrightnessToMax(): Restore {
+    if (++this.users === 1) {
+      this.active = !AppState.currentState || AppState.currentState === 'active';
+      this.subscription = AppState.addEventListener('change', state => {
+        this.active = state === 'active';
+        void this.reconcile();
+      });
+    }
+    void this.reconcile();
+    let closed = false;
+    return () => {
+      if (closed) return this.pending;
+      closed = true;
+      if (--this.users === 0) {
+        this.subscription?.remove();
+        this.subscription = undefined;
+      }
+      return this.reconcile();
+    };
+  }
+}

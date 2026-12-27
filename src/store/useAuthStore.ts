@@ -13,6 +13,7 @@ import {
 } from '../services/auth/AuthService';
 import { PayoutDetailsRecord, PayoutSyncService } from '../services/sync/PayoutSyncService';
 import {
+  getPersistentItemSync,
   hasRuntimeAuthBypassMarker,
   persistentStateStorage,
   setActiveStorageUserId,
@@ -21,6 +22,7 @@ import { reconcileAvatarState } from '../utils/avatarUtils';
 
 let logoutTask: Promise<void> | undefined;
 let authSwitchEpoch = 0;
+let deletionSequence = 0;
 let isAuthSwitchInFlight = false;
 
 function teardownRealtimeAndAccountSync(): void {
@@ -233,7 +235,7 @@ export interface AuthStoreState extends PersistedAuthSlice {
   adaptToMergedVersion: () => void;
   logout: () => Promise<void>;
   switchAccount: () => Promise<void>;
-  deleteAccount: () => Promise<{ success: boolean; error?: string }>;
+  deleteAccount: () => Promise<{ success: boolean; error?: string; superseded?: boolean }>;
 }
 
 export const DEFAULT_USER: UserProfile = {
@@ -323,7 +325,7 @@ export function reconcilePersistedAuthSlice(rawPersisted: unknown): PersistedAut
       ? { supabaseExpiresAt: rawSession.supabaseExpiresAt }
       : {}),
     lastRenewedAt: new Date(now).toISOString(),
-    appVersion: ENV.APP_VERSION || '1.0.0',
+    appVersion: ENV.APP_VERSION,
     schemaVersion: AUTH_SCHEMA_VERSION,
     provider: rawSession?.provider || 'email',
     user: adaptedUser,
@@ -876,7 +878,7 @@ export const useAuthStore = create<AuthStoreState>()(
                     typeof sbSession.expires_at === 'number' ? sbSession.expires_at * 1000 : baseSession.supabaseExpiresAt,
                   expiresAt: Date.now() + SLIDING_SESSION_TTL_MS,
                   lastRenewedAt: new Date().toISOString(),
-                  appVersion: ENV.APP_VERSION || '1.0.0',
+                  appVersion: ENV.APP_VERSION,
                   schemaVersion: AUTH_SCHEMA_VERSION,
                   user: current.user,
                 };
@@ -1292,17 +1294,28 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       deleteAccount: async () => {
-        const currentUser = get().user;
+        if (isAuthSwitchInFlight) return { success: false, superseded: true };
+        const { user, session } = get();
+        const epoch = authSwitchEpoch;
+        const request = ++deletionSequence;
         set({ isLoading: true, error: null });
-        const result = await AuthService.deleteAccount(currentUser);
+        const persisted = getPersistentItemSync(AUTH_STORAGE_KEY);
+        const current = () => request === deletionSequence && epoch === authSwitchEpoch &&
+          !isAuthSwitchInFlight && get().user?.id === user?.id && get().session === session &&
+          getPersistentItemSync(AUTH_STORAGE_KEY) === persisted;
+        const result = await AuthService.deleteAccount(user, current);
+        if (result.superseded || !current() || (!result.success && (!get().isLoading || get().error !== null))) {
+          return { ...result, superseded: true };
+        }
         if (!result.success) {
           set({ isLoading: false, error: result.error || 'Failed to delete account' });
           return result;
         }
+        // Keep the final identity check and reset in one synchronous turn.
+        // Zustand replaces the persisted slice when setting the signed-out state.
+        authSwitchEpoch++;
+        teardownRealtimeAndAccountSync();
         syncUserScopedStores(null);
-        try {
-          await Promise.resolve(persistentStateStorage.removeItem(AUTH_STORAGE_KEY));
-        } catch {}
         set({
           isAuthenticated: false,
           user: null,

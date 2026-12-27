@@ -35,6 +35,12 @@ export const isSupabaseConfigured = (): boolean => {
   }
 };
 
+// Keep the SDK default key explicit so deletion can remove just the session
+// that authorized the request, without a delayed signOut of a different user.
+export function getSupabaseSessionKey(): string {
+  return `sb-${new URL(getCleanSupabaseUrl()).hostname.split('.')[0]}-auth-token`;
+}
+
 const GLOBAL_SUPABASE_KEY = '__quotaSupabaseClient__' as const;
 
 type GlobalWithSupabase = typeof globalThis & {
@@ -67,6 +73,7 @@ export const getSupabaseClient = (): SupabaseClient | null => {
       clientInstance = createClient(sanitizedUrl, ENV.SUPABASE_ANON_KEY, {
         auth: {
           storage: supabaseAuthStorage,
+          storageKey: getSupabaseSessionKey(),
           persistSession: true,
           autoRefreshToken: true,
           // Keep URL parsing owned exclusively by AuthService.completeOAuthFromUrl()

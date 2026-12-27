@@ -26,6 +26,43 @@ const NETWORK_SECURITY_CONFIG_XML = `<?xml version="1.0" encoding="utf-8"?>
 </network-security-config>
 `;
 
+const SIGNING_CONFIG = `signingConfigs {
+        release {
+            def propsFile = rootProject.file("key.properties")
+            if (propsFile.isFile()) {
+                def props = new Properties()
+                propsFile.withInputStream { props.load(it) }
+                if (props.storeFile?.trim()) storeFile file(props.storeFile)
+                storePassword props.storePassword
+                keyAlias props.keyAlias
+                keyPassword props.keyPassword
+            }
+        }`;
+
+// EAS populates signingConfigs.release after prebuild. Check the effective
+// signing configuration only for artifact tasks, including direct packaging.
+const RELEASE_SIGNING_CHECK = `
+def releaseType = android.buildTypes.release
+def debugStore = android.signingConfigs.debug.storeFile
+def signingCheck = tasks.register("verifyQuotaReleaseSigning") {
+    doLast {
+        def config = releaseType.signingConfig
+        if (!config || config.name == "debug" || !config.storeFile?.isFile() ||
+            config.storeFile.canonicalFile == debugStore?.canonicalFile ||
+            config.keyAlias?.equalsIgnoreCase("androiddebugkey") ||
+            !config.storePassword?.trim() || !config.keyAlias?.trim() || !config.keyPassword?.trim()) {
+            throw new GradleException("Release signing requires a non-debug upload keystore and complete credentials via EAS or android/key.properties.")
+        }
+    }
+}
+tasks.configureEach {
+    if (name in ["validateSigningRelease", "packageRelease", "packageReleaseBundle",
+                 "signReleaseBundle", "assembleRelease", "bundleRelease"]) {
+        dependsOn(signingCheck)
+    }
+}
+`;
+
 /**
  * Configures Android build properties during Expo Continuous Native Generation (CNG / prebuild):
  * 1. Pins `compileSdkVersion` to 37 (required by Expo SDK 58 AAR metadata) and
@@ -66,6 +103,15 @@ function withAndroidModifiers(config) {
 
   config = withAppBuildGradle(config, (modConfig) => {
     let contents = modConfig.modResults.contents;
+    if (process.platform === 'win32' && !contents.includes('CMAKE_OBJECT_PATH_MAX')) {
+      // Ask CMake to shorten long codegen object paths before Ninja creates them.
+      contents = contents.replace(/(defaultConfig\s*\{)/, `$1
+        externalNativeBuild {
+            cmake {
+                arguments "-DCMAKE_OBJECT_PATH_MAX=200"
+            }
+        }`);
+    }
     if (!contents.includes('archivesName')) {
       contents = contents.replace(
         /(defaultConfig\s*\{[^\n]*\n)/,
@@ -78,12 +124,27 @@ function withAndroidModifiers(config) {
         '$1    packaging {\n        jniLibs {\n            useLegacyPackaging = false\n        }\n    }\n'
       );
     }
+    // Keep AGP's per-project .cxx directory. Shared staging corrupts concurrent builds.
+    if (!contents.includes('verifyQuotaReleaseSigning')) {
+      const releaseSigning = /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?signingConfig\s+)signingConfigs\.debug\b/;
+      if (!releaseSigning.test(contents) || !/signingConfigs\s*\{/.test(contents)) {
+        throw new Error('Unrecognized Android signing template. Run a clean prebuild and review release signing.');
+      }
+      contents = contents.replace(releaseSigning, '$1signingConfigs.release');
+      contents = contents.replace(/signingConfigs\s*\{/, SIGNING_CONFIG);
+      contents += RELEASE_SIGNING_CHECK;
+    }
     modConfig.modResults.contents = contents;
     return modConfig;
   });
 
   config = withAndroidManifest(config, (modConfig) => {
     const manifest = modConfig.modResults.manifest;
+    // Expo's main template includes the React Native developer overlay.
+    // Debug and debugOptimized declare it separately in their own manifests.
+    manifest['uses-permission'] = (manifest['uses-permission'] || []).filter(
+      (permission) => permission.$?.['android:name'] !== 'android.permission.SYSTEM_ALERT_WINDOW'
+    );
     const app = manifest.application && manifest.application[0];
     if (!app) {
       return modConfig;

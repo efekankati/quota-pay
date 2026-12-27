@@ -11,6 +11,13 @@ import {
 
 import { roundToCurrency } from '../../utils/formatCurrency';
 import { guestSession, storedSeatKey } from '../storage/guestSession';
+import {
+  RETIREMENT_CHECK_BATCH_SIZE,
+  isAuthoritativeRetirementError,
+  isMissingRetirementRpcError,
+  normalizeCandidateSyncIds,
+  parseRetiredBillCheckResponse,
+} from './retiredBillContract';
 
 function guestSeatKey(billId: string, actor?: string) {
   if (!actor) return;
@@ -34,6 +41,8 @@ interface SaveOptions {
   account?: string | null;
   create?: boolean;
   onRejected?: (status: number) => void;
+  onRetired?: (billId: string, generation?: string) => void;
+  onRetirementDeferred?: (billId: string) => void;
   prepare?: () => BillSession | undefined;
   onCommitted?: (bill: BillSession) => void;
   onAccepted?: (bill: BillSession) => void;
@@ -1073,7 +1082,16 @@ export class BillSyncServiceImpl {
         options.onRejected?.(404);
         return false;
       }
-      if (!initialRows?.length && !options.create) return false;
+      if (!initialRows?.length && !options.create) {
+        if (!initialSelectError && resolvedOrganizerId) {
+          const check = await this.checkRetiredBills(resolvedOrganizerId, [bill.id]);
+          if (current() && check.capabilityAvailable && check.retiredIds.has(bill.id)) {
+            options.onRetired?.(bill.id);
+            options.onRejected?.(404);
+          }
+        }
+        return false;
+      }
       if (initialSelectError) {
         console.warn('[BillSync] Initial select error:', initialSelectError);
         return false;
@@ -1205,6 +1223,10 @@ export class BillSyncServiceImpl {
           }
 
           if (casError) {
+            if (isAuthoritativeRetirementError(casError) && current()) {
+              await this.resolveQp045Gate(bill.id, resolvedOrganizerId, current, options);
+              return false;
+            }
             console.warn('[BillSync] CAS update error after retries:', casError);
             return false;
           }
@@ -1224,9 +1246,10 @@ export class BillSyncServiceImpl {
             .select('id')
             .limit(1);
           if (insertError) {
-            // Only the database retirement guard can permanently reject an offline create.
-            if (insertError.code === 'QP045' && current()) {
-              options.onRejected?.(404);
+            // Only retire locally once SQL script 07 has activated client cache cleanup.
+            // Before 07, defer non-destructively so neither local bill nor draft is lost.
+            if (isAuthoritativeRetirementError(insertError) && current()) {
+              await this.resolveQp045Gate(bill.id, resolvedOrganizerId, current, options);
               return false;
             }
             console.warn('[BillSync] Insert bill error:', insertError);
@@ -1359,6 +1382,9 @@ export class BillSyncServiceImpl {
           .select('id');
 
         if (!updErr && updatedRows && updatedRows.length > 0) {
+          continue;
+        }
+        if (updErr && isAuthoritativeRetirementError(updErr)) {
           continue;
         }
 
@@ -1639,6 +1665,112 @@ export class BillSyncServiceImpl {
       console.warn('[BillSync] fetchUserCloudSnapshot exception:', msg);
       this.updateSyncStatus(null, msg);
       return { ...empty, error: msg };
+    }
+  }
+
+  /**
+   * Reconciles a direct SQLSTATE `QP045` rejection with the server-controlled
+   * activation gate (`public.check_retired_bills`).
+   * - Post-`07` (`capabilityAvailable: true` / `phase45_v1`): retires locally immediately
+   *   (handles both owner-attributed bills and unattributed historical `user_me` bills).
+   * - Pre-`07` (`phase45_inactive`), missing RPC, offline, or auth mismatch:
+   *   defers non-destructively so no irreversible local cleanup runs before `07`.
+   */
+  private async resolveQp045Gate(
+    billId: string,
+    resolvedOrganizerId: string | null | undefined,
+    current: () => boolean,
+    options: SaveOptions
+  ): Promise<void> {
+    const gate = resolvedOrganizerId
+      ? await this.checkRetiredBills(resolvedOrganizerId, [billId])
+      : { capabilityAvailable: false, retiredIds: new Set<string>(), generation: undefined };
+    if (!current()) return;
+    if (gate.capabilityAvailable) {
+      options.onRetired?.(billId, gate.generation);
+      options.onRejected?.(404);
+      return;
+    }
+    options.onRetirementDeferred?.(billId);
+  }
+
+  /**
+   * Checks candidate logical bill IDs against the authorization-aware server RPC
+   * `public.check_retired_bills(text[])`. Fails closed (`capabilityAvailable: false`)
+   * on old backends, offline/network failures, auth expiry, session mismatch, or
+   * malformed responses so no local bill is ever removed without authoritative confirmation.
+   */
+  public async checkRetiredBills(
+    userId: string,
+    candidateIds: string[]
+  ): Promise<{
+    capabilityAvailable: boolean;
+    generation?: string;
+    retiredIds: Set<string>;
+    reason?: string;
+  }> {
+    const empty = { capabilityAvailable: false, retiredIds: new Set<string>() };
+    const supabase = this.client();
+    const epoch = this.epoch;
+    if (!supabase || !userId || typeof supabase.rpc !== 'function') {
+      return { ...empty, reason: 'rpc_unavailable' };
+    }
+
+    const normalized = normalizeCandidateSyncIds(candidateIds);
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      if (sessionErr || !sessionData?.session?.user?.id) {
+        return { ...empty, reason: 'missing_session' };
+      }
+      if (sessionData.session.user.id !== userId || epoch !== this.epoch) {
+        return { ...empty, reason: 'session_mismatch' };
+      }
+
+      const batches: string[][] = [];
+      if (normalized.length === 0) {
+        batches.push([]);
+      } else {
+        for (let i = 0; i < normalized.length; i += RETIREMENT_CHECK_BATCH_SIZE) {
+          batches.push(normalized.slice(i, i + RETIREMENT_CHECK_BATCH_SIZE));
+        }
+      }
+
+      const confirmed = new Set<string>();
+      let generation: string | undefined;
+
+      for (const batch of batches) {
+        const { data, error } = await supabase.rpc('check_retired_bills', {
+          p_sync_ids: batch,
+        });
+        if (epoch !== this.epoch) {
+          return { ...empty, reason: 'session_changed' };
+        }
+        if (error) {
+          return {
+            ...empty,
+            reason: isMissingRetirementRpcError(error) ? 'rpc_missing' : error.code || 'rpc_error',
+          };
+        }
+        const parsed = parseRetiredBillCheckResponse(data, batch);
+        if (!parsed.capabilityAvailable) {
+          return { ...empty, reason: parsed.reason };
+        }
+        if (generation && generation !== parsed.generation) {
+          return { ...empty, reason: 'generation_mismatch' };
+        }
+        generation = parsed.generation;
+        for (const id of parsed.retiredIds) {
+          confirmed.add(id);
+        }
+      }
+
+      return {
+        capabilityAvailable: true,
+        generation,
+        retiredIds: confirmed,
+      };
+    } catch {
+      return { ...empty, reason: 'transport_error' };
     }
   }
 

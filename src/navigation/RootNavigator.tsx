@@ -398,11 +398,13 @@ export const RootNavigator: React.FC = () => {
     return null;
   });
   const [linkFailed, setLinkFailed] = useState(false);
+  const [linkFailureReason, setLinkFailureReason] = useState<'unavailable' | 'expired' | null>(null);
   const requestInvitation = useCallback((target: Invitation | null) => {
     linkSequence.current++;
     setVerified(null);
     setActiveParticipantId('');
     setLinkFailed(false);
+    setLinkFailureReason(null);
     setInvitation(target);
   }, []);
 
@@ -423,6 +425,7 @@ export const RootNavigator: React.FC = () => {
       if (!current()) return;
       if (result.kind !== 'live') {
         if (result.kind !== 'retry') useBillStore.getState().retireInvitation(id);
+        setLinkFailureReason(result.kind === 'expired' ? 'expired' : 'unavailable');
         return setLinkFailed(true);
       }
       const scope = { id, account, sequence };
@@ -1006,7 +1009,9 @@ export const RootNavigator: React.FC = () => {
       <View style={[styles.resolvingShell, { backgroundColor: colors.background }]}>
         {resolvingLink ? <ActivityIndicator color={colors.accent} /> : (
           <>
-            <Text style={{ color: colors.textPrimary }}>{t('invitationUnavailable')}</Text>
+            <Text style={{ color: colors.textPrimary }}>
+              {linkFailureReason === 'expired' ? t('invitationExpired') : t('invitationUnavailable')}
+            </Text>
             <Pressable onPress={() => requestInvitation(invitation ? { ...invitation } : {
               id: activeBillId, host: !isGuestSession,
               seat: currentScreen === 'payment' ? activeParticipantId : undefined,

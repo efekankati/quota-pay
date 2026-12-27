@@ -871,4 +871,16 @@ export class DeepLinkService {
       return { participantId: null, screen: null };
     }
   }
+
+  /**
+   * Clears ONLY the specified bill's tab guest session entry without touching any other tab or bill.
+   */
+  public static clearGuestTabSession(billId: string | null | undefined): void {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !billId) return;
+    try {
+      window.sessionStorage?.removeItem(`quota_tab_guest_${billId}`);
+    } catch {
+      // ignore storage errors
+    }
+  }
 }

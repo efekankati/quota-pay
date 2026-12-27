@@ -25,7 +25,7 @@ interface ExpoPushTicket {
   };
 }
 
-const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+const DEFAULT_EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 const EXPO_BATCH_SIZE = 100;
 
 Deno.serve(async (req: Request) => {
@@ -38,6 +38,17 @@ Deno.serve(async (req: Request) => {
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const customPushUrl = Deno.env.get('EXPO_PUSH_API_URL')?.trim() || '';
+  const isLocalGateway =
+    typeof supabaseUrl === 'string' &&
+    /^http:\/\/(kong|supabase_kong|127\.0\.0\.1|localhost)(:|\/|$)/i.test(supabaseUrl);
+  if (isLocalGateway && !customPushUrl) {
+    return new Response(
+      JSON.stringify({ error: 'EXPO_PUSH_API_URL local test double required in local Supabase' }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+  const expoPushUrl = customPushUrl || DEFAULT_EXPO_PUSH_URL;
 
   if (!supabaseUrl || !serviceRoleKey) {
     return new Response(
@@ -172,7 +183,7 @@ Deno.serve(async (req: Request) => {
 
   for (let i = 0; i < messages.length; i += EXPO_BATCH_SIZE) {
     const batch = messages.slice(i, i + EXPO_BATCH_SIZE);
-    const expoRes = await fetch(EXPO_PUSH_URL, {
+    const expoRes = await fetch(expoPushUrl, {
       method: 'POST',
       headers: {
         Accept: 'application/json',

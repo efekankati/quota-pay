@@ -81,46 +81,161 @@ create schema if not exists quota_phase45;
 revoke all on schema quota_phase45 from public, anon, authenticated;
 create table if not exists quota_phase45.retired (sync_id text primary key);
 alter table quota_phase45.retired enable row level security;
-revoke all on quota_phase45.retired from public, anon, authenticated;
--- Classify by positive shape. Never silently treat a manifest or unknown wrapper as a bill.
+revoke all on quota_phase45.retired from public, anon, authenticated, service_role;
+create table if not exists quota_phase45.retired_principals (
+  sync_id text not null references quota_phase45.retired(sync_id) on delete cascade,
+  user_id text not null check (length(btrim(user_id)) > 0 and user_id <> 'user_me'),
+  primary key (sync_id, user_id)
+);
+alter table quota_phase45.retired_principals enable row level security;
+revoke all on quota_phase45.retired_principals from public, anon, authenticated, service_role;
+create table if not exists quota_phase45.migration_control (
+  singleton boolean primary key default true check (singleton),
+  client_cleanup_enabled boolean not null default false,
+  generation text not null default 'phase45_reset_v1' check (length(btrim(generation)) > 0),
+  activated_at timestamptz
+);
+alter table quota_phase45.migration_control enable row level security;
+revoke all on quota_phase45.migration_control from public, anon, authenticated, service_role;
+insert into quota_phase45.migration_control(singleton, client_cleanup_enabled, generation)
+  values (true, false, 'phase45_reset_v1') on conflict (singleton) do nothing;
+-- Physical IDs select rows. Logical IDs can repeat and are retired as a set.
+create temp table inventory on commit drop as
+with envelopes as (
+  select id, organizer_id, status, title::jsonb doc, title::jsonb->'bill' payload
+  from public.bills
+), classified as (
+  select id, doc->>'q_id' as q_id, payload->>'id' as internal_id,
+    case when doc ? 'q_id' then doc->>'q_id' else payload->>'id' end as sync_id,
+    not (doc ? 'q_id') as fallback,
+    case when doc->>'type'='quota_groups' and not doc ? 'bill'
+      and jsonb_typeof(doc->'userId')='string'
+      and organizer_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+      and jsonb_typeof(doc->'groups')='array'
+      and (select count(*)=count(distinct g->>'id')
+              and coalesce(bool_and((
+                jsonb_typeof(g)='object'
+                and jsonb_typeof(g->'id')='string' and g->>'id' ~ '[^[:space:]]'
+                and jsonb_typeof(g->'name')='string' and g->>'name' ~ '[^[:space:]]'
+                and (not g ? 'emoji' or jsonb_typeof(g->'emoji')='string')
+                and jsonb_typeof(g->'createdAt')='string'
+                and g->>'createdAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-][0-9]{2}:[0-5][0-9]))?$'
+                and pg_input_is_valid(g->>'createdAt','timestamptz')
+              ) is true), true)
+           from jsonb_array_elements(case when jsonb_typeof(doc->'groups')='array'
+             then doc->'groups' else '[]'::jsonb end) g)
+      and doc->>'q_id'='groups_' || (doc->>'userId') and doc->>'userId'=organizer_id
+      then 'KEEP GROUPS'
+    when not (doc ?| array['type','groups','deletedGroupIds'])
+      and jsonb_typeof(payload->'id')='string' and payload->>'id' ~ '^[A-Za-z0-9_-]{4,128}$'
+      and left(payload->>'id',7)<>'groups_'
+      and (not doc ? 'q_id' or (jsonb_typeof(doc->'q_id')='string' and doc->>'q_id'=payload->>'id'))
+      then case
+        when jsonb_typeof(payload->'participants')='array' and jsonb_typeof(payload->'items')='array'
+          then 'REVIEW BILL'
+        -- Exact compact legacy deletion marker. Never infer deletion from a missing array.
+        when status='completed' and doc - array['q_id','bill','deletedAt']='{}'::jsonb
+          and payload - array['id','deletedAt','organizerId','organizerEmail']='{}'::jsonb
+          and payload ? 'organizerEmail' and payload->>'organizerId'=organizer_id
+          and doc->>'q_id'=payload->>'id' and doc->>'deletedAt'=payload->>'deletedAt'
+          and doc->>'deletedAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$'
+          then 'REVIEW TOMBSTONE'
+        else 'STOP' end
+    else 'STOP' end as disposition
+  from envelopes
+)
+select * from classified;
 create temp table targets on commit drop as
-select id, title::jsonb->>'q_id' as sync_id from public.bills b
-cross join lateral (select title::jsonb doc) j
-where not (doc ?| array['type','groups','deletedGroupIds'])
- and doc->>'q_id'=doc#>>'{bill,id}' and doc->>'q_id' ~ '^[A-Za-z0-9_-]{4,128}$'
- and left(doc->>'q_id',7)<>'groups_'
- and jsonb_typeof(doc#>'{bill,participants}')='array' and jsonb_typeof(doc#>'{bill,items}')='array';
-alter table targets add primary key(id), add unique(sync_id);
+select id,sync_id from inventory where disposition in ('REVIEW BILL','REVIEW TOMBSTONE');
+alter table targets add primary key(id), alter column sync_id set not null;
+create temp table preserved on commit drop as
+select b.* from public.bills b join inventory i using(id) where i.disposition='KEEP GROUPS';
+create temp table unprotected on commit drop as
+select b.id as bill_with_unprotected_group, b.organizer_id, ref.source, ref.gid, ref.gname
+from public.bills b
+cross join lateral (values
+ ('bill',nullif(b.title::jsonb#>>'{bill,groupId}',''),nullif(b.title::jsonb#>>'{bill,groupName}','')),
+ ('columns',nullif(to_jsonb(b)->>'group_id',''),nullif(to_jsonb(b)->>'group_name',''))
+) ref(source,gid,gname)
+where (ref.gid is not null or ref.gname is not null) and not exists(
+ select from public.bills m, jsonb_array_elements(case when jsonb_typeof(m.title::jsonb->'groups')='array' then m.title::jsonb->'groups' else '[]'::jsonb end) g
+ where m.title::jsonb->>'type'='quota_groups' and m.organizer_id=b.organizer_id
+ and g->>'id'=ref.gid and (ref.gname is null or g->>'name'=ref.gname));
+
+-- Preserve only the reviewed association and its provenance. Never infer a new group or owner.
+create table quota_phase45.orphan_group_refs (
+  physical_id text primary key, sync_id text not null references quota_phase45.retired(sync_id),
+  organizer_id text not null, source text not null, group_id text, group_name text,
+  check (group_id is not null or group_name is not null)
+);
+alter table quota_phase45.orphan_group_refs enable row level security;
+revoke all on quota_phase45.orphan_group_refs from public, anon, authenticated, service_role;
 do $cleanup$
 declare n bigint; keep bigint; children bigint;
 begin
-  select count(*) into keep from public.bills b cross join lateral (select title::jsonb doc) j
-    where doc->>'type'='quota_groups' and not doc ? 'bill' and jsonb_typeof(doc->'groups')='array'
-    and doc->>'q_id'='groups_' || (doc->>'userId') and doc->>'userId'=organizer_id;
-  if keep + (select count(*) from targets) <> 187 or keep=187 then raise exception 'Unrecognized records'; end if;
-  if exists(select b.id as bill_with_unprotected_group from public.bills b
-cross join lateral (values
- (nullif(b.title::jsonb#>>'{bill,groupId}',''),nullif(b.title::jsonb#>>'{bill,groupName}','')),
- (nullif(to_jsonb(b)->>'group_id',''),nullif(to_jsonb(b)->>'group_name',''))
-) ref(gid,gname)
-where (ref.gid is not null or ref.gname is not null) and not exists(
- select from public.bills m, jsonb_array_elements(m.title::jsonb->'groups') g
- where m.title::jsonb->>'type'='quota_groups' and m.organizer_id=b.organizer_id
- and g->>'id'=ref.gid and (ref.gname is null or g->>'name'=ref.gname))) then raise exception 'Unprotected group reference'; end if;
+  select count(*) into keep from preserved;
+  if keep<>5 or (select count(distinct title::jsonb->>'q_id') from preserved)<>5
+    or exists(select from inventory where disposition='STOP')
+    or (select count(*) from targets)<>182 or keep + (select count(*) from targets)<>187
+    or (select count(*) from inventory where disposition='REVIEW TOMBSTONE')<>44
+    or (select count(*) from inventory where fallback)<>1
+    or (select count(distinct sync_id) from targets)<>143
+    or (select count(*)-count(distinct sync_id) from targets)<>39
+    then raise exception 'Unrecognized records or changed logical inventory'; end if;
+  if (select count(*) from unprotected)<>1 or not exists(
+    select from unprotected u join targets t on t.id=u.bill_with_unprotected_group)
+    then raise exception 'Unexpected unprotected group reference'; end if;
   select count(*) into children from public.bill_splits;
-  if exists (select from public.bill_splits s left join targets t on t.id::text=s.bill_id::text where t.id is null)
-    then raise exception 'Unmapped or protected split'; end if;
-  insert into quota_phase45.retired select sync_id from targets;
+  if children<>0 or exists (select from public.bill_splits s left join targets t on t.id::text=s.bill_id::text where t.id is null)
+    then raise exception 'Unexpected, unmapped or protected split'; end if;
+
+  insert into quota_phase45.retired select distinct sync_id from targets;
+  get diagnostics n = row_count;
+  if n<>143 or exists(select sync_id from targets except select sync_id from quota_phase45.retired)
+    then raise exception 'Retirement mismatch'; end if;
+  -- Bind retired sync IDs strictly to non-placeholder owning/participating user IDs
+  -- so check_retired_bills(text[]) never leaks unrelated users' historical bill IDs.
+  insert into quota_phase45.retired_principals(sync_id, user_id)
+  select distinct t.sync_id, btrim(u.uid)
+  from targets t
+  join public.bills b on b.id = t.id
+  cross join lateral (
+    select b.organizer_id as uid
+    union all
+    select b.title::jsonb#>>'{bill,organizerId}'
+    union all
+    select p->>'userId'
+      from jsonb_array_elements(
+        case when jsonb_typeof(b.title::jsonb#>'{bill,participants}')='array'
+          then b.title::jsonb#>'{bill,participants}' else '[]'::jsonb end
+      ) p
+    union all
+    select case when p->>'id' !~ '^part_' then p->>'id' else null end
+      from jsonb_array_elements(
+        case when jsonb_typeof(b.title::jsonb#>'{bill,participants}')='array'
+          then b.title::jsonb#>'{bill,participants}' else '[]'::jsonb end
+      ) p
+  ) u
+  where u.uid is not null and length(btrim(u.uid)) > 0 and btrim(u.uid) <> 'user_me'
+  on conflict (sync_id, user_id) do nothing;
+  insert into quota_phase45.orphan_group_refs(physical_id,sync_id,organizer_id,source,group_id,group_name)
+    select t.id::text,t.sync_id,u.organizer_id,u.source,u.gid,u.gname
+    from unprotected u join targets t on t.id=u.bill_with_unprotected_group;
+  get diagnostics n = row_count;
+  if n<>1 then raise exception 'Orphan archive mismatch'; end if;
+
   delete from public.bill_splits s using targets t where s.bill_id::text=t.id::text;
   get diagnostics n = row_count;
   if n<>children then raise exception 'Split count changed'; end if;
   delete from public.bills b using targets t where b.id=t.id;
   get diagnostics n = row_count;
   if n<>187-keep or (select count(*) from public.bills)<>keep or exists(select from public.bill_splits)
-    then raise exception 'Unexpected residual rows'; end if;
+    or exists(select to_jsonb(p) from preserved p except all select to_jsonb(b) from public.bills b)
+    then raise exception 'Unexpected residual rows or changed manifests'; end if;
 end $cleanup$;
 -- Block all client writes between independently reviewed scripts.
 create policy phase45_pause on public.bills as restrictive for all to public using(false) with check(false);
 create policy phase45_pause on public.bill_splits as restrictive for all to public using(false) with check(false);
-select count(*) as retired from quota_phase45.retired;
+select count(*) as retired, (select count(*) from quota_phase45.orphan_group_refs) as archived_refs
+from quota_phase45.retired;
 commit;

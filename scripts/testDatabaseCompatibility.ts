@@ -82,16 +82,34 @@ async function legacy() {
           .join(''),
       )
       .join('')}
-    insert into bills(title,total_amount,status,currency,organizer_id)
-    select jsonb_build_object('q_id','bill_old_'||i,'bill',jsonb_build_object('id','bill_old_'||i,
-      'participants','[]'::jsonb,'items','[]'::jsonb))::text,1,'pending','EUR',
+    insert into auth.users(id) values (gen_random_uuid()), (gen_random_uuid());
+    with fixture as (
+      select i, 'bill_old_'||((i-1)%143+1) as k, '2026-01-02T03:04:05.000Z' as stamp,
       case when i<=113 then 'user_me' when i<=129 then gen_random_uuid()::text
-           when i<=132 then 'user_'||i else '${host}' end from generate_series(1,186) i;
-    insert into bill_splits(bill_id,guest_name,amount) select id,'Test',1 from bills;
-    insert into bills(title,total_amount,status,currency,organizer_id) values
-      ('{"type":"quota_groups","userId":"${host}","q_id":"groups_${host}","groups":[{"id":"keep"}]}',0,'completed','EUR','${host}');
+           when i<=132 then 'user_'||i else '${host}' end as owner_id from generate_series(1,182) i
+    )
+    insert into bills(title,total_amount,status,currency,organizer_id)
+    select (case when i>138 then jsonb_build_object('q_id',k,'deletedAt',stamp,'bill',
+        jsonb_build_object('id',k,'organizerId',owner_id,'organizerEmail','old@test.invalid','deletedAt',stamp))
+      else (case when i=100 then '{}'::jsonb else jsonb_build_object('q_id',k) end) ||
+        jsonb_build_object('bill',jsonb_build_object('id',k,'participants',
+          case when i=135 then jsonb_build_array(jsonb_build_object('id','part_guest','userId','${guest}','name','Guest')) else '[]'::jsonb end,
+          'items','[]'::jsonb) ||
+          case when i=101 then '{"groupId":"lost","groupName":"Archive me"}'::jsonb
+               when i=135 then '{"groupId":"keep"}'::jsonb else '{}'::jsonb end) end)::text,
+      1,case when i>138 then 'completed' else 'pending' end,'EUR',owner_id from fixture;
+    insert into bills(title,total_amount,status,currency,organizer_id)
+    select jsonb_build_object('type','quota_groups','userId',id,'q_id','groups_'||id,
+      'groups','[{"id":"keep","name":"Trip","createdAt":"2026-12-01T10:00:00.000Z"}]'::jsonb)::text,0,'completed','EUR',id::text from auth.users;
   `);
+  const manifests = await rows("select * from bills where title::jsonb ? 'groups' order by id");
   const result = await db.exec(sql(1));
+  const inventory = result.find((r: any) => r.rows[0]?.disposition).rows;
+  assert.equal(inventory.length, 187);
+  assert.equal(inventory.filter((r: any) => r.disposition === 'REVIEW TOMBSTONE').length, 44);
+  assert.equal(inventory.filter((r: any) => r.disposition === 'REVIEW BILL').length, 138);
+  assert.equal(inventory.filter((r: any) => r.disposition === 'KEEP GROUPS').length, 5);
+  assert.equal(inventory.find((r: any) => r.fallback).sync_id, 'bill_old_100');
   const snapshot = result.find((r: any) => r.rows[0]?.snapshot_sha256)?.rows[0].snapshot_sha256;
   assert.match(snapshot, /^[a-f0-9]{64}$/);
   const approved = sql(2)
@@ -115,13 +133,76 @@ async function legacy() {
   await abort(approved, /inventory/);
   assert.equal(await count('bills'), 188);
   await db.exec("delete from bills where title='new'");
-  assert.equal(await count('bill_splits'), 186);
-  await db.exec(approved);
-  assert.equal(await count('bills'), 1);
+  // Give each invalid synthetic inventory its own matching digest to exercise
+  // the classification guards independently of the snapshot drift check.
+  async function rejectFixture(change: string, reason: RegExp, invalidManifest = false) {
+    await db.exec('begin; ' + change);
+    if (invalidManifest) {
+      // Reuse the surrounding fixture transaction without committing its changes.
+      const diagnosis = await db.exec(sql(0).replace(/^BEGIN .*;$/m, '').replace('COMMIT;', ''));
+      const manifests = diagnosis.find((r: any) => r.rows[0]?.manifest_valid !== undefined).rows;
+      assert.equal(manifests.filter((row: any) => !row.manifest_valid).length, 1);
+      const preflight = await db.exec(sql(1).replace(/^begin .*;$/m, '').replace('commit;', ''));
+      const inventory = preflight.find((r: any) => r.rows[0]?.disposition).rows;
+      assert.equal(inventory.filter((row: any) => row.disposition === 'STOP').length, 1);
+    }
+    const snapshotQuery = sql(1).slice(sql(1).indexOf('with documents as ('), sql(1).lastIndexOf('commit;'));
+    const digest = (await rows(snapshotQuery))[0].snapshot_sha256;
+    await abort(approved.replace('begin;', '').replace(snapshot, digest), reason);
+    assert.equal(await count('bills'), 187);
+    assert.equal((await rows("select to_regnamespace('quota_phase45') as ns"))[0].ns, null);
+  }
+  const invalid = /Unrecognized records/;
+  await rejectFixture(`update bills set title=(title::jsonb || '{"q_id":"other"}')::text
+    where title::jsonb->>'q_id'='bill_old_101'`, invalid);
+  await rejectFixture(`update bills set title=(title::jsonb || '{"q_id":null}')::text
+    where not title::jsonb ? 'q_id'`, invalid);
+  await rejectFixture(`update bills set title=replace(title,'bill_old_100','groups_unsafe')`, invalid);
+  await rejectFixture(`update bills set title=(title::jsonb - 'deletedAt')::text
+    where title::jsonb ? 'deletedAt'`, invalid);
+  await rejectFixture(`update bills set title=replace(title,'bill_old_101','bill_old_102')`, invalid);
+  await rejectFixture(`update bills set title=replace(title,'keep','extra')
+    where title::jsonb->>'q_id'='bill_old_135'`, /unprotected group/);
+  await rejectFixture(`insert into bill_splits(bill_id,guest_name,amount)
+    select id,'Test',1 from bills limit 1`, /protected split/);
+  // Invalid manifest cases rejected by 02
+  await rejectFixture(`update bills set organizer_id=''
+    where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, /organizer diagnostics|Unrecognized records/);
+  await rejectFixture(`update bills set title=(title::jsonb || '{"userId":"${stranger}"}')::text
+    where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, invalid, true);
+  await rejectFixture(`update bills set title=(title::jsonb || '{"groups":"not_an_array"}')::text
+    where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, invalid, true);
+  await rejectFixture(`update bills set title=(title::jsonb || '{"q_id":"groups_wrong"}')::text
+    where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, invalid, true);
+  const group = { id: 'keep', name: 'Trip', createdAt: '2026-12-01T10:00:00.000Z' };
+  for (const groups of [
+    [null], [group, group], [{ ...group, id: 1 }], [{ ...group, id: ' ' }],
+    [{ ...group, name: null }], [{ ...group, name: '\t' }], [{ ...group, emoji: 7 }],
+    [{ ...group, createdAt: undefined }], [{ ...group, createdAt: 123 }],
+    [{ ...group, createdAt: '2026-02-30' }], [{ ...group, createdAt: 'infinity' }],
+  ]) {
+    await rejectFixture(`update bills set title=jsonb_set(title::jsonb,'{groups}','${JSON.stringify(groups)}')::text
+      where title::jsonb->>'q_id'='groups_${host}'`, invalid, true);
+  }
+  await rejectFixture(`with dup as (select id, title from bills where title::jsonb->>'type'='quota_groups' and organizer_id<>'${host}' limit 1)
+    update bills set title=(select title from dup)
+    where title::jsonb->>'type'='quota_groups' and organizer_id='${host}'`, invalid);
+  // Force an error after removal to prove both the data and archive roll back.
+  await abort(approved.replace('commit;', 'select 1/0; commit;'), /division by zero/);
+  assert.equal(await count('bills'), 187);
   assert.equal(await count('bill_splits'), 0);
-  assert.equal(await count('quota_phase45.retired'), 186);
-  assert.equal(JSON.parse((await rows('select title from bills'))[0].title).groups[0].id, 'keep');
-  assert.equal(await count('auth.users'), 3);
+  await db.exec(approved);
+  assert.deepEqual(await rows('select * from bills order by id'), manifests);
+  assert.equal(await count('bill_splits'), 0);
+  assert.equal(await count('quota_phase45.retired'), 143);
+  assert.deepEqual(await rows(`select 'bill_old_'||i from generate_series(1,143) i
+    except select sync_id from quota_phase45.retired`), []);
+  const orphan = inventory.find((r: any) => r.q_id === 'bill_old_101');
+  assert.deepEqual(await rows('select * from quota_phase45.orphan_group_refs'), [{
+    physical_id: orphan.id, sync_id: orphan.sync_id, organizer_id: 'user_me',
+    source: 'bill', group_id: 'lost', group_name: 'Archive me',
+  }]);
+  assert.equal(await count('auth.users'), 5);
   assert.equal(await count('auth.identities'), 3);
   assert.equal((await rows('select * from quota_accounts'))[0].encrypted_profile, 'protected');
   assert.equal((await rows('select * from user_account_state'))[0].preferences.theme, 'dark');
@@ -151,6 +232,19 @@ function client(uid?: string) {
       getUser: async (id: string) => ({
         data: { user: [guest, host, stranger].includes(id) ? { id } : null },
       }),
+    },
+    async rpc(fn: string, args?: Record<string, unknown>) {
+      try {
+        await role(uid ? 'authenticated' : 'anon', uid || '');
+        const out = await rows(`select public.${quoted(fn)}($1::text[]) as result`, [
+          (args as { p_sync_ids?: string[] } | undefined)?.p_sync_ids ?? [],
+        ]);
+        await db.exec('reset role');
+        return { data: out[0]?.result ?? null, error: null };
+      } catch (error) {
+        await db.exec('reset role').catch(() => {});
+        return { data: null, error };
+      }
     },
     from(table: string) {
       let op = 'select',
@@ -409,19 +503,72 @@ async function exercise(upgraded: boolean) {
   const save = (bill: BillSession, create = false, writeId = generateBillId()) =>
     service.saveBillToCloud(bill, undefined, { create, writeId });
   if (upgraded) {
+    for (const name of ['anon', 'authenticated', 'service_role']) {
+      await role(name);
+      await assert.rejects(rows('select * from quota_phase45.orphan_group_refs'), /permission denied/);
+    }
+    await db.exec('reset role');
+    await assert.rejects(
+      rows(`insert into bills(title, organizer_id) values
+        ('{"q_id":"bill_fresh","bill":{"id":"bill_old_100"}}',$1)`, [host]),
+      (error: any) => error.code === 'QP045',
+    );
+    // Before SQL script 07 activates client cache cleanup (`client_cleanup_enabled = false`),
+    // QP045 MUST defer non-destructively (never calling onRetired or onRejected(404)).
+    let rejectedPre07 = 0;
+    let retiredPre07 = '';
+    let deferredPre07 = '';
+    assert.equal(
+      await service.saveBillToCloud(fixture('bill_old_1'), undefined, {
+        create: true,
+        onRejected: (code: number) => {
+          rejectedPre07 = code;
+        },
+        onRetired: (id: string) => {
+          retiredPre07 = id;
+        },
+        onRetirementDeferred: (id: string) => {
+          deferredPre07 = id;
+        },
+      }),
+      false,
+    );
+    assert.equal(lastError.code, 'QP045');
+    assert.equal(rejectedPre07, 0);
+    assert.equal(retiredPre07, '');
+    assert.equal(deferredPre07, 'bill_old_1');
+    assert.equal(await count("bills where sync_id='bill_old_1'"), 0);
+
+    // After SQL script 07 activates client cache cleanup (`client_cleanup_enabled = true`),
+    // QP045 confirms active capability and triggers onRetired + onRejected(404).
+    const active07Sql = readFileSync('supabase/phase45/07_activate_client_cache_cleanup.sql', 'utf8')
+      .replace('boolean := false', 'boolean := true');
+    await db.exec(active07Sql);
     let rejected = 0;
+    let retiredId = '';
+    let deferredPost07 = '';
     assert.equal(
       await service.saveBillToCloud(fixture('bill_old_1'), undefined, {
         create: true,
         onRejected: (code: number) => {
           rejected = code;
         },
+        onRetired: (id: string) => {
+          retiredId = id;
+        },
+        onRetirementDeferred: (id: string) => {
+          deferredPost07 = id;
+        },
       }),
       false,
     );
     assert.equal(lastError.code, 'QP045');
     assert.equal(rejected, 404);
+    assert.equal(retiredId, 'bill_old_1');
+    assert.equal(deferredPost07, '');
     assert.equal(await count("bills where sync_id='bill_old_1'"), 0);
+    // Reset control gate back to inactive so subsequent checks see the default post-04 state if needed
+    await db.exec('update quota_phase45.migration_control set client_cleanup_enabled = false, activated_at = null where singleton;');
   }
   const manual = {
     ...fixture(),
@@ -543,7 +690,7 @@ async function exercise(upgraded: boolean) {
   assert.equal((await invoke(payout, fetch, guest)).payout, null);
   assert.equal((await service.restoreDeletedBillInCloud(id, host)).id, id);
   await verifyAmounts(id);
-  const verification = await db.exec(sql(5));
+    const verification = await db.exec(sql(5));
   for (const result of verification.slice(
     verification.findIndex((r: any) => r.rows[0]?.retired !== undefined),
     -1,
@@ -551,6 +698,78 @@ async function exercise(upgraded: boolean) {
     if (result.rows[0]?.retired !== undefined) assert.equal(result.rows[0].resurrected, 0);
     else assert.deepEqual(result.rows, []);
   }
+  // Verify check_retired_bills RPC starts INACTIVE (server-controlled activation gate)
+  await role('anon');
+  await assert.rejects(
+    rows("select public.check_retired_bills(array['bill_old_1']) as res"),
+    /permission denied/,
+  );
+  await role('authenticated', host);
+  const inactiveRes = (
+    await rows(
+      "select public.check_retired_bills(array['bill_old_1','bill_old_135','bill_fresh_1']) as res",
+    )
+  )[0].res;
+  assert.deepEqual(inactiveRes, {
+    capability: 'phase45_inactive',
+    active: false,
+    generation: 'phase45_reset_v1',
+    retired_ids: [],
+  });
+  await db.exec('reset role');
+  // 07 must fail closed by default
+  await abort(sql(7), /activation approval required/);
+  // Approve 07 and verify principal-scoped retirement authorization
+  const activate = sql(7).replace('boolean := false', 'boolean := true');
+  await db.exec(activate);
+
+  await role('authenticated', host);
+  const rpcRes = (
+    await rows(
+      "select public.check_retired_bills(array['bill_old_1','bill_fresh_1','bill_old_100','bill_old_135','bad id!']) as res",
+    )
+  )[0].res;
+  assert.deepEqual(rpcRes, {
+    capability: 'phase45_v1',
+    active: true,
+    generation: 'phase45_reset_v1',
+    retired_ids: upgraded ? ['bill_old_1', 'bill_old_135'] : [],
+  });
+  await assert.rejects(
+    rows("select public.check_retired_bills(array(select 'bill_'||i from generate_series(1,201) i))"),
+    (error: any) => error.code === '22023',
+  );
+  await assert.rejects(
+    rows("select public.check_retired_bills(array_fill('bill_old_1'::text, array[2,101]))"),
+    (error: any) => error.code === '22023',
+  );
+  // Cross-user privacy: guest sees ONLY bill_old_135 (participated), stranger sees []
+  await role('authenticated', guest);
+  const guestRpcRes = (
+    await rows(
+      "select public.check_retired_bills(array['bill_old_1','bill_old_100','bill_old_135']) as res",
+    )
+  )[0].res;
+  assert.deepEqual(guestRpcRes.retired_ids, upgraded ? ['bill_old_135'] : []);
+  await role('authenticated', stranger);
+  const strangerRpcRes = (
+    await rows(
+      "select public.check_retired_bills(array['bill_old_1','bill_old_100','bill_old_135']) as res",
+    )
+  )[0].res;
+  assert.deepEqual(strangerRpcRes.retired_ids, []);
+  // Private tables remain inaccessible to all client roles and service_role
+  for (const name of ['anon', 'authenticated', 'service_role']) {
+    await role(name, name === 'authenticated' ? host : '');
+    await assert.rejects(rows('select * from quota_phase45.retired_principals'), /permission denied/);
+    await assert.rejects(rows('select * from quota_phase45.migration_control'), /permission denied/);
+  }
+  await db.exec('reset role');
+  // Repeated execution of 02 and 03 must fail closed
+  if (upgraded) {
+    await abort(sql(2).replace('boolean := false', 'boolean := true').replace('REPLACE_WITH_REVIEWED_SHA256', 'a'.repeat(64)), /Unexpected inventory|already exists/);
+  }
+  await abort(sql(3), /Unexpected financial dependency|already exists|Unsupported legacy layout|Requires empty/);
   const rollback = sql(6).replace('boolean := false', 'boolean := true');
   await abort(sql(6), /approval required/);
   await abort(rollback, /New financial data/);
@@ -563,6 +782,15 @@ async function exercise(upgraded: boolean) {
   assert.equal(await count('bill_splits'), 0);
   await db.exec('reset role');
   await db.exec(rollback);
+  const ctrlAfterRollback = (await rows('select client_cleanup_enabled, activated_at from quota_phase45.migration_control where singleton'))[0];
+  assert.equal(ctrlAfterRollback.client_cleanup_enabled, false);
+  assert.equal(ctrlAfterRollback.activated_at, null);
+  await role('authenticated', host);
+  await assert.rejects(
+    rows("select public.check_retired_bills(array['bill_old_1'])"),
+    /permission denied/,
+  );
+  await db.exec('reset role');
   assert.equal(
     (
       await rows(
@@ -577,6 +805,105 @@ async function exercise(upgraded: boolean) {
   );
 }
 
+async function unmatchedManifestCase() {
+  await initialize();
+  try {
+    const missingOwner = '99999999-9999-4999-8999-999999999999';
+    await db.exec(`
+      create table bills(id uuid primary key default gen_random_uuid(), title text not null, total_amount numeric(12,2),
+        status text check(status in ('pending','completed')), currency text, organizer_id text, organizer_email text,
+        created_at timestamptz not null default now(),updated_at timestamptz default now(), deleted_at timestamptz);
+      create table bill_splits(id uuid primary key default gen_random_uuid(), bill_id uuid not null references bills on delete cascade,
+        guest_name text not null, amount numeric not null, status text default 'unpaid' check(status in ('paid','unpaid')),
+        paid_at timestamptz, payment_method text, organizer_id text);
+      alter table bills enable row level security; alter table bill_splits enable row level security;
+      ${['bills', 'bill_splits']
+        .map((t) =>
+          ['select', 'insert', 'update', 'delete']
+            .map(
+              (op) =>
+                'create policy legacy_' +
+                op +
+                ' on ' +
+                t +
+                ' for ' +
+                op +
+                (op === 'insert' ? ' with check(true);' : ' using(true);'),
+            )
+            .join(''),
+        )
+        .join('')}
+      insert into auth.users(id) values (gen_random_uuid());
+      with fixture as (
+        select i, 'bill_old_'||((i-1)%143+1) as k, '2026-01-02T03:04:05.000Z' as stamp,
+        case when i<=113 then 'user_me' when i<=128 then gen_random_uuid()::text
+             when i<=131 then 'user_'||i else '${host}' end as owner_id from generate_series(1,182) i
+      )
+      insert into bills(title,total_amount,status,currency,organizer_id)
+      select (case when i>138 then jsonb_build_object('q_id',k,'deletedAt',stamp,'bill',
+          jsonb_build_object('id',k,'organizerId',owner_id,'organizerEmail','old@test.invalid','deletedAt',stamp))
+        else (case when i=100 then '{}'::jsonb else jsonb_build_object('q_id',k) end) ||
+          jsonb_build_object('bill',jsonb_build_object('id',k,'participants',
+          case when i=135 then jsonb_build_array(jsonb_build_object('id','part_guest','userId','${guest}','name','Guest')) else '[]'::jsonb end,
+          'items','[]'::jsonb) ||
+            case when i=101 then '{"groupId":"lost","groupName":"Archive me"}'::jsonb
+                 when i=135 then '{"groupId":"keep"}'::jsonb else '{}'::jsonb end) end)::text,
+        1,case when i>138 then 'completed' else 'pending' end,'EUR',owner_id from fixture;
+      insert into bills(title,total_amount,status,currency,organizer_id)
+      select jsonb_build_object('type','quota_groups','userId',id,'q_id','groups_'||id,
+        'groups','[{"id":"keep","name":"Trip","createdAt":"2026-12-01T10:00:00.000Z"}]'::jsonb)::text,0,'completed','EUR',id::text from auth.users;
+      insert into bills(title,total_amount,status,currency,organizer_id)
+      values (jsonb_build_object('type','quota_groups','userId','${missingOwner}','q_id','groups_${missingOwner}',
+        'groups','[{"id":"orphan_grp","name":"Preserved","createdAt":"2026-12-01"}]'::jsonb)::text,0,'completed','EUR','${missingOwner}');
+    `);
+    const preflight = await db.exec(sql(1));
+    const unmatchedCount = preflight.find((r: any) => r.rows[0]?.unmatched_manifest_owners !== undefined).rows[0]
+      .unmatched_manifest_owners;
+    assert.equal(Number(unmatchedCount), 1);
+    const diag = preflight.find((r: any) => r.rows[0]?.organizer_kind !== undefined).rows;
+    assert.equal(diag.length, 1);
+    assert.equal(diag[0].organizer_kind, 'uuid');
+    assert.equal(Number(diag[0].group_count), 1);
+    const snapshot = preflight.find((r: any) => r.rows[0]?.snapshot_sha256)?.rows[0].snapshot_sha256;
+    const approved = sql(2)
+      .replace('REPLACE_WITH_REVIEWED_SHA256', snapshot)
+      .replace('boolean := false', 'boolean := true');
+    await db.exec(approved);
+    await db.exec(sql(3));
+    await db.exec(sql(4));
+    assert.equal(await count('bills'), 5);
+    // Unmatched manifest must stay invisible to all client roles under RLS
+    for (const uid of [host, guest, stranger, '']) {
+      await role(uid ? 'authenticated' : 'anon', uid);
+      if (uid) {
+        assert.deepEqual(
+          await rows("select id from bills where organizer_id=$1", [missingOwner]),
+          [],
+        );
+      } else {
+        await assert.rejects(
+          rows("select id from bills where organizer_id=$1", [missingOwner]),
+          /permission denied/,
+        );
+      }
+      await db.exec('reset role');
+    }
+    // Privileged update on unmatched manifest must still fail closed in guard_bill()
+    await assert.rejects(
+      rows("update bills set total_amount=0 where organizer_id=$1", [missingOwner]),
+      /Unknown organizer/,
+    );
+    // 05 must explicitly surface the unresolved unmatched manifest owner (never suppress it!)
+    const verification = await db.exec(sql(5));
+    const ownerCheckRows = verification.find((r: any) => r.rows[0]?.kind !== undefined)?.rows || [];
+    assert.equal(ownerCheckRows.length, 1);
+    assert.equal(ownerCheckRows[0].kind, 'unmatched_manifest_owner');
+    console.log('Unmatched manifest owner (4 valid + 1 missing Auth) diagnostic, isolation and 05 flag passed');
+  } finally {
+    await db.close();
+  }
+}
+
 async function main() {
   for (const upgraded of [true, false]) {
     await initialize();
@@ -589,6 +916,7 @@ async function main() {
       await db.close();
     }
   }
+  await unmatchedManifestCase();
 }
 main().catch((e) => {
   console.error(e.message, e.where, e.stack?.slice(0, 800), lastError?.message);
