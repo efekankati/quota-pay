@@ -2,7 +2,7 @@
 
 **Status:** PREPARATION ONLY — **DO NOT EXECUTE HOSTED OPERATIONS** until the owner explicitly approves a maintenance window and reviews all prerequisites.
 **Target:** Quota Pay (`me.quotapay.app`, Android + Web + Supabase PostgreSQL + Edge Functions).
-**Review branch** `fix/phase47b-final-release-corrections` includes the consolidated history through [4.7C](PHASE_4_7C_FINAL_REVIEW.md). Keep [PR #145](https://github.com/efekankati/quota-pay/pull/145) in draft pending owner review.
+**Review branch** `fix/phase47b-final-release-corrections` includes the consolidated history through [4.7C and final addendum](PHASE_4_7C_FINAL_REVIEW.md). [PR #145](https://github.com/efekankati/quota-pay/pull/145) is prepared for review (do NOT merge or deploy without owner approval).
 
 > **Classification Legend**
 > - `[READ-ONLY]` Safe diagnostic command; makes no writes.
@@ -362,25 +362,25 @@ foreach ($Function in @("guest-bill-sync", "get-payout-details", "send-payment-r
 
 | Artifact | Purpose | Build / Deploy Mechanism | Current Status |
 |---|---|---|---|
-| **Local QA APK** | Debug verification with local Metro | Fresh short worktree and per-project CMake staging on Windows | [4.7B APK](PHASE_4_7B_FINAL_REVIEW.md) predates release overlay removal. Use fresh generated output for 4.7C |
-| **Google Play Closed-Testing AAB** | Closed testing | Production EAS profile with the existing upload key | Pending owner approval, version and signing checks |
+| **Local QA APK** | Debug verification with local Metro | Fresh short worktree and per-project CMake staging on Windows | [4.7B APK](PHASE_4_7B_FINAL_REVIEW.md) predates overlay and `WRITE_SETTINGS` removal. Use fresh generated output from `1.3.0` |
+| **Google Play Closed-Testing AAB** | Closed testing | Production EAS profile with the existing upload key | Pending owner approval and signing checks (EAS remote `versionCode = 14` already set; next `≥ 15`) |
 | **Production AAB** | Google Play production track | Promote tested closed-testing AAB in Play Console (or build from tagged release commit) | Not built/published |
-| **Expo OTA Update** | JS/asset update to installed APKs matching `runtimeVersion: "1.2.0"` | `eas update` (`.github/workflows/ota-update.yml` `439953230` — currently `disabled_manually`) | **Paused / NO-GO** until cutover & real-device checks pass |
+| **Expo OTA Update** | JS/asset update to installed APKs matching `runtimeVersion: "1.3.0"` | `eas update` (`.github/workflows/ota-update.yml` `439953230` — currently `disabled_manually`) | **Paused / NO-GO** until cutover & real-device checks pass |
 | **Web Container Image** | Production web app + Express server (`https://quotapay.me`) | `ghcr.io/efekankati/quota-pay` (`.github/workflows/deploy.yml` `409495122` — currently `disabled_manually`) | **Paused / NO-GO**; local export verified |
 
-### Android Release Version Audit (Do NOT Bump During Database Prep)
+### Android Release Version Audit (`1.3.0` Aligned; EAS Remote Authoritative)
 - **Authoritative release `applicationId`:** `me.quotapay.app` (`app.json` `expo.android.package`).
 - Clean CNG generates `me.quotapay.app.MainActivity`. The older Android Developer Console registration `eu.quotapay.app` is separate. Keep the current package.
-- **`app.json` (`expo.android.versionCode`):** **`12`** (ignored by EAS while `appVersionSource: "remote"`, still exposed via `expo-constants`).
-- The owner confirmed the latest uploaded Play AAB has **versionCode 14, versionName 1.2.0**. The earlier local code 13 is obsolete. [Official testing URL](https://play.google.com/apps/testing/me.quotapay.app).
-- `eas.json` uses remote versioning with `autoIncrement: true` on production, preview, preview-cloud and preview-proxmox. Phase 4.7A observed an uninitialized counter for this package. Recheck it before any build.
-- Confirm SYSTEM_ALERT_WINDOW is absent from the merged release manifest. Debug keeps the React Native developer overlay. Verify CAMERA, absence of RECORD_AUDIO, QR brightness with and without WRITE_SETTINGS, notifications and launcher badges on devices.
-- Runtime remains `1.2.0`. Reassess native compatibility and runtime segmentation before any OTA. Native App Links and permission changes require a new Android binary.
+- **Application `versionName` & `runtimeVersion`:** **`1.3.0`** (aligned across `app.json`, root `package.json`/`package-lock.json`, and app metadata; stale `EXPO_PUBLIC_APP_VERSION` overrides removed from `eas.json` and `.env.example`).
+- **Stale local `app.json` `versionCode`:** **`12` removed** to avoid competing version sources under remote EAS versioning (fresh local prebuild defaults to `1` and must never be used as a Play code).
+- **Play & EAS remote counter (owner-confirmed):** Google Play `me.quotapay.app` latest upload is **`versionCode 14`, `versionName 1.2.0`** ([official testing URL](https://play.google.com/apps/testing/me.quotapay.app)). The owner **already executed `eas build:version:set --platform android --profile production` and verified EAS remote `versionCode = 14`**. Do **not** modify or re-set the remote counter. With `autoIncrement: true`, the next Play build is expected **`15` or higher**.
+- Confirm `SYSTEM_ALERT_WINDOW` and `WRITE_SETTINGS` are absent from the merged release manifest (`WRITE_SETTINGS` is also blocked in debug; QR sharing uses window-only brightness). Debug keeps `SYSTEM_ALERT_WINDOW` for the React Native developer overlay. Verify `CAMERA`, absence of `RECORD_AUDIO`, window-only QR brightness, notifications and launcher badges on devices.
+- Runtime **`1.3.0`** isolates new native builds from existing `1.2.0` installations so incompatible updates cannot reach `1.2.0` binaries. Native App Links and permission changes require a new Android binary.
 - Preserve the existing remote upload key. EAS injects credentials into the release signing configuration after prebuild. Local signing needs a private `android/key.properties` with storeFile (absolute or relative to android/app), storePassword, keyAlias and keyPassword. Never commit or replace a key. Verify the signed AAB against the registered upload certificate, then Play-distributed APKs against Play signing certificates and the four association pins.
 
 ### Future Release Procedures (Execute ONLY After Owner Cutover Approval)
 1. **Local QA APK.** Use a new, empty short-path worktree. Run `npm.cmd ci`, `npx.cmd expo prebuild --platform android --no-install`, then from `android` run `.\gradlew.bat :app:processReleaseMainManifest :app:processDebugMainManifest :app:assembleDebug`. From the worktree root run `node scripts/validateAndroidAppLinks.mjs --export`. Never reuse stale ignored Gradle output or clean a directory holding credentials.
-2. **Closed testing.** Recheck the highest uploaded Play code across all tracks and the remote EAS counter. If uninitialized and 14 remains highest, initialize the counter to **14** via `eas build:version:set --platform android --profile production`. With auto-increment, the next minimum is **15**. If Play has advanced, use its higher floor and require a code above that. Never lower an existing counter. Resolve any lag before building. Verify the production AAB code before upload. Ignore local release checker arithmetic for Play numbering.
+2. **Closed testing.** EAS remote `versionCode` is **already initialized and verified at `14`**. Recheck Play Console tracks only to confirm nothing higher than `14` was uploaded in the meantime; do **not** re-set or manually increment the EAS counter. Run `eas build --platform android --profile production` only when authorized (`autoIncrement: true` produces `≥ 15`). Verify the production AAB code (`≥ 15`) and `versionName` (`1.3.0`) before upload. Ignore local release checker arithmetic for Play numbering.
 3. **Production AAB:** Promote the verified closed-testing AAB inside Google Play Console after all 41 rows of `docs/PHASE_4_7_DEVICE_TEST_MATRIX.md` pass.
 4. **OTA.** Follow Section 22 only after native rollout and device verification.
 

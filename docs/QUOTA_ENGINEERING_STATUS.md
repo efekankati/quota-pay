@@ -7,14 +7,14 @@
 
 ## 1. Decision
 
-**GO for review after green CI. NO-GO for merge or rollout.** OTA and container publishing remain manually disabled. The owner controls draft status.
+**GO for review (mark PR #145 ready after green CI and safe trigger verification). NO-GO for merge or rollout.** OTA and container publishing remain manually disabled.
 
 - Deferred recovery survives interrupted scans. A completed scan can have outstanding IDs. Only verified retirement or acknowledgment resolves a hold. Missing storage proof retains the pending revision. Stale guest links preserve unsent organizer bills.
-- Account deletion now requires positive confirmation and exact verification. SQL 03 caps total RPC inputs at 200. All 24 suite commands passed, including 32 cache tests, 16 deletion tests and both isolated Supabase runs.
-- The fresh 4.7C merged release manifest excludes SYSTEM_ALERT_WINDOW. Debug retains it. Both variants keep CAMERA and exclude RECORD_AUDIO. The [4.7B APK](PHASE_4_7B_FINAL_REVIEW.md) predates this change.
+- **Account deletion race fixed (`066d091`):** Deletion binds completion to the initiating session/SDK snapshot/epoch/request sequence and no longer calls generic `signOut()`, protecting newly switched, multi-tab, or same-user replacement sessions (`28/28` tests passing). SQL 03 caps total RPC inputs at 200. Prior 4.7C cache (`32/32`) and both isolated Docker Supabase `17.12` runs remain applicable (no backend/migration edits since 4.7C).
+- **Window-only QR brightness & permissions (`4a54d52`):** `BrightnessService` now uses activity window-only brightness (Web wake lock only) with serialized restore. `android.permission.WRITE_SETTINGS` is blocked and absent from both release and debug merged manifests (`5/5` QR tests, `33/33` App Links tests). Both variants keep `CAMERA` and exclude `RECORD_AUDIO`; only debug retains `SYSTEM_ALERT_WINDOW`. The [4.7B APK](PHASE_4_7B_FINAL_REVIEW.md) predates both overlay and `WRITE_SETTINGS` removal.
 - Database preparation passed synthetic PostgreSQL and real isolated Docker Supabase tests. The diagnostics now distinguish five valid manifests from four matched Auth owners. Preserve the fifth manifest unchanged and isolated.
-- Native Android verification passed on a new short-path worktree with Windows object path shortening. Manifest processing requires no upload key. Release packaging requires a non-debug signing configuration.
-- Play has code 14 and name 1.2.0 for [me.quotapay.app](https://play.google.com/apps/testing/me.quotapay.app). Verify the highest upload before initializing a missing EAS counter to 14. With auto-increment require at least 15 and always exceed the highest upload. Source code 12 and runtime 1.2.0 remain unchanged. Review compatibility before OTA and ship native changes in a new binary.
+- Native Android verification passed on fresh short-path worktree `C:\qf` (debug & release manifests, Web & Android exports, `check-release.mjs`). Manifest processing requires no upload key. Release packaging requires a non-debug signing configuration.
+- **Android `1.3.0` & EAS remote numbering (`9226c42`):** App `version` and `runtimeVersion` are aligned at **`1.3.0`** across `app.json`, root `package.json`/`package-lock.json`, and app metadata (zero dependency upgrades). Stale local `versionCode: 12` was removed (fresh prebuild local default `1` is not a Play code). For [me.quotapay.app](https://play.google.com/apps/testing/me.quotapay.app), Play latest upload is **`14` / `1.2.0`**, and the owner **already initialized and verified EAS remote `versionCode = 14`**. Do not modify it; with `autoIncrement: true`, the next Play build is expected **`≥ 15`**. Runtime `1.3.0` isolates new native changes from `1.2.0` installs; keep OTA disabled.
 - The [nine deployment gates](QUOTA_DEPLOYMENT_READINESS.md) and [runbook](PHASE_4_7_DEPLOYMENT_RUNBOOK.md) control the freeze, backup, cutover, signed binary and physical verification.
 
 ## 2. Preserved local history

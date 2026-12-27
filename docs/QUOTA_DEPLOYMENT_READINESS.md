@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-27
 **Branch** `fix/phase47b-final-release-corrections` from Phase 4.7A at `1bfa11a`.
-**GO for review after green CI. Keep [#145](https://github.com/efekankati/quota-pay/pull/145) in draft pending the owner decision. NO-GO for merge, signing or deployment.** See the [4.7C review and ten decisions](PHASE_4_7C_FINAL_REVIEW.md#decisions) and [runbook](PHASE_4_7_DEPLOYMENT_RUNBOOK.md).
+**GO for review (mark [#145](https://github.com/efekankati/quota-pay/pull/145) ready after green CI and safe trigger verification). NO-GO for merge, signing or deployment.** See the [4.7C review, addendum and ten decisions](PHASE_4_7C_FINAL_REVIEW.md#decisions) and [runbook](PHASE_4_7_DEPLOYMENT_RUNBOOK.md).
 
 ---
 
@@ -15,9 +15,9 @@
 | 3 | **RLS deployment (`03`/`04`)** | **NO-GO** | Must run strictly coordinated with `02` and `05` inside the authorized maintenance window (keeps `client_cleanup_enabled = false` until `07`). |
 | 4 | **Edge Function deployment** | **NO-GO** | Ready locally (`deno check` on five handlers, real local `verify_jwt = true` integration PASSED including 105-object paginated `delete-account` cleanup), but must deploy strictly coordinated with `03`/`04` during the maintenance window. |
 | 5 | **Client cache activation (`07`)** | **NO-GO** | Intentionally gated off (`client_cleanup_enabled = false`). Direct `QP045` responses are now also gated on `check_retired_bills` (`phase45_v1`) so pre-`07` writes defer non-destructively with no automatic drain of held writes while inactive. Completed scans can have unresolved holds. Execute `07_activate_client_cache_cleanup.sql` ONLY after `05`, Edge Function deploy, Web/Android release, and PostgREST smoke checks pass. |
-| 6 | **Android closed testing** | **NO-GO** | The 4.7B debug APK predates the 4.7C release overlay removal. Fresh manifests and the missing-credentials guard passed locally. Verify the real upload key, review remaining special permissions and build a new signed binary after authorization. Owner confirmed Play 14 / 1.2.0. Recheck all tracks, initialize EAS to 14 only if still highest and uninitialized, then require at least 15 with auto-increment. |
+| 6 | **Android closed testing** | **NO-GO** | The 4.7B debug APK predates overlay (`a4a434a`) and `WRITE_SETTINGS` (`4a54d52`) removal. Fresh `1.3.0` manifests in `C:\qf` passed (`CAMERA` kept, `RECORD_AUDIO` and `WRITE_SETTINGS` absent, `SYSTEM_ALERT_WINDOW` debug-only). Owner already initialized & verified EAS remote `versionCode = 14` (matching Play `14` / `1.2.0`); do not re-set. Verify the real upload key, build a new signed `1.3.0` AAB (`autoIncrement` expected `≥ 15`) after authorization, and test QR window brightness on a physical device. |
 | 7 | **Web deployment** | **NO-GO** | Local export + Express HTTP smoke PASSED (`200` on all 5 routes), but GitHub workflow `409495122` must remain `disabled_manually` until the coordinated maintenance window (also verify proxy-level CSP on `https://quotapay.me` and purge Cloudflare cache for `/.well-known/assetlinks.json`). |
-| 8 | **OTA publication** | **NO-GO** | GitHub workflow `439953230` must remain `disabled_manually` until cutover completes and the physical-device matrix passes on `runtimeVersion: "1.2.0"`. Review runtime compatibility across all eligible installations. App Links and permission changes require a new binary. |
+| 8 | **OTA publication** | **NO-GO** | GitHub workflow `439953230` must remain `disabled_manually` until cutover completes and the physical-device matrix passes. App and `runtimeVersion` are now **`1.3.0`** (isolating new native changes from existing `1.2.0` installations). Review runtime compatibility across all eligible installations. App Links and permission changes require a new binary. |
 | 9 | **Production release** | **NO-GO** | Requires successful hosted cutover, `07` activation, all 41 rows of [PHASE_4_7_DEVICE_TEST_MATRIX.md](./PHASE_4_7_DEVICE_TEST_MATRIX.md), 48-hour monitoring, and Play Console promotion. |
 
 ---

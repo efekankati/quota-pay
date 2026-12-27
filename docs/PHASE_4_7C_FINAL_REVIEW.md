@@ -70,9 +70,9 @@ This review accompanies updates to `docs/QUOTA_ENGINEERING_STATUS.md`, `docs/QUO
 
 | Action | Recommendation | Remaining condition |
 |---|---|---|
-| Mark ready for review | GO after green CI | Owner decision. Leave #145 in draft. |
+| Mark ready for review | GO after green CI & safe trigger verification | Confirm Mobile CI + Cloudflare Workers preview pass on final head and no deployment trigger fires. |
 | Merge #145 | NO-GO | Require independent approval and final CI on the exact head. |
-| Prepare signed Android AAB | NO-GO | Verify upload key, Play and EAS counters, permissions, runtime and build authorization. |
+| Prepare signed Android AAB | NO-GO | Verify upload key, Play highest upload (`≥ 15` next), permissions, runtime `1.3.0` and build authorization. |
 | Hosted migration | NO-GO | Owner window, full freeze, fresh encrypted backup and isolated restore, exact diagnostics and snapshot approval. |
 | Edge deployment | NO-GO | Verified schema, RLS, JWT gateway and coordinated window. |
 | Web deployment | NO-GO | Coordinated backend, domain association, CSP and cache checks. |
@@ -80,3 +80,24 @@ This review accompanies updates to `docs/QUOTA_ENGINEERING_STATUS.md`, `docs/QUO
 | Closed testing rollout | NO-GO | Approved signed binary, test track and coordinated backend. |
 | OTA publication | NO-GO | Keep publishing disabled. Require compatible runtime inventory and device evidence. |
 | Production release | NO-GO | Complete 41 device checks, monitored rollout and 48-hour observation before promotion. |
+
+---
+
+## Final correction addendum (2026-12-27)
+
+Following the `c248901` review, three focused corrective commits were completed on `fix/phase47b-final-release-corrections`:
+
+| Commit | Summary & Evidence |
+|---|---|
+| `066d091` | **Stale account deletion completion race (`src/services/auth/AuthService.ts`, `src/services/supabase/supabaseClient.ts`, `src/store/useAuthStore.ts`, `src/screens/ProfileScreen.tsx`, `scripts/testAccountDeletionCleanup.ts`):** Made the Supabase SDK default storage key explicit (`getSupabaseSessionKey()`). Successful server deletion no longer calls generic `signOut()`, which could sign out a replacement session. Completion binds to initiating session, SDK storage snapshot, cookie backup, `authSwitchEpoch`, and `deletionSequence`. Deleted user's own scoped cleanup still runs on account switch without touching User B's auth/data or resetting newer loading/error states; same-user replacement preserves newly created data in that namespace; stale failures are flagged `superseded: true`. Ordinary logout/switch retains existing teardown. Reproduced 6 failures (+3 additional cases) before fix; final **`28/28`** tests passed (including real installed Supabase SDK with mocked fetch, no hosted access). |
+| `4a54d52` | **Window-only QR brightness & `WRITE_SETTINGS` removal (`src/services/brightness/BrightnessService.ts`, `src/components/common/QrShareModal.tsx`, `app.json`, `scripts/testQrBrightness.ts`, `scripts/testAppLinks.ts`, `scripts/validateAndroidAppLinks.mjs`):** Replaced system-wide brightness boost with activity window-only brightness (`setBrightnessAsync(1)` / `restoreSystemBrightnessAsync()` / previous window restore) and serialized cleanup (`AppState` listener, dismissal, unmount, failed boost). Web uses wake lock only. Added `android.permission.WRITE_SETTINGS` to `expo.android.blockedPermissions` and enforced its absence in both release and debug merged manifest checks. Initially 3 QR tests and 1 App Links test failed; final **`5/5`** QR brightness and **`33/33`** App Links tests passed. |
+| `9226c42` | **Android `1.3.0` app & runtime alignment (`app.json`, `package.json`, `package-lock.json` root only, `eas.json`, `.env.example`, `src/config/env.ts`, `src/screens/WebLandingScreen.web.tsx`, `src/services/updates/OtaUpdateService.ts`, `src/services/auth/AuthService.ts`, `src/store/useAuthStore.ts`, `scripts/check-release.mjs`, `scripts/testAuthPersistenceAndOta.ts`):** Aligned `expo.version`, `expo.runtimeVersion`, and root `package.json`/`package-lock.json` versions to **`1.3.0`** (zero dependency upgrades). Removed stale `EXPO_PUBLIC_APP_VERSION` overrides from `eas.json` and `.env.example`; `ENV.APP_VERSION` now reads `app.json`. Removed stale local `expo.android.versionCode: 12` so EAS `appVersionSource: "remote"` with `autoIncrement: true` is authoritative (fresh local prebuild defaults to `1` and must never be used as a Play code). Runtime `1.3.0` isolates new native changes from existing `1.2.0` installations; OTA publishing remains disabled. |
+
+### Owner-confirmed EAS remote state (do NOT modify)
+- Owner independently ran `eas build:version:set --platform android --profile production` and verified through `build:version:get` that EAS remote **`versionCode = 14`** (matching Google Play `me.quotapay.app` latest upload `14` / `1.2.0`).
+- Do **not** re-set or manually increment the remote counter. The next Play build with `autoIncrement: true` must exceed the highest uploaded code and is expected to be **`15` or higher**.
+
+### Fresh native & suite verification (short-path worktree `C:\qf`)
+- Detached worktree `C:\qf` (from `c248901` with exact changes matching `9226c42`, `scripts/testQrBrightness.ts` SHA-256 verified identical `6D1A6293FF84C83BAA14FAD58E093952AD1B75D6656A607B56C6441113C81E57`): `expo config --type public --json`, `expo prebuild --platform android --no-install`, `node scripts/check-release.mjs` (no `--apply`), `android\gradlew.bat :app:processReleaseMainManifest :app:processDebugMainManifest --max-workers=3`, both merged manifest validators, XML comparison vs `C:\qc` (exactly one permission removed: `WRITE_SETTINGS`), `npm.cmd run test:app-links` (Web export + compiled link routing), and `npx.cmd expo export --platform android --output-dir android-export --max-workers 2` all **passed**.
+- Targeted suites via `npx.cmd tsx`: AccountDeletionCleanup (`28/28`), AuthPersistenceAndOta, AuthRegistrationAndLinking, VerificationScreenAndDelete, CacheMigrationAndRetiredBills (`32/32`), PersistenceAndInvitations, FinancialInvariants, AppLinks (`33/33`), QrBrightness (`5/5`), SecurityHardening, and LocaleAndCurrency all **passed**. Compiled `npm.cmd run test:auth`, `fx`, `payments`, `ocr`, `table`, `link-routing`, and `app-links` passed. Root `@expo/agent-cli typecheck`, `server` typecheck, `@expo/agent-cli doctor` (`20/20`), `syncTranslations.ts --check`, and `git diff --check` passed.
+- **Not executed / deferred:** No APK, AAB, signing, EAS build, hosted SQL, deployment, or physical-device QR brightness test was performed in this addendum. `C:\q` and `C:\qc` were left untouched. No backend/migration code changed since 4.7C, so prior Docker Supabase `17.12` rehearsal and integration results remain applicable.
