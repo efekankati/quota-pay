@@ -1,5 +1,6 @@
 import {
-  getPersistentItemSync,
+  readPersistentPrimarySync,
+  readRecoverableItemSync,
   getUserScopedStorageKey,
   setPersistentItemSync,
 } from './persistentStorage';
@@ -42,33 +43,45 @@ function isValidState(raw: unknown, userId: string): raw is AccountCacheMigratio
   const s = raw as Partial<AccountCacheMigrationState>;
   if (s.version !== CACHE_MIGRATION_VERSION) return false;
   if (s.ownerUserId !== userId) return false;
-  if (s.generation !== null && typeof s.generation !== 'string') return false;
+  if (s.generation !== null && (typeof s.generation !== 'string' || !s.generation.trim())) return false;
+  const validTime = (time: unknown) => time === null ||
+    (typeof time === 'number' && Number.isSafeInteger(time) && time >= 0);
+  if (!validTime(s.lastCheckedAt) || !validTime(s.completedAt)) return false;
+  if (s.status === 'completed' && (!s.generation || s.completedAt === null)) return false;
   if (s.status !== 'idle' && s.status !== 'in_progress' && s.status !== 'completed') return false;
-  if (!Array.isArray(s.retiredBillIds) || !s.retiredBillIds.every((id) => typeof id === 'string')) {
+  if (!Array.isArray(s.retiredBillIds) || !s.retiredBillIds.every((id) => typeof id === 'string' && id.length > 0 && id === id.trim())) {
     return false;
   }
   if (
     s.deferredRetirementIds !== undefined &&
     (!Array.isArray(s.deferredRetirementIds) ||
-      !s.deferredRetirementIds.every((id) => typeof id === 'string'))
+      !s.deferredRetirementIds.every((id) => typeof id === 'string' && id.length > 0 && id === id.trim()))
   ) {
     return false;
   }
   return true;
 }
 
+// Mutations must never replace unreadable state with an empty collection.
+function readState(userId: string): AccountCacheMigrationState | null {
+  try {
+    const raw = readRecoverableItemSync(getCacheMigrationStorageKey(userId));
+    if (raw === null) return defaultState(userId);
+    const parsed: unknown = JSON.parse(raw);
+    return isValidState(parsed, userId) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function loadCacheMigrationState(userId: string | null | undefined): AccountCacheMigrationState {
   const cleanId = typeof userId === 'string' ? userId.trim() : '';
-  if (!cleanId) return defaultState('');
-  try {
-    const raw = getPersistentItemSync(getCacheMigrationStorageKey(cleanId));
-    if (!raw) return defaultState(cleanId);
-    const parsed: unknown = JSON.parse(raw);
-    if (!isValidState(parsed, cleanId)) return defaultState(cleanId);
-    return parsed;
-  } catch {
-    return defaultState(cleanId);
-  }
+  return (cleanId && readState(cleanId)) || defaultState(cleanId);
+}
+
+function sameIds(left: string[] = [], right: string[] = []): boolean {
+  const ids = new Set(left);
+  return ids.size === new Set(right).size && right.every(id => ids.has(id));
 }
 
 /**
@@ -80,22 +93,21 @@ export function saveCacheMigrationState(
   state: AccountCacheMigrationState
 ): boolean {
   const cleanId = typeof userId === 'string' ? userId.trim() : '';
-  if (!cleanId || state.ownerUserId !== cleanId) return false;
+  if (!cleanId || !isValidState(state, cleanId)) return false;
   const key = getCacheMigrationStorageKey(cleanId);
-  const serialized = JSON.stringify(state);
   try {
-    setPersistentItemSync(key, serialized);
-    const readBack = getPersistentItemSync(key);
+    setPersistentItemSync(key, JSON.stringify(state), true);
+    const readBack = readPersistentPrimarySync(key);
     if (!readBack) return false;
     const parsed: unknown = JSON.parse(readBack);
     if (!isValidState(parsed, cleanId)) return false;
-    const expectedDeferred = state.deferredRetirementIds?.length ?? 0;
-    const actualDeferred = parsed.deferredRetirementIds?.length ?? 0;
     return (
       parsed.status === state.status &&
       parsed.generation === state.generation &&
-      parsed.retiredBillIds.length === state.retiredBillIds.length &&
-      actualDeferred === expectedDeferred
+      parsed.lastCheckedAt === state.lastCheckedAt &&
+      parsed.completedAt === state.completedAt &&
+      sameIds(parsed.retiredBillIds, state.retiredBillIds) &&
+      sameIds(parsed.deferredRetirementIds, state.deferredRetirementIds)
     );
   } catch {
     return false;
@@ -118,8 +130,10 @@ export function markCacheMigrationInProgress(
   retiredIds: Iterable<string> = [],
   nowMs = Date.now()
 ): boolean {
-  const prev = loadCacheMigrationState(userId);
+  const prev = readState(userId);
+  if (!prev) return false;
   return saveCacheMigrationState(userId, {
+    ...prev,
     version: CACHE_MIGRATION_VERSION,
     ownerUserId: userId,
     generation,
@@ -130,14 +144,17 @@ export function markCacheMigrationInProgress(
   });
 }
 
+// Completion covers the generation scan. Deferred recovery runs independently on every active sync.
 export function markCacheMigrationCompleted(
   userId: string,
   generation: string,
   retiredIds: Iterable<string> = [],
   nowMs = Date.now()
 ): boolean {
-  const prev = loadCacheMigrationState(userId);
+  const prev = readState(userId);
+  if (!prev) return false;
   return saveCacheMigrationState(userId, {
+    ...prev,
     version: CACHE_MIGRATION_VERSION,
     ownerUserId: userId,
     generation,
@@ -156,10 +173,11 @@ export function recordAuthoritativeRetiredIds(
 ): boolean {
   const cleanId = typeof userId === 'string' ? userId.trim() : '';
   if (!cleanId) return false;
-  const prev = loadCacheMigrationState(cleanId);
+  const prev = readState(cleanId);
+  if (!prev) return false;
   const nextIds = mergeRetiredIds(prev.retiredBillIds, retiredIds);
   if (
-    nextIds.length === prev.retiredBillIds.length &&
+    sameIds(nextIds, prev.retiredBillIds) &&
     (generation === undefined || prev.generation === generation)
   ) {
     return true;
@@ -192,7 +210,8 @@ export function recordDeferredRetirementId(
   const cleanId = typeof userId === 'string' ? userId.trim() : '';
   const cleanBillId = typeof billId === 'string' ? billId.trim() : '';
   if (!cleanId || !cleanBillId) return false;
-  const prev = loadCacheMigrationState(cleanId);
+  const prev = readState(cleanId);
+  if (!prev) return false;
   const nextDeferred = mergeRetiredIds(prev.deferredRetirementIds ?? [], [cleanBillId]);
   if (
     prev.deferredRetirementIds &&
@@ -221,7 +240,8 @@ export function clearDeferredRetirementIds(
     if (typeof id === 'string' && id.trim()) removeSet.add(id.trim());
   }
   if (removeSet.size === 0) return true;
-  const prev = loadCacheMigrationState(cleanId);
+  const prev = readState(cleanId);
+  if (!prev) return false;
   const existing = prev.deferredRetirementIds ?? [];
   const remaining = existing.filter((id) => !removeSet.has(id));
   if (remaining.length === existing.length) return true;

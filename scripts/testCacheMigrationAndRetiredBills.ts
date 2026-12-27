@@ -71,6 +71,7 @@ const {
   loadCacheMigrationState,
   markCacheMigrationCompleted,
   markCacheMigrationInProgress,
+  recordDeferredRetirementId,
   saveCacheMigrationState,
 } = require('../src/services/storage/cacheMigration') as typeof import('../src/services/storage/cacheMigration');
 const {
@@ -836,7 +837,7 @@ test('pre-07 QP045 preserves local bill/draft with zero infinite retry loop, the
 
   // 2. Post-07 activation: check_retired_bills returns active (`phase45_v1`),
   //    but intentionally does NOT include unattributed `bill_hist_user_me` in retired_ids.
-  //    syncFromCloud() clears deferredRetirementIds, retries ONCE under active 07,
+  //    syncFromCloud() retains deferredRetirementIds during its single active retry,
   //    guard_bill() returns QP045, and bill_hist_user_me + draft retire cleanly!
   mockSupabase = {
     ...makeSupabase({ retiredIds: new Set() }),
@@ -881,4 +882,291 @@ test('pre-07 QP045 preserves local bill/draft with zero infinite retry loop, the
   assert.equal(loadCacheMigrationState(A).status, 'completed');
   assert.deepEqual(loadCacheMigrationState(A).deferredRetirementIds ?? [], []);
   assert.equal(insertAttempts.filter((id) => id === 'bill_hist_user_me').length, 2);
+});
+
+// Disk-backed restart and fault injection tests exercise the real Zustand outbox and sync service.
+const backlog = () => loadCacheMigrationState(A).deferredRetirementIds ?? [];
+const inactiveGate = { capability: 'phase45_inactive', active: false, generation: GEN, retired_ids: [] };
+const retirementError = { code: 'QP045' };
+const sync = () => useBillStore.getState().syncFromCloud();
+
+async function restart() {
+  useBillStore.getState().resetStore();
+  persistent.clearMemoryStorageCacheForTests();
+  await useBillStore.getState().hydrateForUser(A);
+}
+
+for (const transition of [markCacheMigrationInProgress, markCacheMigrationCompleted]) {
+  test(transition.name + ' retains unresolved IDs across cold start and generation changes', () => {
+    recordDeferredRetirementId(A, 'held_one');
+    assert.ok(transition(A, GEN, ['retired_one']));
+    persistent.clearMemoryStorageCacheForTests();
+    assert.deepEqual(backlog(), ['held_one']);
+    assert.ok(transition(A, 'next_generation'));
+    assert.deepEqual(backlog(), ['held_one']);
+  });
+}
+
+function installDiskFault(transform: (text: string) => string) {
+  persistent.configureNodeTestStorageDir(diskDir, {
+    ...nodeFs,
+    writeFileSync(file: string, value: string, enc: string) {
+      nodeFs.writeFileSync(file, file.includes(CACHE_MIGRATION_BASE_KEY) ? transform(value) : value, enc);
+    },
+  }, path);
+}
+
+test('migration readback compares durable identity, status, timestamps and both ID sets', () => {
+  const state = {
+    version: 1, ownerUserId: A, status: 'completed' as const, generation: GEN,
+    retiredBillIds: ['old_one', 'old_two'], deferredRetirementIds: ['held_one', 'held_two'],
+    lastCheckedAt: 12, completedAt: 11,
+  };
+  try {
+    for (const change of [
+      { retiredBillIds: ['old_one', 'stale'] }, { deferredRetirementIds: ['held_one', 'stale'] },
+      { version: 2 }, { ownerUserId: B }, { generation: 'stale' }, { status: 'idle' },
+      { completedAt: 10 }, { lastCheckedAt: 11 }, { lastCheckedAt: 'bad' }, { completedAt: undefined },
+      { deferredRetirementIds: ['held_one'] },
+    ]) {
+      installDiskFault(() => JSON.stringify({ ...state, ...change }));
+      assert.equal(saveCacheMigrationState(A, state), false, Object.keys(change)[0]);
+    }
+    installDiskFault(() => '{');
+    assert.equal(saveCacheMigrationState(A, state), false);
+    installDiskFault(() => JSON.stringify({ ...state, deferredRetirementIds: ['held_two', 'held_one'] }));
+    assert.equal(saveCacheMigrationState(A, state), true);
+  } finally {
+    persistent.configureNodeTestStorageDir(diskDir, nodeFs, path);
+  }
+});
+
+test('QP045 with unavailable migration storage retains durable revision, bill and draft without spinning', async () => {
+  seedAccountBills(A, { bills: [makeBill('held_disk')], pendingUpsertIds: ['held_disk'],
+    pendingWrites: { held_disk: { create: true, revision: 27, writeId: 'original_disk' } } });
+  saveDraftFor('held_disk');
+  let inserts = 0;
+  mockSupabase = makeSupabase({ rpcData: inactiveGate, insertError: retirementError, onInsert: () => inserts++ });
+  try {
+    installDiskFault(() => { throw new Error('disk full'); });
+    await restart();
+    assert.equal(useBillStore.getState().pendingWrites.held_disk?.revision, 27);
+    await restart();
+    assert.equal(inserts, 1);
+    assert.equal(loadManualBillDraft('held_disk', A)?.title, 'held draft');
+    assert.equal(useBillStore.getState().bills[0]?.id, 'held_disk');
+  } finally {
+    persistent.configureNodeTestStorageDir(diskDir, nodeFs, path);
+  }
+  mockSupabase = makeSupabase({ insertError: retirementError });
+  await restart();
+  assert.ok(useBillStore.getState().retiredBillIds.held_disk);
+});
+
+function saveDraftFor(id: string) {
+  saveManualBillDraft({
+    billId: id, title: 'held draft', currency: 'EUR', splitMode: 'even',
+    manualAmountInput: '30', items: [], copertoEnabled: false, copertoPerPersonInput: '',
+    tipPercentage: 0, participants: [], includedParticipantIds: [],
+  }, A);
+}
+
+test('interruption before first retry and midway keeps the unprocessed suffix across restart', async () => {
+  for (const id of ['held_first', 'held_last']) recordDeferredRetirementId(A, id);
+  seedAccountBills(A, { bills: [makeBill('held_first'), makeBill('held_last')] });
+  const snapshots: string[][] = [];
+  mockSupabase = makeSupabase({
+    insertError: retirementError,
+    onInsert: () => {
+      persistent.clearMemoryStorageCacheForTests();
+      snapshots.push(backlog());
+      if (snapshots.length === 2) useBillStore.getState().resetStore();
+    },
+  });
+  await restart();
+  assert.deepEqual(snapshots, [['held_first', 'held_last'], ['held_last']]);
+  assert.deepEqual(backlog(), ['held_last']);
+  mockSupabase = makeSupabase({ insertError: retirementError });
+  await restart();
+  assert.deepEqual(backlog(), []);
+  assert.deepEqual(Object.keys(useBillStore.getState().retiredBillIds).sort(), ['held_first', 'held_last']);
+});
+
+test('network loss holds one attempt per sync, auth expiry holds recovery, newer revision wins', async () => {
+  recordDeferredRetirementId(A, 'held_network');
+  seedAccountBills(A, { bills: [makeBill('held_network')] });
+  let attempts = 0;
+  mockSupabase = makeSupabase({ insertError: { code: 'offline' }, onInsert: () => attempts++ });
+  await restart();
+  assert.equal(attempts, 1);
+  assert.deepEqual(backlog(), ['held_network']);
+  const newer = { create: true, revision: 984, writeId: 'newer' };
+  useBillStore.setState({ pendingWrites: { held_network: newer }, pendingUpsertIds: ['held_network'] });
+  mockSupabase = makeSupabase({ sessionUserId: null });
+  await restart();
+  assert.deepEqual(backlog(), ['held_network']);
+  assert.deepEqual(useBillStore.getState().pendingWrites.held_network, newer);
+  mockSupabase = makeSupabase({ rpcData: inactiveGate, onInsert: () => attempts++ });
+  await sync();
+  assert.equal(attempts, 1);
+  mockSupabase = makeSupabase({ onInsert: () => {
+    attempts++;
+    assert.equal(useBillStore.getState().pendingWrites.held_network.writeId, 'newer');
+  } });
+  await sync();
+  await sync();
+  assert.equal(attempts, 2);
+  assert.deepEqual(backlog(), []);
+  assert.equal(useBillStore.getState().bills[0].id, 'held_network');
+});
+
+test('draft-only, missing, and guest with no pending intent wait for principal confirmation', async () => {
+  const guest = makeBill('held_guest', B);
+  guest.participants[1].userId = A;
+  seedAccountBills(A, { bills: [guest] });
+  saveDraftFor('held_draft');
+  const ids = ['held_draft', 'held_guest', 'held_missing'];
+  for (const id of ids) recordDeferredRetirementId(A, id);
+  let inserts = 0;
+  mockSupabase = makeSupabase({ onInsert: () => inserts++ });
+  await restart();
+  await sync();
+  assert.deepEqual(backlog(), ids);
+  assert.equal(loadManualBillDraft('held_draft', A)?.title, 'held draft');
+  assert.equal(inserts, 0);
+  mockSupabase = makeSupabase({ retiredIds: new Set(ids) });
+  await restart();
+  assert.deepEqual(backlog(), []);
+  assert.equal(loadManualBillDraft('held_draft', A), null);
+});
+
+for (const action of ['logout', 'switch', 'supersede']) {
+  test(action + ' during recovery preserves the backlog and concurrent additions', async () => {
+    recordDeferredRetirementId(A, 'held_one');
+    recordDeferredRetirementId(B, 'other_owner');
+    useBillStore.setState({ bills: [makeBill('held_one')] });
+    const waiting = deferred();
+    const release = deferred();
+    let calls = 0;
+    mockSupabase = makeSupabase({
+      onRpc: async () => {
+        if (++calls === 2) { waiting.resolve(); await release.promise; }
+      },
+      insertError: retirementError,
+    });
+    const first = sync();
+    await waiting.promise;
+    recordDeferredRetirementId(A, 'held_added');
+    mockSupabase = makeSupabase({ rpcData: inactiveGate });
+    let second: Promise<void> | undefined;
+    if (action === 'supersede') second = sync();
+    else useAuthStore.setState({ user: action === 'switch' ? { id: B } as any : null });
+    release.resolve();
+    await Promise.all([first, second]);
+    assert.deepEqual(backlog(), ['held_added', 'held_one']);
+    assert.deepEqual(loadCacheMigrationState(B).deferredRetirementIds, ['other_owner']);
+    assert.equal(useBillStore.getState().bills[0]?.id, 'held_one');
+  });
+}
+
+test('unavailable invitation cannot tombstone an unsent local organizer bill', async () => {
+  const id = 'bill_local_unsent';
+  seedAccountBills(A, { bills: [makeBill(id)], pendingUpsertIds: [id],
+    pendingWrites: { [id]: { create: true, revision: 14 } } });
+  mockSupabase = makeSupabase({ selectError: { code: 'offline' } });
+  await restart();
+  const result = await new BillSyncServiceImpl().readInvitation(id, A);
+  assert.equal(result.kind, 'unavailable');
+  useBillStore.getState().retireInvitation(id);
+  assert.equal(useBillStore.getState().bills[0]?.id, id);
+  assert.equal(useBillStore.getState().pendingWrites[id]?.revision, 14);
+  assert.equal(useBillStore.getState().deletedBillIds[id], undefined);
+});
+
+test('retiring a guest session preserves a different bill sharing its prefix', () => {
+  guestSession.set('quota_guest_seat_bill_shared_live', 'part_g2');
+  guestSession.set('quota_seat_bill_shared_live_part_g2', 'synthetic');
+  clearGuestBillStorage('bill_shared');
+  assert.equal(guestSession.get('quota_seat_bill_shared_live_part_g2'), 'synthetic');
+});
+
+test('cold start restores a torn migration primary from its durable shadow', () => {
+  recordDeferredRetirementId(A, 'held_torn');
+  nodeFs.writeFileSync(path.join(diskDir, getCacheMigrationStorageKey(A) + '.json'), '{');
+  persistent.clearMemoryStorageCacheForTests();
+  assert.deepEqual(backlog(), ['held_torn']);
+  assert.ok(markCacheMigrationCompleted(A, GEN));
+  assert.deepEqual(backlog(), ['held_torn']);
+});
+
+test('a changing activation gate holds the bill until a later active check', async () => {
+  let attempts = 0;
+  recordDeferredRetirementId(A, 'held_gate');
+  seedAccountBills(A, { bills: [makeBill('held_gate')] });
+  const cfg: MockCloudConfig = {
+    insertError: retirementError,
+    onInsert: () => { attempts++; cfg.rpcData = inactiveGate; },
+  };
+  mockSupabase = makeSupabase(cfg);
+  await restart();
+  await sync();
+  assert.equal(attempts, 1);
+  assert.deepEqual(backlog(), ['held_gate']);
+  assert.equal(useBillStore.getState().bills[0]?.id, 'held_gate');
+  mockSupabase = makeSupabase({ insertError: retirementError });
+  await sync();
+  assert.deepEqual(backlog(), []);
+});
+
+test('deferred guest write keeps its verified actor and contents through rejection', async () => {
+  const id = 'held_guest_write';
+  const guest = makeBill(id, B, { viewer: { role: 'guest', account: A, participantId: 'part_g1' } });
+  guest.participants[1].userId = A;
+  const write = { actor: 'part_g1', revision: 28, writeId: 'guest_revision' };
+  recordDeferredRetirementId(A, id);
+  seedAccountBills(A, { bills: [guest], pendingWrites: { [id]: write }, pendingUpsertIds: [id] });
+  const actors: string[] = [];
+  mockSupabase = makeSupabase({ fnResponse: async body => {
+    actors.push(body.actorParticipantId);
+    return { data: null, error: { context: { status: 403 } } };
+  } });
+  await restart();
+  assert.deepEqual(actors, ['part_g1']);
+  assert.deepEqual(backlog(), [id]);
+  assert.deepEqual(useBillStore.getState().pendingWrites[id], write);
+  assert.equal(useBillStore.getState().bills[0]?.organizerId, B);
+});
+
+test('an actual user_me alias requires an account-bound create before recovery', async () => {
+  const bill = makeBill('held_alias', 'user_me');
+  seedAccountBills(A, { bills: [bill], pendingUpsertIds: [bill.id],
+    pendingWrites: { [bill.id]: { create: true, revision: 3 } } });
+  mockSupabase = makeSupabase({ rpcData: inactiveGate, insertError: retirementError });
+  await restart();
+  assert.deepEqual(backlog(), [bill.id]);
+  assert.equal(useBillStore.getState().bills[0].organizerId, A);
+  mockSupabase = makeSupabase({ insertError: retirementError });
+  await restart();
+  assert.deepEqual(backlog(), []);
+  assert.ok(useBillStore.getState().retiredBillIds[bill.id]);
+});
+
+test('restart between confirmed retirement and backlog removal completes that ID only', async () => {
+  recordDeferredRetirementId(A, 'held_done');
+  recordDeferredRetirementId(A, 'held_pending');
+  markCacheMigrationCompleted(A, GEN, ['held_done']);
+  seedAccountBills(A, { bills: [makeBill('held_done')] });
+  mockSupabase = makeSupabase();
+  await restart();
+  assert.deepEqual(backlog(), ['held_pending']);
+  assert.ok(useBillStore.getState().retiredBillIds.held_done);
+});
+
+test('concurrent deferral survives an older successful recovery and completion', async () => {
+  recordDeferredRetirementId(A, 'held_prior');
+  seedAccountBills(A, { bills: [makeBill('held_prior')] });
+  mockSupabase = makeSupabase({ onInsert: () => { recordDeferredRetirementId(A, 'held_later'); } });
+  await restart();
+  assert.deepEqual(backlog(), ['held_later']);
+  assert.equal(loadCacheMigrationState(A).status, 'completed');
 });

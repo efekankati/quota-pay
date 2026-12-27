@@ -42,25 +42,8 @@ export function clearGuestBillStorage(billId: string): void {
   if (activeSeat) {
     guestSession.remove(`${seatPrefix}${activeSeat}`);
   }
-  if (webTab()) {
-    try {
-      const toRemove: string[] = [];
-      for (let i = 0; i < window.sessionStorage.length; i++) {
-        const key = window.sessionStorage.key(i);
-        if (key && key.startsWith(seatPrefix)) {
-          toRemove.push(key);
-        }
-      }
-      for (const key of toRemove) {
-        window.sessionStorage.removeItem(key);
-      }
-    } catch {}
-  }
-  for (const key of Array.from(memory.keys())) {
-    if (key.startsWith(seatPrefix)) {
-      memory.delete(key);
-    }
-  }
+  // The legacy key joins two IDs with underscores. Only the exact seat
+  // pointer disambiguates it from another bill with a longer ID.
   guestSession.remove(`quota_guest_seat_${billId}`);
   guestSession.remove(`quota_guest_report_${billId}`);
   guestSession.remove(`quota_tab_guest_${billId}`);

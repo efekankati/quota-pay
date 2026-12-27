@@ -211,6 +211,38 @@ function deleteWebCookie(name: string): void {
 }
 
 /**
+ * Read the actual primary copy for write verification and read-modify-write.
+ * A missing key is distinct from an unavailable backend. Never acknowledge a
+ * write using the optimistic memory cache or a previous backup.
+ */
+export function readPersistentPrimarySync(name: string): string | null {
+  const filename = sanitizeKey(name) + '.json';
+  if (testDiskDirOverride && injectedNodeFs && injectedNodePath) {
+    const file = injectedNodePath.join(testDiskDirOverride, filename);
+    return injectedNodeFs.existsSync(file) ? injectedNodeFs.readFileSync(file, 'utf-8') : null;
+  }
+  if (Platform.OS === 'web' || (typeof window !== 'undefined' && window.localStorage)) {
+    return window.localStorage.getItem(name);
+  }
+  const fs = getExpoFs();
+  const dir = fs && ensureNativeStoreDir(fs);
+  if (!fs || !dir) throw new Error('Persistent storage unavailable');
+  const file = new fs.File(dir, filename);
+  return file.exists ? file.textSync() : null;
+}
+
+// Only use shadow recovery when loading, never as proof of a new write.
+// An unreadable primary without a usable backup must block mutations.
+export function readRecoverableItemSync(name: string): string | null {
+  const primary = readPersistentPrimarySync(name);
+  if (isProbablyValidValue(primary)) return primary;
+  memoryCache.delete(name);
+  const recovered = getPersistentItemSync(name);
+  if (primary !== null && recovered === null) throw new Error('Corrupt persistent item');
+  return recovered;
+}
+
+/**
  * Synchronous read across Native APK (JSI FileSystem), Web (localStorage + Cookie),
  * and Node test harness. Guaranteed non-throwing.
  */
@@ -328,8 +360,10 @@ export function getPersistentItemSync(name: string): string | null {
 /**
  * Dual-copy crash-safe write across Native APK, Web/PWA, and Node test harness.
  */
-export function setPersistentItemSync(name: string, value: string): void {
-  memoryCache.set(name, value);
+export function setPersistentItemSync(name: string, value: string, verifyPrimary = false): void {
+  // A verified item must never be replayed from optimistic memory after a failed write.
+  if (verifyPrimary) memoryCache.delete(name);
+  else memoryCache.set(name, value);
 
   // 1. Node test harness disk directory
   if (testDiskDirOverride) {
@@ -344,6 +378,7 @@ export function setPersistentItemSync(name: string, value: string): void {
           value,
           'utf-8'
         );
+        if (verifyPrimary && readPersistentPrimarySync(name) !== value) return;
         nodeFs.writeFileSync(
           nodePath.join(testDiskDirOverride, `${safeKey}.bak.json`),
           value,
@@ -375,7 +410,9 @@ export function setPersistentItemSync(name: string, value: string): void {
       const backupFile = new expoFs.File(dir, `${safeKey}.bak.json`);
       try {
         primaryFile.writeSync(value);
+        if (verifyPrimary && primaryFile.textSync() !== value) return;
       } catch (err) {
+        if (verifyPrimary) return;
         console.warn(`[Storage] Failed to write primary file for ${safeKey}:`, err);
       }
       try {
