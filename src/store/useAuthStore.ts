@@ -325,7 +325,7 @@ export function reconcilePersistedAuthSlice(rawPersisted: unknown): PersistedAut
       ? { supabaseExpiresAt: rawSession.supabaseExpiresAt }
       : {}),
     lastRenewedAt: new Date(now).toISOString(),
-    appVersion: ENV.APP_VERSION || '1.0.0',
+    appVersion: ENV.APP_VERSION,
     schemaVersion: AUTH_SCHEMA_VERSION,
     provider: rawSession?.provider || 'email',
     user: adaptedUser,
@@ -878,7 +878,7 @@ export const useAuthStore = create<AuthStoreState>()(
                     typeof sbSession.expires_at === 'number' ? sbSession.expires_at * 1000 : baseSession.supabaseExpiresAt,
                   expiresAt: Date.now() + SLIDING_SESSION_TTL_MS,
                   lastRenewedAt: new Date().toISOString(),
-                  appVersion: ENV.APP_VERSION || '1.0.0',
+                  appVersion: ENV.APP_VERSION,
                   schemaVersion: AUTH_SCHEMA_VERSION,
                   user: current.user,
                 };

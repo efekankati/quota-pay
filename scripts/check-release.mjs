@@ -201,13 +201,14 @@ function validateAndroidReleaseConfig() {
   const androidPkg = appJson?.expo?.android?.package;
   const versionCode = appJson?.expo?.android?.versionCode;
 
-  if (typeof androidPkg !== 'string' || !androidPkg.trim()) {
-    throw new Error('app.json is missing a valid expo.android.package.');
-  }
-  if (!Number.isInteger(versionCode) || versionCode <= 0) {
-    throw new Error(
-      `app.json expo.android.versionCode must be a positive integer (found: ${JSON.stringify(versionCode)}).`
-    );
+  if (androidPkg !== 'me.quotapay.app') throw new Error('Unexpected Play package.');
+  if (versionCode !== undefined) throw new Error('Remove the local versionCode. EAS manages it remotely.');
+  const version = appJson.expo.version;
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  if (!/^\d+\.\d+\.\d+$/.test(version) || appJson.expo.runtimeVersion !== version ||
+      [pkg.version, lock.version, lock.packages[''].version].some(value => value !== version)) {
+    throw new Error('Expo app version, runtime and root package metadata must agree.');
   }
 
   const easJsonPath = path.join(ROOT, 'eas.json');
@@ -221,6 +222,11 @@ function validateAndroidReleaseConfig() {
     );
   }
 
+  for (const profile of Object.values(easJson.build ?? {})) {
+    if (profile.env?.EXPO_PUBLIC_APP_VERSION !== undefined) {
+      throw new Error('Use expo.version for displayed metadata in every profile.');
+    }
+  }
   const apkProfiles = ['production', 'preview-cloud', 'preview-proxmox'];
   for (const profileName of apkProfiles) {
     const profile = easJson?.build?.[profileName];
@@ -343,6 +349,15 @@ function validateAndroidOtaConfig() {
     );
   }
 
+  const gradlePath = path.join(ROOT, 'android', 'app', 'build.gradle');
+  if (fs.existsSync(gradlePath)) {
+    const gradle = fs.readFileSync(gradlePath, 'utf8');
+    const nativeVersion = gradle.match(/\bversionName\s+["']([^"']+)["']/)?.[1];
+    const nativeId = gradle.match(/\bapplicationId\s+["']([^"']+)["']/)?.[1];
+    if (nativeVersion !== appJson.expo.version || nativeId !== appJson.expo.android.package) {
+      throw new Error('Generated Android identity is stale. Verify a fresh prebuild in a disposable checkout.');
+    }
+  }
   const manifestPath = path.join(ROOT, 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
   if (fs.existsSync(manifestPath)) {
     const manifest = fs.readFileSync(manifestPath, 'utf8');
@@ -353,6 +368,9 @@ function validateAndroidOtaConfig() {
       throw new Error(
         `AndroidManifest.xml expo.modules.updates.EXPO_UPDATE_URL does not match app.json ("${updates.url}").`
       );
+    }
+    if (!/android:name="expo\.modules\.updates\.EXPO_RUNTIME_VERSION"\s+android:value="@string\/expo_runtime_version"/.test(manifest)) {
+      throw new Error('AndroidManifest.xml must use the generated Expo runtime version.');
     }
     const headersMatch = manifest.match(
       /android:name="expo\.modules\.updates\.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY"\s+android:value="([^"]+)"/
@@ -412,17 +430,16 @@ function main() {
   const appJsonPath = path.join(ROOT, 'app.json');
   const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
   const currentVersion = appJson?.expo?.version ?? '1.0.0';
-  const currentVersionCode = Number(appJson?.expo?.android?.versionCode ?? 1);
 
   const { decision, reason } = decideBump(files, commits, base.ref);
   const proposedVersion = bumpSemver(currentVersion, decision);
-  const proposedVersionCode = decision === 'SKIP' ? currentVersionCode : currentVersionCode + 1;
 
   console.log(`Range: ${base.label}..HEAD (${commits.length} commits, ${files.length} files)`);
   console.log(`Decision: ${decision}`);
   console.log(`Reason: ${reason}`);
-  console.log(`Version: ${currentVersion} -> ${proposedVersion}`);
-  console.log(`Android versionCode: ${currentVersionCode} -> ${proposedVersionCode}`);
+  console.log(`Configured app and runtime: ${currentVersion}`);
+  console.log(`Advisory next bump from commit history: ${proposedVersion}`);
+  console.log('Android versionCode managed remotely by EAS with production auto-increment.');
   console.log('Commits:');
   if (commits.length === 0) {
     console.log('  (none)');
@@ -434,19 +451,14 @@ function main() {
 
   if (APPLY && decision !== 'SKIP') {
     appJson.expo.version = proposedVersion;
-    appJson.expo.android = appJson.expo.android || {};
-    appJson.expo.android.versionCode = proposedVersionCode;
-    fs.writeFileSync(appJsonPath, `${JSON.stringify(appJson, null, 2)}\n`, 'utf8');
-
-    const appVersionPath = path.join(ROOT, 'app-version.json');
-    const appVersionPayload = {
-      versionCode: proposedVersionCode,
-      versionName: proposedVersion,
-      apkUrl: `https://quotapay.me/downloads/quota-pay-v${proposedVersion}.apk`,
-      notes: commits.slice(0, 5).map((c) => c.replace(/^[0-9a-f]+\s+/i, '')).join('\n'),
-    };
-    fs.writeFileSync(appVersionPath, `${JSON.stringify(appVersionPayload, null, 2)}\n`, 'utf8');
-    console.log('\nApplied bump to app.json and updated app-version.json.');
+    appJson.expo.runtimeVersion = proposedVersion;
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+    pkg.version = lock.version = lock.packages[''].version = proposedVersion;
+    for (const [file, contents] of [['app.json', appJson], ['package.json', pkg], ['package-lock.json', lock]]) {
+      fs.writeFileSync(path.join(ROOT, file), `${JSON.stringify(contents, null, 2)}\n`, 'utf8');
+    }
+    console.log('Updated local version metadata. No APK manifest or remote build number was generated.');
   } else if (APPLY && decision === 'SKIP') {
     console.log('\n--apply skipped because decision is SKIP.');
   }

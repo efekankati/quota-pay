@@ -627,7 +627,7 @@ export class AuthService {
       supabaseExpiresAt: getSupabaseExpiryMs(sbSession),
       expiresAt: Date.now() + SLIDING_SESSION_TTL_MS,
       lastRenewedAt: new Date().toISOString(),
-      appVersion: ENV.APP_VERSION || '1.0.0',
+      appVersion: ENV.APP_VERSION,
       schemaVersion: AUTH_SCHEMA_VERSION,
     };
     this.persistSessionCookieBackup(updated);
@@ -1030,7 +1030,7 @@ export class AuthService {
           ? { supabaseExpiresAt: parsed.supabaseExpiresAt }
           : {}),
         lastRenewedAt: new Date(now).toISOString(),
-        appVersion: ENV.APP_VERSION || '1.0.0',
+        appVersion: ENV.APP_VERSION,
         schemaVersion: AUTH_SCHEMA_VERSION,
         provider: parsed.provider || 'email',
         user: adaptedUser,
@@ -2127,7 +2127,7 @@ export class AuthService {
           ...existingSession,
           expiresAt: Date.now() + SLIDING_SESSION_TTL_MS,
           lastRenewedAt: nowIso,
-          appVersion: ENV.APP_VERSION || '1.0.0',
+          appVersion: ENV.APP_VERSION,
           schemaVersion: AUTH_SCHEMA_VERSION,
           user: updatedUser,
         }
@@ -2352,7 +2352,7 @@ export class AuthService {
       expiresAt: Date.now() + SLIDING_SESSION_TTL_MS,
       ...(typeof supabaseExpiresAt === 'number' ? { supabaseExpiresAt } : {}),
       lastRenewedAt: new Date().toISOString(),
-      appVersion: ENV.APP_VERSION || '1.0.0',
+      appVersion: ENV.APP_VERSION,
       schemaVersion: AUTH_SCHEMA_VERSION,
       provider,
       user: adaptedUser,
@@ -2525,7 +2525,7 @@ export class AuthService {
       expiresAt: now + SLIDING_SESSION_TTL_MS,
       ...(typeof supabaseExpiresAt === 'number' ? { supabaseExpiresAt } : {}),
       lastRenewedAt: new Date(now).toISOString(),
-      appVersion: ENV.APP_VERSION || '1.0.0',
+      appVersion: ENV.APP_VERSION,
       schemaVersion: AUTH_SCHEMA_VERSION,
       provider,
       user,

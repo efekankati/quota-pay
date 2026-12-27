@@ -1,7 +1,9 @@
+import { expo } from '../../app.json';
+
 export const ENV = {
   APP_ENV: process.env.EXPO_PUBLIC_APP_ENV || 'production',
   APP_NAME: process.env.EXPO_PUBLIC_APP_NAME || 'Quota Pay',
-  APP_VERSION: process.env.EXPO_PUBLIC_APP_VERSION || '1.2.0',
+  APP_VERSION: expo.version,
   BYPASS_AUTH:
     process.env.EXPO_PUBLIC_BYPASS_AUTH === 'true' ||
     process.env.EXPO_PUBLIC_BYPASS_AUTH === '1' ||

@@ -108,8 +108,8 @@ export class OtaUpdateService {
   } {
     const updates = getSafeExpoUpdatesModule();
     const currentMeta: OtaRuntimeMetadata = {
-      appVersion: ENV.APP_VERSION || '1.0.0',
-      runtimeVersion: updates?.runtimeVersion || ENV.APP_VERSION || '1.0.0',
+      appVersion: ENV.APP_VERSION,
+      runtimeVersion: updates?.runtimeVersion || ENV.APP_VERSION,
       updateId: updates?.updateId ?? null,
       channel: updates?.channel ?? (Platform.OS === 'web' ? 'web' : 'embedded'),
       isEmbeddedLaunch: updates?.isEmbeddedLaunch ?? true,
@@ -187,8 +187,8 @@ export class OtaUpdateService {
           const parsed: OtaRuntimeMetadata = raw
             ? JSON.parse(raw)
             : {
-                appVersion: ENV.APP_VERSION || '1.0.0',
-                runtimeVersion: updates.runtimeVersion || '1.0.0',
+                appVersion: ENV.APP_VERSION,
+                runtimeVersion: updates.runtimeVersion || ENV.APP_VERSION,
                 updateId: updates.updateId ?? null,
                 channel: updates.channel ?? null,
                 isEmbeddedLaunch: updates.isEmbeddedLaunch ?? true,
@@ -233,8 +233,8 @@ export class OtaUpdateService {
     nativeBuildVersion: string;
   } {
     const updates = getSafeExpoUpdatesModule();
-    let appVersion = ENV.APP_VERSION || '1.2.0';
-    let nativeBuildVersion = '3';
+    let appVersion = ENV.APP_VERSION;
+    let nativeBuildVersion = '—';
     if (Platform.OS !== 'web') {
       try {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -260,7 +260,7 @@ export class OtaUpdateService {
     return {
       isEnabled: Boolean(updates?.isEnabled),
       channel: updates?.channel || (Platform.OS === 'web' ? 'web' : 'missing'),
-      runtimeVersion: updates?.runtimeVersion || ENV.APP_VERSION || '1.2.0',
+      runtimeVersion: updates?.runtimeVersion || ENV.APP_VERSION,
       updateId: updates?.updateId || 'embedded',
       isEmbeddedLaunch: updates?.isEmbeddedLaunch ?? true,
       appVersion,

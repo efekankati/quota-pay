@@ -48,6 +48,8 @@ NodeModule._load = function (request: string, parent: unknown, isMain: boolean) 
 process.env.EXPO_PUBLIC_SUPABASE_URL = 'offline_test_mode';
 process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = '';
 process.env.EXPO_PUBLIC_BYPASS_AUTH = 'false';
+// An old build environment must never override the release's displayed metadata.
+process.env.EXPO_PUBLIC_APP_VERSION = '0.0.1';
 
 function assertCondition(condition: unknown, message: string): void {
   if (!condition) {
@@ -89,6 +91,10 @@ async function runSuite(): Promise<void> {
       SLIDING_SESSION_TTL_MS,
     } = authServiceMod;
     const { OtaUpdateService } = otaMod;
+    const expo = JSON.parse(fs.readFileSync(path.resolve('app.json'), 'utf8')).expo;
+    const diagnostics = OtaUpdateService.getDebugDiagnostics();
+    assertCondition(diagnostics.appVersion === expo.version, 'Display the configured app version');
+    assertCondition(diagnostics.runtimeVersion === expo.runtimeVersion, 'Use the configured fallback runtime');
 
     // [TEST 1] Cryptographic PBKDF2-HMAC-SHA256 hashing & Encrypt-then-MAC tamper protection
     console.log('[TEST 1] PBKDF2-HMAC-SHA256 salted password hashing & Encrypt-then-MAC...');

@@ -7,7 +7,7 @@ import { COLORS } from '../config/theme';
 import { ENV } from '../config/env';
 import { formatCurrency } from '../utils/formatCurrency';
 
-const APK_RELEASE_VERSION = (ENV.APP_VERSION || '1.2.0').replace(/^v/i, '');
+const APK_RELEASE_VERSION = ENV.APP_VERSION.replace(/^v/i, '');
 const APK_ASSET_FILENAME = 'quota-pay.apk';
 const GITHUB_RELEASES_LATEST_API = 'https://api.github.com/repos/efekankati/quota-pay/releases/latest';
 const GITHUB_RELEASES_PAGE = 'https://github.com/efekankati/quota-pay/releases';
