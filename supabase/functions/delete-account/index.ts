@@ -9,6 +9,9 @@ const corsHeaders = {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RECEIPT_IMAGES_BUCKET = 'receipt-images';
 const STORAGE_REMOVE_BATCH_SIZE = 100;
+const DEFAULT_STORAGE_LIST_PAGE_SIZE = 100;
+const DEFAULT_STORAGE_MAX_DEPTH = 5;
+const MAX_STORAGE_PAGES_PER_PREFIX = 1000;
 
 function jsonResponse(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -25,39 +28,73 @@ function isMissingBucketError(error: unknown): boolean {
   return code === 404 || msg.includes('bucket not found') || msg.includes('not found');
 }
 
+async function listUserStoragePaths(
+  bucket: any,
+  userId: string,
+  pageSize: number,
+  maxDepth: number
+): Promise<string[]> {
+  const paths = new Set<string>();
+  const visitedPrefixes = new Set<string>();
+
+  async function collectPrefix(prefix: string, depth: number): Promise<void> {
+    if (depth > maxDepth) {
+      throw new Error(`Storage folder nesting exceeded max depth (${maxDepth}) for user cleanup`);
+    }
+    if (visitedPrefixes.has(prefix)) return;
+    visitedPrefixes.add(prefix);
+
+    let offset = 0;
+    for (let page = 0; page < MAX_STORAGE_PAGES_PER_PREFIX; page++) {
+      const { data: entries, error } = await bucket.list(prefix, {
+        limit: pageSize,
+        offset,
+        sortBy: { column: 'name', order: 'asc' },
+      });
+      if (error) {
+        if (isMissingBucketError(error)) return;
+        throw error;
+      }
+      const list = Array.isArray(entries) ? entries : [];
+      if (list.length === 0) break;
+
+      for (const entry of list) {
+        const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+        if (!name || name === '.' || name === '..') continue;
+        const fullPath = `${prefix}/${name}`;
+        if (!fullPath.startsWith(`${userId}/`)) continue;
+        // Folders in Supabase Storage list responses have id === null
+        if (entry?.id === null || entry?.id === undefined) {
+          await collectPrefix(fullPath, depth + 1);
+        } else {
+          paths.add(fullPath);
+        }
+      }
+
+      if (list.length < pageSize) break;
+      offset += list.length;
+      if (page === MAX_STORAGE_PAGES_PER_PREFIX - 1) {
+        throw new Error(`Storage listing exceeded page limit (${MAX_STORAGE_PAGES_PER_PREFIX}) for prefix`);
+      }
+    }
+  }
+
+  await collectPrefix(userId, 0);
+  return Array.from(paths);
+}
+
 async function cleanupUserStorageObjects(
   supabaseAdmin: ReturnType<typeof createClient<any>>,
-  userId: string
+  userId: string,
+  pageSize: number,
+  maxDepth: number
 ): Promise<number> {
   const storageApi = supabaseAdmin.storage;
   if (!storageApi || typeof storageApi.from !== 'function') {
     return 0;
   }
   const bucket = storageApi.from(RECEIPT_IMAGES_BUCKET);
-  const pathsToRemove: string[] = [];
-
-  async function collectPrefix(prefix: string, depth: number): Promise<void> {
-    if (depth > 3) return;
-    const { data: entries, error } = await bucket.list(prefix, { limit: 1000 });
-    if (error) {
-      if (isMissingBucketError(error)) return;
-      throw error;
-    }
-    for (const entry of entries || []) {
-      const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
-      if (!name || name === '.' || name === '..') continue;
-      const fullPath = `${prefix}/${name}`;
-      if (!fullPath.startsWith(`${userId}/`)) continue;
-      // Folders in Supabase Storage list responses have id === null
-      if (entry?.id === null || entry?.id === undefined) {
-        await collectPrefix(fullPath, depth + 1);
-      } else {
-        pathsToRemove.push(fullPath);
-      }
-    }
-  }
-
-  await collectPrefix(userId, 0);
+  const pathsToRemove = await listUserStoragePaths(bucket, userId, pageSize, maxDepth);
 
   if (pathsToRemove.length === 0) return 0;
 
@@ -71,9 +108,26 @@ async function cleanupUserStorageObjects(
   return pathsToRemove.length;
 }
 
+async function hasRemainingUserStorageObjects(
+  supabaseAdmin: ReturnType<typeof createClient<any>>,
+  userId: string,
+  pageSize: number,
+  maxDepth: number
+): Promise<boolean> {
+  const storageApi = supabaseAdmin.storage;
+  if (!storageApi || typeof storageApi.from !== 'function') {
+    return false;
+  }
+  const bucket = storageApi.from(RECEIPT_IMAGES_BUCKET);
+  const remaining = await listUserStoragePaths(bucket, userId, pageSize, maxDepth);
+  return remaining.length > 0;
+}
+
 export interface DeleteAccountHandlerDeps {
   createClientFn?: (url: string, key: string, options: any) => any;
   getEnv?: (name: string) => string | undefined;
+  storageListPageSize?: number;
+  storageMaxDepth?: number;
 }
 
 export function createDeleteAccountHandler(deps: DeleteAccountHandlerDeps = {}) {
@@ -81,6 +135,14 @@ export function createDeleteAccountHandler(deps: DeleteAccountHandlerDeps = {}) 
   const readEnv =
     deps.getEnv ??
     ((name: string) => (typeof Deno !== 'undefined' ? Deno.env.get(name) : undefined));
+  const storageListPageSize =
+    deps.storageListPageSize && deps.storageListPageSize > 0
+      ? Math.floor(deps.storageListPageSize)
+      : DEFAULT_STORAGE_LIST_PAGE_SIZE;
+  const storageMaxDepth =
+    deps.storageMaxDepth && deps.storageMaxDepth > 0
+      ? Math.floor(deps.storageMaxDepth)
+      : DEFAULT_STORAGE_MAX_DEPTH;
 
   return async (req: Request): Promise<Response> => {
     if (req.method === 'OPTIONS') {
@@ -126,7 +188,13 @@ export function createDeleteAccountHandler(deps: DeleteAccountHandlerDeps = {}) 
 
     try {
       // 1. Delete user-scoped Storage objects under receipt-images/<userId>/...
-      const removedObjects = await cleanupUserStorageObjects(supabaseAdmin, userId);
+      //    (paginated across >1 page and nested folders up to storageMaxDepth).
+      const removedObjects = await cleanupUserStorageObjects(
+        supabaseAdmin,
+        userId,
+        storageListPageSize,
+        storageMaxDepth
+      );
 
       // 2. Explicitly delete relational records strictly scoped to this userId
       //    (bill_splits first, then bills, then payout & account tables with no Auth FK).
@@ -154,8 +222,22 @@ export function createDeleteAccountHandler(deps: DeleteAccountHandlerDeps = {}) 
         if (error) throw error;
       }
 
-      // 3. Verify zero residual rows remain BEFORE permanently deleting auth.users
-      //    so any partial failure leaves the Auth account intact for idempotent retry.
+      // 3. Verify zero residual rows AND zero residual Storage objects remain BEFORE
+      //    permanently deleting auth.users so any partial failure leaves Auth intact for retry.
+      if (
+        await hasRemainingUserStorageObjects(
+          supabaseAdmin,
+          userId,
+          storageListPageSize,
+          storageMaxDepth
+        )
+      ) {
+        return jsonResponse(
+          { error: 'Incomplete storage cleanup; retry deletion' },
+          500
+        );
+      }
+
       const residualChecks: Array<{ table: string; column: string }> = [
         { table: 'bills', column: 'organizer_id' },
         { table: 'user_payout_details', column: 'user_id' },

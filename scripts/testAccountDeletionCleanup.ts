@@ -51,6 +51,9 @@ interface FakeDbState {
   storage: string[];
   failTableOnce?: string;
   failStorageOnce?: boolean;
+  failRemoveBatchNumber?: number;
+  removeCallCount?: number;
+  keepResidualStoragePath?: string;
   residualTableOnce?: string;
 }
 
@@ -139,7 +142,7 @@ function makeAdminClient(db: FakeDbState) {
     },
     storage: {
       from: (_bucket: string) => ({
-        list: async (prefix: string) => {
+        list: async (prefix: string, options?: { limit?: number; offset?: number }) => {
           if (db.failStorageOnce) {
             db.failStorageOnce = false;
             return { data: null, error: { message: 'Simulated storage failure' } };
@@ -161,11 +164,19 @@ function makeAdminClient(db: FakeDbState) {
               }
             }
           }
-          return { data: results, error: null };
+          results.sort((a, b) => a.name.localeCompare(b.name));
+          const offset = options?.offset ?? 0;
+          const limit = options?.limit ?? 100;
+          return { data: results.slice(offset, offset + limit), error: null };
         },
         remove: async (paths: string[]) => {
+          db.removeCallCount = (db.removeCallCount ?? 0) + 1;
+          if (db.failRemoveBatchNumber && db.removeCallCount === db.failRemoveBatchNumber) {
+            db.failRemoveBatchNumber = undefined;
+            return { error: { message: 'Simulated partial storage batch failure' } };
+          }
           const removeSet = new Set(paths);
-          db.storage = db.storage.filter((p) => !removeSet.has(p));
+          db.storage = db.storage.filter((p) => p === db.keepResidualStoragePath || !removeSet.has(p));
           return { error: null };
         },
       }),
@@ -220,11 +231,12 @@ function makeAdminClient(db: FakeDbState) {
   };
 }
 
-function makeHandler(db: FakeDbState) {
+function makeHandler(db: FakeDbState, extra: { storageListPageSize?: number; storageMaxDepth?: number } = {}) {
   return createDeleteAccountHandler({
     createClientFn: () => makeAdminClient(db),
     getEnv: (k) =>
       k === 'SUPABASE_URL' ? 'http://127.0.0.1:54321' : k === 'SUPABASE_SERVICE_ROLE_KEY' ? 'test_service_key' : undefined,
+    ...extra,
   });
 }
 
@@ -394,4 +406,108 @@ test('client AuthService.deleteAccount fails closed when session is expired and 
   assert.equal(persistent.getPersistentItemSync(draftKeyA), null);
   assert.equal(persistent.getPersistentItemSync(notifKeyA), null);
   assert.equal(persistent.getPersistentItemSync(billsKeyB), '{"b":2}');
+});
+
+test('8: paginates >1 page of Storage objects and nested folders (depth 5), keeping unrelated user files untouched', async () => {
+  const db = makeFakeDb();
+  const paginatedObjects = Array.from(
+    { length: 243 },
+    (_, i) => `${USER_WITH_PAYOUT}/bills/img_${String(i).padStart(3, '0')}.jpg`
+  );
+  const deepObjects = [
+    `${USER_WITH_PAYOUT}/bills/2026/12/bill_99/crop/scan.jpg`,
+    `${USER_WITH_PAYOUT}/bills/2026/12/bill_99/thumb/preview.webp`,
+  ];
+  const otherDeep = `${OTHER_USER}/bills/2026/12/bill_other/crop/keep.jpg`;
+  db.storage = [...paginatedObjects, ...deepObjects, otherDeep, `${OTHER_USER}/avatar/keep.jpg`];
+
+  const handler = makeHandler(db, { storageListPageSize: 50, storageMaxDepth: 5 });
+  const res = await callDelete(handler, 'Bearer jwt_payout_valid');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.deleted, true);
+  assert.equal(res.body.removedObjects, 245);
+  assert.equal(db.authUsers.has(USER_WITH_PAYOUT), false);
+  assert.equal(db.storage.some((p) => p.startsWith(`${USER_WITH_PAYOUT}/`)), false);
+  assert.deepEqual(db.storage.sort(), [otherDeep, `${OTHER_USER}/avatar/keep.jpg`].sort());
+});
+
+test('9: partial Storage batch failure and residual Storage object block Auth deletion until idempotent retry succeeds', async () => {
+  // 9a. Batch 1 removes 100 objects, batch 2 fails -> Auth user & relational rows preserved -> retry deletes remaining 145
+  const db = makeFakeDb();
+  db.storage = [
+    ...Array.from({ length: 245 }, (_, i) => `${USER_WITH_PAYOUT}/receipts/r_${String(i).padStart(3, '0')}.jpg`),
+    `${OTHER_USER}/receipts/keep.jpg`,
+  ];
+  db.failRemoveBatchNumber = 2;
+  const handler = makeHandler(db, { storageListPageSize: 60 });
+  const first = await callDelete(handler, 'Bearer jwt_payout_valid');
+  assert.equal(first.status, 500);
+  assert.equal(db.authUsers.has(USER_WITH_PAYOUT), true);
+  assert.equal(db.storage.filter((p) => p.startsWith(`${USER_WITH_PAYOUT}/`)).length, 145);
+  assert.equal(db.tables.bills.filter((r) => r.organizer_id === USER_WITH_PAYOUT).length, 2);
+
+  const retry = await callDelete(handler, 'Bearer jwt_payout_valid');
+  assert.equal(retry.status, 200);
+  assert.equal(retry.body.removedObjects, 145);
+  assert.equal(db.authUsers.has(USER_WITH_PAYOUT), false);
+  assert.deepEqual(db.storage, [`${OTHER_USER}/receipts/keep.jpg`]);
+
+  // 9b. Storage remove silently leaves a residual object -> post-delete Storage check blocks Auth deletion
+  const dbRes = makeFakeDb();
+  dbRes.keepResidualStoragePath = `${USER_WITH_PAYOUT}/avatar/1000.jpg`;
+  const hRes = makeHandler(dbRes);
+  const blocked = await callDelete(hRes, 'Bearer jwt_payout_valid');
+  assert.equal(blocked.status, 500);
+  assert.match(String(blocked.body.error), /Incomplete storage cleanup/);
+  assert.equal(dbRes.authUsers.has(USER_WITH_PAYOUT), true);
+
+  dbRes.keepResidualStoragePath = undefined;
+  const done = await callDelete(hRes, 'Bearer jwt_payout_valid');
+  assert.equal(done.status, 200);
+  assert.equal(dbRes.authUsers.has(USER_WITH_PAYOUT), false);
+  assert.equal(dbRes.storage.some((p) => p.startsWith(`${USER_WITH_PAYOUT}/`)), false);
+});
+
+test('10: pending payment consistency when deleting organizer vs deleting guest with pending_confirmation report', async () => {
+  // Organizer OTHER_USER has an active bill with a pending_confirmation report from guest USER_WITH_PAYOUT.
+  // Relational split remains status: 'unpaid' while canonical JSON holds pending_confirmation.
+  const db = makeFakeDb();
+  db.tables.bills.push({
+    id: 'b_shared',
+    organizer_id: OTHER_USER,
+    sync_id: 'bill_shared_pending',
+    status: 'pending',
+    title: JSON.stringify({
+      q_id: 'bill_shared_pending',
+      bill: {
+        id: 'bill_shared_pending',
+        organizerId: OTHER_USER,
+        participants: [
+          { id: OTHER_USER, isOrganizer: true, status: 'paid' },
+          { id: USER_WITH_PAYOUT, userId: USER_WITH_PAYOUT, isOrganizer: false, status: 'pending_confirmation', paidAmount: 15 },
+        ],
+      },
+    }),
+  });
+  db.tables.bill_splits.push({
+    id: 's_guest_pending',
+    organizer_id: OTHER_USER,
+    bill_id: 'bill_shared_pending',
+    participant_id: USER_WITH_PAYOUT,
+    status: 'unpaid',
+    owed_amount: 15,
+  });
+
+  const handler = makeHandler(db);
+  const res = await callDelete(handler, 'Bearer jwt_payout_valid');
+  assert.equal(res.status, 200);
+  assert.equal(db.authUsers.has(USER_WITH_PAYOUT), false);
+  // Deleted guest's own payout details, push tokens, state, quota_accounts & own bills are gone
+  assert.equal(db.tables.user_payout_details.filter((r) => r.user_id === USER_WITH_PAYOUT).length, 0);
+  assert.equal(db.tables.user_push_tokens.filter((r) => r.user_id === USER_WITH_PAYOUT).length, 0);
+  assert.equal(db.tables.user_account_state.filter((r) => r.user_id === USER_WITH_PAYOUT).length, 0);
+  assert.equal(db.tables.quota_accounts.filter((r) => r.user_id === USER_WITH_PAYOUT).length, 0);
+  // Organizer's active bill & unpaid relational split remain intact so financial conservation holds
+  assert.equal(db.tables.bills.filter((r) => r.sync_id === 'bill_shared_pending').length, 1);
+  assert.equal(db.tables.bill_splits.filter((r) => r.id === 's_guest_pending' && r.status === 'unpaid').length, 1);
 });
