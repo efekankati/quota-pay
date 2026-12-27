@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Module from 'node:module';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const modules = Module as any;
 const load = modules._load;
@@ -109,4 +113,136 @@ test('an event arriving before getInitialURL cannot replay a launch or suppress 
   assert.ok(!links.shouldHandleIncomingUrl(url, true));
   assert.ok(!links.shouldHandleIncomingUrl(url, false));
   assert.ok(links.shouldHandleIncomingUrl(links.getUniversalLink('C'), false));
+});
+
+function buildSyntheticMergedManifest(options: {
+  pkg?: string;
+  activity?: string;
+  exported?: string;
+  includeHttp?: boolean;
+  includeWwwHost?: boolean;
+  leakQuotaIntoAutoVerify?: boolean;
+  overbroadSPrefix?: boolean;
+} = {}): string {
+  const pkg = options.pkg ?? 'me.quotapay.app';
+  const activity = options.activity ?? 'me.quotapay.app.MainActivity';
+  const exported = options.exported ?? 'true';
+  const includeHttp = options.includeHttp ?? true;
+  const includeWwwHost = options.includeWwwHost ?? true;
+  const leakQuota = options.leakQuotaIntoAutoVerify ?? false;
+  const overbroadS = options.overbroadSPrefix ?? false;
+  const hosts = includeWwwHost ? ['quotapay.me', 'www.quotapay.me'] : ['quotapay.me'];
+  const schemes = includeHttp ? ['http', 'https'] : ['https'];
+  const routes = ['/auth/confirm', '/auth/callback', '/bill', '/claim', '/pay', '/s', '/join'];
+  const dataLines = [
+    ...schemes.map((s) => `                <data android:scheme="${s}" />`),
+    ...hosts.map((h) => `                <data android:host="${h}" />`),
+    ...routes.flatMap((r) => {
+      if (r === '/s' && overbroadS) {
+        return [`                <data android:pathPrefix="/s" />`];
+      }
+      const second = r.startsWith('/auth/')
+        ? `                <data android:path="${r}/" />`
+        : `                <data android:pathPrefix="${r}/" />`;
+      return [`                <data android:path="${r}" />`, second];
+    }),
+    ...(leakQuota ? ['                <data android:scheme="quota" />'] : []),
+  ].join('\n');
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${pkg}">
+    <application android:name="${pkg}.MainApplication">
+        <activity android:name="${activity}" android:exported="${exported}" android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="quota" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+${dataLines}
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+`;
+}
+
+test('merged manifest validator distinguishes missing build artifacts from genuine inconsistencies', async () => {
+  const validatorPath = pathToFileURL(path.resolve('scripts/validateAndroidAppLinks.mjs')).href;
+  const validator = await import(validatorPath) as {
+    inspectMergedManifestArtifact: (manifestFile?: string) => { status: string; validated: boolean; manifestFile: string };
+    validateMergedManifest: (manifestFile: string) => void;
+  };
+  const dir = mkdtempSync(path.join(tmpdir(), 'quota-manifest-test-'));
+  try {
+    const missingPath = path.join(dir, 'does-not-exist', 'AndroidManifest.xml');
+    const missingResult = validator.inspectMergedManifestArtifact(missingPath);
+    assert.equal(missingResult.status, 'missing_artifact');
+    assert.equal(missingResult.validated, false);
+
+    const validPath = path.join(dir, 'valid.xml');
+    writeFileSync(validPath, buildSyntheticMergedManifest(), 'utf8');
+    const validResult = validator.inspectMergedManifestArtifact(validPath);
+    assert.equal(validResult.status, 'verified');
+    assert.equal(validResult.validated, true);
+
+    const wrongActivityPath = path.join(dir, 'wrong-activity.xml');
+    writeFileSync(wrongActivityPath, buildSyntheticMergedManifest({ activity: 'eu.quotapay.app.MainActivity' }), 'utf8');
+    assert.throws(
+      () => validator.inspectMergedManifestArtifact(wrongActivityPath),
+      /Merged manifest missing activity me\.quotapay\.app\.MainActivity/
+    );
+
+    const wrongPkgPath = path.join(dir, 'wrong-pkg.xml');
+    writeFileSync(wrongPkgPath, buildSyntheticMergedManifest({ pkg: 'eu.quotapay.app' }), 'utf8');
+    assert.throws(
+      () => validator.inspectMergedManifestArtifact(wrongPkgPath),
+      /Merged manifest application ID mismatch/
+    );
+
+    const notExportedPath = path.join(dir, 'not-exported.xml');
+    writeFileSync(notExportedPath, buildSyntheticMergedManifest({ exported: 'false' }), 'utf8');
+    assert.throws(
+      () => validator.inspectMergedManifestArtifact(notExportedPath),
+      /android:exported="true"/
+    );
+
+    const quotaLeakPath = path.join(dir, 'quota-leak.xml');
+    writeFileSync(quotaLeakPath, buildSyntheticMergedManifest({ leakQuotaIntoAutoVerify: true }), 'utf8');
+    assert.throws(
+      () => validator.inspectMergedManifestArtifact(quotaLeakPath),
+      /invalid non-HTTP\(S\) scheme: quota/
+    );
+
+    const missingHttpPath = path.join(dir, 'missing-http.xml');
+    writeFileSync(missingHttpPath, buildSyntheticMergedManifest({ includeHttp: false }), 'utf8');
+    assert.throws(
+      () => validator.inspectMergedManifestArtifact(missingHttpPath),
+      /must declare both http and https/
+    );
+
+    const missingWwwPath = path.join(dir, 'missing-www.xml');
+    writeFileSync(missingWwwPath, buildSyntheticMergedManifest({ includeWwwHost: false }), 'utf8');
+    assert.throws(
+      () => validator.inspectMergedManifestArtifact(missingWwwPath),
+      /host mismatch in merged manifest/
+    );
+
+    const overbroadSPath = path.join(dir, 'overbroad-s.xml');
+    writeFileSync(overbroadSPath, buildSyntheticMergedManifest({ overbroadSPrefix: true }), 'utf8');
+    assert.throws(
+      () => validator.inspectMergedManifestArtifact(overbroadSPath),
+      /Merged release manifest data scope mismatch/
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const hosts = ['quotapay.me', 'www.quotapay.me'];
 const paths = ['/auth/confirm', '/auth/callback', '/bill', '/claim', '/pay', '/s', '/join'];
@@ -158,32 +160,63 @@ async function live(host) {
   validateAssociation(await response.json(), host);
 }
 
-if (process.argv.includes('--live')) {
-  const results = await Promise.allSettled(hosts.map(live));
-  for (const result of results) {
-    if (result.status === 'rejected') {
-      console.error(result.reason);
-      process.exitCode = 1;
+export {
+  hosts,
+  paths,
+  pkg,
+  expectedActivity,
+  mergedManifestPath,
+  pins,
+  validateAssociation,
+  validateAndroid,
+  validateHeadersFile,
+  validateMergedManifest,
+  inspectMergedManifestArtifact,
+};
+
+function inspectMergedManifestArtifact(manifestFile = mergedManifestPath) {
+  if (!existsSync(manifestFile)) {
+    return { status: 'missing_artifact', validated: false, manifestFile };
+  }
+  validateMergedManifest(manifestFile);
+  return { status: 'verified', validated: true, manifestFile };
+}
+
+async function runCli() {
+  if (process.argv.includes('--live')) {
+    const results = await Promise.allSettled(hosts.map(live));
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        console.error(result.reason);
+        process.exitCode = 1;
+      }
     }
+  } else {
+    validateAndroid(JSON.parse(readFileSync('app.json', 'utf8')).expo);
+    validateHeadersFile('public/_headers', 'public/_headers');
+    const manifestStatus = inspectMergedManifestArtifact(mergedManifestPath);
+    if (manifestStatus.status === 'missing_artifact') {
+      console.log('Merged release manifest not present (build artifact missing; skipped):', mergedManifestPath);
+    }
+    if (process.argv.includes('--export')) {
+      const require = createRequire(import.meta.url);
+      execFileSync(process.execPath, [require.resolve('expo/bin/cli'), 'export', '--platform', 'web'], {
+        env: { ...process.env, EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1', NODE_ENV: 'production' },
+        stdio: 'inherit',
+      });
+    }
+    const source = readFileSync('public' + endpoint);
+    validateAssociation(JSON.parse(source), 'public');
+    assert.ok(source.equals(readFileSync('dist' + endpoint)), 'Missing or stale Expo export');
+    if (existsSync('dist/_headers')) {
+      validateHeadersFile('dist/_headers', 'dist/_headers');
+    }
+    console.log('Android App Links: both hosts, seven routes, four fingerprints, headers, manifest and web export passed');
   }
-} else {
-  validateAndroid(JSON.parse(readFileSync('app.json', 'utf8')).expo);
-  validateHeadersFile('public/_headers', 'public/_headers');
-  if (existsSync(mergedManifestPath)) {
-    validateMergedManifest(mergedManifestPath);
-  }
-  if (process.argv.includes('--export')) {
-    const require = createRequire(import.meta.url);
-    execFileSync(process.execPath, [require.resolve('expo/bin/cli'), 'export', '--platform', 'web'], {
-      env: { ...process.env, EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1', NODE_ENV: 'production' },
-      stdio: 'inherit',
-    });
-  }
-  const source = readFileSync('public' + endpoint);
-  validateAssociation(JSON.parse(source), 'public');
-  assert.ok(source.equals(readFileSync('dist' + endpoint)), 'Missing or stale Expo export');
-  if (existsSync('dist/_headers')) {
-    validateHeadersFile('dist/_headers', 'dist/_headers');
-  }
-  console.log('Android App Links: both hosts, seven routes, four fingerprints, headers, manifest and web export passed');
+}
+
+const isMain =
+  Boolean(process.argv[1]) && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isMain) {
+  await runCli();
 }

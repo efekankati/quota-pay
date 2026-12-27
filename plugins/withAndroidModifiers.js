@@ -66,6 +66,18 @@ function withAndroidModifiers(config) {
 
   config = withAppBuildGradle(config, (modConfig) => {
     let contents = modConfig.modResults.contents;
+    if (!contents.includes('keystorePropertiesFile')) {
+      const loaderBlock = [
+        'def keystoreProperties = new Properties()',
+        'def keystorePropertiesFile = rootProject.file("key.properties")',
+        'if (keystorePropertiesFile.exists()) {',
+        '    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }',
+        '}',
+        '',
+        'android {',
+      ].join('\n');
+      contents = contents.replace(/\nandroid\s*\{/, `\n${loaderBlock}`);
+    }
     if (!contents.includes('archivesName')) {
       contents = contents.replace(
         /(defaultConfig\s*\{[^\n]*\n)/,
@@ -76,6 +88,22 @@ function withAndroidModifiers(config) {
       contents = contents.replace(
         /(android\s*\{[^\n]*\n)/,
         '$1    packaging {\n        jniLibs {\n            useLegacyPackaging = false\n        }\n    }\n'
+      );
+    }
+    if (!contents.includes('keystoreProperties.getProperty(\'storeFile\')')) {
+      contents = contents.replace(
+        /(signingConfigs\s*\{\s*\n\s*debug\s*\{[\s\S]*?\n\s*\})/,
+        `$1\n        release {\n            if (keystorePropertiesFile.exists()) {\n                storeFile file(keystoreProperties.getProperty('storeFile'))\n                storePassword keystoreProperties.getProperty('storePassword')\n                keyAlias keystoreProperties.getProperty('keyAlias')\n                keyPassword keystoreProperties.getProperty('keyPassword')\n            }\n        }`
+      );
+      contents = contents.replace(
+        /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?signingConfig\s+)signingConfigs\.debug/,
+        '$1(keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug)'
+      );
+    }
+    if (!contents.includes('buildStagingDirectory')) {
+      contents = contents.replace(
+        /(android\s*\{[^\n]*\n)/,
+        `$1    if (System.getProperty('os.name').toLowerCase().contains('windows')) {\n        externalNativeBuild {\n            cmake {\n                buildStagingDirectory file("C:/c")\n            }\n        }\n    }\n`
       );
     }
     modConfig.modResults.contents = contents;
