@@ -2,7 +2,7 @@
 
 **Status:** PREPARATION ONLY — **DO NOT EXECUTE HOSTED OPERATIONS** until the owner explicitly approves a maintenance window and reviews all prerequisites.
 **Target:** Quota Pay (`me.quotapay.app`, Android + Web + Supabase PostgreSQL + Edge Functions).
-**Related branches:** `fix/phase45-final-validation-and-recovery` (`dad2b3a`) → `fix/phase46-client-cache-migration` (`7426faa`) → `fix/phase45-46-supabase-integration-validation`.
+**Review branch** `fix/phase47b-final-release-corrections` includes the 4.5, 4.6, integration and 4.7A commits. See the [4.7B review](PHASE_4_7B_FINAL_REVIEW.md).
 
 > **Classification Legend**
 > - `[READ-ONLY]` Safe diagnostic command; makes no writes.
@@ -17,7 +17,7 @@
 
 - [ ] Owner explicitly approves maintenance window and confirms Dashboard project ref (stored privately, never committed).
 - [ ] All local branches reviewed, PR-approved, and all CI + local verification checks passing.
-- [ ] Unmatched `quota_groups` manifest owner investigated via standalone read-only SQL diagnostic (Section 10) and decision documented (preserve in place vs. opt-in private quarantine).
+- [ ] Reconfirm the reviewed unmatched UUID manifest stays unchanged and isolated. Stop on any difference from Section 10.
 - [ ] Production `user_payout_details`, `welcome_email_log`, and `storage.objects` schema/FK posture verified read-only (Section 10).
 - [ ] Real isolated Docker Supabase rehearsal completed (PASSED on PostgreSQL `17.12` — see `docs/PHASE_45_46_INTEGRATION_RESULTS.md`).
 - [ ] Existing internal recovery schema (`quota_reset_backup.bills`, `quota_reset_backup.bill_splits`) confirmed untouched.
@@ -269,12 +269,14 @@ psql.exe -X -v ON_ERROR_STOP=1 -d "service=quota_source" `
 ```
 
 The file executes strictly inside `BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY; ... COMMIT;` (zero DDL/DML, zero PII or financial amounts) and audits:
-1. **Unmatched protected `quota_groups` manifests:** `physical_id`, `organizer_kind`, `group_count`, `all_groups_structurally_valid`, `other_bill_rows_same_organizer`, `manifest_updated_at`, `is_soft_deleted`, `created_at`, `updated_at` (no emails, names, or group titles).
+1. **All protected group manifests.** Check five rows with `manifest_valid`, `organizer_matches`, `sync_id_matches`, `groups_is_array` and `all_groups_structurally_valid` true. The owner observed counts 0, 2, 1, 1 and 1 (order can vary). Exactly four match Auth. The remaining UUID owner stays isolated. Review its physical ID and metadata privately. A group has a unique nonblank string ID within its manifest, nonblank string name, valid ISO date or zoned timestamp in `createdAt` and optional string emoji. No membership list is required. PostgreSQL 16+ is needed for `pg_input_is_valid`. Check the generated sync ID again after alignment.
 2. **Inbound & outbound foreign keys + delete/update rules (`pg_constraint` `contype = 'f'`):** covers `public.{bills, bill_splits, bill_items, user_payout_details, quota_accounts, user_account_state, user_push_tokens, welcome_email_log}`, `storage.{objects, buckets}`, `auth.users` (inbound), `quota_reset_backup.*`, and `quota_phase45.*`.
 3. **Non-internal triggers (`pg_trigger` where `NOT t.tgisinternal`):** inspects `public`, `storage.{objects, buckets}`, `auth.users`, `quota_reset_backup`, and `quota_phase45` with `enabled_state`, `function_signature`, and `pg_get_triggerdef`.
 4. **Row-Level Security posture (`relrowsecurity`, `relforcerowsecurity`):** across all target tables.
 5. **Active RLS policies (`pg_policies`):** across `public`, `storage.{objects, buckets}`, `quota_reset_backup`, and `quota_phase45`.
 6. **Table, routine & private-schema privileges:** checks `PUBLIC`, `anon`, `authenticated`, and `service_role` grants plus `has_function_privilege` on `public.get_organizer_payout_details` and `public.check_retired_bills` and `has_schema_privilege` on `quota_reset_backup` / `quota_phase45`.
+
+The owner already checked the hosted baseline read-only. Reconfirm under freeze. Both financial tables have RLS, four policies each and zero user triggers. The splits FK cascades to bills. There is no `bill_items`. The legacy bills read policy allows email matching and split policies rely on organizer ID alone. Step 04 replaces the complete set and verifies parent ownership for splits. Payout details have no outgoing FK or user trigger, so account deletion must explicitly remove them. Welcome mail rows cascade from Auth. Storage objects have RLS, three policies, two user triggers and a bucket FK. Do not disable these triggers. Both recovery tables have RLS. Reconfirm that `anon`, `authenticated` and `service_role` lack recovery schema usage and table privileges. Stop on drift.
 
 Confirm baseline inventory from `01_preflight_output.txt`:
 - `total = 187`, `placeholders = 113`, `unmatched_uuid = 16`, `matching_auth = 55`, `nulls = 0`, `blanks = 0`
@@ -360,30 +362,30 @@ foreach ($Function in @("guest-bill-sync", "get-payout-details", "send-payment-r
 
 | Artifact | Purpose | Build / Deploy Mechanism | Current Status |
 |---|---|---|---|
-| **Local QA APK** | Direct sideload / QA testing | `android/gradlew.bat :app:assembleDebug` from a **short Windows path** (e.g. `C:\q`) or Linux/macOS — note: workspace path hits Ninja 260-char `MAX_PATH` on `safeareacontext` | JS/Hermes export & merged manifests verified; `assembleDebug` blocked by Windows `MAX_PATH` on current workspace path |
-| **Google Play Closed-Testing AAB** | Google Play closed testing track | `eas build --platform android --profile production` (remote keystore + `appVersionSource: "remote"`) | Not built/published; requires `eas build:version:set` first |
+| **Local QA APK** | Debug verification with local Metro | Fresh short worktree and per-project CMake staging on Windows | Built locally, see [4.7B evidence](PHASE_4_7B_FINAL_REVIEW.md) |
+| **Google Play Closed-Testing AAB** | Closed testing | Production EAS profile with the existing upload key | Pending owner approval, version and signing checks |
 | **Production AAB** | Google Play production track | Promote tested closed-testing AAB in Play Console (or build from tagged release commit) | Not built/published |
 | **Expo OTA Update** | JS/asset update to installed APKs matching `runtimeVersion: "1.2.0"` | `eas update` (`.github/workflows/ota-update.yml` `439953230` — currently `disabled_manually`) | **Paused / NO-GO** until cutover & real-device checks pass |
 | **Web Container Image** | Production web app + Express server (`https://quotapay.me`) | `ghcr.io/efekankati/quota-pay` (`.github/workflows/deploy.yml` `409495122` — currently `disabled_manually`) | **Paused / NO-GO**; local export verified |
 
 ### Android Release Version Audit (Do NOT Bump During Database Prep)
 - **Authoritative release `applicationId`:** `me.quotapay.app` (`app.json` `expo.android.package`).
-- **Authoritative CNG Activity class:** `me.quotapay.app.MainActivity` (generated cleanly by `npx expo prebuild --platform android` from `app.json`). Historical Play Console screenshots (`versionCode 13` AAB built 2026-12-21) showed `eu.quotapay.app.MainActivity` only because the untracked local `android/` directory was never re-prebuilt after `abb3010` changed `app.json` to `me.quotapay.app`.
+- Clean CNG generates `me.quotapay.app.MainActivity`. The older Android Developer Console registration `eu.quotapay.app` is separate. Keep the current package.
 - **`app.json` (`expo.android.versionCode`):** **`12`** (ignored by EAS while `appVersionSource: "remote"`, still exposed via `expo-constants`).
-- **Historical local `android/app/build.gradle` (`versionCode`):** **`13`** (was a manual edit in untracked `android/`; clean prebuild generates `12` from `app.json`).
-- **EAS Build (`eas.json`):** `cli.appVersionSource: "remote"`, `autoIncrement: true` on `production`, `preview`, `preview-cloud`, `preview-proxmox`. Read-only `eas build:version:get --platform android --profile production` confirms **no remote version is configured yet for `me.quotapay.app`** (historical EAS builds up to 2026-12-17 targeted `eu.quotapay.app` with `appBuildVersion` `6`–`10`).
-- **Runtime version:** `"1.2.0"` (static string in `app.json`; zero native dependency upgrades in Phase 4.5–4.7A).
-- **Signing:** `credentialsSource: "remote"` in `eas.json` uses EAS-managed upload keystore; Google Play App Signing re-signs distributed APKs with the 4 SHA-256 fingerprints pinned in `public/.well-known/assetlinks.json`.
+- The owner confirmed the latest uploaded Play AAB has **versionCode 14, versionName 1.2.0**. The earlier local code 13 is obsolete. [Official testing URL](https://play.google.com/apps/testing/me.quotapay.app).
+- `eas.json` uses remote versioning with `autoIncrement: true` on production, preview, preview-cloud and preview-proxmox. Phase 4.7A observed an uninitialized counter for this package. Recheck it before any build.
+- Runtime remains `1.2.0`. Reassess native compatibility and runtime segmentation before any OTA. Native App Links and permission changes require a new Android binary.
+- Preserve the existing remote upload key. EAS injects credentials into the release signing configuration after prebuild. Local signing needs a private `android/key.properties` with storeFile (absolute or relative to android/app), storePassword, keyAlias and keyPassword. Never commit or replace a key. Verify the signed AAB against the registered upload certificate, then Play-distributed APKs against Play signing certificates and the four association pins.
 
 ### Future Release Procedures (Execute ONLY After Owner Cutover Approval)
-1. **Local QA APK:** Copy/worktree repo to short path (e.g. `C:\q`), run `npx.cmd expo prebuild --platform android --clean`, then `android\gradlew.bat :app:assembleDebug` (or `eas build --platform android --profile preview --local`).
-2. **Google Play Closed-Testing AAB:** First initialize EAS remote version floor **strictly above** Play Console's highest uploaded `versionCode` (e.g. `eas build:version:set --platform android --profile production` to `13` so `autoIncrement: true` builds `14`), then run `eas build --platform android --profile production` and upload to **Closed testing** only. Reconcile `app.json` `versionCode` separately in a release commit if desired.
+1. **Local QA APK.** Use a new, empty short-path worktree. Run `npm.cmd ci`, `npx.cmd expo prebuild --platform android --no-install`, then from `android` run `.\gradlew.bat :app:processReleaseMainManifest :app:processDebugMainManifest :app:assembleDebug`. From the worktree root run `node scripts/validateAndroidAppLinks.mjs --export`. Never reuse stale ignored Gradle output or clean a directory holding credentials.
+2. **Closed testing.** Recheck the highest uploaded Play code across all tracks and the remote EAS counter. If uninitialized and 14 remains highest, initialize the counter to **14** via `eas build:version:set --platform android --profile production`. With auto-increment, the next minimum is **15**. If Play has advanced, use its higher floor and require a code above that. Never lower an existing counter. Resolve any lag before building. Verify the production AAB code before upload. Ignore local release checker arithmetic for Play numbering.
 3. **Production AAB:** Promote the verified closed-testing AAB inside Google Play Console after all 41 rows of `docs/PHASE_4_7_DEVICE_TEST_MATRIX.md` pass.
-4. **Compatible OTA Update:** Verify target APKs share `runtimeVersion: "1.2.0"` and contain the clean App Links manifest, then run `eas update --channel production --environment production` (native manifest/permission changes such as `AndroidManifest.xml` or `RECORD_AUDIO` require a new AAB, **never** OTA).
+4. **OTA.** Follow Section 22 only after native rollout and device verification.
 
 ## 18. Web & Android Compatibility Deployment (Before Activating Cache Cleanup)
 
-1. Deploy the Phase 4.6 Web bundle (matching `fix/phase45-46-supabase-integration-validation`) behind maintenance mode.
+1. Deploy the reviewed consolidated Web bundle behind maintenance mode.
 2. Verify `https://quotapay.me` serves the new bundle, edge proxy injects `public/_headers` CSP (`https://*.supabase.co`, `https://api.quotapay.me`), and `/.well-known/assetlinks.json` returns `200 application/json`.
    *(Note: Express `server/dist/index.js` alone does not emit `public/_headers` CSP; verify on the reverse proxy/CDN edge!)*
 3. Roll out the coordinated Android artifact to Google Play **closed testing** only — hold production promotion until real-device checks pass.
@@ -408,7 +410,7 @@ Execute the full checklist in `docs/PHASE_4_7_DEVICE_TEST_MATRIX.md` with synthe
 ## 22. OTA Publication Prerequisites
 
 Only **after** Sections 20 & 21 succeed:
-1. Verify target installed APKs share `runtimeVersion: "1.2.0"` (zero native dependency upgrades in Phase 4.5/4.6).
+1. Inventory all installed binaries reachable on each channel. Matching runtime strings alone do not prove compatibility. Check older binaries sharing `1.2.0`, native APIs, permissions and link behavior. If incompatible, isolate the runtime in a separate approved native release first.
 2. Trigger manual OTA per channel (`preview-cloud` → `preview-proxmox` → `production`), or re-enable workflow `439953230` only when intentional.
 
 ## 23. Incident Containment and Recovery (`06_rollback.sql`)
@@ -426,7 +428,7 @@ Only **after** Sections 20 & 21 succeed:
 
 - **Synthetic / PGlite / Node tests:** Verify pure logic, storage migration state machine, invariants, and static types (no real PostgREST/JWT/Realtime).
 - **Real Local Docker Supabase Integration (PASSED on PG 17.12):** Verifies real `01` → `05` → `07` + `06` clone, `NOWAIT` locking, PostgREST, GoTrue JWTs, `verify_jwt = true` Edge Runtime, local HTTP push double, Realtime `postgres_changes`, multi-currency DB invariants, and `delete-account` E2E cleanup.
-- **Physical Device / Hosted Production Verification (NOT EXECUTED):** Required in Sections 10, 14–21 before production promotion.
+- **Pending** physical devices, frozen-source reconfirmation, hosted migration, deployment and production checks. Owner read-only findings are recorded in Section 10.
 
 ## 25. Monitoring After Deployment
 

@@ -159,8 +159,8 @@ Executed via `scripts/testLocalSupabaseIntegration.ts` against isolated local Do
 
 ## 7. Remaining Risks
 
-1. **Production schema differences vs. synthetic fixture:** Live FK/cascade rules on `user_payout_details`, `welcome_email_log`, and `storage.objects`, plus the exact non-PII diagnostic of the 1 unmatched `quota_groups` manifest owner, still require owner read-only SQL verification (`PHASE_4_7_DEPLOYMENT_RUNBOOK.md` Section 10).
+1. **Hosted baseline.** The owner subsequently confirmed the read-only findings in [runbook Section 10](PHASE_4_7_DEPLOYMENT_RUNBOOK.md). Reconfirm under freeze.
 2. **Legacy `'user_me'` / unattributed retired bills:** Not bound in `retired_principals` (to prevent cross-user enumeration), so they are not auto-pruned via `check_retired_bills`; `guard_bill()` still blocks any resurrection with `QP045`, and the app stops retrying on `QP045`.
 3. **Edge-proxy CSP verification:** Express itself does not inject `public/_headers` CSP; verify `Content-Security-Policy` headers on `https://quotapay.me` after deploying the Web bundle.
-4. **Native Android release build & `versionCode` alignment:** `app.json` (`12`) vs `android/app/build.gradle` (`13`) vs `eas.json` (`appVersionSource: "remote"`). Reconcile only as a dedicated future release step.
+4. **Native Android release.** See [4.7B](PHASE_4_7B_FINAL_REVIEW.md) for updated Play evidence and release gates.
 5. **Physical device matrix:** All 41 rows of `docs/PHASE_4_7_DEVICE_TEST_MATRIX.md` remain to be executed on real devices.

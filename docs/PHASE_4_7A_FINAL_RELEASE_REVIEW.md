@@ -1,5 +1,7 @@
 # Quota Pay — Phase 4.7A Final Release Preparation Review
 
+> Historical report. The [4.7B review](PHASE_4_7B_FINAL_REVIEW.md) supersedes the signing, permission, build, diagnostics and release guidance.
+
 **Date:** 2026-12-27
 **Repository:** `efekankati/quota-pay` (`me.quotapay.app`)
 **Base (`origin/main`):** `68f48c93f387f23a668616863a940a3a487d3675` (PR #144 merged)
@@ -47,7 +49,7 @@ EXIT=1
 
 ## 2. Actual Android Identifiers & Generated Merged Manifest Findings
 
-| Property | Historical Local `android/` / 2026-12-21 `versionCode 13` AAB | Clean CNG / Tracked Source of Truth (`app.json` + `plugins/withAndroidModifiers.js`) |
+| Property | Historical Local `android/` / manual code 13 | Clean CNG / Tracked Source of Truth (`app.json` + `plugins/withAndroidModifiers.js`) |
 |---|---|---|
 | **Play Store `applicationId`** | `me.quotapay.app` | **`me.quotapay.app`** (unchanged) |
 | **Gradle `namespace`** | `eu.quotapay.app` (stale) | **`me.quotapay.app`** |
@@ -84,7 +86,7 @@ EXIT=1
 | `eas.json` `credentialsSource` | `"remote"` | EAS manages upload keystore; Play App Signing re-signs with the 4 pinned fingerprints |
 | `eas.json` `preview` / `preview-cloud` env | Note: `EXPO_PUBLIC_SUPABASE_ANON_KEY` is set on `production` only | Confirm EAS project env vars cover preview profiles if building preview APKs |
 
-**Authoritative future release procedures** are documented in [PHASE_4_7_DEPLOYMENT_RUNBOOK.md](./PHASE_4_7_DEPLOYMENT_RUNBOOK.md) Section 17 (Local QA APK from short path, Google Play Closed-Testing AAB after `eas build:version:set` ≥ `13`, Production AAB promotion in Play Console, and compatible OTA updates on `runtimeVersion: "1.2.0"`).
+See [runbook Section 17](PHASE_4_7_DEPLOYMENT_RUNBOOK.md#17-release-artifacts--android-version-audit--clear-distinction) for current release procedures.
 
 | Artifact | Readiness Status |
 |---|---|
@@ -157,7 +159,7 @@ Updated [PHASE_4_7_DEPLOYMENT_RUNBOOK.md](./PHASE_4_7_DEPLOYMENT_RUNBOOK.md) Sec
   16. `b13d141` — `fix(sync): gate QP045 local retirement on server activation`
   17. `01d112a` — `fix(account): paginate storage cleanup and verify deletion edge cases`
   18. `d4f57cb` — `docs(release): add read-only owner diagnostics and align 6-artifact backup`
-  19. *(final docs commit)* — `docs(release): complete Phase 4.7A final release review and readiness handoff`
+  19. `1bfa11a` — `docs(release): complete Phase 4.7A final release review and readiness handoff`
 - **Repository Hygiene Checks (`origin/main..HEAD`):**
   - Dependency diffs (`package.json`, `package-lock.json`, `server/package*.json`): **NONE (`0` lines)**.
   - Credentials / private keys / backup files / keystores in diff: **NONE (`0` hits)**.
@@ -221,7 +223,7 @@ Updated [PHASE_4_7_DEPLOYMENT_RUNBOOK.md](./PHASE_4_7_DEPLOYMENT_RUNBOOK.md) Sec
 5. **Refresh EFS-encrypted, NTFS-restricted 6-artifact backup** (`roles.sql` with `--no-role-passwords`, `schema.sql`, `data.sql`, `application.dump`, `financial.dump`, `managed-schema.dump`), verify `SHA256SUMS*`, ACLs, zero password hashes, and `pg_restore` streams.
 6. **Run fresh `01_preflight_read_only.sql`**, confirm exact `187`-row inventory and private `snapshot_sha256`.
 7. **Execute gated cutover (`02` → `03` → `04` → `05` → Edge Functions → Web/Android closed-testing rollout → smoke checks → `07` activation → device matrix → reopen traffic & cron)** per [PHASE_4_7_DEPLOYMENT_RUNBOOK.md](./PHASE_4_7_DEPLOYMENT_RUNBOOK.md).
-8. **Before next Play Store AAB:** Initialize EAS remote `versionCode` floor ≥ `13` (`eas build:version:set`), build via `eas build --platform android --profile production` (or short path `C:\q` for local debug APK), and deploy updated `dist/.well-known/assetlinks.json` + Cloudflare cache purge.
+8. Recheck Play and EAS before building. The owner confirmed code 14, requiring at least 15 for the next upload.
 
 ---
 
