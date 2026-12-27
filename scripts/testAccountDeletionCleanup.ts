@@ -51,6 +51,7 @@ interface FakeDbState {
   storage: string[];
   failTableOnce?: string;
   failStorageOnce?: boolean;
+  verificationFault?: 'count' | 'list' | 'gateway';
   failRemoveBatchNumber?: number;
   removeCallCount?: number;
   keepResidualStoragePath?: string;
@@ -143,6 +144,8 @@ function makeAdminClient(db: FakeDbState) {
     storage: {
       from: (_bucket: string) => ({
         list: async (prefix: string, options?: { limit?: number; offset?: number }) => {
+          if (db.verificationFault === 'list') return { data: null, error: null };
+          if (db.verificationFault === 'gateway') return { data: null, error: { status: 404, message: 'Route not found' } };
           if (db.failStorageOnce) {
             db.failStorageOnce = false;
             return { data: null, error: { message: 'Simulated storage failure' } };
@@ -218,7 +221,7 @@ function makeAdminClient(db: FakeDbState) {
             const matched = rows.filter(matches);
             return resolve({
               data: headCount ? null : matched,
-              count: headCount ? matched.length : undefined,
+              count: db.verificationFault === 'count' ? null : headCount ? matched.length : undefined,
               error: null,
             });
           } catch (err) {
@@ -511,3 +514,39 @@ test('10: pending payment consistency when deleting organizer vs deleting guest 
   assert.equal(db.tables.bills.filter((r) => r.sync_id === 'bill_shared_pending').length, 1);
   assert.equal(db.tables.bill_splits.filter((r) => r.id === 's_guest_pending' && r.status === 'unpaid').length, 1);
 });
+
+for (const fault of ['list', 'gateway', 'count', 'split'] as const) {
+  test('incomplete cleanup verification preserves Auth for retry - ' + fault, async () => {
+    const db = makeFakeDb();
+    if (fault === 'split') db.residualTableOnce = 'bill_splits';
+    else db.verificationFault = fault;
+    const handler = makeHandler(db);
+    const auth = 'Bearer ' + db.authUsers.get(USER_WITH_PAYOUT)!.token;
+    assert.equal((await callDelete(handler, auth)).status, 500);
+    assert.ok(db.authUsers.has(USER_WITH_PAYOUT));
+    db.verificationFault = undefined;
+    assert.equal((await callDelete(handler, auth)).status, 200);
+    assert.ok(db.authUsers.has(OTHER_USER));
+  });
+}
+
+for (const fault of ['missing client', 'missing identity', 'missing acknowledgement']) {
+  test('client keeps local data on ' + fault, async () => {
+    const key = persistent.getUserScopedStorageKey('quota_bills_v2', USER_WITH_PAYOUT);
+    persistent.setPersistentItemSync(key, 'local');
+    let invoked = false;
+    const session = { access_token: 'synthetic', user: fault === 'missing identity' ? undefined : { id: USER_WITH_PAYOUT } };
+    mockSupabaseClient = fault === 'missing client' ? null : {
+      auth: {
+        getSession: async () => ({ data: { session }, error: null }),
+        refreshSession: async () => ({ data: { session: null }, error: null }),
+        signOut: async () => ({ error: null }),
+      },
+      functions: { invoke: async () => { invoked = true; return { data: null, error: null }; } },
+    };
+    const result = await AuthService.deleteAccount({ id: USER_WITH_PAYOUT } as any);
+    assert.equal(invoked, fault === 'missing acknowledgement');
+    assert.equal(result.success, false);
+    assert.equal(persistent.getPersistentItemSync(key), 'local');
+  });
+}

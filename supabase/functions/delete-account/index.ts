@@ -22,10 +22,9 @@ function jsonResponse(body: Record<string, unknown>, status = 200): Response {
 
 function isMissingBucketError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
-  const e = error as { message?: unknown; statusCode?: unknown; status?: unknown };
+  const e = error as { message?: unknown; code?: unknown };
   const msg = typeof e.message === 'string' ? e.message.toLowerCase() : '';
-  const code = Number(e.statusCode ?? e.status ?? 0);
-  return code === 404 || msg.includes('bucket not found') || msg.includes('not found');
+  return e.code === 'NoSuchBucket' || msg === 'bucket not found';
 }
 
 async function listUserStoragePaths(
@@ -55,16 +54,19 @@ async function listUserStoragePaths(
         if (isMissingBucketError(error)) return;
         throw error;
       }
-      const list = Array.isArray(entries) ? entries : [];
+      if (!Array.isArray(entries)) throw new Error('Invalid storage listing');
+      const list = entries;
       if (list.length === 0) break;
 
       for (const entry of list) {
-        const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
-        if (!name || name === '.' || name === '..') continue;
+        const name = typeof entry?.name === 'string' ? entry.name : '';
+        if (!name || name === '.' || name === '..' || name.includes('/') || entry.id === undefined) {
+          throw new Error('Invalid storage entry');
+        }
         const fullPath = `${prefix}/${name}`;
         if (!fullPath.startsWith(`${userId}/`)) continue;
         // Folders in Supabase Storage list responses have id === null
-        if (entry?.id === null || entry?.id === undefined) {
+        if (entry.id === null) {
           await collectPrefix(fullPath, depth + 1);
         } else {
           paths.add(fullPath);
@@ -91,7 +93,7 @@ async function cleanupUserStorageObjects(
 ): Promise<number> {
   const storageApi = supabaseAdmin.storage;
   if (!storageApi || typeof storageApi.from !== 'function') {
-    return 0;
+    throw new Error('Storage unavailable');
   }
   const bucket = storageApi.from(RECEIPT_IMAGES_BUCKET);
   const pathsToRemove = await listUserStoragePaths(bucket, userId, pageSize, maxDepth);
@@ -116,7 +118,7 @@ async function hasRemainingUserStorageObjects(
 ): Promise<boolean> {
   const storageApi = supabaseAdmin.storage;
   if (!storageApi || typeof storageApi.from !== 'function') {
-    return false;
+    throw new Error('Storage unavailable');
   }
   const bucket = storageApi.from(RECEIPT_IMAGES_BUCKET);
   const remaining = await listUserStoragePaths(bucket, userId, pageSize, maxDepth);
@@ -239,6 +241,7 @@ export function createDeleteAccountHandler(deps: DeleteAccountHandlerDeps = {}) 
       }
 
       const residualChecks: Array<{ table: string; column: string }> = [
+        { table: 'bill_splits', column: 'organizer_id' },
         { table: 'bills', column: 'organizer_id' },
         { table: 'user_payout_details', column: 'user_id' },
         { table: 'user_account_state', column: 'user_id' },
@@ -252,7 +255,7 @@ export function createDeleteAccountHandler(deps: DeleteAccountHandlerDeps = {}) 
           .select('*', { head: true, count: 'exact' })
           .eq(check.column, userId);
         if (error) throw error;
-        if ((count ?? 0) > 0) {
+        if (count !== 0) {
           return jsonResponse(
             { error: `Incomplete cleanup in ${check.table}; retry deletion` },
             500

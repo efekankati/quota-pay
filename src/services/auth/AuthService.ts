@@ -2373,7 +2373,10 @@ export class AuthService {
     const supabase = getSupabaseClient();
     const isSyntheticBypass =
       ENV.BYPASS_AUTH && (!currentUser?.id || currentUser.id === 'user_me');
-    if (supabase && !isSyntheticBypass) {
+    if (!isSyntheticBypass) {
+      if (!supabase || !currentUser?.id) {
+        return { success: false, error: 'Unable to verify the account for deletion.' };
+      }
       try {
         let accessToken: string | undefined;
         let sessionUserId: string | undefined;
@@ -2382,14 +2385,14 @@ export class AuthService {
           accessToken = sessionData.session.access_token;
           sessionUserId = sessionData.session.user?.id;
         }
-        if (!accessToken || (currentUser?.id && sessionUserId && sessionUserId !== currentUser.id)) {
+        if (!accessToken || sessionUserId !== currentUser.id) {
           const ensured = await this.ensureActiveSupabaseSession(currentUser?.id);
           if (ensured.session?.access_token) {
             accessToken = ensured.session.access_token;
             sessionUserId = ensured.session.user?.id;
           }
         }
-        if (!accessToken || (currentUser?.id && sessionUserId && sessionUserId !== currentUser.id)) {
+        if (!accessToken || sessionUserId !== currentUser.id) {
           return {
             success: false,
             error: 'Invalid or expired session token',
@@ -2407,11 +2410,8 @@ export class AuthService {
             error: error.message || 'Unable to delete account on server.',
           };
         }
-        if (data && typeof data === 'object' && 'error' in data && data.error) {
-          return {
-            success: false,
-            error: String(data.error),
-          };
+        if (data?.deleted !== true || data.error) {
+          return { success: false, error: String(data?.error || 'Account deletion was not confirmed.') };
         }
       } catch (err: any) {
         return {
