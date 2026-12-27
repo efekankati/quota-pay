@@ -38,6 +38,9 @@ import { AuthenticatedAccountMenu } from '../components/common/AuthenticatedAcco
 import { QrShareModal } from '../components/common/QrShareModal';
 import { ActionTooltip } from '../components/common/ActionTooltip';
 import { CurrencyConversionBanner } from '../components/common/CurrencyConversionBanner';
+import { pickReceiptPhoto } from '../utils/pickReceiptPhoto';
+import { remoteReceiptUrl } from '../utils/receiptUrl';
+import { revokeBlobUrl } from '../utils/imageMemoryManager';
 import { ReceiptPhotoViewerModal } from '../components/scanner/ReceiptPhotoViewerModal';
 import { LiveStatusDeck } from '../components/summary/LiveStatusDeck';
 import { NudgeDrawer } from '../components/summary/NudgeDrawer';
@@ -90,6 +93,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
   const {
     bills,
     groups,
+    pendingWrites,
     getBillShareBreakdown,
     deleteBill,
     removeParticipant,
@@ -272,6 +276,30 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
     );
   }
 
+  const localPreview = isHost && (Platform.OS !== 'web' || bill.receiptImageUrl?.startsWith('blob:'));
+  const receiptUrl = localPreview ? bill.receiptImageUrl : remoteReceiptUrl(bill.receiptImageUrl);
+  const canReattach = isHost && isAuthenticated && user?.id === bill.organizerId && !bill.viewer &&
+    !!(bill.receiptImageUrl || bill.receiptImageAspectRatio || bill.receiptImageWidth) &&
+    !remoteReceiptUrl(bill.receiptImageUrl) && !pendingWrites[bill.id]?.uploadedReceipt;
+  const reattach = async () => {
+    if (!canReattach) return;
+    try {
+      const selected = await pickReceiptPhoto();
+      if (!selected) return;
+      const state = useBillStore.getState();
+      const latest = state.bills.find(b => b.id === bill.id);
+      if (!latest || latest.viewer || latest.organizerId !== user?.id || state.ownerUserId !== user?.id ||
+          useAuthStore.getState().user?.id !== user?.id || latest.receiptImageUrl !== bill.receiptImageUrl ||
+          latest.hostRevision !== bill.hostRevision || state.pendingWrites[bill.id]?.uploadedReceipt) {
+        revokeBlobUrl(selected.metadata.receiptImageUrl);
+        return;
+      }
+      state.updateBillMetadata(bill.id, selected.metadata, selected.base64);
+    } catch {
+      showAppAlert(t('appName'), t('selectImageFailed'), [{ text: t('acknowledge') }], 'warning');
+    }
+  };
+
   // Calculate live collection totals using canonical minor-unit allocation
   const billCurrency = bill.currency || 'EUR';
   const allocation = calculateBillAllocation(bill);
@@ -439,7 +467,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   </Text>
 
                   <View style={styles.heroTopRightCluster}>
-                    {Boolean(bill.receiptImageUrl) && (
+                    {Boolean(receiptUrl) && (
                       <ActionTooltip label={t('billPhotoTitle')}>
                         <Pressable
                           testID="summary-view-receipt-btn"
@@ -858,6 +886,20 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                   )}
                 </View>
 
+                {canReattach && (
+                  <Pressable
+                    testID="summary-reattach-receipt-btn"
+                    accessibilityRole="button"
+                    onPress={reattach}
+                    style={[styles.secondaryActionBtn, { marginTop: SPACING.sm, borderColor: colors.border }]}
+                  >
+                    <FileText size={14} color={colors.textSecondary} />
+                    <Text style={[styles.secondaryActionText, { color: colors.textPrimary }]}>
+                      {t('selectReceiptImage')}
+                    </Text>
+                  </Pressable>
+                )}
+
                 {summaryToast && (
                   <View
                     style={[
@@ -1220,7 +1262,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
       <ReceiptPhotoViewerModal
         visible={isReceiptViewerOpen}
         onClose={() => setIsReceiptViewerOpen(false)}
-        imageUrl={bill.receiptImageUrl}
+        imageUrl={receiptUrl}
         aspectRatio={bill.receiptImageAspectRatio}
         title={t('billPhotoTitle')}
       />

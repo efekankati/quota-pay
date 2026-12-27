@@ -1,3 +1,4 @@
+import { remoteReceiptUrl } from '../utils/receiptUrl';
 import { generateBillId } from '../utils/billId';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
@@ -70,6 +71,8 @@ interface GuestClaimScreenProps {
   onOpenLegal?: (page: LegalPageTarget) => void;
 }
 
+const GUEST_CONTENT_WIDTH = 680;
+
 type GuestFilter = 'all' | 'available' | 'mine';
 
 export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
@@ -81,7 +84,8 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   onNavigateToHome,
   onOpenLegal,
 }) => {
-  const { colors } = useThemeStore();
+  const { colors, effectivePalette } = useThemeStore();
+  const joinInk = Platform.OS === 'web' && effectivePalette === 'amber' ? colors.receiptInk : colors.onAccent;
   const { user, isAuthenticated } = useAuthStore();
   const { t, language, syncWithSystemLanguage } = useLanguageStore();
   const {
@@ -113,6 +117,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   }, []);
   const [joinFailed, setJoinFailed] = useState(false);
   const bill = billId ? bills.find(b => b.id === billId) : undefined;
+  const photoUrl = remoteReceiptUrl(bill?.receiptImageUrl);
 
   const _guestBillCurrency = bill?.currency || 'EUR';
   const _guestAllocation = bill ? calculateBillAllocation(bill) : null;
@@ -369,14 +374,14 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         style={{ flex: 1, minHeight: 0 }}
         contentContainerStyle={[
           styles.scrollContent,
-          selectedGuestId && currentDiner && footerHeight > 0 ? { paddingBottom: footerHeight + SPACING.md } : undefined,
+          Platform.OS !== 'web' && selectedGuestId && currentDiner && footerHeight > 0 ? { paddingBottom: footerHeight + SPACING.md } : undefined,
           isWideWeb && { paddingHorizontal: workspaceGutter, paddingTop: SPACING.xl },
         ]}
       >
         <View
           style={[
             isWideWeb && {
-              maxWidth: !selectedGuestId || !currentDiner ? 520 : 860,
+              maxWidth: !selectedGuestId || !currentDiner ? 520 : GUEST_CONTENT_WIDTH,
               width: '100%',
               alignSelf: 'center',
             },
@@ -485,7 +490,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                 {formatCurrency(grandTotal, bill.currency || 'EUR')}
               </Text>
             </View>
-            {Boolean(bill.receiptImageUrl) && (
+            {Boolean(photoUrl) && (
               <>
                 <View style={[styles.metricDivider, { backgroundColor: colors.borderSubtle }]} />
                 <TouchableOpacity
@@ -658,29 +663,28 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               </View>
               <TouchableOpacity
                 testID="guest-join-btn"
+                accessibilityRole="button"
                 activeOpacity={0.85}
                 onPress={handleJoinWithTypedName}
                 disabled={!typedName.trim()}
                 style={[
                   styles.joinBtn,
-                  isWideWeb && { alignSelf: 'flex-start', paddingHorizontal: SPACING.xxl },
                   {
                     backgroundColor: typedName.trim() ? colors.accent : colors.surfaceMuted,
-                    opacity: typedName.trim() ? 1 : 0.6,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.joinBtnText,
-                    { color: typedName.trim() ? '#FFFFFF' : colors.textTertiary },
+                    { color: typedName.trim() ? joinInk : colors.textTertiary },
                   ]}
                 >
                   {t('guestJoinBtn')}
                 </Text>
                 <ArrowRight
                   size={16}
-                  color={typedName.trim() ? '#FFFFFF' : colors.textTertiary}
+                  color={typedName.trim() ? joinInk : colors.textTertiary}
                 />
               </TouchableOpacity>
             </View>
@@ -1243,7 +1247,6 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                       <View style={{ flex: 1, minWidth: 0, paddingRight: SPACING.sm }}>
                         <Text
                           testID={`guest-item-name-${idx}`}
-                          numberOfLines={2}
                           style={[
                             styles.itemName,
                             { color: isClaimedByMe ? colors.textPrimary : colors.textPrimary },
@@ -1307,7 +1310,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
                           const perPerson = item.totalPrice / allClaimants.length;
                           return (
                             <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 3 }}>
                                 {allClaimants.slice(0, 4).map((c) => {
                                   const initials = toLocaleInitials(c.name, language, '?');
                                   return (
@@ -1526,14 +1529,14 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
       </View>
     )}
 
-    {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact />}
+    {onOpenLegal && <LegalFooter onOpenLegal={onOpenLegal} compact guest />}
         </View>
   </ScrollView>
 
   <ReceiptPhotoViewerModal
-    visible={isReceiptViewerOpen}
+    visible={isReceiptViewerOpen && !!photoUrl}
     onClose={() => setIsReceiptViewerOpen(false)}
-    imageUrl={bill.receiptImageUrl}
+    imageUrl={photoUrl}
     aspectRatio={bill.receiptImageAspectRatio}
     title={t('billPhotoTitle')}
   />
@@ -1541,11 +1544,11 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
   {/* Floating Bottom Settlement Bar (when diner is selected) */}
   {selectedGuestId && currentDiner && (
     <View
-      onLayout={({ nativeEvent }) => setFooterHeight(Math.ceil(nativeEvent.layout.height))}
+      onLayout={Platform.OS === 'web' ? undefined : ({ nativeEvent }) => setFooterHeight(Math.ceil(nativeEvent.layout.height))}
       style={[
         styles.bottomStickyBar,
         SHADOWS.floating,
-        isWideWeb && { alignItems: 'center' },
+        isWideWeb && { alignItems: 'center', paddingHorizontal: workspaceGutter },
         { backgroundColor: colors.surface, borderTopColor: colors.border },
         nativeBottomInset > 0 ? { paddingBottom: SPACING.md + nativeBottomInset } : undefined,
       ]}
@@ -1554,7 +1557,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
         style={[
           styles.bottomBarInner,
           !isWideWeb && styles.stackedFooter,
-          isWideWeb && { maxWidth: 860 },
+          isWideWeb && { maxWidth: GUEST_CONTENT_WIDTH },
         ]}
       >
       <View style={styles.bottomInfo}>
@@ -1591,7 +1594,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               testID="guest-paid-badge"
               style={[
                 styles.payCtaBtn,
-                isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
+                isWideWeb && { flexGrow: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
                 {
                   backgroundColor: colors.accentLight,
                   borderColor: colors.accent,
@@ -1609,7 +1612,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               testID="guest-pending-confirmation-badge"
               style={[
                 styles.payCtaBtn,
-                isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
+                isWideWeb && { flexGrow: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
                 {
                   backgroundColor: colors.amberLight,
                   borderColor: colors.amber,
@@ -1633,7 +1636,7 @@ export const GuestClaimScreen: React.FC<GuestClaimScreenProps> = ({
               disabled={displayedTotalDue <= 0 || !!pendingWrites[billId]}
               style={[
                 styles.payCtaBtn,
-                isWideWeb && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
+                isWideWeb && { flexGrow: 0, flexBasis: 'auto', paddingHorizontal: SPACING.xxl },
                 {
                   backgroundColor:
                     displayedTotalDue > 0 ? colors.accent : colors.surfaceMuted,
@@ -1677,7 +1680,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: SPACING.lg,
-    paddingBottom: 110,
+    paddingBottom: Platform.OS === 'web' ? SPACING.xl : 110,
   },
   organizerSettledCard: {
     borderRadius: RADIUS.xl,
@@ -1723,6 +1726,7 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.md,
   },
   metricsRow: {
+    marginBottom: SPACING.lg,
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: RADIUS.md,
@@ -1804,6 +1808,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   joinBtn: {
+    alignSelf: 'stretch',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1835,6 +1840,7 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   guestChip: {
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
@@ -1844,6 +1850,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   guestChipName: {
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '500',
   },
@@ -2028,10 +2035,7 @@ const styles = StyleSheet.create({
     zIndex: 40,
     ...(Platform.OS === 'web'
       ? ({
-          position: 'fixed',
-          bottom: 0,
-          left: 0,
-          right: 0,
+          // The bar sits outside the scrolling viewport and reserves its full wrapped height.
           paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
         } as any)
       : {

@@ -55,18 +55,27 @@ export const LEGAL_FOOTER_COPYRIGHT_LINE = `© ${new Date().getFullYear()} Quota
 interface LegalFooterProps {
   onOpenLegal: (page: LegalPageTarget) => void;
   compact?: boolean;
+  guest?: boolean;
   palette?: EffectiveThemePalette;
 }
 
 export const LegalFooter: React.FC<LegalFooterProps> = ({
   onOpenLegal,
   compact = false,
+  guest = false,
   palette,
 }) => {
   const { colors: storeColors, mode } = useThemeStore();
   const colors = palette ? getThemeColors(mode, palette) : storeColors;
   const { t } = useLanguageStore();
   const { openPreferences } = useConsentStore();
+
+  const guestLink = guest && Platform.OS === 'web' && {
+    fontWeight: '400' as const,
+    textDecorationColor: colors.border,
+    lineHeight: 18,
+    textAlign: 'center' as const,
+  };
 
   const webFooterProps =
     Platform.OS === 'web'
@@ -95,7 +104,7 @@ export const LegalFooter: React.FC<LegalFooterProps> = ({
             accessibilityLabel={t(item.labelKey, item.accessibilityFallback)}
             style={styles.linkBtn}
           >
-            <Text style={[styles.linkText, { color: colors.textSecondary }]}>
+            <Text style={[styles.linkText, guestLink, { color: guestLink ? colors.textTertiary : colors.textSecondary }]}>
               {t(item.labelKey, item.fallbackLabel)}
             </Text>
           </TouchableOpacity>
@@ -108,7 +117,7 @@ export const LegalFooter: React.FC<LegalFooterProps> = ({
             accessibilityLabel={t('cookie_preferences_btn')}
             style={styles.linkBtn}
           >
-            <Text style={[styles.linkText, { color: colors.accent }]}>
+            <Text style={[styles.linkText, guestLink, { color: guestLink ? colors.accentSoftInk : colors.accent }]}>
               {t('cookie_preferences_btn')}
             </Text>
           </TouchableOpacity>

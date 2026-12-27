@@ -1,7 +1,7 @@
 import { BillGroup, BillSession, LineItem, Participant } from '../../types/bill';
 import { getSupabaseClient } from '../supabase/supabaseClient';
 import { billPayout, organizerPayoutFields, payoutOrganizerId } from '../payment/organizerPayout';
-import { sanitizeReceiptUrlForPersistence } from '../../utils/imageMemoryManager';
+import { remoteReceiptUrl } from '../../utils/receiptUrl';
 import {
   applySettlementInvalidation,
   calculateBillAllocation,
@@ -38,6 +38,7 @@ export type InvitationRead = { kind: 'live'; bill: BillSession } |
   { kind: 'unavailable' | 'retry' | 'expired' };
 
 interface SaveOptions {
+  receiptOnly?: boolean;
   account?: string | null;
   create?: boolean;
   onRejected?: (status: number) => void;
@@ -774,12 +775,7 @@ export class BillSyncServiceImpl {
       ? ('collecting' as const)
       : structuralWinner.status;
 
-    const cleanReceiptUrl =
-      localBill.receiptImageUrl?.startsWith('blob:')
-        ? localBill.receiptImageUrl
-        : sanitizeReceiptUrlForPersistence(
-            localBill.receiptImageUrl || cloudBill.receiptImageUrl
-          );
+    const cleanReceiptUrl = remoteReceiptUrl(localBill.receiptImageUrl) ?? remoteReceiptUrl(cloudBill.receiptImageUrl);
 
     // A guest edit can be newer than the organizer's bank edit. Never mix fields
     // from two payout snapshots or reintroduce a removed method on a later save.
@@ -889,6 +885,7 @@ export class BillSyncServiceImpl {
                   ) {
                     return;
                   }
+                  incoming.receiptImageUrl = remoteReceiptUrl(incoming.receiptImageUrl);
                   this.notifyListeners(incoming);
                 }
               }
@@ -1028,7 +1025,7 @@ export class BillSyncServiceImpl {
                 ...bill,
                 ...organizerPayoutFields({}),
                 organizerPayoutUpdatedAt: undefined,
-                receiptImageUrl: sanitizeReceiptUrlForPersistence(bill.receiptImageUrl),
+                receiptImageUrl: remoteReceiptUrl(bill.receiptImageUrl),
               },
             },
           });
@@ -1057,6 +1054,7 @@ export class BillSyncServiceImpl {
           if (anonymousKey && syncedBill.viewer?.participantId === actor) {
             guestSession.set('quota_guest_seat_' + bill.id, actor);
           }
+          syncedBill.receiptImageUrl = remoteReceiptUrl(syncedBill.receiptImageUrl);
           options.onAccepted?.(syncedBill);
           if (this.localSaveGen.get(bill.id) !== saveGen) return true;
           this.notifyListeners(syncedBill);
@@ -1109,7 +1107,7 @@ export class BillSyncServiceImpl {
       let mergedBill = bill;
       let cloudSafeBill: BillSession = {
         ...mergedBill,
-        receiptImageUrl: sanitizeReceiptUrlForPersistence(mergedBill.receiptImageUrl),
+        receiptImageUrl: remoteReceiptUrl(mergedBill.receiptImageUrl),
       };
 
       let didWriteCloud = false;
@@ -1144,11 +1142,16 @@ export class BillSyncServiceImpl {
             if ((options.writeId && parent.hostWriteId === options.writeId) ||
                 (!options.writeId && parent.syncRevision !== undefined && JSON.stringify(parent) === JSON.stringify(bill))) {
               // Parent already committed before a child failure. Repair from the current row.
-              cloudSafeBill = parent;
+              cloudSafeBill = { ...parent, receiptImageUrl: remoteReceiptUrl(parent.receiptImageUrl) };
               didWriteCloud = true;
               break;
             }
-            const rebased = rebaseHost(parent, bill);
+            // An image-only revision has no participant or financial edits to rebase.
+            const rebased = options.receiptOnly && (parent.hostRevision ?? 0) === (bill.hostRevision ?? 0)
+              ? { ...parent, updatedAt: (bill as SyncableBillSession).updatedAt,
+                  receiptImageUrl: bill.receiptImageUrl, receiptImageWidth: bill.receiptImageWidth,
+                  receiptImageHeight: bill.receiptImageHeight, receiptImageAspectRatio: bill.receiptImageAspectRatio }
+              : rebaseHost(parent, bill);
             if (!rebased) {
               options.onRejected?.(422);
               return false;
@@ -1170,7 +1173,7 @@ export class BillSyncServiceImpl {
           ...(activeAuthEmail && !(mergedBill as SyncableBillSession).organizerEmail
             ? { organizerEmail: activeAuthEmail }
             : {}),
-          receiptImageUrl: sanitizeReceiptUrlForPersistence(mergedBill.receiptImageUrl),
+          receiptImageUrl: remoteReceiptUrl(mergedBill.receiptImageUrl),
         } as SyncableBillSession;
 
         const payloadStr = JSON.stringify({ q_id: cloudSafeBill.id, bill: cloudSafeBill });
@@ -1616,7 +1619,7 @@ export class BillSyncServiceImpl {
             revokedIds.add(bill.id);
           }
           if (bill?.id && bill.organizerId === userId && !bill.viewer) {
-            bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
+            bill.receiptImageUrl = remoteReceiptUrl(bill.receiptImageUrl);
             const existing = billMap.get(bill.id);
             if (!existing) {
               billMap.set(bill.id, bill);
@@ -1645,6 +1648,7 @@ export class BillSyncServiceImpl {
         if (lookup.unavailable || lookup.expired || !isBillOwnedByUser(lookup.bill, userId)) {
           revokedIds.add(id);
         } else {
+          lookup.bill.receiptImageUrl = remoteReceiptUrl(lookup.bill.receiptImageUrl);
           billMap.set(id, lookup.bill);
         }
       }
@@ -1810,7 +1814,7 @@ export class BillSyncServiceImpl {
       if (bill?.expiresAt && !(Date.parse(bill.expiresAt) > Date.now())) return { kind: 'expired' };
       if (!isLiveInvitation(bill, id)) return { kind: 'retry' };
       if (bill.viewer ? bill.viewer.account !== account : !account || bill.organizerId !== account) return { kind: 'unavailable' };
-      bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
+      bill.receiptImageUrl = remoteReceiptUrl(bill.receiptImageUrl);
       return { kind: 'live', bill };
     } catch { return { kind: 'retry' }; }
   }
@@ -1853,7 +1857,7 @@ export class BillSyncServiceImpl {
                 if (!includeDeleted) return null;
                 bill.deletedAt = deletedAt;
               }
-              bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
+              bill.receiptImageUrl = remoteReceiptUrl(bill.receiptImageUrl);
               return includeDeleted || isLiveInvitation(bill, billId) ? bill : null;
             }
           }
@@ -1867,7 +1871,7 @@ export class BillSyncServiceImpl {
           const bill = fnData.bill as SyncableBillSession;
           if (epoch !== this.epoch || !isLiveInvitation(bill, billId) ||
               (bill.viewer && bill.viewer.account !== (sessionData.session?.user?.id ?? null))) return null;
-          bill.receiptImageUrl = sanitizeReceiptUrlForPersistence(bill.receiptImageUrl);
+          bill.receiptImageUrl = remoteReceiptUrl(bill.receiptImageUrl);
           return bill;
         }
         return null;
@@ -1914,7 +1918,7 @@ export class BillSyncServiceImpl {
       const restoredBill: SyncableBillSession = {
         ...clearRejoinRemovalFlags(baseBill, rejoiningIds),
         id: billId,
-        receiptImageUrl: sanitizeReceiptUrlForPersistence(baseBill.receiptImageUrl),
+        receiptImageUrl: remoteReceiptUrl(baseBill.receiptImageUrl),
         updatedAt: new Date().toISOString(),
       };
 

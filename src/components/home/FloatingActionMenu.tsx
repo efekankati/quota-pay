@@ -17,6 +17,10 @@ import { useHaptics } from '../../hooks/useHaptics';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { RADIUS, SHADOWS } from '../../config/theme';
 
+const FAB_HEIGHT = 44;
+const FAB_BOTTOM = 16;
+export const HOME_FAB_CLEARANCE = FAB_HEIGHT + FAB_BOTTOM;
+
 interface FloatingActionMenuProps {
   onCameraPress: () => void;
   onGalleryPress: () => void;
@@ -419,7 +423,7 @@ const styles = StyleSheet.create({
   },
   container: {
     position: 'absolute',
-    bottom: 16,
+    bottom: FAB_BOTTOM,
     right: 16,
     width: 280,
     height: 240,
@@ -440,7 +444,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    height: 44,
+    height: FAB_HEIGHT,
     paddingHorizontal: 15,
     borderRadius: RADIUS.full,
     shadowOffset: { width: 0, height: 6 },

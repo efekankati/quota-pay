@@ -35,7 +35,7 @@ import { ManualBillBuilderScreen } from '../screens/ManualBillBuilderScreen';
 import { LegalPageScreen } from '../screens/LegalPageScreen';
 import { OneUIBottomNav, MainTabType } from '../components/common/OneUIBottomNav';
 import { DesktopSidebarNav } from '../components/common/DesktopSidebarNav';
-import { FloatingActionMenu } from '../components/home/FloatingActionMenu';
+import { FloatingActionMenu, HOME_FAB_CLEARANCE } from '../components/home/FloatingActionMenu';
 import { QuotaLogo } from '../components/common/QuotaLogo';
 import { CookieConsentBanner, LegalPageTarget } from '../components/common/CookieConsentBanner';
 
@@ -1103,6 +1103,9 @@ export const RootNavigator: React.FC = () => {
         {...(Platform.OS === 'web' ? ({ role: 'main' } as any) : {})}
         style={[
           styles.screenContent,
+          // Native tabs already occupy their own row including the safe area.
+          Platform.OS !== 'web' && currentScreen === 'home' && isGlobalFabVisible &&
+            { paddingBottom: HOME_FAB_CLEARANCE },
           { backgroundColor: colors.background },
           Platform.OS === 'web' &&
           isBottomNavVisible &&

@@ -146,6 +146,11 @@ export const ReceiptPhotoViewerModal: React.FC<ReceiptPhotoViewerModalProps> = (
     animateTo(next <= 1.05 ? 1 : next);
   }, [animateTo]);
 
+  // A failed request unmounts Image, so its onLoadStart cannot reset the next attempt.
+  useEffect(() => {
+    if (visible) setHasError(false);
+  }, [visible, resolvedUrl]);
+
   // Reset zoom cleanly when closed or image changes
   useEffect(() => {
     if (!visible) {

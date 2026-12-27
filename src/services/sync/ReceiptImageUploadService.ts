@@ -1,3 +1,6 @@
+import { generateBillId } from '../../utils/billId';
+import { remoteReceiptUrl } from '../../utils/receiptUrl';
+import { pendingReceiptId, receiptFile } from '../storage/receiptFiles';
 import { supabase } from '../supabase/supabaseClient';
 import { AuthService } from '../auth/AuthService';
 import { appendAvatarCacheBuster } from '../../utils/avatarUtils';
@@ -7,6 +10,10 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 export interface UploadReceiptImageInput {
   billId: string;
+  ownerId: string;
+  imageId: string;
+  retry: boolean;
+  current: () => boolean;
   base64: string;
   mimeType?: string;
   width?: number;
@@ -75,7 +82,7 @@ function sanitizeSegment(raw: string): string {
 
 export class ReceiptImageUploadService {
   /**
-   * Uploads a normalized receipt JPEG to Supabase Storage under `<user_id>/<bill_id>/<ts>.jpg`
+   * Uploads a normalized receipt JPEG to Supabase Storage under `<user_id>/<bill_id>/<image_id>.jpg`
    * and returns a permanent public URL suitable for syncing across Web, Mobile, and Guest links.
    *
    * Returns `null` (non-throwing) if offline, unauthenticated, or if the bucket isn't provisioned yet,
@@ -87,30 +94,33 @@ export class ReceiptImageUploadService {
     if (!input.base64 || !input.billId || !supabase) return null;
 
     try {
-      const sessionRes = await AuthService.ensureActiveSupabaseSession();
+      const sessionRes = await AuthService.ensureActiveSupabaseSession(input.ownerId);
       const userId = sessionRes.session?.user?.id;
-      if (!userId) {
+      if (!userId || userId !== input.ownerId || !input.current()) {
         return null;
       }
 
       const bytes = base64ToUint8Array(input.base64);
-      if (bytes.byteLength === 0) {
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_UPLOAD_BYTES) {
         return null;
       }
 
       const contentType = input.mimeType || 'image/jpeg';
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) return null;
       const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
-      const storagePath = `${sanitizeSegment(userId)}/${sanitizeSegment(input.billId)}/${Date.now()}.${ext}`;
+      const storagePath = `${sanitizeSegment(userId)}/${sanitizeSegment(input.billId)}/${sanitizeSegment(input.imageId)}.${ext}`;
 
       const { error: uploadError } = await supabase.storage
         .from(RECEIPT_IMAGES_BUCKET)
         .upload(storagePath, bytes, {
           contentType,
           cacheControl: '31536000',
-          upsert: true,
+          // Public downloads do not grant the SELECT permission required by upsert.
+          upsert: false,
         });
 
-      if (uploadError) {
+      const duplicate = input.retry && (uploadError?.statusCode === '409' || uploadError?.status === 409);
+      if (uploadError && !duplicate) {
         console.warn('[ReceiptImageUpload] Storage upload skipped:', uploadError.message);
         return null;
       }
@@ -119,8 +129,18 @@ export class ReceiptImageUploadService {
         .from(RECEIPT_IMAGES_BUCKET)
         .getPublicUrl(storagePath);
 
-      const publicUrl = urlData?.publicUrl;
-      if (!publicUrl) return null;
+      const publicUrl = remoteReceiptUrl(urlData?.publicUrl);
+      if (!publicUrl || !input.current()) return null;
+      if (duplicate) {
+        // A lost response can leave the immutable object in Storage. A matching
+        // key alone cannot prove that the object contains this staged receipt.
+        const response = await fetch(publicUrl);
+        if (!response.ok || !input.current()) return null;
+        const existing = new Uint8Array(await response.arrayBuffer());
+        if (existing.length !== bytes.length || !bytes.every((byte, i) => byte === existing[i])) return null;
+      }
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.user.id !== userId || !input.current()) return null;
 
       return {
         publicUrl,
@@ -243,5 +263,64 @@ export class ReceiptImageUploadService {
     } catch (err) {
       console.warn('[ReceiptImageUpload] Cleanup error:', err);
     }
+  }
+}
+
+const attempts = new Map<string, { busy: boolean; count: number; after: number }>();
+
+export function discardReceipt(owner: string, bill: string, uri?: string) {
+  try {
+    const id = pendingReceiptId(owner, bill, uri);
+    if (!id) return;
+    attempts.delete(id);
+    const file = receiptFile(owner, bill, id);
+    if (file?.exists) file.delete();
+  } catch {
+    // Cleanup must never interrupt a deletion or acknowledgement.
+  }
+}
+
+export async function uploadPendingReceipt(
+  owner: string, bill: string, uri: string | undefined, base64: string | undefined,
+  current: () => boolean, staged: (uri: string) => void
+) {
+  const retry = !base64;
+  const imageId = base64 ? generateBillId() : pendingReceiptId(owner, bill, uri);
+  if (!imageId || !current()) return;
+  const attempt = attempts.get(imageId) ?? { busy: false, count: 0, after: 0 };
+  if (attempt.busy || attempt.count >= 3 || attempt.after > Date.now()) return;
+  attempt.busy = true;
+  attempt.count++;
+  attempts.set(imageId, attempt);
+  let durable = false;
+  try {
+    const file = receiptFile(owner, bill, imageId, !retry);
+    if (file && base64) {
+      try {
+        await file.write(base64.replace(/^data:image\/[^;]+;base64,/, ''), { encoding: 'base64' });
+        if (!current()) {
+          file.delete();
+          return;
+        }
+        staged(file.uri);
+        durable = true;
+      } catch {
+        // Keep the original preview and still attempt the immediate upload.
+      }
+    } else if (file?.exists && !base64) {
+      durable = true;
+      base64 = await file.base64();
+    }
+    if (!base64 || !current()) return;
+    const result = await ReceiptImageUploadService.uploadReceiptImage({
+      ownerId: owner, billId: bill, imageId, base64, current, retry,
+    });
+    return result?.publicUrl;
+  } catch {
+    return;
+  } finally {
+    attempt.busy = false;
+    attempt.after = Date.now() + 60_000 * attempt.count;
+    if (!durable) attempts.delete(imageId);
   }
 }

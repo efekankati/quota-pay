@@ -1,15 +1,46 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'node:module';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { BillSession } from '../src/types/bill';
 
+process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://storage.invalid';
+const files = new Map<string, string>();
+class SyntheticDirectory {
+  uri: string;
+  constructor(...parts: string[]) { this.uri = parts.join('/'); }
+  get exists() { return true; }
+  create() {}
+  delete() { for (const uri of files.keys()) if (uri.startsWith(this.uri + '/')) files.delete(uri); }
+}
+class SyntheticFile {
+  uri: string;
+  constructor(dir: SyntheticDirectory, name: string) { this.uri = dir.uri + '/' + name; }
+  get exists() { return files.has(this.uri); }
+  async write(value: string) { files.set(this.uri, value); }
+  async base64() { return files.get(this.uri); }
+  delete() { files.delete(this.uri); }
+}
+let sessionId: string | null;
+const session = () => sessionId ? { user: { id: sessionId } } : null;
+let upload: (key: string, options: { upsert: boolean }) => Promise<any>;
+const storage = {
+  auth: { getSession: async () => ({ data: { session: session() } }) },
+  storage: { from: (bucket: string) => ({
+    upload: (key: string, _bytes: Uint8Array, options: { upsert: boolean }) => upload(key, options),
+    getPublicUrl: (key: string) => ({ data: {
+      publicUrl: 'https://storage.invalid/storage/v1/object/public/' + bucket + '/' + key,
+    } }),
+  }) },
+};
 const original = (Module as any)._load;
 (Module as any)._load = function (name: string, ...args: unknown[]) {
   if (name.startsWith('https://esm.sh/')) return { createClient: () => db.client() };
-  if (name.endsWith('/supabaseClient')) return { getSupabaseClient: () => null };
+  if (name.endsWith('/supabaseClient')) return { getSupabaseClient: () => null, supabase: storage };
+  if (name.endsWith('/AuthService') && (args[0] as any)?.filename?.endsWith('ReceiptImageUploadService.ts')) return { AuthService: { ensureActiveSupabaseSession: async () => ({ session: session() }) } };
+  if (name === 'expo-file-system') return { Directory: SyntheticDirectory, File: SyntheticFile, Paths: { document: 'file:///synthetic' } };
   if (name === 'react-native') return { Platform: { OS: 'android' }, AppState: {}, NativeModules: {} };
   if (name.startsWith('expo-')) return { requireOptionalNativeModule: () => null, expoConfig: {} };
   return original.call(this, name, ...args);
@@ -96,9 +127,17 @@ function backend() {
               return q;
             },
             is: () => q, order: () => q, filter: () => q, ilike: () => q,
+            range: async () => ({ data: user === host && !shared.missing ? [{ ...row }] : [] }),
             limit: () => table === 'bill_splits' ? {
               maybeSingle: async () => ({ data: { bill_id: id, participant_id: filters.id.slice(6) } }),
             } : Promise.resolve({ data: shared.missing || (user && user !== host) ? [] : [{ ...row }] }),
+            insert: (value: any) => ({ select: () => ({ limit: async () => {
+              assert.ok(shared.missing);
+              shared.missing = false;
+              row.title = value.title;
+              shared.writes++;
+              return { data: [{ id: row.id }] };
+            } }) }),
             update: (value: any) => { patch = value; return q; },
             select: () => !patch ? q : (async () => {
               const hook = shared.beforeCAS;
@@ -131,7 +170,12 @@ function backend() {
   };
   return shared;
 }
-test.beforeEach(() => { db = backend(); });
+test.beforeEach(() => {
+  db = backend();
+  sessionId = host;
+  files.clear();
+  upload = async () => ({ error: null });
+});
 test.afterEach(() => test.mock.restoreAll());
 test.after(() => {
   delete (globalThis as any).Deno;
@@ -726,3 +770,297 @@ test('G01 / S02.2: stale same-account host edits cannot reset a later host decis
   assert.ok(otherHost.state().syncConflicts[id]);
   assert.deepEqual(otherHost.state().pendingWrites, {});
 });
+
+const localPhoto = 'file:///data/user/0/me.quotapay.app/cache/ImageManipulator/synthetic.jpg';
+const remotePhoto = 'https://storage.invalid/storage/v1/object/public/receipt-images/host_1/bill_shared/test%20receipt.jpg?x=a%2Bb&token=a.b.c';
+
+for (const uri of [localPhoto, 'content://media/1', 'blob:test', 'data:image/jpeg;base64,AQID',
+  'ph://123', 'assets-library://asset/123', '/tmp/test.jpg', 'https://other.invalid/photo.jpg',
+  remotePhoto.replace('receipt-images', 'other'), remotePhoto.replace('storage.invalid', 'storage.invalid@other.invalid')]) {
+  test('receipt: canonical host write excludes ' + uri, async () => {
+    const h = device(host);
+    await h.open();
+    h.state().updateBillMetadata(id, { receiptImageUrl: uri });
+    await h.service.waitForPendingSaves();
+    assert.equal(db.writes, 1);
+    assert.equal(db.read().receiptImageUrl, undefined);
+  });
+}
+
+test('receipt: historical Android URI is absent for guest, later remote photo arrives unchanged', async () => {
+  db.set({ ...fixture(), receiptImageUrl: localPhoto });
+  const guest = device(null);
+  await guest.open();
+  assert.equal(guest.bill().receiptImageUrl, undefined);
+  assert.equal(guest.bill().items.length, 4);
+  const h = device(host);
+  await h.open();
+  h.state().updateBillMetadata(id, { receiptImageUrl: remotePhoto });
+  await h.service.waitForPendingSaves();
+  assert.equal(db.read().receiptImageUrl, remotePhoto);
+  await guest.poll();
+  assert.equal(guest.bill().receiptImageUrl, remotePhoto);
+});
+
+const photo = { receiptImageUrl: localPhoto, receiptImageWidth: 450, receiptImageHeight: 900, receiptImageAspectRatio: 0.5 };
+const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+async function drain(h: Device) {
+  await tick();
+  await h.service.waitForPendingSaves();
+  await tick();
+}
+async function pausedPhoto() {
+  const h = device(host);
+  await h.open();
+  const gate = barrier();
+  let calls = 0;
+  upload = async () => { calls++; await gate.wait; return {}; };
+  h.state().updateBillMetadata(id, photo, '/9j/AA==');
+  await drain(h);
+  assert.equal(calls, 1);
+  assert.equal(db.read().receiptImageUrl, undefined);
+  assert.ok(files.has(h.bill().receiptImageUrl!));
+  return { h, gate };
+}
+
+test('receipt: delayed success after ack, navigation and edit retains claims, totals and settlement history', async () => {
+  const initial = fixture();
+  initial.participants[0].previousPaidAt = '2026-01-02';
+  db.set(initial);
+  const { h, gate } = await pausedPhoto();
+  h.state().setActiveBill(null);
+  h.state().updateBillMetadata(id, { title: 'Edited' });
+  await drain(h);
+  const guest = device(alice);
+  await guest.open();
+  assert.ok(await guest.save(claim(guest, 1)));
+  const before = db.read();
+  gate.release();
+  await drain(h);
+  const after = db.read();
+  assert.match(after.receiptImageUrl!, /receipt-images\/host_1\/bill_shared\/bill_/);
+  assert.equal(after.receiptImageAspectRatio, 0.5);
+  assert.equal(after.receiptImageWidth, 450);
+  assert.equal(after.receiptImageHeight, 900);
+  assert.equal(after.title, 'Edited');
+  assert.deepEqual(after.items, before.items);
+  assert.deepEqual(after.participants, before.participants);
+  assert.deepEqual(calculateBillAllocation(after), calculateBillAllocation(before));
+  assert.equal(files.size, 0);
+  h.state().upsertBill(before);
+  assert.equal(h.bill().receiptImageUrl, after.receiptImageUrl);
+});
+
+test('receipt: completion during CAS survives the earlier acknowledgement exactly once', async () => {
+  const h = device(host);
+  await h.open();
+  const cas = pauseCAS();
+  h.state().updateBillMetadata(id, photo, '/9j/AA==');
+  await cas.entered;
+  await tick();
+  const url = h.state().pendingWrites[id].uploadedReceipt;
+  assert.ok(url);
+  cas.release();
+  await drain(h);
+  assert.equal(db.writes, 2);
+  assert.equal(db.read().receiptImageUrl, url);
+  assert.equal(h.bill().receiptImageUrl, url);
+  assert.deepEqual(h.state().pendingWrites, {});
+});
+
+test('receipt: failed Storage, cooldown, restart and retry reuse one scoped key', async () => {
+  const h = device(host);
+  await h.open();
+  const keys: string[] = [];
+  upload = async key => { keys.push(key); return { error: { message: 'offline' } }; };
+  h.state().updateBillMetadata(id, photo, '/9j/AA==');
+  await drain(h);
+  const uri = h.bill().receiptImageUrl!;
+  assert.ok(files.has(uri));
+  await h.state().syncFromCloud();
+  await drain(h);
+  assert.equal(keys.length, 1);
+  upload = async key => { keys.push(key); return {}; };
+  const reload = device(host);
+  test.mock.method(Date, 'now', () => new Date().getTime() + 120000);
+  await reload.state().hydrateForUser(host);
+  await drain(reload);
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+  assert.ok(db.read().receiptImageUrl);
+  assert.equal(files.size, 0);
+});
+
+for (const outcome of ['match', 'different', 'unavailable', 'denied']) {
+  test('receipt: insert-only retry verifies lost acknowledgement, ' + outcome, async () => {
+    const { ReceiptImageUploadService } = require('../src/services/sync/ReceiptImageUploadService');
+    let upsert: boolean | undefined;
+    upload = async (_, options) => {
+      upsert = options.upsert;
+      return { error: { statusCode: outcome === 'denied' ? '403' : '409' } };
+    };
+    const reads = test.mock.method(globalThis, 'fetch', async () =>
+      new Response(Uint8Array.of(255, 216, 255, outcome === 'different' ? 1 : 0), {
+        status: outcome === 'unavailable' ? 404 : 200,
+        headers: { 'Content-Type': 'image/jpeg' },
+      }));
+    const result = await ReceiptImageUploadService.uploadReceiptImage({
+      ownerId: host, billId: id, imageId: 'staged', base64: '/9j/AA==', current: () => true, retry: true,
+    });
+    assert.equal(upsert, false);
+    assert.equal(reads.mock.callCount(), outcome === 'denied' ? 0 : 1);
+    assert.equal(Boolean(result), outcome === 'match');
+    if (outcome !== 'denied') assert.equal(reads.mock.calls[0].arguments[0],
+      'https://storage.invalid/storage/v1/object/public/receipt-images/host_1/bill_shared/staged.jpg');
+  });
+}
+
+test('receipt: metadata failure keeps preview and durable remote URL, restart repairs without reupload', async () => {
+  const { h, gate } = await pausedPhoto();
+  db.failChildren = true;
+  gate.release();
+  await drain(h);
+  assert.ok(files.has(h.bill().receiptImageUrl!));
+  const remote = h.state().pendingWrites[id].uploadedReceipt;
+  assert.ok(remote);
+  let repeats = 0;
+  upload = async () => { repeats++; return {}; };
+  db.failChildren = false;
+  const reload = device(host);
+  await reload.state().hydrateForUser(host);
+  await drain(reload);
+  assert.equal(reload.bill().receiptImageUrl, remote);
+  assert.equal(repeats, 0);
+  assert.equal(db.writes, 2);
+});
+
+test('receipt: signed URL stays byte-identical through host and anonymous reads', async () => {
+  const h = device(host);
+  await h.open();
+  const url = remotePhoto.replace('/public/', '/sign/') + '&signature=' + 'x'.repeat(2100);
+  h.state().updateBillMetadata(id, { receiptImageUrl: url });
+  await drain(h);
+  assert.equal(db.read().receiptImageUrl, url);
+  assert.equal((await device(null).read()).receiptImageUrl, url);
+});
+
+test('receipt: offline creation without a session survives restart and creates before uploading', async () => {
+  db.missing = true;
+  sessionId = null;
+  const h = device(host);
+  h.local.setState({ ownerUserId: host });
+  let calls = 0;
+  upload = async () => { calls++; return {}; };
+  test.mock.method(h.service, 'saveBillToCloud', async () => false);
+  const created = h.state().createBill('Offline', 'Test', fixture().participants[0], { initialAmount: 12 });
+  h.state().updateBillMetadata(created, photo, '/9j/AA==');
+  await drain(h);
+  assert.equal(calls, 0);
+  assert.ok(h.state().pendingWrites[created].create);
+  assert.ok(files.has(h.state().bills[0].receiptImageUrl!));
+  const raw = disk.getPersistentItemSync(disk.getUserScopedStorageKey('quota_bills_v2', host));
+  assert.ok(raw && !raw.includes('/9j/AA=='));
+  sessionId = host;
+  const reload = device(host);
+  test.mock.method(Date, 'now', () => new Date().getTime() + 120000);
+  await reload.state().hydrateForUser(host);
+  await drain(reload);
+  assert.equal(db.read().id, created);
+  assert.equal(calls, 1);
+  assert.equal(db.writes, 2);
+  assert.ok(db.read().receiptImageUrl?.includes('/' + created + '/'));
+  assert.deepEqual(reload.state().pendingWrites, {});
+});
+
+test('receipt: historical cache paths are preview-only and never read for automatic upload', async () => {
+  const h = device(host);
+  await h.open();
+  h.state().updateBillMetadata(id, photo);
+  await drain(h);
+  const reload = device(host);
+  let calls = 0;
+  upload = async () => { calls++; return {}; };
+  await reload.state().hydrateForUser(host);
+  await drain(reload);
+  assert.equal(reload.bill().receiptImageUrl, localPhoto);
+  assert.equal(calls, 0);
+  assert.equal(db.read().receiptImageUrl, undefined);
+});
+
+test('receipt: failed image can remount on reopen or source change, guest control uses validated URL', () => {
+  const modal = readFileSync(path.resolve('src/components/scanner/ReceiptPhotoViewerModal.tsx'), 'utf8');
+  assert.match(modal, /if \(visible\) setHasError\(false\);\s*}, \[visible, resolvedUrl\]\);/);
+  const guest = readFileSync(path.resolve('src/screens/GuestClaimScreen.tsx'), 'utf8');
+  assert.ok(guest.includes('Boolean(photoUrl)') && guest.includes('imageUrl={photoUrl}'));
+});
+
+test('receipt: a second picker result using the same cache URI wins before staging completes', async () => {
+  const h = device(host);
+  await h.open();
+  const gate = barrier();
+  let calls = 0;
+  upload = async () => { calls++; await gate.wait; return {}; };
+  h.state().updateBillMetadata(id, photo, '/9j/AA==');
+  h.state().updateBillMetadata(id, photo, '/9j/BA==');
+  await drain(h);
+  assert.equal(calls, 1);
+  assert.equal(files.get(h.bill().receiptImageUrl!), '/9j/BA==');
+  gate.release();
+  await drain(h);
+  assert.ok(db.read().receiptImageUrl);
+  assert.equal(files.size, 0);
+});
+
+test('receipt: base64-only native fallback saves a durable preview without inline bill data', async () => {
+  const h = device(host);
+  await h.open();
+  sessionId = null;
+  h.state().updateBillMetadata(id, { ...photo, receiptImageUrl: undefined }, '/9j/AA==');
+  await drain(h);
+  assert.ok(files.has(h.bill().receiptImageUrl!));
+  assert.equal(db.read().receiptImageUrl, undefined);
+  assert.ok(!JSON.stringify(h.bill()).includes('/9j/AA=='));
+});
+
+test('receipt: scoped file cleanup never deletes a different account copy', async () => {
+  const { h, gate } = await pausedPhoto();
+  const uri = h.bill().receiptImageUrl!;
+  const other = uri.replace('/host_1/', '/guest_b/');
+  files.set(other, 'other');
+  const { discardAccountReceipts, pendingReceiptId } = require('../src/services/storage/receiptFiles');
+  assert.equal(pendingReceiptId(host, id, other), undefined);
+  assert.equal(pendingReceiptId(host, 'different', uri), undefined);
+  await h.state().hydrateForUser(null);
+  assert.ok(files.has(uri));
+  discardAccountReceipts(host);
+  assert.deepEqual([...files.keys()], [other]);
+  gate.release();
+  await drain(h);
+});
+
+for (const event of ['expired', 'account', 'logout', 'delete', 'replace', 'newer host', 'retire']) {
+  test('receipt: late Storage success after ' + event, async () => {
+    const { h, gate } = await pausedPhoto();
+    switch (event) {
+      case 'expired': sessionId = null; break;
+      case 'account': h.local.setState({ ownerUserId: bob }); break;
+      case 'logout': await h.state().hydrateForUser(null); break;
+      case 'delete':
+        test.mock.method(h.service, 'deleteBillInCloud', async () => true);
+        h.state().deleteBill(id);
+        break;
+      case 'replace': h.state().updateBillMetadata(id, { receiptImageUrl: remotePhoto }); break;
+      case 'newer host': h.state().upsertBill({ ...db.read(), syncRevision: 10, hostRevision: 10, receiptImageUrl: remotePhoto }); break;
+      case 'retire': h.state().applyAuthoritativeRetirement([id]); break;
+    }
+    await drain(h);
+    const writes = db.writes;
+    gate.release();
+    await drain(h);
+    assert.equal(db.writes, writes);
+    assert.equal(h.state().pendingWrites[id], undefined);
+    if (['delete', 'logout', 'retire'].includes(event)) assert.equal(h.bill(), undefined);
+    else if (['newer host', 'replace'].includes(event)) assert.equal(h.bill().receiptImageUrl, remotePhoto);
+    else assert.ok(files.has(h.bill().receiptImageUrl!));
+  });
+}

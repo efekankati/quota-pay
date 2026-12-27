@@ -15,7 +15,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { captureImageFromCamera, pickImageFromGallery } from '../utils/imagePicker';
+import { pickReceiptPhoto } from '../utils/pickReceiptPhoto';
+import { captureImageFromCamera } from '../utils/imagePicker';
 import {
   Users,
   Receipt,
@@ -646,53 +647,23 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
     successNotification();
   };
 
+  const stillEditingPhoto = () => {
+    const latest = useBillStore.getState().bills.find(b => b.id === bill.id);
+    return latest && !latest.viewer && latest.organizerId === bill.organizerId &&
+      latest.receiptImageUrl === bill.receiptImageUrl;
+  };
+
   // Pick a photo of the bill from gallery (normalized upright + auto-isolated + Blob Object URL)
   const handlePickBillPhoto = async () => {
     lightImpact();
     try {
-      const result = await pickImageFromGallery({
-        allowsEditing: false,
-        base64: true,
-        quality: 0.9,
-      });
-      if (!result.canceled && result.asset) {
-        const asset = result.asset;
-        const processed = await processReceiptImage(
-          {
-            uri: asset.uri,
-            base64: asset.base64,
-            file: asset.file,
-            width: asset.width,
-            height: asset.height,
-            mimeType: asset.mimeType,
-          },
-          { autoIsolate: true, autoPolish: true, maxLongestEdge: 1800, quality: 0.88 }
-        );
-        const blobUrl = base64ToBlobUrl(processed.uri || processed.base64, 'image/jpeg');
-        updateBillMetadata(bill.id, {
-          receiptImageUrl: blobUrl,
-          receiptImageWidth: processed.width,
-          receiptImageHeight: processed.height,
-          receiptImageAspectRatio: processed.aspectRatio,
-        });
-        if (processed.base64) {
-          void ReceiptImageUploadService.uploadReceiptImage({
-            billId: bill.id,
-            base64: processed.base64,
-            mimeType: 'image/jpeg',
-            width: processed.width,
-            height: processed.height,
-            aspectRatio: processed.aspectRatio,
-          }).then((uploaded) => {
-            if (!uploaded?.publicUrl) return;
-            updateBillMetadata(bill.id, {
-              receiptImageUrl: uploaded.publicUrl,
-              receiptImageWidth: uploaded.width ?? processed.width,
-              receiptImageHeight: uploaded.height ?? processed.height,
-              receiptImageAspectRatio: uploaded.aspectRatio ?? processed.aspectRatio,
-            });
-          });
+      const selected = await pickReceiptPhoto();
+      if (selected) {
+        if (!stillEditingPhoto()) {
+          revokeBlobUrl(selected.metadata.receiptImageUrl);
+          return;
         }
+        updateBillMetadata(bill.id, selected.metadata, selected.base64);
         successNotification();
       }
     } catch (err: any) {
@@ -730,30 +701,16 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           { autoIsolate: true, autoPolish: true, maxLongestEdge: 1800, quality: 0.88 }
         );
         const blobUrl = base64ToBlobUrl(processed.uri || processed.base64, 'image/jpeg');
+        if (!stillEditingPhoto()) {
+          revokeBlobUrl(blobUrl);
+          return;
+        }
         updateBillMetadata(bill.id, {
           receiptImageUrl: blobUrl,
           receiptImageWidth: processed.width,
           receiptImageHeight: processed.height,
           receiptImageAspectRatio: processed.aspectRatio,
-        });
-        if (processed.base64) {
-          void ReceiptImageUploadService.uploadReceiptImage({
-            billId: bill.id,
-            base64: processed.base64,
-            mimeType: 'image/jpeg',
-            width: processed.width,
-            height: processed.height,
-            aspectRatio: processed.aspectRatio,
-          }).then((uploaded) => {
-            if (!uploaded?.publicUrl) return;
-            updateBillMetadata(bill.id, {
-              receiptImageUrl: uploaded.publicUrl,
-              receiptImageWidth: uploaded.width ?? processed.width,
-              receiptImageHeight: uploaded.height ?? processed.height,
-              receiptImageAspectRatio: uploaded.aspectRatio ?? processed.aspectRatio,
-            });
-          });
-        }
+        }, processed.base64);
         successNotification();
       }
     } catch {
@@ -771,33 +728,16 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
         width: bill.receiptImageWidth,
         height: bill.receiptImageHeight,
       });
-      if (bill.receiptImageUrl && bill.receiptImageUrl.startsWith('blob:') && bill.receiptImageUrl !== rotated.uri) {
-        revokeBlobUrl(bill.receiptImageUrl);
+      if (!stillEditingPhoto()) {
+        revokeBlobUrl(rotated.uri);
+        return;
       }
       updateBillMetadata(bill.id, {
         receiptImageUrl: rotated.uri,
         receiptImageWidth: rotated.width,
         receiptImageHeight: rotated.height,
         receiptImageAspectRatio: rotated.aspectRatio,
-      });
-      if (rotated.base64) {
-        void ReceiptImageUploadService.uploadReceiptImage({
-          billId: bill.id,
-          base64: rotated.base64,
-          mimeType: 'image/jpeg',
-          width: rotated.width,
-          height: rotated.height,
-          aspectRatio: rotated.aspectRatio,
-        }).then((uploaded) => {
-          if (!uploaded?.publicUrl) return;
-          updateBillMetadata(bill.id, {
-            receiptImageUrl: uploaded.publicUrl,
-            receiptImageWidth: uploaded.width ?? rotated.width,
-            receiptImageHeight: uploaded.height ?? rotated.height,
-            receiptImageAspectRatio: uploaded.aspectRatio ?? rotated.aspectRatio,
-          });
-        });
-      }
+      }, rotated.base64);
     } catch (err: any) {
       console.warn('[ManualBillBuilder] Rotate photo error:', err);
     }

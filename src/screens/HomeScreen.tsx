@@ -44,10 +44,9 @@ import { showAppAlert } from '../store/useAlertStore';
 import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
 import { normalizeCurrencyCode, detectCurrencyFromText } from '../utils/currencyDetection';
 import { parseMonetaryInput } from '../utils/formatCurrency';
-import { ReceiptImageUploadService } from '../services/sync/ReceiptImageUploadService';
 import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
 import { ParsedOcrBillSummary } from '../components/scanner/ReceiptOcrSplitVisualizer';
-import { base64ToBlobUrl, revokeBlobUrl } from '../utils/imageMemoryManager';
+import { base64ToBlobUrl } from '../utils/imageMemoryManager';
 import { processReceiptImage } from '../utils/receiptImageProcessor';
 import { SPACING, TYPOGRAPHY, RADIUS, SHADOWS } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
@@ -293,7 +292,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [analyzingError, setAnalyzingError] = useState<string | null>(null);
   const [pendingBillId, setPendingBillId] = useState<string | null>(null);
   const activeBillIdRef = React.useRef<string>('');
-  const activeBlobUrlRef = React.useRef<string | null>(null);
   const lastGalleryAssetRef = React.useRef<{ base64: string; uri?: string } | null>(null);
   const scrollTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const modalScrollRef = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -305,10 +303,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       isMountedRef.current = false;
       if (scrollTimerRef.current) {
         clearTimeout(scrollTimerRef.current);
-      }
-      if (activeBlobUrlRef.current) {
-        revokeBlobUrl(activeBlobUrlRef.current);
-        activeBlobUrlRef.current = null;
       }
     };
   }, []);
@@ -472,11 +466,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       createdBillId = newBillId;
       activeBillIdRef.current = newBillId;
 
-      if (activeBlobUrlRef.current) {
-        revokeBlobUrl(activeBlobUrlRef.current);
-      }
       const managedBlobUrl = base64ToBlobUrl(cleanUri || cleanBase64, 'image/jpeg');
-      activeBlobUrlRef.current = managedBlobUrl || null;
 
       setItems(newBillId, lineItems, parsed.copertoTotal, parsed.total, {
         receiptCategory: parsed.receiptCategory,
@@ -492,27 +482,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         receiptImageWidth: processed.width,
         receiptImageHeight: processed.height,
         receiptImageAspectRatio: processed.aspectRatio,
-      });
-
-      // Automatically upload clean upright receipt JPEG to Supabase Storage in the background
-      if (cleanBase64) {
-        void ReceiptImageUploadService.uploadReceiptImage({
-          billId: newBillId,
-          base64: cleanBase64,
-          mimeType: 'image/jpeg',
-          width: processed.width,
-          height: processed.height,
-          aspectRatio: processed.aspectRatio,
-        }).then((uploaded) => {
-          if (!uploaded?.publicUrl) return;
-          updateBillMetadata(newBillId, {
-            receiptImageUrl: uploaded.publicUrl,
-            receiptImageWidth: uploaded.width ?? processed.width,
-            receiptImageHeight: uploaded.height ?? processed.height,
-            receiptImageAspectRatio: uploaded.aspectRatio ?? processed.aspectRatio,
-          });
-        });
-      }
+      }, cleanBase64);
 
       setActiveBill(newBillId);
       setPendingBillId(newBillId);
@@ -1239,7 +1209,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingTop: SPACING.md,
-    paddingBottom: SPACING.xxxl + 56,
+    paddingBottom: Platform.OS === 'web' ? SPACING.xxxl + 56 : SPACING.xs,
   },
   greetingRow: {
     flexDirection: 'row',

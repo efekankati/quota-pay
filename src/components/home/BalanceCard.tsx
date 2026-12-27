@@ -20,7 +20,6 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
 
   const { currencies } = getTotalBalances();
   const { width, fontScale } = useWindowDimensions();
-  const stacked = width / fontScale < 480 || currencies.length > 1;
   const hasMultipleCurrencies = currencies.length > 1;
   const primaryBalance = currencies[0] || {
     currency: 'EUR',
@@ -30,6 +29,19 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
     settledMinor: 0,
     totalVolume: 0,
   };
+  // Allow room for the badge and for two equal columns of tabular figures.
+  const availableWidth = (width - 2 * (SPACING.lg + SPACING.xl)) / fontScale;
+  const primaryAmount = formatCurrency(primaryBalance.toCollect, primaryBalance.currency);
+  const amountLength = Math.max(
+    primaryAmount.length,
+    formatCurrency(primaryBalance.settled, primaryBalance.currency).length
+  );
+  const metricWidth = Math.max(98, amountLength * 12); // Approximate digit width at 20pt.
+  const stacked = hasMultipleCurrencies || availableWidth < 2 * (metricWidth + SPACING.md);
+  const heroWidth = !stacked && user?.bankAccount?.isSepaInstantSupported
+    ? availableWidth * 0.52 - SPACING.sm
+    : availableWidth;
+  const heroSize = Math.max(18, Math.min(32, Math.floor(heroWidth / (0.65 * primaryAmount.length))));
   const renderCurrencyLines = (
     field: 'toCollect' | 'settled' | 'totalVolume',
     style: any
@@ -39,9 +51,6 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
         {currencies.map((entry) => (
           <Text
             key={`${field}_${entry.currency}`}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.55}
             style={[style, styles.tabularAmount, styles.multiCurrencyRowText]}
           >
             {entry.currency} {formatCurrency(entry[field], entry.currency)}
@@ -49,12 +58,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
         ))}
       </View>
     ) : (
-      <Text
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.6}
-        style={[style, styles.tabularAmount]}
-      >
+      <Text style={[style, styles.tabularAmount]}>
         {formatCurrency(primaryBalance[field], primaryBalance.currency)}
       </Text>
     );
@@ -71,12 +75,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
       {/* Top Banner */}
       <View style={[styles.topRow, stacked && { flexDirection: 'column', alignItems: 'stretch' }]}>
         <View style={stacked ? undefined : styles.topLeftCol}>
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.6}
-            style={[styles.eyebrow, { color: colors.textSecondary }]}
-          >
+          <Text style={[styles.eyebrow, { color: colors.textSecondary }]}>
             {t('organizerBalance')}
           </Text>
           {hasMultipleCurrencies ? (
@@ -93,9 +92,6 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
                     {entry.currency}
                   </Text>
                   <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.55}
                     style={[styles.currencyChipAmount, styles.tabularAmount, { color: colors.textPrimary }]}
                   >
                     {formatCurrency(entry.toCollect, entry.currency)}
@@ -105,18 +101,13 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
             </View>
           ) : (
             <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.6}
               style={[
                 styles.mainTotal,
                 styles.tabularAmount,
-                stacked && { fontSize: Math.min(32, Math.floor((width - 96) /
-                  (0.65 * formatCurrency(primaryBalance.toCollect, primaryBalance.currency).length))) },
-                { color: colors.textPrimary },
+                { color: colors.textPrimary, fontSize: heroSize },
               ]}
             >
-              {formatCurrency(primaryBalance.toCollect, primaryBalance.currency)}
+              {primaryAmount}
             </Text>
           )}
         </View>
@@ -124,12 +115,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
         {user?.bankAccount?.isSepaInstantSupported && (
           <View style={[styles.sepaPill, stacked && { maxWidth: '100%', alignSelf: 'flex-start' }, { backgroundColor: colors.accentLight }]}>
             <Zap size={13} color={colors.accent} strokeWidth={2.5} style={{ flexShrink: 0 }} />
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.6}
-              style={[styles.sepaText, { color: colors.accent }]}
-            >
+            <Text style={[styles.sepaText, { color: colors.accent }]}>
               {t('sepaInstant')}
             </Text>
           </View>
@@ -139,8 +125,10 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
       {/* Divider */}
       <View style={[styles.divider, { backgroundColor: colors.borderSubtle }]} />
 
-      <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>{t('groupTotalSpendLabel')}</Text>
-      {renderCurrencyLines('totalVolume', [styles.metricAmount, { color: colors.textPrimary }])}
+      <View style={styles.volumeRow}>
+        <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>{t('groupTotalSpendLabel')}</Text>
+        {renderCurrencyLines('totalVolume', [styles.metricAmount, { color: colors.textPrimary }])}
+      </View>
       <View style={[styles.divider, { backgroundColor: colors.borderSubtle }]} />
 
       {/* Split Balances */}
@@ -149,12 +137,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
         <View style={stacked ? undefined : styles.metricItem}>
           <View style={styles.metricLabelRow}>
             <Clock size={14} color={colors.amber} style={{ flexShrink: 0 }} />
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.6}
-              style={[styles.metricLabel, { color: colors.textSecondary }]}
-            >
+            <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
               {t('toCollect')}
             </Text>
           </View>
@@ -166,17 +149,12 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({ noHorizontalMargin = f
         {/* Saldato */}
         <View style={stacked ? undefined : styles.metricItem}>
           <View style={styles.metricLabelRow}>
-            <CheckCircle2 size={14} color={colors.accent} style={{ flexShrink: 0 }} />
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.6}
-              style={[styles.metricLabel, { color: colors.textSecondary }]}
-            >
+            <CheckCircle2 size={14} color={colors.success} style={{ flexShrink: 0 }} />
+            <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
               {t('settled')}
             </Text>
           </View>
-          {renderCurrencyLines('settled', [styles.metricAmount, { color: colors.accent }])}
+          {renderCurrencyLines('settled', [styles.metricAmount, { color: colors.success }])}
         </View>
       </View>
     </View>
@@ -209,7 +187,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   mainTotal: {
-    fontSize: 32,
     fontWeight: '800',
     letterSpacing: -1,
   },
@@ -231,7 +208,14 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-    marginVertical: SPACING.lg,
+    marginVertical: SPACING.md,
+  },
+  volumeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.xs,
   },
   metricsRow: {
     flexDirection: 'row',
@@ -265,6 +249,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
   tabularAmount: {
+    maxWidth: '100%',
     fontVariant: ['tabular-nums'],
   },
   multiCurrencyChips: {
@@ -274,6 +259,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   currencyChip: {
+    maxWidth: '100%',
     borderWidth: 1,
     borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.sm + 2,
@@ -291,6 +277,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
   multiCurrencyStack: {
+    maxWidth: '100%',
     gap: 2,
   },
   multiCurrencyRowText: {
