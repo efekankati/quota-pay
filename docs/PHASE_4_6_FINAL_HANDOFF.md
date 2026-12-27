@@ -1,4 +1,4 @@
-﻿# Phase 4.6 â€” Final Handoff Report (Client Cache Migration)
+# Phase 4.6 — Final Handoff Report (Client Cache Migration)
 
 **Branch:** `fix/phase46-client-cache-migration` (based on `fix/phase45-final-validation-and-recovery` at `dad2b3a`)
 **Status:** Local implementation and synthetic automated verification **COMPLETE** (`testCacheMigrationAndRetiredBills.ts` 12/12 passing, covering all 40 required scenarios). Hosted activation **NOT AUTHORIZED / INACTIVE** until Phase 4.5 + `public.check_retired_bills(text[])` are deployed and verified.
@@ -30,7 +30,7 @@
 
 ## 3. Activation & Safety Guarantees
 
-- Against the **current unmigrated hosted backend**, `public.check_retired_bills(text[])` does not exist yet â†’ `BillSyncService.checkRetiredBills` receives `PGRST202`/`42883` â†’ returns `{ capabilityAvailable: false }` â†’ **zero** local bills are deleted and migration remains `idle`.
+- Against the **current unmigrated hosted backend**, `public.check_retired_bills(text[])` does not exist yet → `BillSyncService.checkRetiredBills` receives `PGRST202`/`42883` → returns `{ capabilityAvailable: false }` → **zero** local bills are deleted and migration remains `idle`.
 - No private retired ID inventory is bundled in the app.
 - No global `AsyncStorage.clear()`, `localStorage.clear()`, or cookie wipe exists anywhere in migration code.
 - Auth sessions, profiles, payout details, avatars, groups, group tombstones, preferences, language, theme, notification state, `null`-ID drafts, unrelated drafts, and legitimate offline bills are completely preserved.

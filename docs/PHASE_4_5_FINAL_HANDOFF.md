@@ -1,4 +1,4 @@
-﻿# Phase 4.5C â€” Final Handoff & Validation Report
+# Phase 4.5C — Final Handoff & Validation Report
 
 **Branch:** `fix/phase45-final-validation-and-recovery` (branched from `main` at `68f48c93f387f23a668616863a940a3a487d3675`)
 **Status:** Local SQL review, hardening, RPC capability addition, and PGlite synthetic verification **COMPLETE**. Real Docker/Supabase local integration rehearsal **BLOCKED** (Docker Desktop not installed on this Windows machine). Hosted cutover **NOT AUTHORIZED / NOT EXECUTED**.
@@ -37,7 +37,7 @@ Verified internal Supabase recovery copies (`quota_reset_backup.bills`, `quota_r
 
 ---
 
-## 3. Unmatched Manifest Owner â€” Analysis & Safe Resolution Strategy
+## 3. Unmatched Manifest Owner — Analysis & Safe Resolution Strategy
 
 The hosted preflight inventory reports **5 protected `quota_groups` manifests**, of which **1 has no matching row in `auth.users`**.
 
@@ -60,15 +60,15 @@ The hosted preflight inventory reports **5 protected `quota_groups` manifests**,
 
 | Check | Tool / Environment | Status |
 |---|---|---|
-| `npx.cmd tsx scripts/testDatabaseCompatibility.ts` | PGlite PostgreSQL (synthetic) | **PASS** (`DB_COMPAT=0`) â€” upgraded, clean, unmatched manifest (4+1), invalid manifests, repeated `02`/`03`, `check_retired_bills` RPC, rollback revocation |
+| `npx.cmd tsx scripts/testDatabaseCompatibility.ts` | PGlite PostgreSQL (synthetic) | **PASS** (`DB_COMPAT=0`) — upgraded, clean, unmatched manifest (4+1), invalid manifests, repeated `02`/`03`, `check_retired_bills` RPC, rollback revocation |
 | `npx.cmd --yes deno check --no-lock ...` (4 Edge Functions) | Deno 2.9.10 (static type check) | **PASS** (`DENO=0`) |
-| Real local Supabase integration (`supabase start`) | Docker Desktop + Supabase CLI 3.8.0 | **BLOCKED** â€” Docker Desktop is NOT installed on this Windows host (`C:\Program Files\Docker\Docker\Docker Desktop.exe` not found) |
+| Real local Supabase integration (`supabase start`) | Docker Desktop + Supabase CLI 3.8.0 | **BLOCKED** — Docker Desktop is NOT installed on this Windows host (`C:\Program Files\Docker\Docker\Docker Desktop.exe` not found) |
 
 ### Windows Setup Instructions for Local Supabase Integration Rehearsal
 1. Install Docker Desktop for Windows (WSL 2 backend enabled) and verify `docker version` succeeds.
 2. Start Docker Desktop, then from a disposable working copy (do **not** point at hosted production credentials) initialize local Supabase or run `npx.cmd supabase start`.
 3. Disable outbound hooks (no SMTP/Resend, no Expo push keys, no webhook URLs).
-4. Load the synthetic legacy fixture matching `scripts/testDatabaseCompatibility.ts` (including the 1 unmatched manifest owner) and run `01` â†’ `02` â†’ `03` â†’ `04` â†’ `05` via `psql.exe` against the local container, verifying PostgREST `/rest/v1/rpc/check_retired_bills`, real JWT RLS, Edge Functions via `supabase functions serve --no-verify-jwt`, and Realtime subscriptions.
+4. Load the synthetic legacy fixture matching `scripts/testDatabaseCompatibility.ts` (including the 1 unmatched manifest owner) and run `01` → `02` → `03` → `04` → `05` via `psql.exe` against the local container, verifying PostgREST `/rest/v1/rpc/check_retired_bills`, real JWT RLS, Edge Functions via `supabase functions serve --no-verify-jwt`, and Realtime subscriptions.
 5. Rehearse `06_rollback.sql` separately on a cloned local DB.
 
 ---

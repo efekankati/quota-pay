@@ -1,4 +1,4 @@
-﻿# Phase 4.6 â€” Client Cache Migration Plan & Architecture
+# Phase 4.6 — Client Cache Migration Plan & Architecture
 
 **Branch:** `fix/phase46-client-cache-migration` (based on `fix/phase45-final-validation-and-recovery` at `dad2b3a`)
 **Scope:** Account-scoped, capability-gated client cache migration handling permanently retired Phase 4.5 test bills (`QP045` + `public.check_retired_bills(text[])`).
@@ -39,7 +39,7 @@
 2. **Account namespace selection & previous account clear** (`hydrateForUser`)
 3. **Local store hydration + cached `retiredBillIds` union** (`quota_bills_v2_<account>` + `quota_cache_migration_v1_<account>`)
 4. **Authoritative retirement capability check** (`BillSyncService.checkRetiredBills` before draining queues)
-5. **Atomic targeted retirement & read-back verification** (`in_progress` â†’ `applyAuthoritativeRetirement` â†’ verify durable read-back â†’ `completed`)
+5. **Atomic targeted retirement & read-back verification** (`in_progress` → `applyAuthoritativeRetirement` → verify durable read-back → `completed`)
 6. **Cloud snapshot reconciliation & pending write flush** (`deletedBillIds` / `retiredBillIds` prevent resurrection)
 7. **Navigation / guest invitation resolution** (`RootNavigator` shows localized `invitationUnavailable` or `invitationExpired`, never falls back to `bills[0]`, never leaks organizer share)
 
@@ -50,8 +50,8 @@
 | Client | Backend | Behavior |
 |---|---|---|
 | Old client | Old backend | Unchanged legacy behavior. |
-| New client | Old backend (no `check_retired_bills`) | RPC returns `PGRST202`/`42883` â†’ `capabilityAvailable: false` â†’ migration stays `idle`, zero local data deleted. |
-| New client | Migrated backend (Phase 4.5 + RPC) | Capability `phase45_v1` detected â†’ checks candidate IDs â†’ prunes only confirmed retired IDs â†’ marks `completed` after read-back verification. |
+| New client | Old backend (no `check_retired_bills`) | RPC returns `PGRST202`/`42883` → `capabilityAvailable: false` → migration stays `idle`, zero local data deleted. |
+| New client | Migrated backend (Phase 4.5 + RPC) | Capability `phase45_v1` detected → checks candidate IDs → prunes only confirmed retired IDs → marks `completed` after read-back verification. |
 | Old client | Migrated backend | `phase45_guard` raises `QP045` on retired bill resurrection attempts; old clients fail visibly instead of silently recreating test bills. |
 | Connectivity loss mid-transition | Migrated backend | Local data preserved; `in_progress` or `idle` retried cleanly on next online launch/sync. |
 | Device missed maintenance window | Migrated backend | First online sync checks all cached candidate IDs against permanent `quota_phase45.retired` registry and cleans cleanly. |
