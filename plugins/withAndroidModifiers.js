@@ -140,6 +140,11 @@ function withAndroidModifiers(config) {
 
   config = withAndroidManifest(config, (modConfig) => {
     const manifest = modConfig.modResults.manifest;
+    // Expo's main template includes the React Native developer overlay.
+    // Debug and debugOptimized declare it separately in their own manifests.
+    manifest['uses-permission'] = (manifest['uses-permission'] || []).filter(
+      (permission) => permission.$?.['android:name'] !== 'android.permission.SYSTEM_ALERT_WINDOW'
+    );
     const app = manifest.application && manifest.application[0];
     if (!app) {
       return modConfig;

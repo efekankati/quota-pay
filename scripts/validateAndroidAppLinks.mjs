@@ -95,12 +95,15 @@ function validateHeadersFile(headersPath, source) {
   assert.ok(hasJsonContentType, source + ': ' + endpoint + ' must set Content-Type: application/json');
 }
 
-function validateMergedManifest(manifestFile) {
+function validateMergedManifest(manifestFile, variant = 'release') {
   const xml = readFileSync(manifestFile, 'utf8');
   assert.ok(xml.includes(`package="${pkg}"`), 'Merged manifest application ID mismatch');
   const permissions = [...xml.matchAll(/<uses-permission(?:-sdk-?\d+)?\s[^>]*?android:name\s*=\s*["']([^"']+)["']/g)]
     .map((match) => match[1]);
   assert.ok(!permissions.includes('android.permission.RECORD_AUDIO'), 'Unexpected RECORD_AUDIO permission');
+  if (variant === 'release') {
+    assert.ok(!permissions.includes('android.permission.SYSTEM_ALERT_WINDOW'), 'Unexpected SYSTEM_ALERT_WINDOW in release');
+  }
   assert.ok(permissions.includes('android.permission.CAMERA'), 'Missing CAMERA permission for scanning');
   const activityMatch = xml.match(
     new RegExp(`<activity\\b([^>]*android:name="${expectedActivity.replace(/\./g, '\\.')}"[^>]*)>([\\s\\S]*?)<\\/activity>`)
