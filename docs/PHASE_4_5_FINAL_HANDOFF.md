@@ -62,7 +62,7 @@ The hosted preflight inventory reports **5 protected `quota_groups` manifests**,
 |---|---|---|
 | `npx.cmd tsx scripts/testDatabaseCompatibility.ts` | PGlite PostgreSQL (synthetic) | **PASS** (`DB_COMPAT=0`) — upgraded, clean, unmatched manifest (4+1), invalid manifests, repeated `02`/`03`, `check_retired_bills` RPC, rollback revocation |
 | `npx.cmd --yes deno check --no-lock ...` (4 Edge Functions) | Deno 2.9.10 (static type check) | **PASS** (`DENO=0`) |
-| Real local Supabase integration (`supabase start`) | Docker Desktop + Supabase CLI 3.8.0 | **BLOCKED** — Docker Desktop is NOT installed on this Windows host (`C:\Program Files\Docker\Docker\Docker Desktop.exe` not found) |
+| Real local Supabase integration (`supabase start`) | Docker Desktop + Supabase CLI 3.8.0 | Blocked at this handoff. Later passed in the [isolated rehearsal](PHASE_45_46_INTEGRATION_RESULTS.md). |
 
 ### Windows Setup Instructions for Local Supabase Integration Rehearsal
 1. Install Docker Desktop for Windows (WSL 2 backend enabled) and verify `docker version` succeeds.

@@ -3,37 +3,27 @@
 **Date:** 2026-12-27
 **Repository:** `efekankati/quota-pay` (`me.quotapay.app`)
 **Base Commit (`main` / `origin/main`):** `68f48c93f387f23a668616863a940a3a487d3675` (PR #144 merged)
-**Active Local Branch:** `fix/phase47-release-preparation` (branched from `fix/phase45-46-supabase-integration-validation` at `027f0af`)
-**Hosted Operations Executed:** **NONE.** Read-only `gh workflow list --all` reconfirmed `Publish Expo OTA Update on Merge` (`439953230`) and `Build & Push Quota Pay Container Image` (`409495122`) remain `disabled_manually`.
+**Active local branch** `fix/phase47b-final-release-corrections`. The [final review](PHASE_4_7B_FINAL_REVIEW.md) records the tip, complete history, changed files, APK and test results. The [PR draft](PHASE_4_7_CONSOLIDATED_PR.md) covers the entire range since `origin/main`.
 
----
+## 1. Decision
 
-## 1. Executive Summary
+**GO for PR review. NO-GO for rollout.** Automatic OTA and container publication remain manually disabled. No hosted SQL, workflow edits, remote builds, pushes, PR creation or deployments were performed during 4.7B.
 
-Phase 4.5D real Docker Supabase migration rehearsal, Phase 4.6B retirement authorization & server-controlled activation gate hardening, Phase 4.7A Android App Links/CNG root-cause remediation, `QP045` pre-`07` activation gating, paginated `delete-account` Storage cleanup, standalone read-only owner diagnostics SQL, corrected 6-artifact backup runbook, and full regression verification are **COMPLETE LOCALLY**.
+- Database preparation passed synthetic PostgreSQL and real isolated Docker Supabase tests. The diagnostics now distinguish five valid manifests from four matched Auth owners. Preserve the fifth manifest unchanged and isolated.
+- Native Android verification passed on a new short-path worktree with Windows object path shortening. The locally signed debug APK retains the camera and excludes microphone recording. Manifest processing requires no upload key. Release packaging requires a non-debug signing configuration.
+- Play has code 14 and name 1.2.0 for [me.quotapay.app](https://play.google.com/apps/testing/me.quotapay.app). Verify the highest upload before initializing a missing EAS counter to 14. With auto-increment require at least 15 and always exceed the highest upload. Source code 12 and runtime 1.2.0 remain unchanged. Review compatibility before OTA and ship native changes in a new binary.
+- The [nine deployment gates](QUOTA_DEPLOYMENT_READINESS.md) and [runbook](PHASE_4_7_DEPLOYMENT_RUNBOOK.md) control the freeze, backup, cutover, signed binary and physical verification.
 
-- **Real Local Docker Supabase Integration (PostgreSQL `17.12`):** **PASSED** (`testSupabaseMigrationRehearsal.ts` incl. `00_owner_diagnostics_read_only.sql` pre- & post-`04`; `testLocalSupabaseIntegration.ts` incl. `verify_jwt = true` Edge Runtime & `105` nested Storage objects deleted via paginated `delete-account`).
-- **Android Manifest & App Links Validation:** **PASSED** (`expo prebuild --platform android --clean --no-install`, `gradlew.bat :app:processReleaseMainManifest :app:processDebugMainManifest` `BUILD SUCCESSFUL`, `node scripts/validateAndroidAppLinks.mjs --export` `EXIT=0`, `testAppLinks.ts` `33/33`).
-- **Local Debug APK (`assembleDebug`):** **FAILED / BLOCKED** on current deeply nested Windows path due to Ninja `3.22.1` 260-char `MAX_PATH` on `safeareacontext` `ComponentDescriptors.cpp.o` (build from short path `C:\q` or EAS).
-- **Static, Typecheck, i18n, Deno & Synthetic Regression Suites:** **ALL PASSED** (`tsc`, `agent-cli typecheck`, `expo-doctor` `20/20`, `syncTranslations.ts --check` `864` keys, `check-release.mjs`, `server` build + Express smoke, `deno check` `4/4`, `testDatabaseCompatibility.ts`, `testCacheMigrationAndRetiredBills.ts` `14/14`, `testAccountDeletionCleanup.ts` `9/9`, `testLocaleAndCurrency.ts` `15/15`, `testUniversalReceiptEngineAndDiscounts.ts` `116/116`, plus `16/16` additional suites).
-- **Hosted Cutover & Production Release:** **NO-GO** until owner executes read-only hosted diagnostics, write freeze, fresh NTFS-restricted EFS-encrypted 6-artifact backup, unmatched manifest review, and physical-device matrix.
+## 2. Preserved local history
 
-## 2. Branch & Commit History
-
-| Branch | HEAD | Status |
-|---|---|---|
-| `main` | `68f48c9` (`origin/main`) | **Untouched** |
-| `fix/phase45-final-validation-and-recovery` | `dad2b3a` (3 commits ahead of `main`) | Local only — NOT pushed |
-| `fix/phase46-client-cache-migration` | `7426faa` (5 commits ahead of `dad2b3a`) | Local only — NOT pushed |
-| `fix/phase45-46-supabase-integration-validation` | `027f0af` (5 commits ahead of `7426faa`) | Local only — NOT pushed |
-| `fix/phase47-release-preparation` | *(current branch; docs commit follows)* | Local only — NOT pushed |
-
-**Local Commits Added in Phase 4.7A (`fix/phase47-release-preparation`):**
-1. `79a7feb` — `fix(android): align CNG Gradle config and test manifest artifact validation`
-2. `b13d141` — `fix(sync): gate QP045 local retirement on server activation`
-3. `01d112a` — `fix(account): paginate storage cleanup and verify deletion edge cases`
-4. `d4f57cb` — `docs(release): add read-only owner diagnostics and align 6-artifact backup`
-5. *(final docs commit)* — `docs(release): complete Phase 4.7A final release review and readiness handoff`
+| Branch | Tip at handoff |
+|---|---|
+| `main` and `origin/main` | `68f48c9` |
+| `fix/phase45-final-validation-and-recovery` | `dad2b3a` |
+| `fix/phase46-client-cache-migration` | `7426faa` |
+| `fix/phase45-46-supabase-integration-validation` | `027f0af` |
+| `fix/phase47-release-preparation` | `1bfa11a` |
+| `fix/phase47b-final-release-corrections` | [Final commit record](PHASE_4_7B_FINAL_REVIEW.md#commit-record) |
 
 ## 3. Key Findings Resolved in Phase 4.7A
 

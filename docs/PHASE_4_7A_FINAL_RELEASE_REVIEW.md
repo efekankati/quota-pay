@@ -17,8 +17,8 @@
 ```text
 node scripts/validateAndroidAppLinks.mjs --export
 AssertionError [ERR_ASSERTION]: Merged manifest missing activity me.quotapay.app.MainActivity
-    at validateMergedManifest (file:///.../scripts/validateAndroidAppLinks.mjs:99:10)
-    at file:///.../scripts/validateAndroidAppLinks.mjs:173:5
+    at validateMergedManifest (scripts/validateAndroidAppLinks.mjs:99:10)
+    at scripts/validateAndroidAppLinks.mjs:173:5
     at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
     at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)
     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {
@@ -41,7 +41,7 @@ EXIT=1
 2. That stale untracked `android/app/src/main/AndroidManifest.xml` also predated PR #136 (`e762858`, 2026-12-24): its `android:autoVerify="true"` `<intent-filter>` illegally embedded `<data android:scheme="quota"/>`, omitted `http`, and used overbroad `pathPrefix` entries (`/s`, `/bill`, etc.) — breaking Android 12+ App Links auto-verification.
 
 ### Fix Applied (`79a7feb`)
-- Updated `plugins/withAndroidModifiers.js` to configure Windows short CMake staging directory (`C:/c`) and optional `android/key.properties` release signing loader (falling back to debug signing when absent so CI/manifest tasks never fail).
+- Updated `plugins/withAndroidModifiers.js` to configure Windows short CMake staging directory (shared path) and optional `android/key.properties` release signing loader (falling back to debug signing when absent so CI/manifest tasks never fail).
 - Safely backed up untracked `android/key.properties`, `android/local.properties`, and `android/app/debug.keystore`, regenerated clean Expo CNG `android/` via `npx.cmd expo prebuild --platform android --clean --no-install` (zero `package.json` changes), and restored the three local files.
 - Kept every assertion in `scripts/validateAndroidAppLinks.mjs` **100% strict** (zero weakening), exported validator helpers + `inspectMergedManifestArtifact()` distinguishing `missing_artifact` vs `verified` vs `AssertionError`, guarded CLI execution with `import.meta.url`, and added 9 merged-manifest regression cases inside `scripts/testAppLinks.ts` (`33/33` passing).
 
@@ -69,7 +69,7 @@ EXIT=1
 
 ### Local Debug APK Build Attempt
 - `gradlew.bat :app:assembleDebug` ran with JDK Temurin `17.0.16`, `ANDROID_HOME` (`android-37.0`, `build-tools 37.0.0`, `ndk 27.1.12297006`).
-- **Result: FAILED / BLOCKED by Windows 260-char `MAX_PATH` in Ninja `3.22.1`** during `:app:buildCMakeDebug[arm64-v8a]` on `safeareacontext` (`ComponentDescriptors.cpp.o`) even with `buildStagingDirectory file("C:/c")`, because the workspace path itself is deeply nested (`C:\Users\efeka\.gemini\antigravity-ide\scratch\quota\node_modules\...`). Workaround for local QA APKs: build from a short path (e.g. `C:\q`) or Linux/EAS Build.
+- **Historical failure.** Ninja 3.22.1 hit Windows MAX_PATH on the generated safeareacontext object path. Phase 4.7B resolved it in a short checkout with CMake object path shortening. The shared staging override was removed.
 
 ---
 
