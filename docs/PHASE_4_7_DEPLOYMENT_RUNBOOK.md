@@ -2,7 +2,7 @@
 
 **Status:** PREPARATION ONLY — **DO NOT EXECUTE HOSTED OPERATIONS** until the owner explicitly approves a maintenance window and reviews all prerequisites.
 **Target:** Quota Pay (`me.quotapay.app`, Android + Web + Supabase PostgreSQL + Edge Functions).
-**Review branch** `fix/phase47b-final-release-corrections` includes the 4.5, 4.6, integration and 4.7A commits. See the [4.7B review](PHASE_4_7B_FINAL_REVIEW.md).
+**Review branch** `fix/phase47b-final-release-corrections` includes the consolidated history through [4.7C](PHASE_4_7C_FINAL_REVIEW.md). Keep [PR #145](https://github.com/efekankati/quota-pay/pull/145) in draft pending owner review.
 
 > **Classification Legend**
 > - `[READ-ONLY]` Safe diagnostic command; makes no writes.
@@ -356,13 +356,13 @@ foreach ($Function in @("guest-bill-sync", "get-payout-details", "send-payment-r
 | `guest-bill-sync` | `verify_jwt = true`; signed-out guest (`anon` key + 64-hex `seatKey`) OR user JWT | Never treats gateway key as user identity; enforces `membershipId` & `claimRevision` on leave and `sync_id` lookup. |
 | `get-payout-details` | `verify_jwt = true`; organizer JWT OR single bound live guest (`seatKey`/JWT) | Returns `{ payout: null }` for wrong `seatKey`, stranger, deleted, or expired bills. |
 | `send-payment-reminders` | `verify_jwt = true`; cron `service_role` Bearer **only** | Rejects `anon` and user JWTs (`403`). Refuses external `exp.host` on local gateways without `EXPO_PUSH_API_URL`. |
-| `delete-account` | `verify_jwt = true`; authenticated user JWT **only** | Deletes `receipt-images/<uid>/`, `bill_splits`, `bills`, `user_payout_details`, `user_account_state`, `user_push_tokens`, `quota_accounts`; verifies `0` residual rows before `auth.admin.deleteUser`. |
+| `delete-account` | `verify_jwt = true`; authenticated user JWT **only** | Deletes `receipt-images/<uid>/`, `bill_splits`, `bills`, `user_payout_details`, `user_account_state`, `user_push_tokens`, `quota_accounts`; requires exact zero residual counts including splits and verified empty Storage before Auth deletion. Retry incomplete verification. Confirm separate backup retention controls. |
 
 ## 17. Release Artifacts & Android Version Audit — Clear Distinction
 
 | Artifact | Purpose | Build / Deploy Mechanism | Current Status |
 |---|---|---|---|
-| **Local QA APK** | Debug verification with local Metro | Fresh short worktree and per-project CMake staging on Windows | Built locally, see [4.7B evidence](PHASE_4_7B_FINAL_REVIEW.md) |
+| **Local QA APK** | Debug verification with local Metro | Fresh short worktree and per-project CMake staging on Windows | [4.7B APK](PHASE_4_7B_FINAL_REVIEW.md) predates release overlay removal. Use fresh generated output for 4.7C |
 | **Google Play Closed-Testing AAB** | Closed testing | Production EAS profile with the existing upload key | Pending owner approval, version and signing checks |
 | **Production AAB** | Google Play production track | Promote tested closed-testing AAB in Play Console (or build from tagged release commit) | Not built/published |
 | **Expo OTA Update** | JS/asset update to installed APKs matching `runtimeVersion: "1.2.0"` | `eas update` (`.github/workflows/ota-update.yml` `439953230` — currently `disabled_manually`) | **Paused / NO-GO** until cutover & real-device checks pass |
@@ -374,6 +374,7 @@ foreach ($Function in @("guest-bill-sync", "get-payout-details", "send-payment-r
 - **`app.json` (`expo.android.versionCode`):** **`12`** (ignored by EAS while `appVersionSource: "remote"`, still exposed via `expo-constants`).
 - The owner confirmed the latest uploaded Play AAB has **versionCode 14, versionName 1.2.0**. The earlier local code 13 is obsolete. [Official testing URL](https://play.google.com/apps/testing/me.quotapay.app).
 - `eas.json` uses remote versioning with `autoIncrement: true` on production, preview, preview-cloud and preview-proxmox. Phase 4.7A observed an uninitialized counter for this package. Recheck it before any build.
+- Confirm SYSTEM_ALERT_WINDOW is absent from the merged release manifest. Debug keeps the React Native developer overlay. Verify CAMERA, absence of RECORD_AUDIO, QR brightness with and without WRITE_SETTINGS, notifications and launcher badges on devices.
 - Runtime remains `1.2.0`. Reassess native compatibility and runtime segmentation before any OTA. Native App Links and permission changes require a new Android binary.
 - Preserve the existing remote upload key. EAS injects credentials into the release signing configuration after prebuild. Local signing needs a private `android/key.properties` with storeFile (absolute or relative to android/app), storePassword, keyAlias and keyPassword. Never commit or replace a key. Verify the signed AAB against the registered upload certificate, then Play-distributed APKs against Play signing certificates and the four association pins.
 
@@ -396,6 +397,9 @@ Client cache pruning stays **strictly inactive** (`capability: 'phase45_inactive
 1. Open a private copy of `supabase/phase45/07_activate_client_cache_cleanup.sql`, set `approved := true`, and execute as database owner.
 2. Confirm returned row: `client_cleanup_enabled = true`, `generation = 'phase45_reset_v1'`, non-null `activated_at`.
 3. Phase 4.6 clients detect `capability: 'phase45_v1'` on next online launch/sync, check candidate IDs in batches of 200 (strictly caller-scoped via `retired_principals`), prune only confirmed retired IDs + their drafts (`billId !== null`) + their bill-scoped guest keys, verify read-back, and persist `completed`.
+
+4. Treat completion as a generation scan checkpoint. On active sync, verify held IDs remain recoverable after stopping before the first retry and midway through a batch. Verify one attempt per eligible revision per sync, with a fresh active check on QP045. Leave missing, draft-only, unresolved guest and failed entries intact. A failed storage handoff must retain the original pending revision.
+5. Check account switching, concurrent tabs and offline creates on separate devices. Stop expansion on lost drafts, premature removal or repeat writes. Preserve the affected local state privately. Never clear storage globally to resolve a backlog.
 
 ## 20. Real-Device Verification
 
