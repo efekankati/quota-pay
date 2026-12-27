@@ -209,7 +209,7 @@ begin
   if v_uid is null or length(btrim(v_uid)) = 0 then
     raise exception 'Authentication required' using errcode = '42501';
   end if;
-  if coalesce(array_length(p_sync_ids, 1), 0) > 200 then
+  if coalesce(cardinality(p_sync_ids), 0) > 200 then
     raise exception 'Too many bill identifiers (max 200)' using errcode = '22023';
   end if;
   select c.client_cleanup_enabled, c.generation

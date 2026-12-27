@@ -739,6 +739,10 @@ async function exercise(upgraded: boolean) {
     rows("select public.check_retired_bills(array(select 'bill_'||i from generate_series(1,201) i))"),
     (error: any) => error.code === '22023',
   );
+  await assert.rejects(
+    rows("select public.check_retired_bills(array_fill('bill_old_1'::text, array[2,101]))"),
+    (error: any) => error.code === '22023',
+  );
   // Cross-user privacy: guest sees ONLY bill_old_135 (participated), stranger sees []
   await role('authenticated', guest);
   const guestRpcRes = (
