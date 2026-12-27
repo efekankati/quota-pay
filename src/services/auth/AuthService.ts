@@ -8,6 +8,7 @@ import { getSupabaseClient } from '../supabase/supabaseClient';
 import { PayoutSyncService } from '../sync/PayoutSyncService';
 import {
   getPersistentItemSync,
+  getUserScopedStorageKey,
   removePersistentItemSync,
   setPersistentItemSync,
 } from '../storage/persistentStorage';
@@ -2370,35 +2371,67 @@ export class AuthService {
     currentUser?: UserProfile | null
   ): Promise<{ success: boolean; error?: string }> {
     const supabase = getSupabaseClient();
-    if (supabase) {
+    const isSyntheticBypass =
+      ENV.BYPASS_AUTH && (!currentUser?.id || currentUser.id === 'user_me');
+    if (supabase && !isSyntheticBypass) {
       try {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const accessToken = sessionData?.session?.access_token;
-        if (accessToken) {
-          const { data, error } = await supabase.functions.invoke('delete-account', {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-            },
-          });
-          if (error) {
-            return {
-              success: false,
-              error: error.message || 'Unable to delete account on server.',
-            };
+        let accessToken: string | undefined;
+        let sessionUserId: string | undefined;
+        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+        if (!sessionErr && sessionData?.session?.access_token) {
+          accessToken = sessionData.session.access_token;
+          sessionUserId = sessionData.session.user?.id;
+        }
+        if (!accessToken || (currentUser?.id && sessionUserId && sessionUserId !== currentUser.id)) {
+          const ensured = await this.ensureActiveSupabaseSession(currentUser?.id);
+          if (ensured.session?.access_token) {
+            accessToken = ensured.session.access_token;
+            sessionUserId = ensured.session.user?.id;
           }
-          if (data && typeof data === 'object' && 'error' in data && data.error) {
-            return {
-              success: false,
-              error: String(data.error),
-            };
-          }
+        }
+        if (!accessToken || (currentUser?.id && sessionUserId && sessionUserId !== currentUser.id)) {
+          return {
+            success: false,
+            error: 'Invalid or expired session token',
+          };
+        }
+        const { data, error } = await supabase.functions.invoke('delete-account', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        });
+        if (error) {
+          return {
+            success: false,
+            error: error.message || 'Unable to delete account on server.',
+          };
+        }
+        if (data && typeof data === 'object' && 'error' in data && data.error) {
+          return {
+            success: false,
+            error: String(data.error),
+          };
         }
       } catch (err: any) {
         return {
           success: false,
           error: err?.message || 'Unable to delete account on server.',
         };
+      }
+    }
+
+    // Purge only the deleted user's local account-scoped persistence keys
+    if (currentUser?.id) {
+      for (const baseKey of [
+        'quota_bills_v2',
+        'quota_cache_migration_v1',
+        'quota_manual_bill_draft_v1',
+        'quota_notifications_v1_storage',
+      ]) {
+        try {
+          removePersistentItemSync(getUserScopedStorageKey(baseKey, currentUser.id));
+        } catch {}
       }
     }
 
