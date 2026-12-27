@@ -97,7 +97,6 @@ export const QrShareModal: React.FC<QrShareModalProps> = ({
 
   // Maximize brightness when QR is shown, restore when hidden
   useEffect(() => {
-    let isMounted = true;
 
     if (visible) {
       lightImpact();
@@ -108,13 +107,7 @@ export const QrShareModal: React.FC<QrShareModalProps> = ({
       }
 
       // Set screen brightness to 100% maximum
-      BrightnessService.setBrightnessToMax().then((cleanup) => {
-        if (isMounted) {
-          brightnessCleanupRef.current = cleanup;
-        } else {
-          cleanup();
-        }
-      });
+      brightnessCleanupRef.current = BrightnessService.setBrightnessToMax();
 
       // Animate card entrance
       Animated.parallel([
@@ -150,7 +143,6 @@ export const QrShareModal: React.FC<QrShareModalProps> = ({
         : null;
 
     return () => {
-      isMounted = false;
       backSub?.remove();
       if (copyTimerRef.current) {
         clearTimeout(copyTimerRef.current);

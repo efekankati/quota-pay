@@ -54,6 +54,7 @@ function validateAndroid(expo) {
   const camera = expo.plugins.find((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-camera');
   assert.equal(camera?.[1]?.recordAudioAndroid, false, 'Camera must not request microphone access');
   assert.ok(expo.android.blockedPermissions.includes('android.permission.RECORD_AUDIO'));
+  assert.ok(expo.android.blockedPermissions.includes('android.permission.WRITE_SETTINGS'));
   const filters = expo.android.intentFilters.filter(
     (f) => f.autoVerify || f.data.some((d) => ['http', 'https'].includes(d.scheme))
   );
@@ -101,6 +102,7 @@ function validateMergedManifest(manifestFile, variant = 'release') {
   const permissions = [...xml.matchAll(/<uses-permission(?:-sdk-?\d+)?\s[^>]*?android:name\s*=\s*["']([^"']+)["']/g)]
     .map((match) => match[1]);
   assert.ok(!permissions.includes('android.permission.RECORD_AUDIO'), 'Unexpected RECORD_AUDIO permission');
+  assert.ok(!permissions.includes('android.permission.WRITE_SETTINGS'), 'Unexpected WRITE_SETTINGS permission');
   if (variant === 'release') {
     assert.ok(!permissions.includes('android.permission.SYSTEM_ALERT_WINDOW'), 'Unexpected SYSTEM_ALERT_WINDOW in release');
   }

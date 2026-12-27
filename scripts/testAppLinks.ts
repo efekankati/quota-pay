@@ -205,6 +205,10 @@ test('merged manifest validator distinguishes missing build artifacts from genui
         '<application ', `<${tag} android:name="android.permission.SYSTEM_ALERT_WINDOW" /><application `
       ));
       assert.throws(() => validator.validateMergedManifest(permissionsPath), /Unexpected SYSTEM_ALERT_WINDOW/);
+      writeFileSync(permissionsPath, buildSyntheticMergedManifest().replace(
+        '<application ', `<${tag} android:name="android.permission.WRITE_SETTINGS" /><application `
+      ));
+      assert.throws(() => validator.validateMergedManifest(permissionsPath), /Unexpected WRITE_SETTINGS/);
     }
     writeFileSync(permissionsPath, buildSyntheticMergedManifest().replace('permission.CAMERA', 'permission.INTERNET'));
     assert.throws(() => validator.validateMergedManifest(permissionsPath), /Missing CAMERA/);
