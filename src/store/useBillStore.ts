@@ -56,12 +56,14 @@ import { clearGuestBillStorage } from '../services/storage/guestSession';
 import {
   CACHE_MIGRATION_BASE_KEY,
   cleanupRetiredManualDraft,
+  clearDeferredRetirementIds,
   getCacheMigrationStorageKey,
   getCachedRetiredBillIds,
   loadCacheMigrationState,
   markCacheMigrationCompleted,
   markCacheMigrationInProgress,
   recordAuthoritativeRetiredIds,
+  recordDeferredRetirementId,
 } from '../services/storage/cacheMigration';
 import { loadManualBillDraft } from '../services/storage/manualBillDraft';
 import { convertBillAmounts } from '../services/currency/ExchangeRateService';
@@ -269,6 +271,7 @@ async function submitWrite(get: () => BillStoreState, id: string): Promise<boole
   }
   let rejected = 0;
   let retired = false;
+  let deferred = false;
   let accepted: BillSession | undefined;
   const committed = (ack: BillSession) => {
     if (scope !== epoch || !get().pendingWrites[id]) return;
@@ -292,14 +295,23 @@ async function submitWrite(get: () => BillStoreState, id: string): Promise<boole
       accepted = ack;
     },
     account: ownerUserId, create: write.create && bill.organizerId === ownerUserId,
-    onRetired: retiredId => {
+    onRetired: (retiredId, generation) => {
       if (!current()) return;
       retired = true;
-      get().applyAuthoritativeRetirement([retiredId]);
+      get().applyAuthoritativeRetirement([retiredId], { generation });
+    },
+    onRetirementDeferred: deferredId => {
+      if (!current()) return;
+      deferred = true;
+      if (ownerUserId) recordDeferredRetirementId(ownerUserId, deferredId);
+      useBillStore.setState(state => ({
+        ...withoutWrite(state, deferredId),
+        syncConflicts: { ...state.syncConflicts, [deferredId]: true },
+      }));
     },
     onRejected: status => { rejected = status; },
   }).catch(() => false);
-  if (retired) return false;
+  if (retired || deferred) return false;
   if (!current()) return false;
   if (ok || rejected) {
     if (!ownerUserId && report) guestSession.remove(guestReportKey(id));
@@ -3287,12 +3299,15 @@ export const useBillStore = create<BillStoreState>()(
 
       // Authoritative Phase 4.6 cache migration check before draining queues.
       // Stays strictly inactive when the server capability is absent, offline, or invalid.
+      const preMigrationState = loadCacheMigrationState(ownerId);
+      const deferredBefore = preMigrationState.deferredRetirementIds || [];
       const draftBillId = loadManualBillDraft(undefined, ownerId)?.billId ?? null;
       const candidateIds = [
         ...get().bills.map((b) => b.id),
         ...Object.keys(get().pendingWrites),
         ...(get().pendingUpsertIds || []),
         ...(get().pendingDeleteIds || []),
+        ...deferredBefore,
         ...(get().activeBillId ? [get().activeBillId!] : []),
         ...(draftBillId ? [draftBillId] : []),
       ];
@@ -3318,6 +3333,22 @@ export const useBillStore = create<BillStoreState>()(
             if (!current()) return;
             if (retiredApplied) {
               markCacheMigrationCompleted(ownerId, retirementCheck.generation, retiredList);
+            }
+          }
+        }
+        // Re-check any bill IDs that hit QP045 before SQL script 07 activated cleanup.
+        // Owner-attributed IDs were retired above; unattributed historical `user_me` IDs
+        // (intentionally absent from `retired_principals`) retry once under active 07 so
+        // `guard_bill()` confirms QP045 and retires them without leaking ownership.
+        if (deferredBefore.length > 0) {
+          clearDeferredRetirementIds(ownerId, deferredBefore);
+          const unresolved = deferredBefore.filter((id) => !retirementCheck.retiredIds.has(id));
+          for (const id of unresolved) {
+            if (!current()) return;
+            const heldBill = get().bills.find((b) => b.id === id);
+            if (heldBill && !get().pendingWrites[id] && !get().retiredBillIds[id]) {
+              await get().enqueueBillSave(heldBill, undefined, heldBill.organizerId === ownerId);
+              if (!current()) return;
             }
           }
         }

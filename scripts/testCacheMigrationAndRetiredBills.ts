@@ -338,22 +338,26 @@ test('5-12: authoritative QP045 vs non-retirement errors (DB fail, network, auth
 });
 
 test('5, 6-12: runtime sync handles QP045 on create/update and preserves bills on all non-retirement failures', async () => {
-  // 5. QP045 on insert triggers onRetired and removes bill cleanly
+  // 5a. QP045 on insert AFTER 07 activation triggers onRetired and removes bill cleanly
   let retiredId = '';
+  let deferredId = '';
   let rejectedStatus = 0;
   mockSupabase = makeSupabase({ insertError: { code: 'QP045', message: 'Retired test bill' } });
   const svc = new BillSyncServiceImpl(() => mockSupabase);
   const ok = await svc.saveBillToCloud(makeBill('bill_old_qp'), undefined, {
     create: true,
     onRetired: (id) => { retiredId = id; },
+    onRetirementDeferred: (id) => { deferredId = id; },
     onRejected: (s) => { rejectedStatus = s; },
   });
   assert.equal(ok, false);
   assert.equal(retiredId, 'bill_old_qp');
+  assert.equal(deferredId, '');
   assert.equal(rejectedStatus, 404);
 
-  // 5b. QP045 on update triggers onRetired
+  // 5b. QP045 on update AFTER 07 activation triggers onRetired
   retiredId = '';
+  deferredId = '';
   mockSupabase = makeSupabase({
     cloudRows: [{ id: 'p1', organizer_id: A, deleted_at: null, created_at: '2026-01-01', title: JSON.stringify({ q_id: 'bill_old_upd', bill: makeBill('bill_old_upd', A, { syncRevision: 1 }) }) }],
     updateError: { code: 'QP045', message: 'Retired test bill' },
@@ -361,8 +365,28 @@ test('5, 6-12: runtime sync handles QP045 on create/update and preserves bills o
   await svc.saveBillToCloud(makeBill('bill_old_upd', A, { syncRevision: 1, title: 'Edited' }), undefined, {
     create: false,
     onRetired: (id) => { retiredId = id; },
+    onRetirementDeferred: (id) => { deferredId = id; },
   });
   assert.equal(retiredId, 'bill_old_upd');
+  assert.equal(deferredId, '');
+
+  // 5c. QP045 BEFORE 07 activation (phase45_inactive) MUST defer non-destructively (never call onRetired or onRejected(404))
+  retiredId = '';
+  deferredId = '';
+  rejectedStatus = 0;
+  mockSupabase = makeSupabase({
+    insertError: { code: 'QP045', message: 'Retired test bill' },
+    rpcData: { capability: 'phase45_inactive', active: false, generation: GEN, retired_ids: [] },
+  });
+  await svc.saveBillToCloud(makeBill('bill_pre07_qp'), undefined, {
+    create: true,
+    onRetired: (id) => { retiredId = id; },
+    onRetirementDeferred: (id) => { deferredId = id; },
+    onRejected: (s) => { rejectedStatus = s; },
+  });
+  assert.equal(retiredId, '', 'QP045 before 07 must NOT trigger irreversible retirement');
+  assert.equal(rejectedStatus, 0, 'QP045 before 07 must NOT trigger 404 removal');
+  assert.equal(deferredId, 'bill_pre07_qp');
 
   // 6, 7, 8, 9, 10, 11, 12: none may delete local bill or mark migration completed
   const keepBill = makeBill('bill_keep_safe');
@@ -729,4 +753,132 @@ test('server-controlled inactive gate, >200 candidate batching, partial batch fa
     listener({ key: getCacheMigrationStorageKey(A) });
   }
   assert.equal(useBillStore.getState().bills.length, 1);
+});
+
+test('pre-07 QP045 preserves local bill/draft with zero infinite retry loop, then post-07 retires cleanly while keeping legit unsent bills', async () => {
+  // 1. Seed a historical bill (with matching manual draft) and a legitimate unsent offline bill
+  const userMeBill = makeBill('bill_hist_user_me', A, { title: 'Historical user_me bill' });
+  const legitUnsent = makeBill('bill_unsent_legit', A, { title: 'Offline Restaurant Dinner' });
+  saveManualBillDraft({
+    billId: 'bill_hist_user_me', title: 'Hist Draft', currency: 'EUR', splitMode: 'even',
+    manualAmountInput: '30', items: [], copertoEnabled: false, copertoPerPersonInput: '',
+    tipPercentage: 0, participants: [], includedParticipantIds: [],
+  }, A);
+  seedAccountBills(A, {
+    bills: [userMeBill, legitUnsent],
+    activeBillId: 'bill_hist_user_me',
+    pendingWrites: {
+      bill_hist_user_me: { create: true, revision: 1, writeId: 'w_hist' },
+      bill_unsent_legit: { create: true, revision: 1, writeId: 'w_legit' },
+    },
+    pendingUpsertIds: ['bill_hist_user_me', 'bill_unsent_legit'],
+  });
+
+  // Pre-07 state: check_retired_bills returns phase45_inactive, while guard_bill() raises QP045 on bill_hist_user_me
+  const insertAttempts: string[] = [];
+  mockSupabase = {
+    ...makeSupabase({
+      rpcData: { capability: 'phase45_inactive', active: false, generation: GEN, retired_ids: [] },
+    }),
+    from: () => {
+      let op: 'select' | 'insert' | 'update' | 'delete' = 'select';
+      let payload: any;
+      const q: any = {
+        select: () => q,
+        eq: () => q,
+        in: () => q,
+        is: () => q,
+        order: () => q,
+        limit: () => q,
+        range: async () => ({ data: [], error: null }),
+        insert: (row: any) => { op = 'insert'; payload = row; return q; },
+        update: (patch: any) => { op = 'update'; payload = patch; return q; },
+        delete: () => { op = 'delete'; return q; },
+        upsert: async () => ({ error: null }),
+        then: async (resolve: any) => {
+          if (op === 'select') return resolve({ data: [], error: null });
+          if (op === 'insert') {
+            const qid = JSON.parse(payload.title).q_id;
+            insertAttempts.push(qid);
+            if (qid === 'bill_hist_user_me') {
+              return resolve({ data: null, error: { code: 'QP045', message: 'Retired test bill' } });
+            }
+            return resolve({ data: [{ id: `phys_${qid}` }], error: null });
+          }
+          return resolve({ data: [{ id: 'ok' }], error: null });
+        },
+      };
+      return q;
+    },
+  };
+
+  await useBillStore.getState().hydrateForUser(A);
+  // Pre-07 invariants:
+  // - Historical bill and its manual draft are NOT irreversibly deleted before 07
+  // - activeBillId is preserved
+  // - pendingWrites for bill_hist_user_me is dequeued with syncConflicts[id] = true (zero infinite retry loop)
+  // - Legitimate unsent bill uploaded cleanly and remains preserved
+  // - Migration status remains 'idle'
+  assert.equal(useBillStore.getState().bills.some((b) => b.id === 'bill_hist_user_me'), true);
+  assert.equal(useBillStore.getState().bills.some((b) => b.id === 'bill_unsent_legit'), true);
+  assert.equal(useBillStore.getState().activeBillId, 'bill_hist_user_me');
+  assert.equal(loadManualBillDraft('bill_hist_user_me', A)?.title, 'Hist Draft');
+  assert.equal(Boolean(useBillStore.getState().pendingWrites['bill_hist_user_me']), false);
+  assert.equal(useBillStore.getState().syncConflicts['bill_hist_user_me'], true);
+  assert.equal(Boolean(useBillStore.getState().retiredBillIds['bill_hist_user_me']), false);
+  assert.equal(loadCacheMigrationState(A).status, 'idle');
+  assert.deepEqual(loadCacheMigrationState(A).deferredRetirementIds, ['bill_hist_user_me']);
+  assert.equal(insertAttempts.filter((id) => id === 'bill_hist_user_me').length, 1);
+
+  // Calling syncFromCloud() again while still pre-07 triggers ZERO retries for bill_hist_user_me
+  await useBillStore.getState().syncFromCloud();
+  assert.equal(insertAttempts.filter((id) => id === 'bill_hist_user_me').length, 1);
+
+  // 2. Post-07 activation: check_retired_bills returns active (`phase45_v1`),
+  //    but intentionally does NOT include unattributed `bill_hist_user_me` in retired_ids.
+  //    syncFromCloud() clears deferredRetirementIds, retries ONCE under active 07,
+  //    guard_bill() returns QP045, and bill_hist_user_me + draft retire cleanly!
+  mockSupabase = {
+    ...makeSupabase({ retiredIds: new Set() }),
+    from: () => {
+      let op: 'select' | 'insert' | 'update' | 'delete' = 'select';
+      let payload: any;
+      const q: any = {
+        select: () => q,
+        eq: () => q,
+        in: () => q,
+        is: () => q,
+        order: () => q,
+        limit: () => q,
+        range: async () => ({ data: [], error: null }),
+        insert: (row: any) => { op = 'insert'; payload = row; return q; },
+        update: (patch: any) => { op = 'update'; payload = patch; return q; },
+        delete: () => { op = 'delete'; return q; },
+        upsert: async () => ({ error: null }),
+        then: async (resolve: any) => {
+          if (op === 'select') return resolve({ data: [], error: null });
+          if (op === 'insert') {
+            const qid = JSON.parse(payload.title).q_id;
+            insertAttempts.push(qid);
+            if (qid === 'bill_hist_user_me') {
+              return resolve({ data: null, error: { code: 'QP045', message: 'Retired test bill' } });
+            }
+            return resolve({ data: [{ id: `phys_${qid}` }], error: null });
+          }
+          return resolve({ data: [{ id: 'ok' }], error: null });
+        },
+      };
+      return q;
+    },
+  };
+
+  await useBillStore.getState().syncFromCloud();
+  assert.equal(useBillStore.getState().bills.some((b) => b.id === 'bill_hist_user_me'), false);
+  assert.equal(useBillStore.getState().bills.some((b) => b.id === 'bill_unsent_legit'), true);
+  assert.equal(useBillStore.getState().activeBillId, null);
+  assert.equal(loadManualBillDraft('bill_hist_user_me', A), null);
+  assert.ok(useBillStore.getState().retiredBillIds['bill_hist_user_me']);
+  assert.equal(loadCacheMigrationState(A).status, 'completed');
+  assert.deepEqual(loadCacheMigrationState(A).deferredRetirementIds ?? [], []);
+  assert.equal(insertAttempts.filter((id) => id === 'bill_hist_user_me').length, 2);
 });

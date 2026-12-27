@@ -41,7 +41,8 @@ interface SaveOptions {
   account?: string | null;
   create?: boolean;
   onRejected?: (status: number) => void;
-  onRetired?: (billId: string) => void;
+  onRetired?: (billId: string, generation?: string) => void;
+  onRetirementDeferred?: (billId: string) => void;
   prepare?: () => BillSession | undefined;
   onCommitted?: (bill: BillSession) => void;
   onAccepted?: (bill: BillSession) => void;
@@ -1223,8 +1224,7 @@ export class BillSyncServiceImpl {
 
           if (casError) {
             if (isAuthoritativeRetirementError(casError) && current()) {
-              options.onRetired?.(bill.id);
-              options.onRejected?.(404);
+              await this.resolveQp045Gate(bill.id, resolvedOrganizerId, current, options);
               return false;
             }
             console.warn('[BillSync] CAS update error after retries:', casError);
@@ -1246,10 +1246,10 @@ export class BillSyncServiceImpl {
             .select('id')
             .limit(1);
           if (insertError) {
-            // Only the database retirement guard can permanently reject an offline create.
+            // Only retire locally once SQL script 07 has activated client cache cleanup.
+            // Before 07, defer non-destructively so neither local bill nor draft is lost.
             if (isAuthoritativeRetirementError(insertError) && current()) {
-              options.onRetired?.(bill.id);
-              options.onRejected?.(404);
+              await this.resolveQp045Gate(bill.id, resolvedOrganizerId, current, options);
               return false;
             }
             console.warn('[BillSync] Insert bill error:', insertError);
@@ -1666,6 +1666,32 @@ export class BillSyncServiceImpl {
       this.updateSyncStatus(null, msg);
       return { ...empty, error: msg };
     }
+  }
+
+  /**
+   * Reconciles a direct SQLSTATE `QP045` rejection with the server-controlled
+   * activation gate (`public.check_retired_bills`).
+   * - Post-`07` (`capabilityAvailable: true` / `phase45_v1`): retires locally immediately
+   *   (handles both owner-attributed bills and unattributed historical `user_me` bills).
+   * - Pre-`07` (`phase45_inactive`), missing RPC, offline, or auth mismatch:
+   *   defers non-destructively so no irreversible local cleanup runs before `07`.
+   */
+  private async resolveQp045Gate(
+    billId: string,
+    resolvedOrganizerId: string | null | undefined,
+    current: () => boolean,
+    options: SaveOptions
+  ): Promise<void> {
+    const gate = resolvedOrganizerId
+      ? await this.checkRetiredBills(resolvedOrganizerId, [billId])
+      : { capabilityAvailable: false, retiredIds: new Set<string>(), generation: undefined };
+    if (!current()) return;
+    if (gate.capabilityAvailable) {
+      options.onRetired?.(billId, gate.generation);
+      options.onRejected?.(404);
+      return;
+    }
+    options.onRetirementDeferred?.(billId);
   }
 
   /**

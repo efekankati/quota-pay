@@ -16,6 +16,7 @@ export interface AccountCacheMigrationState {
   generation: string | null;
   status: CacheMigrationStatus;
   retiredBillIds: string[];
+  deferredRetirementIds?: string[];
   lastCheckedAt: number | null;
   completedAt: number | null;
 }
@@ -44,6 +45,13 @@ function isValidState(raw: unknown, userId: string): raw is AccountCacheMigratio
   if (s.generation !== null && typeof s.generation !== 'string') return false;
   if (s.status !== 'idle' && s.status !== 'in_progress' && s.status !== 'completed') return false;
   if (!Array.isArray(s.retiredBillIds) || !s.retiredBillIds.every((id) => typeof id === 'string')) {
+    return false;
+  }
+  if (
+    s.deferredRetirementIds !== undefined &&
+    (!Array.isArray(s.deferredRetirementIds) ||
+      !s.deferredRetirementIds.every((id) => typeof id === 'string'))
+  ) {
     return false;
   }
   return true;
@@ -81,10 +89,13 @@ export function saveCacheMigrationState(
     if (!readBack) return false;
     const parsed: unknown = JSON.parse(readBack);
     if (!isValidState(parsed, cleanId)) return false;
+    const expectedDeferred = state.deferredRetirementIds?.length ?? 0;
+    const actualDeferred = parsed.deferredRetirementIds?.length ?? 0;
     return (
       parsed.status === state.status &&
       parsed.generation === state.generation &&
-      parsed.retiredBillIds.length === state.retiredBillIds.length
+      parsed.retiredBillIds.length === state.retiredBillIds.length &&
+      actualDeferred === expectedDeferred
     );
   } catch {
     return false;
@@ -166,6 +177,60 @@ export function recordAuthoritativeRetiredIds(
 export function getCachedRetiredBillIds(userId: string | null | undefined): Set<string> {
   const state = loadCacheMigrationState(userId);
   return new Set(state.retiredBillIds);
+}
+
+/**
+ * Records a bill ID that received SQLSTATE `QP045` before server-controlled
+ * client cleanup (`07_activate_client_cache_cleanup.sql`) was enabled.
+ * Preserves the local bill and draft intact while preventing infinite write retries.
+ */
+export function recordDeferredRetirementId(
+  userId: string | null | undefined,
+  billId: string,
+  nowMs = Date.now()
+): boolean {
+  const cleanId = typeof userId === 'string' ? userId.trim() : '';
+  const cleanBillId = typeof billId === 'string' ? billId.trim() : '';
+  if (!cleanId || !cleanBillId) return false;
+  const prev = loadCacheMigrationState(cleanId);
+  const nextDeferred = mergeRetiredIds(prev.deferredRetirementIds ?? [], [cleanBillId]);
+  if (
+    prev.deferredRetirementIds &&
+    nextDeferred.length === prev.deferredRetirementIds.length &&
+    nextDeferred.every((id, idx) => id === prev.deferredRetirementIds![idx])
+  ) {
+    return true;
+  }
+  return saveCacheMigrationState(cleanId, {
+    ...prev,
+    version: CACHE_MIGRATION_VERSION,
+    ownerUserId: cleanId,
+    deferredRetirementIds: nextDeferred,
+    lastCheckedAt: nowMs,
+  });
+}
+
+export function clearDeferredRetirementIds(
+  userId: string | null | undefined,
+  billIds: Iterable<string>
+): boolean {
+  const cleanId = typeof userId === 'string' ? userId.trim() : '';
+  if (!cleanId) return false;
+  const removeSet = new Set<string>();
+  for (const id of billIds) {
+    if (typeof id === 'string' && id.trim()) removeSet.add(id.trim());
+  }
+  if (removeSet.size === 0) return true;
+  const prev = loadCacheMigrationState(cleanId);
+  const existing = prev.deferredRetirementIds ?? [];
+  const remaining = existing.filter((id) => !removeSet.has(id));
+  if (remaining.length === existing.length) return true;
+  return saveCacheMigrationState(cleanId, {
+    ...prev,
+    version: CACHE_MIGRATION_VERSION,
+    ownerUserId: cleanId,
+    deferredRetirementIds: remaining,
+  });
 }
 
 /**
