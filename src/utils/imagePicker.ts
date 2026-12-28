@@ -57,6 +57,7 @@ export function buildWebFileInputAttributes(
 }
 
 const IMAGE_EXTENSION_RE = /\.(jpe?g|png|webp|gif|heic|heif|bmp|avif)$/i;
+export const MAX_WEB_IMAGE_FILE_BYTES = 25 * 1024 * 1024;
 
 function isAcceptedImageFile(file: File): boolean {
   if (file.type && file.type.toLowerCase().startsWith('image/')) {
@@ -183,8 +184,14 @@ function openWebImageInput(
         return;
       }
 
+      if (file.size > MAX_WEB_IMAGE_FILE_BYTES) {
+        fail(new Error('Image file is too large (max 25MB). Please choose a smaller photo.'));
+        return;
+      }
+
+      let uri = '';
       try {
-        const uri = URL.createObjectURL(file);
+        uri = URL.createObjectURL(file);
         const dims = await readWebImageDimensions(uri);
         const base64 = options?.base64 !== false ? await readWebFileAsBase64(file) : undefined;
         finish({
@@ -201,6 +208,11 @@ function openWebImageInput(
           },
         });
       } catch (err) {
+        if (uri && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          try {
+            URL.revokeObjectURL(uri);
+          } catch {}
+        }
         fail(err);
       }
     };

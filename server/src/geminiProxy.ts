@@ -355,8 +355,14 @@ export class ServerGeminiProxy {
 
   public static async parseReceipt(
     base64Data: string,
-    mimeType: string = 'image/jpeg'
+    mimeType: string = 'image/jpeg',
+    signal?: AbortSignal
   ): Promise<{ result: GeminiReceiptResult; usage: TokenUsageRecord; modelUsed: string }> {
+    if (signal?.aborted) {
+      const abortErr = new Error('Receipt parsing aborted by caller.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
     const apiKey = this.getServerApiKey();
     if (!apiKey) {
       throw new Error('Server GEMINI_API_KEY is not configured.');
@@ -447,13 +453,19 @@ IMPORTANT EXTRACTION RULES:
     let lastError: Error | null = null;
 
     for (const model of modelsToTry) {
+      if (signal?.aborted) {
+        const abortErr = new Error('Receipt parsing aborted by caller.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
       try {
         const { result, usageMetadata } = await this.callGeminiVisionModel(
           model,
           apiKey,
           promptText,
           cleanBase64,
-          detectedMime
+          detectedMime,
+          signal
         );
 
         if (!result.items || result.items.length === 0) {
@@ -464,6 +476,11 @@ IMPORTANT EXTRACTION RULES:
         const usage = SupabaseTokenLedger.parseUsageAndCost(usageMetadata);
         return { result, usage, modelUsed: model };
       } catch (err: any) {
+        if (signal?.aborted || err?.name === 'AbortError') {
+          const abortErr = new Error('Receipt parsing aborted by caller.');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
         lastError = err;
         const errMsg = String(err?.message || err);
         console.warn(`[ServerGeminiProxy] Model "${model}" attempt failed:`, errMsg);
@@ -490,7 +507,8 @@ IMPORTANT EXTRACTION RULES:
     apiKey: string,
     prompt: string,
     base64Data: string,
-    mimeType: string
+    mimeType: string,
+    externalSignal?: AbortSignal
   ): Promise<{ result: GeminiReceiptResult; usageMetadata?: GeminiUsageMetadata }> {
     const cleanModel = model.replace(/^models\//, '').trim();
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`;
@@ -499,6 +517,11 @@ IMPORTANT EXTRACTION RULES:
 
     // First attempt with fast thinkingBudget: 0 + JSON mode; fallback if model rejects thinkingConfig
     for (const useZeroThinking of [true, false]) {
+      if (externalSignal?.aborted) {
+        const abortErr = new Error('Receipt parsing aborted by caller.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
       const requestBody: any = {
         contents: [
           {
@@ -522,6 +545,16 @@ IMPORTANT EXTRACTION RULES:
       };
 
       const controller = new AbortController();
+      let externallyAborted = false;
+      const onExternalAbort = () => {
+        externallyAborted = true;
+        try {
+          controller.abort();
+        } catch {}
+      };
+      if (externalSignal) {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
       const timeoutId = setTimeout(() => controller.abort(), GEMINI_VISION_TIMEOUT_MS);
 
       let response: Response;
@@ -533,12 +566,20 @@ IMPORTANT EXTRACTION RULES:
           signal: controller.signal,
         });
       } catch (fetchErr: any) {
+        if (externallyAborted || externalSignal?.aborted) {
+          const abortErr = new Error('Receipt parsing aborted by caller.');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
         if (fetchErr?.name === 'AbortError') {
           throw new Error(`[${cleanModel}] Gemini API request timed out after ${GEMINI_VISION_TIMEOUT_MS}ms.`);
         }
         throw fetchErr;
       } finally {
         clearTimeout(timeoutId);
+        if (externalSignal) {
+          externalSignal.removeEventListener('abort', onExternalAbort);
+        }
       }
 
       if (!response.ok) {

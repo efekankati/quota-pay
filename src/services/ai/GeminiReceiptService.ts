@@ -21,6 +21,23 @@ import {
 } from '../../utils/receiptEngine';
 
 import { checkRow, informational, Issue, reconcile, Reconciliation, roundingLine, summary, tax, validMoney } from '../../utils/receiptReconciliation';
+import {
+  ScanPipelineError,
+  delayWithAbort,
+  throwIfAborted,
+} from '../../utils/scanLifecycle';
+
+export const MAX_CLIENT_RECEIPT_BASE64_BYTES = 9_500_000;
+
+export interface ParseReceiptOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  maxTransientRetries?: number;
+  onStageChange?: (
+    stage: 'uploading' | 'analyzing' | 'reconciling',
+    meta?: { attempt?: number; retrying?: boolean }
+  ) => void;
+}
 
 export interface GeminiParsedItem {
   name: string;
@@ -85,7 +102,8 @@ export class GeminiReceiptService {
    * Fetches active Cloud/Edge URLs published to Supabase `orchestrator_endpoints`
    * after Terraform applies, so APKs discover new Spot IPs dynamically without rebuilding.
    */
-  public static async refreshDynamicEndpointsFromSupabase(): Promise<string[]> {
+  public static async refreshDynamicEndpointsFromSupabase(signal?: AbortSignal): Promise<string[]> {
+    throwIfAborted(signal);
     const now = Date.now();
     if (now - this.lastDynamicRefreshAt < 30000 && this.dynamicOrchestratorUrls.length > 0) {
       return this.dynamicOrchestratorUrls;
@@ -98,6 +116,16 @@ export class GeminiReceiptService {
     }
 
     const controller = new AbortController();
+    let externallyAborted = false;
+    const onExternalAbort = () => {
+      externallyAborted = true;
+      try {
+        controller.abort();
+      } catch {}
+    };
+    if (signal) {
+      signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
     const timer = setTimeout(() => controller.abort(), 800);
 
     try {
@@ -111,7 +139,6 @@ export class GeminiReceiptService {
         },
         signal: controller.signal,
       });
-      clearTimeout(timer);
 
       if (res.ok) {
         const rows = await res.json();
@@ -130,7 +157,14 @@ export class GeminiReceiptService {
         }
       }
     } catch {
+      if (externallyAborted || signal?.aborted) {
+        throw new ScanPipelineError('cancelled', 'Scan cancelled', { retryable: false });
+      }
+    } finally {
       clearTimeout(timer);
+      if (signal) {
+        signal.removeEventListener('abort', onExternalAbort);
+      }
     }
 
     return this.dynamicOrchestratorUrls;
@@ -224,36 +258,50 @@ export class GeminiReceiptService {
    * so receipt parsing immediately uses the lowest-latency live server without waiting
    * on sequential connection timeouts.
    */
-  public static async resolveOrderedProxyUrls(): Promise<string[]> {
-    await this.refreshDynamicEndpointsFromSupabase();
+  public static async resolveOrderedProxyUrls(signal?: AbortSignal): Promise<string[]> {
+    throwIfAborted(signal);
+    await this.refreshDynamicEndpointsFromSupabase(signal);
+    throwIfAborted(signal);
     const candidates = this.getProxyCandidateBaseUrls();
     if (candidates.length <= 1) return candidates;
 
     try {
       const checks = candidates.map(async (baseUrl) => {
+        throwIfAborted(signal);
         const controller = new AbortController();
+        const onExternalAbort = () => {
+          try {
+            controller.abort();
+          } catch {}
+        };
+        if (signal) {
+          signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
         const timer = setTimeout(() => controller.abort(), 1200);
         try {
           const res = await fetch(`${baseUrl}/api/health`, {
             method: 'GET',
             signal: controller.signal,
           });
-          clearTimeout(timer);
           const contentType = (res.headers.get('content-type') || '').toLowerCase();
           if (res.ok && contentType.includes('application/json')) return baseUrl;
           throw new Error('Unhealthy');
-        } catch (e) {
+        } finally {
           clearTimeout(timer);
-          throw e;
+          if (signal) {
+            signal.removeEventListener('abort', onExternalAbort);
+          }
         }
       });
 
       const winner = await Promise.any(checks);
+      throwIfAborted(signal);
       if (winner) {
         this.fastestProxyBaseUrl = winner;
         return [winner, ...candidates.filter((u) => u !== winner)];
       }
     } catch {
+      throwIfAborted(signal);
       // Fallback to default candidate order
     }
 
@@ -270,96 +318,237 @@ export class GeminiReceiptService {
 
   /**
    * Parses a receipt image via the fastest healthy backend proxy (`POST /api/ai/parse-receipt`),
-   * recording real-time token usage into the Supabase `ai_token_ledger`.
+   * with full AbortSignal cancellation, client-side payload guards, proxy failover, and
+   * bounded transient retry.
    */
   public static async parseReceipt(
     base64Data: string,
-    mimeType: string = 'image/jpeg'
+    mimeType: string = 'image/jpeg',
+    options?: ParseReceiptOptions
   ): Promise<GeminiReceiptResult> {
-    let cleanBase64 = base64Data;
+    const signal = options?.signal;
+    const timeoutMs = options?.timeoutMs ?? 28000;
+    const maxTransientRetries = Math.max(0, options?.maxTransientRetries ?? 1);
+    throwIfAborted(signal);
+
+    let cleanBase64 = base64Data || '';
     let detectedMime = mimeType || 'image/jpeg';
 
-    const dataUriMatch = base64Data.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    const dataUriMatch = cleanBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
     if (dataUriMatch) {
       detectedMime = dataUriMatch[1];
       cleanBase64 = dataUriMatch[2];
     } else {
-      cleanBase64 = base64Data.replace(/^data:image\/[a-zA-Z]+;base64,/, '').trim();
+      cleanBase64 = cleanBase64.replace(/^data:image\/[a-zA-Z]+;base64,/, '').trim();
     }
 
-    const baseUrls = await this.resolveOrderedProxyUrls();
-    let lastError: Error | null = null;
+    if (!cleanBase64) {
+      throw new ScanPipelineError('invalid_image', 'Missing receipt image data.', {
+        retryable: false,
+      });
+    }
+    if (cleanBase64.length > MAX_CLIENT_RECEIPT_BASE64_BYTES) {
+      throw new ScanPipelineError(
+        'payload_too_large',
+        'Receipt image payload exceeds the maximum supported size.',
+        { retryable: false, statusCode: 413 }
+      );
+    }
 
-    for (const baseUrl of baseUrls) {
-      const endpoint = `${baseUrl}/api/ai/parse-receipt`;
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 28000);
-      const reqStart = Date.now();
-      try {
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            base64Data: cleanBase64,
-            mimeType: detectedMime,
-          }),
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
+    options?.onStageChange?.('uploading', { attempt: 1, retrying: false });
+    const baseUrls = await this.resolveOrderedProxyUrls(signal);
+    throwIfAborted(signal);
 
-        if (response.status === 429) {
-          const payload = await response.json().catch(() => ({}));
-          throw new Error(payload?.error || 'AI Quota Paused by Administrator');
-        }
+    let lastError: ScanPipelineError | null = null;
 
-        if (!response.ok) {
-          const payload = await response.json().catch(() => null);
-          const errMessage = payload?.error || `HTTP ${response.status} from AI proxy (${endpoint})`;
-          throw new Error(errMessage);
-        }
+    for (let attempt = 0; attempt <= maxTransientRetries; attempt++) {
+      throwIfAborted(signal);
+      let hadRetryableFailure = false;
 
-        const data = await response.json();
-        const rawParsed = (data?.result || data) as GeminiReceiptResult;
-
-        if (!rawParsed || !Array.isArray(rawParsed.items) || rawParsed.items.length === 0) {
-          throw new Error('Nessuna voce rilevata nello scontrino.');
-        }
-
-        const parsed = this.normalizeReceiptResult(rawParsed);
-
-        this.fastestProxyBaseUrl = baseUrl;
-        const telemetry: LastAiParseTelemetry = {
-          proxyBaseUrl: baseUrl,
-          endpoint,
-          modelUsed: String(data?.modelUsed || 'unknown'),
-          responseTimeMs: Date.now() - reqStart,
-          parsedItemCount: parsed.items.length,
-          nonCopertoItemCount: parsed.items.filter((it) => !it.isCoperto).length,
-          copertoTotal: parsed.copertoTotal,
-          total: parsed.total,
-          restaurantName: parsed.restaurantName,
-          receiptCategory: parsed.receiptCategory,
-          currency: parsed.currency,
-          usage: data?.usage || null,
-          timestamp: new Date().toISOString(),
+      for (const baseUrl of baseUrls) {
+        throwIfAborted(signal);
+        const endpoint = `${baseUrl}/api/ai/parse-receipt`;
+        const controller = new AbortController();
+        let timedOut = false;
+        let externallyAborted = false;
+        const onExternalAbort = () => {
+          externallyAborted = true;
+          try {
+            controller.abort();
+          } catch {}
         };
-        this.lastParseTelemetry = telemetry;
-        (globalThis as any).__QUOTA_LAST_AI_PARSE__ = telemetry;
-        return parsed;
-      } catch (err: any) {
-        clearTimeout(timeoutId);
-        lastError = err;
-        const msg = String(err?.message || err);
-        if (msg.includes('AI Quota Paused by Administrator')) {
-          throw new Error('AI Quota Paused by Administrator');
+        if (signal) {
+          if (signal.aborted) {
+            throw new ScanPipelineError('cancelled', 'Scan cancelled', { retryable: false });
+          }
+          signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+        const timeoutId = setTimeout(() => {
+          timedOut = true;
+          try {
+            controller.abort();
+          } catch {}
+        }, timeoutMs);
+        const reqStart = Date.now();
+
+        try {
+          options?.onStageChange?.('analyzing', {
+            attempt: attempt + 1,
+            retrying: attempt > 0,
+          });
+          const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              base64Data: cleanBase64,
+              mimeType: detectedMime,
+            }),
+            signal: controller.signal,
+          });
+
+          if (externallyAborted || signal?.aborted) {
+            throw new ScanPipelineError('cancelled', 'Scan cancelled', { retryable: false });
+          }
+
+          if (response.status === 429) {
+            const payload = await response.json().catch(() => ({}));
+            throw new ScanPipelineError(
+              'quota_paused',
+              payload?.error || 'AI Quota Paused by Administrator',
+              { retryable: false, statusCode: 429 }
+            );
+          }
+
+          if (response.status === 413) {
+            const payload = await response.json().catch(() => ({}));
+            throw new ScanPipelineError(
+              'payload_too_large',
+              payload?.error || 'Receipt image is too large.',
+              { retryable: false, statusCode: 413 }
+            );
+          }
+
+          if (response.status === 400 || response.status === 422) {
+            const payload = await response.json().catch(() => ({}));
+            throw new ScanPipelineError(
+              'invalid_image',
+              payload?.error || `HTTP ${response.status} from AI proxy (${endpoint})`,
+              { retryable: false, statusCode: response.status }
+            );
+          }
+
+          if (!response.ok) {
+            const payload = await response.json().catch(() => null);
+            const errMessage =
+              payload?.error || `HTTP ${response.status} from AI proxy (${endpoint})`;
+            throw new ScanPipelineError('server_error', errMessage, {
+              retryable: response.status >= 500,
+              statusCode: response.status,
+            });
+          }
+
+          const data = await response.json();
+          if (externallyAborted || signal?.aborted) {
+            throw new ScanPipelineError('cancelled', 'Scan cancelled', { retryable: false });
+          }
+
+          const rawParsed = (data?.result || data) as GeminiReceiptResult;
+          if (!rawParsed || !Array.isArray(rawParsed.items) || rawParsed.items.length === 0) {
+            throw new ScanPipelineError(
+              'no_items',
+              'Nessuna voce rilevata nello scontrino.',
+              { retryable: false }
+            );
+          }
+
+          options?.onStageChange?.('reconciling', {
+            attempt: attempt + 1,
+            retrying: attempt > 0,
+          });
+          const parsed = this.normalizeReceiptResult(rawParsed);
+
+          this.fastestProxyBaseUrl = baseUrl;
+          const telemetry: LastAiParseTelemetry = {
+            proxyBaseUrl: baseUrl,
+            endpoint,
+            modelUsed: String(data?.modelUsed || 'unknown'),
+            responseTimeMs: Date.now() - reqStart,
+            parsedItemCount: parsed.items.length,
+            nonCopertoItemCount: parsed.items.filter((it) => !it.isCoperto).length,
+            copertoTotal: parsed.copertoTotal,
+            total: parsed.total,
+            restaurantName: parsed.restaurantName,
+            receiptCategory: parsed.receiptCategory,
+            currency: parsed.currency,
+            usage: data?.usage || null,
+            timestamp: new Date().toISOString(),
+          };
+          this.lastParseTelemetry = telemetry;
+          (globalThis as any).__QUOTA_LAST_AI_PARSE__ = telemetry;
+          return parsed;
+        } catch (err: any) {
+          if (
+            externallyAborted ||
+            signal?.aborted ||
+            (err instanceof ScanPipelineError && err.code === 'cancelled')
+          ) {
+            throw new ScanPipelineError('cancelled', 'Scan cancelled', {
+              retryable: false,
+              cause: err,
+            });
+          }
+          if (err instanceof ScanPipelineError) {
+            if (!err.retryable) {
+              throw err;
+            }
+            lastError = err;
+            hadRetryableFailure = true;
+          } else if (timedOut) {
+            lastError = new ScanPipelineError(
+              'timeout',
+              `AI proxy request timed out after ${timeoutMs}ms (${endpoint}).`,
+              { retryable: true, cause: err }
+            );
+            hadRetryableFailure = true;
+          } else {
+            const msg = String(err?.message || err);
+            if (msg.includes('AI Quota Paused by Administrator')) {
+              throw new ScanPipelineError('quota_paused', 'AI Quota Paused by Administrator', {
+                retryable: false,
+                statusCode: 429,
+                cause: err,
+              });
+            }
+            lastError = new ScanPipelineError('network', msg, {
+              retryable: true,
+              cause: err,
+            });
+            hadRetryableFailure = true;
+          }
+        } finally {
+          clearTimeout(timeoutId);
+          if (signal) {
+            signal.removeEventListener('abort', onExternalAbort);
+          }
         }
       }
+
+      if (hadRetryableFailure && attempt < maxTransientRetries) {
+        await delayWithAbort(900, signal);
+        continue;
+      }
+      break;
     }
 
     throw (
-      lastError || new Error('Impossibile contattare il server proxy Gemini AI (/api/ai/parse-receipt).')
+      lastError ||
+      new ScanPipelineError(
+        'network',
+        'Impossibile contattare il server proxy Gemini AI (/api/ai/parse-receipt).',
+        { retryable: true }
+      )
     );
   }
 

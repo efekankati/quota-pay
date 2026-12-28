@@ -41,13 +41,24 @@ import { Button } from '../components/common/Button';
 import { LegalFooter } from '../components/common/LegalFooter';
 import { LegalPageTarget } from '../components/common/CookieConsentBanner';
 import { showAppAlert } from '../store/useAlertStore';
-import { GeminiReceiptService } from '../services/ai/GeminiReceiptService';
+import { GeminiReceiptService, type GeminiReceiptResult } from '../services/ai/GeminiReceiptService';
 import { normalizeCurrencyCode, detectCurrencyFromText } from '../utils/currencyDetection';
 import { parseMonetaryInput } from '../utils/formatCurrency';
 import { ScanningOverlayHUD } from '../components/scanner/ScanningOverlayHUD';
 import { ParsedOcrBillSummary } from '../components/scanner/ReceiptOcrSplitVisualizer';
 import { base64ToBlobUrl } from '../utils/imageMemoryManager';
-import { processReceiptImage } from '../utils/receiptImageProcessor';
+import {
+  cleanupEphemeralReceiptUri,
+  processReceiptImage,
+  type ProcessedReceiptImage,
+} from '../utils/receiptImageProcessor';
+import {
+  ScanSessionCoordinator,
+  type ScanPipelineStage,
+  computeImageFingerprint,
+  getLocalizedScanErrorMessage,
+  isScanCancelledError,
+} from '../utils/scanLifecycle';
 import { SPACING, TYPOGRAPHY, RADIUS, SHADOWS } from '../config/theme';
 import { useHaptics } from '../hooks/useHaptics';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -290,9 +301,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [analyzingImageUri, setAnalyzingImageUri] = useState<string | null>(null);
   const [analyzingParsedBill, setAnalyzingParsedBill] = useState<ParsedOcrBillSummary | null>(null);
   const [analyzingError, setAnalyzingError] = useState<string | null>(null);
+  const [scanStage, setScanStage] = useState<ScanPipelineStage>('idle');
+  const [isRetrying, setIsRetrying] = useState(false);
+  const [correctionDraft, setCorrectionDraft] = useState<GeminiReceiptResult | null>(null);
   const [pendingBillId, setPendingBillId] = useState<string | null>(null);
   const activeBillIdRef = React.useRef<string>('');
-  const lastGalleryAssetRef = React.useRef<{ base64: string; uri?: string } | null>(null);
+  const lastGalleryAssetRef = React.useRef<{ base64: string; uri?: string; width?: number; height?: number } | null>(null);
+  const processedCaptureRef = React.useRef<{
+    processed: ProcessedReceiptImage;
+    fallbackBase64: string;
+    fingerprint?: string;
+    runId: number;
+  } | null>(null);
+  const committedBillRef = React.useRef(false);
+  const scanCoordinatorRef = React.useRef(new ScanSessionCoordinator());
   const scrollTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const modalScrollRef = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
   const isMountedRef = React.useRef(true);
@@ -301,6 +323,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      scanCoordinatorRef.current.cancelActive();
+      if (!committedBillRef.current && processedCaptureRef.current?.processed.uri) {
+        void cleanupEphemeralReceiptUri(processedCaptureRef.current.processed.uri);
+      }
       if (scrollTimerRef.current) {
         clearTimeout(scrollTimerRef.current);
       }
@@ -388,24 +414,171 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   /**
-   * Run OCR receipt analysis for a picked gallery image (supports inline Retry).
+   * Commits a verified (or user-corrected) gallery scan result into the bill store.
+   */
+  const commitVerifiedGalleryScan = (
+    parsed: GeminiReceiptResult,
+    processed: ProcessedReceiptImage,
+    fallbackBase64: string,
+    opts?: { runId?: number; fingerprint?: string }
+  ): string => {
+    const detectedCurrency =
+      normalizeCurrencyCode(parsed.currency) ||
+      detectCurrencyFromText(
+        [parsed.restaurantName, ...parsed.items.map((it) => it.name)].filter(Boolean).join(' ')
+      );
+    parsed.currency = detectedCurrency;
+    const lineItems = GeminiReceiptService.toLineItems(parsed);
+
+    if (!lineItems || lineItems.length === 0) {
+      throw new Error(t('noItemsInReceipt'));
+    }
+
+    const fallbackVenue = t('ocrReceiptFallbackMerchant');
+    const billTitle = parsed.restaurantName
+      ? t('expenseAtName', { name: parsed.restaurantName })
+      : t('newExpenseTitle');
+
+    const newBillId = createBill(
+      billTitle,
+      parsed.restaurantName || fallbackVenue,
+      {
+        id: user?.id || 'user_me',
+        name: user?.fullName || t('selfOrganizerName'),
+        isOrganizer: true,
+        status: 'pending',
+      },
+      {
+        currency: detectedCurrency,
+        receiptCategory: parsed.receiptCategory,
+        receiptDate: parsed.receiptDate,
+        taxPrinted: parsed.taxPrinted,
+        vatBreakdown: parsed.vatBreakdown,
+        initialAmount: parsed.total,
+        initialItems: lineItems,
+        billDiscounts: parsed.billDiscounts,
+        discountTotal: parsed.discountTotal,
+        scan: parsed.reconciliation,
+        copertoTotal: parsed.copertoTotal,
+        grandTotal: parsed.total,
+      }
+    );
+    activeBillIdRef.current = newBillId;
+    committedBillRef.current = true;
+    if (opts?.runId !== undefined) {
+      scanCoordinatorRef.current.recordCommittedBill(opts.runId, opts.fingerprint, newBillId);
+    }
+
+    const cleanBase64 = processed.base64 || fallbackBase64;
+    const cleanUri = processed.uri;
+    const managedBlobUrl = base64ToBlobUrl(cleanUri || cleanBase64, 'image/jpeg');
+
+    setItems(newBillId, lineItems, parsed.copertoTotal, parsed.total, {
+      receiptCategory: parsed.receiptCategory,
+      receiptDate: parsed.receiptDate,
+      taxPrinted: parsed.taxPrinted,
+      vatBreakdown: parsed.vatBreakdown,
+      billDiscounts: parsed.billDiscounts,
+      discountTotal: parsed.discountTotal,
+      scan: parsed.reconciliation,
+    });
+    updateBillMetadata(
+      newBillId,
+      {
+        restaurantName: parsed.restaurantName,
+        title: billTitle,
+        receiptCategory: parsed.receiptCategory,
+        receiptDate: parsed.receiptDate,
+        currency: detectedCurrency,
+        receiptImageUrl: managedBlobUrl || undefined,
+        receiptImageWidth: processed.width,
+        receiptImageHeight: processed.height,
+        receiptImageAspectRatio: processed.aspectRatio,
+      },
+      cleanBase64
+    );
+
+    setActiveBill(newBillId);
+    setPendingBillId(newBillId);
+    const normalizedBill = useBillStore.getState().bills.find((b) => b.id === newBillId);
+    setAnalyzingParsedBill({
+      restaurantName: parsed.restaurantName,
+      receiptCategory: normalizedBill?.receiptCategory || parsed.receiptCategory,
+      currency: detectedCurrency,
+      subtotal: parsed.subtotal,
+      vatAmount: normalizedBill?.taxSummary.totalVat ?? parsed.vatAmount,
+      total: normalizedBill?.taxSummary?.grandTotal ?? parsed.total,
+      copertoTotal: normalizedBill?.taxSummary?.copertoTotal ?? parsed.copertoTotal,
+      discountTotal: normalizedBill?.discountTotal ?? parsed.discountTotal,
+      billDiscounts: normalizedBill?.billDiscounts ?? parsed.billDiscounts,
+      items: (normalizedBill?.items || lineItems).map((item) => ({
+        id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        totalPrice: item.totalPrice,
+        originalPrice: item.originalPrice,
+        discountAmount: item.discountAmount,
+        discountLabel: item.discountLabel,
+        isCoperto: item.isCoperto,
+      })),
+    });
+    setCorrectionDraft(null);
+    setScanStage('ready');
+    setIsRetrying(false);
+    setIsAnalysisComplete(true);
+    return newBillId;
+  };
+
+  /**
+   * Run OCR receipt analysis for a picked gallery image (supports cancel, duplicate guard,
+   * retry, and guided correction).
    */
   const runGalleryReceiptAnalysis = async (asset: {
     base64: string;
     uri?: string;
     width?: number;
     height?: number;
+    allowDuplicate?: boolean;
   }) => {
-    lastGalleryAssetRef.current = asset;
+    const fingerprint = computeImageFingerprint(asset.base64, asset.width, asset.height);
+    const started = scanCoordinatorRef.current.beginRun({
+      fingerprint,
+      allowDuplicate: asset.allowDuplicate,
+    });
+    if (!started.started) {
+      if (started.reason === 'duplicate_recent') {
+        showAppAlert(
+          t('appName'),
+          t('scanErrorDuplicateRecent', 'This receipt was just added moments ago.'),
+          [{ text: t('acknowledge') }],
+          'info'
+        );
+      }
+      return;
+    }
+
+    const { runId, signal } = started;
+    lastGalleryAssetRef.current = {
+      base64: asset.base64,
+      uri: asset.uri,
+      width: asset.width,
+      height: asset.height,
+    };
+    committedBillRef.current = false;
+    processedCaptureRef.current = null;
     const initialPreviewUri = asset.uri || `data:image/jpeg;base64,${asset.base64}`;
     setAnalyzingImageUri(initialPreviewUri);
     setAnalyzingParsedBill(null);
     setAnalyzingError(null);
+    setCorrectionDraft(null);
+    setScanStage('preparing');
+    setIsRetrying(false);
     setIsAiAnalyzing(true);
     setIsAnalysisComplete(false);
     let createdBillId: string | null = null;
+    let processedUriToClean: string | null = null;
+
     try {
-      // Unified preprocessing: bake EXIF upright, proportionally scale, auto-isolate & polish
       const processed = await processReceiptImage(
         {
           uri: asset.uri,
@@ -418,121 +591,81 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           autoPolish: true,
           maxLongestEdge: 1800,
           quality: 0.88,
+          signal,
         }
       );
+
+      if (!scanCoordinatorRef.current.isCurrent(runId) || !isMountedRef.current) {
+        if (processed.uri && processed.uri !== asset.uri) {
+          void cleanupEphemeralReceiptUri(processed.uri);
+        }
+        return;
+      }
+
+      if (processed.uri && processed.uri !== asset.uri) {
+        processedUriToClean = processed.uri;
+      }
 
       const cleanBase64 = processed.base64 || asset.base64;
       const cleanUri = processed.uri || initialPreviewUri;
       setAnalyzingImageUri(cleanUri);
+      processedCaptureRef.current = {
+        processed,
+        fallbackBase64: asset.base64,
+        fingerprint,
+        runId,
+      };
 
-      const parsed = await GeminiReceiptService.parseReceipt(cleanBase64, 'image/jpeg');
-      if (!parsed.reconciliation || parsed.reconciliation.issues.length) {
+      const parsed = await GeminiReceiptService.parseReceipt(cleanBase64, 'image/jpeg', {
+        signal,
+        onStageChange: (stage, stageMeta) => {
+          if (!scanCoordinatorRef.current.isCurrent(runId) || !isMountedRef.current) return;
+          setScanStage(stage);
+          setIsRetrying(Boolean(stageMeta?.retrying));
+        },
+      });
+
+      if (!scanCoordinatorRef.current.isCurrent(runId) || !isMountedRef.current) {
+        return;
+      }
+
+      if (!parsed.reconciliation || parsed.reconciliation.issues.length > 0) {
+        if (parsed.items && parsed.items.length > 0) {
+          setIsRetrying(false);
+          setScanStage('needs_correction');
+          setCorrectionDraft(parsed);
+          return;
+        }
         throw new Error(t('receiptNeedsReview'));
       }
-      const detectedCurrency =
-        normalizeCurrencyCode(parsed.currency) ||
-        detectCurrencyFromText(
-          [parsed.restaurantName, ...parsed.items.map((it) => it.name)].filter(Boolean).join(' ')
-        );
-      parsed.currency = detectedCurrency;
-      const lineItems = GeminiReceiptService.toLineItems(parsed);
 
-      if (!lineItems || lineItems.length === 0) {
-        throw new Error(t('noItemsInReceipt'));
-      }
-
-      const fallbackVenue = t('ocrReceiptFallbackMerchant');
-      const billTitle = parsed.restaurantName
-        ? t('expenseAtName', { name: parsed.restaurantName })
-        : t('newExpenseTitle');
-
-      const newBillId = createBill(
-        billTitle,
-        parsed.restaurantName || fallbackVenue,
-        {
-          id: user?.id || 'user_me',
-          name: user?.fullName || t('selfOrganizerName'),
-          isOrganizer: true,
-          status: 'pending',
-        },
-        {
-          currency: detectedCurrency,
-          receiptCategory: parsed.receiptCategory,
-          receiptDate: parsed.receiptDate,
-          taxPrinted: parsed.taxPrinted,
-          vatBreakdown: parsed.vatBreakdown,
-          initialAmount: parsed.total,
-          initialItems: lineItems,
-          billDiscounts: parsed.billDiscounts,
-          discountTotal: parsed.discountTotal,
-          scan: parsed.reconciliation,
-          copertoTotal: parsed.copertoTotal,
-          grandTotal: parsed.total,
-        }
-      );
-      createdBillId = newBillId;
-      activeBillIdRef.current = newBillId;
-
-      const managedBlobUrl = base64ToBlobUrl(cleanUri || cleanBase64, 'image/jpeg');
-
-      setItems(newBillId, lineItems, parsed.copertoTotal, parsed.total, {
-        receiptCategory: parsed.receiptCategory,
-        receiptDate: parsed.receiptDate,
-        taxPrinted: parsed.taxPrinted,
-        vatBreakdown: parsed.vatBreakdown,
-        billDiscounts: parsed.billDiscounts,
-        discountTotal: parsed.discountTotal,
-        scan: parsed.reconciliation,
+      createdBillId = commitVerifiedGalleryScan(parsed, processed, asset.base64, {
+        runId,
+        fingerprint,
       });
-      updateBillMetadata(newBillId, {
-        restaurantName: parsed.restaurantName,
-        title: billTitle,
-        receiptCategory: parsed.receiptCategory,
-        receiptDate: parsed.receiptDate,
-        currency: detectedCurrency,
-        receiptImageUrl: managedBlobUrl || undefined,
-        receiptImageWidth: processed.width,
-        receiptImageHeight: processed.height,
-        receiptImageAspectRatio: processed.aspectRatio,
-      }, cleanBase64);
 
-      setActiveBill(newBillId);
-      setPendingBillId(newBillId);
-      const normalizedBill = useBillStore.getState().bills.find((b) => b.id === newBillId);
-      setAnalyzingParsedBill({
-        restaurantName: parsed.restaurantName,
-        receiptCategory: normalizedBill?.receiptCategory || parsed.receiptCategory,
-        currency: detectedCurrency,
-        subtotal: parsed.subtotal,
-        vatAmount: normalizedBill?.taxSummary.totalVat ?? parsed.vatAmount,
-        total: normalizedBill?.taxSummary?.grandTotal ?? parsed.total,
-        copertoTotal: normalizedBill?.taxSummary?.copertoTotal ?? parsed.copertoTotal,
-        discountTotal: normalizedBill?.discountTotal ?? parsed.discountTotal,
-        billDiscounts: normalizedBill?.billDiscounts ?? parsed.billDiscounts,
-        items: (normalizedBill?.items || lineItems).map((item) => ({
-          id: item.id,
-          name: item.name,
-          quantity: item.quantity,
-          totalPrice: item.totalPrice,
-          originalPrice: item.originalPrice,
-          discountAmount: item.discountAmount,
-          discountLabel: item.discountLabel,
-          isCoperto: item.isCoperto,
-        })),
-      });
-      setIsAnalysisComplete(true);
-      // Older proxies can substitute a computed total without evidence.
       if (parsed.printedTotalPresent === undefined) {
         showAppAlert(t('receiptNeedsReview'), t('checkPrintedTotal'), [{ text: t('acknowledge') }], 'info');
       }
     } catch (err: any) {
+      if (isScanCancelledError(err) || !scanCoordinatorRef.current.isCurrent(runId) || !isMountedRef.current) {
+        if (!committedBillRef.current && processedUriToClean) {
+          void cleanupEphemeralReceiptUri(processedUriToClean);
+        }
+        return;
+      }
       setIsAnalysisComplete(false);
+      setIsRetrying(false);
+      setScanStage('error');
+      setCorrectionDraft(null);
       if (createdBillId) {
         deleteBill(createdBillId);
       }
       setPendingBillId(null);
       console.error('Gallery AI parsing error:', err);
-      setAnalyzingError(err?.message || t('aiErrorTitle'));
+      setAnalyzingError(getLocalizedScanErrorMessage(err, t));
+    } finally {
+      scanCoordinatorRef.current.finishRun(runId);
     }
   };
 
@@ -864,9 +997,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         receiptImageUri={analyzingImageUri}
         parsedBill={analyzingParsedBill}
         errorMessage={analyzingError}
+        scanStage={scanStage}
+        isRetrying={isRetrying}
+        correctionDraft={correctionDraft}
+        onConfirmCorrection={(corrected) => {
+          const cap = processedCaptureRef.current;
+          if (!cap) return;
+          try {
+            const newId = commitVerifiedGalleryScan(corrected, cap.processed, cap.fallbackBase64, {
+              runId: cap.runId,
+              fingerprint: cap.fingerprint,
+            });
+            handleProceedFromHud(newId);
+          } catch (err: any) {
+            setCorrectionDraft(null);
+            setScanStage('error');
+            setAnalyzingError(getLocalizedScanErrorMessage(err, t));
+          }
+        }}
         onRetry={() => {
           if (lastGalleryAssetRef.current) {
-            void runGalleryReceiptAnalysis(lastGalleryAssetRef.current);
+            void runGalleryReceiptAnalysis({
+              ...lastGalleryAssetRef.current,
+              allowDuplicate: true,
+            });
           }
         }}
         onAddItem={(item) => {
@@ -878,11 +1032,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onSplit={handleProceedFromHud}
         onFinishedAnimation={() => handleProceedFromHud()}
         onCancel={() => {
+          scanCoordinatorRef.current.cancelActive();
+          if (!committedBillRef.current && processedCaptureRef.current?.processed.uri) {
+            void cleanupEphemeralReceiptUri(processedCaptureRef.current.processed.uri);
+          }
+          processedCaptureRef.current = null;
+          committedBillRef.current = false;
           if (pendingBillId) {
             deleteBill(pendingBillId);
             setPendingBillId(null);
           }
           activeBillIdRef.current = '';
+          setScanStage('idle');
+          setIsRetrying(false);
+          setCorrectionDraft(null);
           setIsAiAnalyzing(false);
           setIsAnalysisComplete(false);
           setAnalyzingImageUri(null);

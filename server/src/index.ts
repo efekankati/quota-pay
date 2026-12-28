@@ -508,10 +508,40 @@ export function createQuotaServer() {
           return;
         }
 
-        const { result, usage, modelUsed } = await ServerGeminiProxy.parseReceipt(
-          base64Data,
-          mimeType
-        );
+        const reqAbortController = new AbortController();
+        const resAny = res as any;
+        const onClientClose = () => {
+          if (!resAny.writableEnded) {
+            reqAbortController.abort();
+          }
+        };
+        if (typeof resAny.on === 'function') {
+          resAny.on('close', onClientClose);
+        }
+
+        let result: Awaited<ReturnType<typeof ServerGeminiProxy.parseReceipt>>['result'];
+        let usage: Awaited<ReturnType<typeof ServerGeminiProxy.parseReceipt>>['usage'];
+        let modelUsed: string;
+        try {
+          const parsed = await ServerGeminiProxy.parseReceipt(
+            base64Data,
+            mimeType,
+            reqAbortController.signal
+          );
+          result = parsed.result;
+          usage = parsed.usage;
+          modelUsed = parsed.modelUsed;
+        } catch (parseErr: any) {
+          base64Data = null;
+          if (reqAbortController.signal.aborted || parseErr?.name === 'AbortError') {
+            return;
+          }
+          throw parseErr;
+        } finally {
+          if (typeof resAny.removeListener === 'function') {
+            resAny.removeListener('close', onClientClose);
+          }
+        }
         base64Data = null; // Allow GC to reclaim base64 payload immediately
 
         // Atomically record tokens & cost (0ms in-memory + background Supabase RPC sync)

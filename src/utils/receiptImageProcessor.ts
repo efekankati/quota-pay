@@ -12,7 +12,68 @@ import {
   validateImageDimensions,
   warpPerspectiveRGBA,
 } from './receiptBoundaryDetector';
-import { base64ToBlobUrl } from './imageMemoryManager';
+import { base64ToBlobUrl, revokeBlobUrl } from './imageMemoryManager';
+import { throwIfAborted } from './scanLifecycle';
+
+export const DEFAULT_MAX_OUTPUT_BASE64_BYTES = 2_400_000;
+export const MAX_SAFE_RECEIPT_PIXELS = 2_600_000;
+
+/**
+ * Computes memory-safe target dimensions that preserve aspect ratio, allow
+ * extra vertical headroom for tall thermal receipts (aspect >= 2.2), and
+ * strictly cap total decoded pixel count so Android bitmaps never OOM.
+ */
+export function computeMemorySafeTargetDimensions(
+  width: number,
+  height: number,
+  maxLongestEdge: number = DEFAULT_MAX_LONGEST_EDGE,
+  maxPixels: number = MAX_SAFE_RECEIPT_PIXELS
+): ImageDimensions {
+  const dims = validateImageDimensions(width, height);
+  const longest = Math.max(dims.width, dims.height);
+  const shortest = Math.min(dims.width, dims.height);
+  const aspect = shortest > 0 ? longest / shortest : 1;
+  const effectiveMaxEdge =
+    aspect >= 2.2 ? Math.max(maxLongestEdge, 2100) : maxLongestEdge;
+
+  let target = scaleToLongestEdge(dims.width, dims.height, effectiveMaxEdge);
+  const pixels = target.width * target.height;
+  if (maxPixels > 0 && pixels > maxPixels) {
+    const scale = Math.sqrt(maxPixels / pixels);
+    const outW = Math.max(1, Math.floor(target.width * scale));
+    const outH = Math.max(1, Math.floor(target.height * scale));
+    target = {
+      width: outW,
+      height: outH,
+      aspectRatio: outW / outH,
+    };
+  }
+  return target;
+}
+
+/**
+ * Best-effort cleanup of an ephemeral scan preview/temp URI.
+ * On Web, revokes `blob:` Object URLs. On Native, ONLY deletes files strictly
+ * inside `FileSystem.cacheDirectory` (never touches `documentDirectory` or `qp-receipts/`).
+ */
+export async function cleanupEphemeralReceiptUri(uri?: string | null): Promise<void> {
+  if (!uri || typeof uri !== 'string') return;
+  if (uri.startsWith('blob:')) {
+    revokeBlobUrl(uri);
+    return;
+  }
+  if (Platform.OS === 'web' || !uri.startsWith('file://')) return;
+  try {
+    const FileSystem = require('expo-file-system/legacy') as typeof import('expo-file-system/legacy');
+    const cacheDir = FileSystem.cacheDirectory;
+    if (!cacheDir) return;
+    const normalizedCache = cacheDir.replace(/\/+$/, '') + '/';
+    if (!uri.startsWith(normalizedCache)) return;
+    await FileSystem.deleteAsync(uri, { idempotent: true });
+  } catch {
+    // Best-effort cleanup only
+  }
+}
 
 export interface ReceiptImageInput {
   /** Native file:// URI, web blob:/data: URI, or empty string if only base64 is given. */
@@ -53,6 +114,10 @@ export interface ReceiptImageProcessOptions {
   autoRotateLandscapeToPortrait?: boolean;
   /** Safety margin around auto-detected receipt bounds (default 0.025 = 2.5%). */
   safeMarginRatio?: number;
+  /** Optional abort signal checked between preprocessing stages. */
+  signal?: AbortSignal;
+  /** Adaptive target cap on output JPEG base64 length (default 2.4MB). */
+  maxOutputBase64Bytes?: number;
 }
 
 export interface ProcessedReceiptImage extends ImageDimensions {
@@ -246,12 +311,18 @@ async function encodeCanvasToJpeg(
 async function processOnWeb(
   input: ReceiptImageInput,
   options: Required<
-    Pick<ReceiptImageProcessOptions, 'maxLongestEdge' | 'quality' | 'autoIsolate' | 'autoPolish' | 'safeMarginRatio'>
+    Pick<
+      ReceiptImageProcessOptions,
+      'maxLongestEdge' | 'quality' | 'autoIsolate' | 'autoPolish' | 'safeMarginRatio' | 'maxOutputBase64Bytes'
+    >
   > &
     ReceiptImageProcessOptions
 ): Promise<ProcessedReceiptImage> {
+  throwIfAborted(options.signal);
   const decoded = await decodeWebImageUpright(input);
+  let canvas: HTMLCanvasElement | null = null;
   try {
+    throwIfAborted(options.signal);
     let cropApplied = false;
     let perspectiveCorrected = false;
     let detectionConfidence = 0;
@@ -283,9 +354,9 @@ async function processOnWeb(
       }
     }
 
-    // Step 2: Bake EXIF orientation & proportionally cap longest edge
-    const scaled = scaleToLongestEdge(sw, sh, options.maxLongestEdge);
-    let canvas = createOffscreenCanvas(scaled.width, scaled.height);
+    // Step 2: Bake EXIF orientation & memory-bounded proportional scaling
+    const scaled = computeMemorySafeTargetDimensions(sw, sh, options.maxLongestEdge);
+    canvas = createOffscreenCanvas(scaled.width, scaled.height);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) {
       throw new Error('2D canvas context unavailable.');
@@ -294,15 +365,25 @@ async function processOnWeb(
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(decoded.source, sx, sy, sw, sh, 0, 0, scaled.width, scaled.height);
 
+    const replaceCanvas = (next: HTMLCanvasElement) => {
+      if (canvas && canvas !== next) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      canvas = next;
+    };
+
     // Step 3: Manual rotation or optional auto-upright for sideways receipts
     const manualDeg = normalizeRightAngleRotation(options.manualRotationDeg);
     if (manualDeg !== 0) {
-      canvas = rotateCanvas(canvas, manualDeg);
+      replaceCanvas(rotateCanvas(canvas, manualDeg));
       rotationApplied = manualDeg;
     } else if (options.autoRotateLandscapeToPortrait && canvas.width > canvas.height * 1.18) {
-      canvas = rotateCanvas(canvas, 90);
+      replaceCanvas(rotateCanvas(canvas, 90));
       rotationApplied = 90;
     }
+
+    throwIfAborted(options.signal);
 
     // Step 4: Automatic paper boundary isolation (perspective unwarp OR tight safe crop)
     if (options.autoIsolate && canvas.width >= 48 && canvas.height >= 48) {
@@ -334,7 +415,7 @@ async function processOnWeb(
                 const outData = warpCtx.createImageData(warped.width, warped.height);
                 outData.data.set(warped.rgba);
                 warpCtx.putImageData(outData, 0, 0);
-                canvas = warpCanvas;
+                replaceCanvas(warpCanvas);
                 cropApplied = true;
                 perspectiveCorrected = true;
               }
@@ -342,7 +423,7 @@ async function processOnWeb(
           } else {
             const r = detection.cropRect;
             if (r.width >= 32 && r.height >= 32) {
-              const cropDims = scaleToLongestEdge(r.width, r.height, options.maxLongestEdge);
+              const cropDims = computeMemorySafeTargetDimensions(r.width, r.height, options.maxLongestEdge);
               const cropCanvas = createOffscreenCanvas(cropDims.width, cropDims.height);
               const cropCtx = cropCanvas.getContext('2d', { willReadFrequently: true });
               if (cropCtx) {
@@ -359,7 +440,7 @@ async function processOnWeb(
                   cropDims.width,
                   cropDims.height
                 );
-                canvas = cropCanvas;
+                replaceCanvas(cropCanvas);
                 cropApplied = true;
               }
             }
@@ -367,6 +448,8 @@ async function processOnWeb(
         }
       }
     }
+
+    throwIfAborted(options.signal);
 
     // Step 5: Subtle non-destructive lighting/contrast cleanup for faint thermal ink
     if (options.autoPolish && canvas.width >= 32 && canvas.height >= 32) {
@@ -378,8 +461,38 @@ async function processOnWeb(
       }
     }
 
+    throwIfAborted(options.signal);
+
+    // Step 6: Adaptive compression capped by maxOutputBase64Bytes
+    let encoded = await encodeCanvasToJpeg(canvas, options.quality);
+    const adaptiveSteps: Array<{ quality: number; scale: number }> = [
+      { quality: 0.74, scale: 1 },
+      { quality: 0.60, scale: 0.8 },
+    ];
+    for (const step of adaptiveSteps) {
+      if (encoded.base64.length <= options.maxOutputBase64Bytes) break;
+      throwIfAborted(options.signal);
+      if (step.scale < 1) {
+        const downCanvas = createOffscreenCanvas(
+          Math.max(32, Math.round(canvas.width * step.scale)),
+          Math.max(32, Math.round(canvas.height * step.scale))
+        );
+        const downCtx = downCanvas.getContext('2d');
+        if (downCtx) {
+          downCtx.imageSmoothingEnabled = true;
+          downCtx.imageSmoothingQuality = 'high';
+          downCtx.drawImage(canvas, 0, 0, downCanvas.width, downCanvas.height);
+          replaceCanvas(downCanvas);
+        }
+      }
+      const nextEncoded = await encodeCanvasToJpeg(canvas, step.quality);
+      if (encoded.uri !== nextEncoded.uri && encoded.uri.startsWith('blob:')) {
+        revokeBlobUrl(encoded.uri);
+      }
+      encoded = nextEncoded;
+    }
+
     const finalDims = validateImageDimensions(canvas.width, canvas.height);
-    const encoded = await encodeCanvasToJpeg(canvas, options.quality);
 
     return {
       uri: encoded.uri,
@@ -395,6 +508,11 @@ async function processOnWeb(
       detectionReason,
     };
   } finally {
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+      canvas = null;
+    }
     decoded.cleanup();
   }
 }
@@ -410,10 +528,14 @@ async function processOnWeb(
 async function processOnNative(
   input: ReceiptImageInput,
   options: Required<
-    Pick<ReceiptImageProcessOptions, 'maxLongestEdge' | 'quality' | 'autoIsolate' | 'autoPolish' | 'safeMarginRatio'>
+    Pick<
+      ReceiptImageProcessOptions,
+      'maxLongestEdge' | 'quality' | 'autoIsolate' | 'autoPolish' | 'safeMarginRatio' | 'maxOutputBase64Bytes'
+    >
   > &
     ReceiptImageProcessOptions
 ): Promise<ProcessedReceiptImage> {
+  throwIfAborted(options.signal);
   const sourceUri =
     input.uri ||
     (input.base64
@@ -438,9 +560,11 @@ async function processOnNative(
     };
   }
 
+  const intermediateUris: string[] = [];
   try {
     // Dynamic import avoids breaking web/node bundles and gracefully falls back if APK lacks native module
     const ImageManipulator = await import('expo-image-manipulator');
+    throwIfAborted(options.signal);
 
     // Step 1: No-op save pass bakes EXIF orientation permanently into upright pixel buffers
     const upright = await ImageManipulator.manipulateAsync(sourceUri, [], {
@@ -448,6 +572,10 @@ async function processOnNative(
       compress: 0.96,
       base64: false,
     });
+    if (upright.uri && upright.uri !== sourceUri) {
+      intermediateUris.push(upright.uri);
+    }
+    throwIfAborted(options.signal);
 
     const actions: Array<
       | { crop: CropRect }
@@ -494,26 +622,65 @@ async function processOnNative(
       rotationApplied = 90;
     }
 
-    // Step 4: Proportional longest-edge scaling (only cap longest side — never distort)
-    const longest = Math.max(curW, curH);
-    if (longest > options.maxLongestEdge) {
-      if (curW >= curH) {
-        actions.push({ resize: { width: options.maxLongestEdge } });
+    // Step 4: Memory-bounded proportional scaling (caps both edge and total pixels)
+    const safeDims = computeMemorySafeTargetDimensions(curW, curH, options.maxLongestEdge);
+    if (safeDims.width < curW || safeDims.height < curH) {
+      if (safeDims.width >= safeDims.height) {
+        actions.push({ resize: { width: safeDims.width } });
       } else {
-        actions.push({ resize: { height: options.maxLongestEdge } });
+        actions.push({ resize: { height: safeDims.height } });
       }
+      curW = safeDims.width;
+      curH = safeDims.height;
     }
 
-    const result = await ImageManipulator.manipulateAsync(upright.uri, actions, {
+    let result = await ImageManipulator.manipulateAsync(upright.uri, actions, {
       format: ImageManipulator.SaveFormat.JPEG,
       compress: Math.max(0.4, Math.min(0.95, options.quality)),
       base64: true,
     });
+    let finalBase64 = result.base64 ? stripDataUrlPrefix(result.base64) : fallbackBase64;
+    let finalW = result.width || curW;
+    let finalH = result.height || curH;
 
-    const finalDims = validateImageDimensions(result.width || curW, result.height || curH);
+    // Step 5: Adaptive compression pass if encoded payload still exceeds maxOutputBase64Bytes
+    const adaptiveSteps: Array<{ quality: number; scale: number }> = [
+      { quality: 0.72, scale: 1 },
+      { quality: 0.58, scale: 0.8 },
+    ];
+    for (const step of adaptiveSteps) {
+      if (finalBase64.length <= options.maxOutputBase64Bytes) break;
+      throwIfAborted(options.signal);
+      if (result.uri && result.uri !== sourceUri) {
+        intermediateUris.push(result.uri);
+      }
+      const retryActions: Array<{ resize: { width?: number; height?: number } }> = [];
+      if (step.scale < 1) {
+        const nextW = Math.max(32, Math.round(finalW * step.scale));
+        retryActions.push({ resize: { width: nextW } });
+      }
+      result = await ImageManipulator.manipulateAsync(result.uri, retryActions, {
+        format: ImageManipulator.SaveFormat.JPEG,
+        compress: step.quality,
+        base64: true,
+      });
+      finalBase64 = result.base64 ? stripDataUrlPrefix(result.base64) : finalBase64;
+      finalW = result.width || finalW;
+      finalH = result.height || finalH;
+    }
+
+    // Remove superseded intermediate cache files
+    for (const tmp of intermediateUris) {
+      if (tmp && tmp !== result.uri && tmp !== sourceUri) {
+        void cleanupEphemeralReceiptUri(tmp);
+      }
+    }
+
+    throwIfAborted(options.signal);
+    const finalDims = validateImageDimensions(finalW, finalH);
     return {
       uri: result.uri,
-      base64: result.base64 ? stripDataUrlPrefix(result.base64) : fallbackBase64,
+      base64: finalBase64,
       mimeType: 'image/jpeg',
       width: finalDims.width,
       height: finalDims.height,
@@ -524,7 +691,15 @@ async function processOnNative(
       detectionConfidence: cropApplied ? 0.8 : 0.5,
       detectionReason,
     };
-  } catch (err) {
+  } catch (err: any) {
+    for (const tmp of intermediateUris) {
+      if (tmp && tmp !== sourceUri) {
+        void cleanupEphemeralReceiptUri(tmp);
+      }
+    }
+    if (err?.code === 'cancelled' || options.signal?.aborted) {
+      throw err;
+    }
     console.warn('[receiptImageProcessor] Native manipulator fallback:', err);
     return {
       uri: sourceUri,
@@ -556,9 +731,11 @@ export async function processReceiptImage(
     autoIsolate: options.autoIsolate ?? true,
     autoPolish: options.autoPolish ?? true,
     safeMarginRatio: options.safeMarginRatio ?? DEFAULT_SAFE_MARGIN_RATIO,
+    maxOutputBase64Bytes: options.maxOutputBase64Bytes ?? DEFAULT_MAX_OUTPUT_BASE64_BYTES,
     cameraGuideCrop: options.cameraGuideCrop,
     manualRotationDeg: options.manualRotationDeg,
     autoRotateLandscapeToPortrait: options.autoRotateLandscapeToPortrait ?? false,
+    signal: options.signal,
   };
 
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
