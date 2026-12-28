@@ -1171,6 +1171,48 @@ function invokeWebPrintWithTitle(html: string, filenameBase: string): boolean {
 }
 
 /**
+ * Pure helper selecting stale cached PDF exports to remove while always keeping
+ * the actively exported file (`keepName`).
+ */
+export function selectStalePdfExportsToPrune(
+  entries: Array<{ name: string; modificationTimeMs?: number }>,
+  keepName: string,
+  nowMs: number = Date.now(),
+  options?: { maxAgeMs?: number; maxFiles?: number }
+): string[] {
+  const maxAgeMs = options?.maxAgeMs ?? 24 * 60 * 60 * 1000;
+  const maxFiles = Math.max(1, options?.maxFiles ?? 10);
+  const toDelete = new Set<string>();
+
+  const candidates = entries
+    .filter((entry) => entry && entry.name && entry.name !== keepName)
+    .sort((a, b) => (b.modificationTimeMs ?? 0) - (a.modificationTimeMs ?? 0));
+
+  const kept: Array<{ name: string; modificationTimeMs?: number }> = [];
+  for (const entry of candidates) {
+    if (
+      typeof entry.modificationTimeMs === 'number' &&
+      Number.isFinite(entry.modificationTimeMs) &&
+      nowMs - entry.modificationTimeMs > maxAgeMs
+    ) {
+      toDelete.add(entry.name);
+      continue;
+    }
+    kept.push(entry);
+  }
+
+  // Reserve 1 slot for `keepName`
+  const maxOtherFiles = Math.max(0, maxFiles - 1);
+  if (kept.length > maxOtherFiles) {
+    for (const overflow of kept.slice(maxOtherFiles)) {
+      toDelete.add(overflow.name);
+    }
+  }
+
+  return Array.from(toDelete);
+}
+
+/**
  * Generates a PDF file with an intelligent filename (`Quota Pay - {Merchant} - {YYYY-MM-DD}.pdf`)
  * and opens the platform-native viewer/share sheet on iOS/Android, or browser Save-as-PDF
  * dialog with matching default document title on Web.
@@ -1219,6 +1261,40 @@ export async function exportBillToNamedPdf(
       const destUri = `${exportDir}${uniqueName}`;
       await FileSystem.copyAsync({ from: printed.uri, to: destUri });
       targetUri = destUri;
+
+      // Remove redundant source temp PDF created by Print.printToFileAsync
+      if (printed.uri !== destUri) {
+        try {
+          await FileSystem.deleteAsync(printed.uri, { idempotent: true });
+        } catch {}
+      }
+
+      // Best-effort pruning of stale cached PDF exports (never deletes `uniqueName`)
+      try {
+        const entryInfos = await Promise.all(
+          existingNames.map(async (name) => {
+            try {
+              const info = await FileSystem.getInfoAsync(`${exportDir}${name}`);
+              const modSec = (info as { modificationTime?: number })?.modificationTime;
+              return {
+                name,
+                modificationTimeMs:
+                  typeof modSec === 'number' && Number.isFinite(modSec)
+                    ? modSec * 1000
+                    : undefined,
+              };
+            } catch {
+              return { name, modificationTimeMs: undefined };
+            }
+          })
+        );
+        const staleNames = selectStalePdfExportsToPrune(entryInfos, uniqueName);
+        for (const stale of staleNames) {
+          try {
+            await FileSystem.deleteAsync(`${exportDir}${stale}`, { idempotent: true });
+          } catch {}
+        }
+      } catch {}
     }
 
     if (Platform.OS === 'ios') {

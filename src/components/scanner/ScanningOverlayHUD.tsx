@@ -23,6 +23,7 @@ import {
   Fuel,
   Lock,
   Minus,
+  Pencil,
   Plus,
   PlusCircle,
   Receipt,
@@ -33,6 +34,7 @@ import {
   Ticket,
   Trash2,
   UtensilsCrossed,
+  AlertTriangle,
   X,
 } from 'lucide-react-native';
 import { useLanguageStore } from '../../store/useLanguageStore';
@@ -40,12 +42,26 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useBillStore } from '../../store/useBillStore';
 import { FONT_FAMILIES, RADIUS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
-import { formatCurrency, parseMonetaryInput, roundToCurrency } from '../../utils/formatCurrency';
+import {
+  formatCurrency,
+  fromScaledMinorUnits,
+  parseMonetaryInput,
+  roundToCurrency,
+} from '../../utils/formatCurrency';
 import {
   VALID_RECEIPT_CATEGORIES,
   resolveBillReceiptCategory,
 } from '../../utils/receiptEngine';
 import type { BillDiscount, LineItem, ReceiptCategory } from '../../types/bill';
+import type { GeminiReceiptResult } from '../../services/ai/GeminiReceiptService';
+import {
+  type ScanCorrectionDraft,
+  type ScanCorrectionDraftItem,
+  type ScanPipelineStage,
+  createCorrectionDraft,
+  reconcileCorrectionDraft,
+} from '../../utils/scanLifecycle';
+import type { Issue } from '../../utils/receiptReconciliation';
 import { QuotaLogo } from '../common/QuotaLogo';
 import { FloatingBottomModal } from '../common/FloatingBottomModal';
 import {
@@ -69,6 +85,10 @@ interface ScanningOverlayHUDProps {
   receiptImageUri?: string | null;
   parsedBill?: ParsedOcrBillSummary | null;
   errorMessage?: string | null;
+  scanStage?: ScanPipelineStage;
+  isRetrying?: boolean;
+  correctionDraft?: GeminiReceiptResult | null;
+  onConfirmCorrection?: (corrected: GeminiReceiptResult) => void;
   onFinishedAnimation?: () => void;
   /**
    * Invoked when the user taps the interactive top-right `SPLIT` button on the
@@ -82,6 +102,30 @@ interface ScanningOverlayHUDProps {
   onAddItem?: (item: ScanningHudNewItemPayload) => void;
   onRetry?: () => void;
   onCancel?: () => void;
+}
+
+const CORRECTION_CURRENCIES = ['EUR', 'TRY', 'USD', 'GBP', 'CHF', 'PLN', 'CAD', 'AUD', 'JPY'];
+
+function mapIssueToLabel(issue: Issue, t: (key: string, fallback?: string) => string): string {
+  switch (issue) {
+    case 'missing_total':
+      return t('correctionIssueMissingTotal', 'Printed total missing');
+    case 'unexplained_difference':
+    case 'line_total_mismatch':
+      return t('correctionIssueMismatch', 'Sum differs from printed total');
+    case 'ambiguous_currency':
+      return t('correctionIssueCurrency', 'Confirm currency');
+    case 'ambiguous_discount':
+      return t('correctionIssueDiscount', 'Check discount');
+    case 'ambiguous_tax':
+      return t('correctionIssueTax', 'Check VAT or tax');
+    case 'duplicate_candidate':
+      return t('correctionIssueDuplicate', 'Possible duplicate item');
+    case 'incomplete_extraction':
+      return t('correctionIssueIncomplete', 'Incomplete scan');
+    default:
+      return t('correctionIssueGeneric', 'Verify extracted amounts');
+  }
 }
 
 interface ReviewLineItem extends ParsedOcrLinePreview {
@@ -348,6 +392,10 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   receiptImageUri,
   parsedBill,
   errorMessage,
+  scanStage,
+  isRetrying = false,
+  correctionDraft,
+  onConfirmCorrection,
   onFinishedAnimation,
   onSplit,
   onAddItem,
@@ -385,6 +433,20 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   const [newItemPrice, setNewItemPrice] = useState('');
   const [newItemIsCoperto, setNewItemIsCoperto] = useState(false);
   const [addItemError, setAddItemError] = useState<string | null>(null);
+
+  // Guided Correction Mode state (active only when `correctionDraft` prop is non-null)
+  const [draftState, setDraftState] = useState<ScanCorrectionDraft | null>(null);
+  const [draftTotalInput, setDraftTotalInput] = useState('');
+  const [isCurrencyPickerOpen, setIsCurrencyPickerOpen] = useState(false);
+  const [editingDraftItem, setEditingDraftItem] = useState<ScanCorrectionDraftItem | null>(null);
+  const [editItemName, setEditItemName] = useState('');
+  const [editItemQuantity, setEditItemQuantity] = useState(1);
+  const [editItemTotal, setEditItemTotal] = useState('');
+  const [editItemError, setEditItemError] = useState<string | null>(null);
+  const [draftUndoItem, setDraftUndoItem] = useState<{
+    item: ScanCorrectionDraftItem;
+    index: number;
+  } | null>(null);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(10)).current;
@@ -499,6 +561,31 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
     setNewlyAddedIds([]);
     setUndoSnapshot(null);
   }, [isScanning, parsedBill]);
+
+  // Seed Guided Correction draft when a flagged scan arrives
+  useEffect(() => {
+    if (!isScanning || !correctionDraft) {
+      setDraftState(null);
+      setDraftTotalInput('');
+      setEditingDraftItem(null);
+      setIsCurrencyPickerOpen(false);
+      setDraftUndoItem(null);
+      return;
+    }
+    const seeded = createCorrectionDraft(correctionDraft);
+    setDraftState(seeded);
+    setDraftTotalInput(
+      seeded.printedTotal !== null ? String(seeded.printedTotal) : ''
+    );
+    setEditingDraftItem(null);
+    setIsCurrencyPickerOpen(false);
+    setDraftUndoItem(null);
+  }, [isScanning, correctionDraft]);
+
+  const draftReconciliation = useMemo(() => {
+    if (!draftState) return null;
+    return reconcileCorrectionDraft(draftState);
+  }, [draftState]);
 
   useEffect(() => {
     if (isScanning && isComplete && !errorMessage) {
@@ -738,7 +825,8 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
 
   const handleConfirmAddItem = useCallback(() => {
     const trimmedName = newItemName.trim();
-    const parsedPrice = parseMonetaryInput(newItemPrice, { currency });
+    const effectiveCurrency = draftState?.currency || currency;
+    const parsedPrice = parseMonetaryInput(newItemPrice, { currency: effectiveCurrency });
     if (!trimmedName || parsedPrice === null || parsedPrice <= 0) {
       setAddItemError(t('invalidItemError'));
       return;
@@ -746,7 +834,30 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
 
     const qty = Math.max(1, newItemQuantity);
     const roundedTotal = parsedPrice;
-    const unitPrice = roundToCurrency(roundedTotal / qty, currency);
+    const unitPrice = roundToCurrency(roundedTotal / qty, effectiveCurrency);
+
+    if (draftState) {
+      const addedDraft: ScanCorrectionDraftItem = {
+        draftId: `draft_added_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        name: trimmedName,
+        quantity: qty,
+        unitPrice,
+        totalPrice: roundedTotal,
+        isCoperto: draftState.receiptCategory === 'restaurant' && newItemIsCoperto,
+      };
+      setDraftState((prev) =>
+        prev ? { ...prev, items: [...prev.items, addedDraft] } : prev
+      );
+      successNotification();
+      setIsAddItemModalOpen(false);
+      setNewItemName('');
+      setNewItemQuantity(1);
+      setNewItemPrice('');
+      setNewItemIsCoperto(false);
+      setAddItemError(null);
+      return;
+    }
+
     const effectiveIsCoperto = isRestaurantReceipt && newItemIsCoperto;
 
     const targetBillId = billId || useBillStore.getState().activeBillId;
@@ -810,6 +921,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
     newItemName,
     newItemPrice,
     currency,
+    draftState,
     newItemQuantity,
     newItemIsCoperto,
     isRestaurantReceipt,
@@ -820,6 +932,108 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
     pulseSummaryBadge,
     reduceMotion,
   ]);
+
+  const openEditDraftItem = useCallback(
+    (item: ScanCorrectionDraftItem) => {
+      lightImpact();
+      setEditingDraftItem(item);
+      setEditItemName(item.name);
+      setEditItemQuantity(Math.max(1, Math.round(item.quantity)));
+      setEditItemTotal(String(item.totalPrice));
+      setEditItemError(null);
+    },
+    [lightImpact]
+  );
+
+  const handleSaveDraftItem = useCallback(() => {
+    if (!editingDraftItem || !draftState) return;
+    const trimmedName = editItemName.trim();
+    const parsedTotal = parseMonetaryInput(editItemTotal, {
+      currency: draftState.currency || 'EUR',
+      allowZero: true,
+    });
+    if (!trimmedName || parsedTotal === null || parsedTotal < 0) {
+      setEditItemError(t('invalidItemError'));
+      return;
+    }
+    const qty = Math.max(1, editItemQuantity);
+    const effCur = draftState.currency || 'EUR';
+    const unit = roundToCurrency(parsedTotal / qty, effCur);
+    setDraftState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        items: prev.items.map((row) =>
+          row.draftId === editingDraftItem.draftId
+            ? {
+                ...row,
+                name: trimmedName,
+                quantity: qty,
+                unitPrice: unit,
+                totalPrice: parsedTotal,
+                // Clear stale pre-edit promotion/measurement metadata when user overrides amount
+                measurement:
+                  row.measurement && row.totalPrice === parsedTotal && qty === 1
+                    ? row.measurement
+                    : undefined,
+                originalPrice:
+                  row.discountAmount && row.totalPrice === parsedTotal
+                    ? row.originalPrice
+                    : undefined,
+                discountAmount:
+                  row.discountAmount && row.totalPrice === parsedTotal
+                    ? row.discountAmount
+                    : undefined,
+              }
+            : row
+        ),
+      };
+    });
+    successNotification();
+    setEditingDraftItem(null);
+    setEditItemError(null);
+  }, [editingDraftItem, draftState, editItemName, editItemTotal, editItemQuantity, t, successNotification]);
+
+  const handleDeleteDraftItem = useCallback(
+    (item: ScanCorrectionDraftItem) => {
+      if (!draftState || draftState.items.length <= 1) return;
+      lightImpact();
+      const idx = draftState.items.findIndex((row) => row.draftId === item.draftId);
+      setDraftUndoItem({ item, index: idx >= 0 ? idx : draftState.items.length });
+      setDraftState((prev) =>
+        prev
+          ? { ...prev, items: prev.items.filter((row) => row.draftId !== item.draftId) }
+          : prev
+      );
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = setTimeout(() => setDraftUndoItem(null), 4500);
+    },
+    [draftState, lightImpact]
+  );
+
+  const handleUndoDraftDelete = useCallback(() => {
+    if (!draftUndoItem) return;
+    lightImpact();
+    if (undoTimerRef.current) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setDraftState((prev) => {
+      if (!prev) return prev;
+      if (prev.items.some((r) => r.draftId === draftUndoItem.item.draftId)) return prev;
+      const next = [...prev.items];
+      next.splice(Math.max(0, Math.min(next.length, draftUndoItem.index)), 0, draftUndoItem.item);
+      return { ...prev, items: next };
+    });
+    setDraftUndoItem(null);
+  }, [draftUndoItem, lightImpact]);
+
+  const handleConfirmDraftCorrection = useCallback(() => {
+    if (!draftReconciliation?.valid || !onConfirmCorrection) return;
+    lightImpact();
+    successNotification();
+    onConfirmCorrection(draftReconciliation.result as GeminiReceiptResult);
+  }, [draftReconciliation, onConfirmCorrection, lightImpact, successNotification]);
 
   const handleDeleteItem = useCallback(
     (item: ReviewLineItem) => {
@@ -943,7 +1157,9 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
 
   const digitalSurface = isDark ? colors.surfaceElevated : '#FFFFFF';
   const cardBorder = isDark ? 'rgba(255, 107, 44, 0.38)' : 'rgba(255, 90, 31, 0.28)';
-  const isReviewStage = hudPhase === 'review' && Boolean(parsedBill || storeBill) && !errorMessage;
+  const isCorrectionMode = Boolean(draftState && draftReconciliation && !errorMessage);
+  const isReviewStage =
+    !isCorrectionMode && hudPhase === 'review' && Boolean(parsedBill || storeBill) && !errorMessage;
   const isLongItemList = displayListItems.length > 5;
   const maxCardHeight =
     stageCenterHeight > 0
@@ -970,6 +1186,14 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
       animationType="none"
       statusBarTranslucent
       onRequestClose={() => {
+        if (isCurrencyPickerOpen) {
+          setIsCurrencyPickerOpen(false);
+          return;
+        }
+        if (editingDraftItem) {
+          setEditingDraftItem(null);
+          return;
+        }
         if (isCategoryModalOpen) {
           setIsCategoryModalOpen(false);
           return;
@@ -1037,7 +1261,11 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
             ]}
             numberOfLines={1}
           >
-            {isReviewStage ? t('ocrStatusReady') : t('processingReceiptTitle')}
+            {isCorrectionMode
+              ? t('correctionBannerTitle', 'Quick review needed')
+              : isReviewStage
+              ? t('ocrStatusReady')
+              : t('processingReceiptTitle')}
           </Text>
 
           {/* Row 3 & Row 4 (Review Stage): Stepper Pills + Summary & Category Pills */}
@@ -1150,13 +1378,346 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
             isWeb ? ({ minHeight: 0 } as any) : undefined,
           ]}
         >
-          {!isReviewStage ? (
+          {isCorrectionMode && draftState && draftReconciliation ? (
+            <View
+              testID="scanning-hud-correction-card"
+              style={[
+                styles.reviewCard,
+                styles.reviewCardExpanded,
+                {
+                  backgroundColor: digitalSurface,
+                  borderColor: draftReconciliation.valid ? '#16A34A' : '#D97706',
+                  maxHeight: maxCardHeight ?? '100%',
+                },
+                isWeb ? ({ minHeight: 0 } as any) : undefined,
+              ]}
+            >
+              {/* Status / Reconciliation Banner */}
+              <View
+                style={[
+                  styles.correctionBanner,
+                  {
+                    backgroundColor: draftReconciliation.valid
+                      ? isDark
+                        ? 'rgba(22, 163, 74, 0.16)'
+                        : '#ECFDF5'
+                      : isDark
+                      ? 'rgba(217, 119, 6, 0.16)'
+                      : '#FFFBEB',
+                    borderColor: draftReconciliation.valid ? '#16A34A' : '#F59E0B',
+                  },
+                ]}
+              >
+                <View style={styles.correctionBannerTop}>
+                  {draftReconciliation.valid ? (
+                    <CheckCircle2 size={15} color="#15803D" />
+                  ) : (
+                    <AlertTriangle size={15} color="#B45309" />
+                  )}
+                  <Text
+                    style={[
+                      styles.correctionBannerText,
+                      { color: draftReconciliation.valid ? '#15803D' : isDark ? '#FCD34D' : '#92400E' },
+                    ]}
+                  >
+                    {draftReconciliation.valid
+                      ? t('correctionTotalsMatch', 'Totals match')
+                      : mapIssueToLabel(
+                          draftReconciliation.reconciliation.issues[0] ||
+                            draftState.sourceIssues[0] ||
+                            'unexplained_difference',
+                          t
+                        )}
+                  </Text>
+                </View>
+
+                <View style={styles.correctionMetricsRow}>
+                  <View style={styles.correctionMetricCol}>
+                    <Text style={[styles.correctionMetricLabel, { color: colors.textTertiary }]}>
+                      {t('correctionCalculatedTotal', 'Calculated total')}
+                    </Text>
+                    <Text style={[styles.correctionMetricVal, { color: colors.textPrimary }]}>
+                      {formatCurrencyAmount(draftReconciliation.calculatedTotal, draftState.currency || 'EUR')}
+                    </Text>
+                  </View>
+                  <View style={styles.correctionMetricCol}>
+                    <Text style={[styles.correctionMetricLabel, { color: colors.textTertiary }]}>
+                      {t('correctionPrintedTotal', 'Printed total')}
+                    </Text>
+                    <Text style={[styles.correctionMetricVal, { color: colors.textPrimary }]}>
+                      {draftReconciliation.reconciliation.printedTotal !== null
+                        ? formatCurrencyAmount(
+                            draftReconciliation.reconciliation.printedTotal,
+                            draftState.currency || 'EUR'
+                          )
+                        : '—'}
+                    </Text>
+                  </View>
+                  {draftReconciliation.reconciliation.differenceMinor !== null &&
+                  draftReconciliation.reconciliation.differenceMinor !== 0 ? (
+                    <View style={styles.correctionMetricCol}>
+                      <Text style={[styles.correctionMetricLabel, { color: colors.textTertiary }]}>
+                        {t('correctionDifference', 'Difference')}
+                      </Text>
+                      <Text style={[styles.correctionMetricVal, { color: '#B45309' }]}>
+                        {formatCurrencyAmount(
+                          fromScaledMinorUnits(
+                            draftReconciliation.reconciliation.differenceMinor,
+                            draftState.currency || 'EUR'
+                          ),
+                          draftState.currency || 'EUR'
+                        )}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+
+              {/* Compact Merchant + Currency + Printed Total Controls */}
+              <View style={styles.correctionInputsRow}>
+                <TextInput
+                  testID="correction-merchant-input"
+                  value={draftState.restaurantName}
+                  onChangeText={(txt) =>
+                    setDraftState((prev) => (prev ? { ...prev, restaurantName: txt } : prev))
+                  }
+                  placeholder={t('correctionMerchantLabel', 'Merchant')}
+                  placeholderTextColor={colors.textTertiary}
+                  style={[
+                    styles.correctionInput,
+                    {
+                      flex: 1.4,
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+                <TouchableOpacity
+                  testID="correction-currency-btn"
+                  activeOpacity={0.78}
+                  onPress={() => {
+                    lightImpact();
+                    setIsCurrencyPickerOpen(true);
+                  }}
+                  style={[
+                    styles.correctionCurrencyBtn,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: draftReconciliation.validCurrency ? colors.border : '#F59E0B',
+                    },
+                  ]}
+                >
+                  <Text style={[styles.correctionCurrencyText, { color: colors.textPrimary }]}>
+                    {draftState.currency || 'EUR'}
+                  </Text>
+                  <ChevronDown size={12} color={colors.textTertiary} />
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.correctionTotalInputRow}>
+                <TextInput
+                  testID="correction-printed-total-input"
+                  value={draftTotalInput}
+                  onChangeText={(txt) => {
+                    setDraftTotalInput(txt);
+                    const parsedVal = parseMonetaryInput(txt, {
+                      currency: draftState.currency || 'EUR',
+                      allowZero: true,
+                    });
+                    setDraftState((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            printedTotal: parsedVal,
+                            useCalculatedTotal: false,
+                          }
+                        : prev
+                    );
+                  }}
+                  keyboardType="decimal-pad"
+                  placeholder={t('correctionPrintedTotal', 'Printed total')}
+                  placeholderTextColor={colors.textTertiary}
+                  style={[
+                    styles.correctionInput,
+                    {
+                      flex: 1,
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+                <TouchableOpacity
+                  testID="correction-use-calculated-btn"
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    lightImpact();
+                    const calc = draftReconciliation.calculatedTotal;
+                    setDraftTotalInput(String(calc));
+                    setDraftState((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            printedTotal: calc,
+                            useCalculatedTotal: true,
+                          }
+                        : prev
+                    );
+                  }}
+                  style={[
+                    styles.correctionUseCalcBtn,
+                    {
+                      backgroundColor: colors.accentLight,
+                      borderColor: colors.accent,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.correctionUseCalcText, { color: colors.accent }]} numberOfLines={1}>
+                    {t('correctionUseCalculatedBtn', 'Use calculated total')}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <DashedDivider color={colors.border} />
+
+              {/* Editable Items List */}
+              <View style={[styles.itemsListContainerExpanded, isWeb ? ({ minHeight: 0 } as any) : undefined]}>
+                <FlatList
+                  testID="correction-items-list"
+                  data={draftState.items}
+                  keyExtractor={(item) => item.draftId}
+                  style={[styles.itemsFlatListExpanded, isWeb ? ({ minHeight: 0, overflowY: 'auto' } as any) : undefined]}
+                  contentContainerStyle={styles.itemsScrollContent}
+                  showsVerticalScrollIndicator
+                  renderItem={({ item }) => (
+                    <View style={styles.reviewItemRow}>
+                      <View style={styles.reviewItemNameWrap}>
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.reviewItemName, { color: colors.textPrimary }]}
+                        >
+                          {item.quantity > 1 ? (
+                            <Text style={[styles.reviewItemQty, { color: colors.textTertiary }]}>
+                              {item.quantity}×{' '}
+                            </Text>
+                          ) : null}
+                          {item.name}
+                        </Text>
+                      </View>
+                      <View style={styles.reviewItemRight}>
+                        <Text style={[styles.reviewItemPrice, { color: colors.textPrimary }]}>
+                          {formatCurrencyAmount(item.totalPrice, draftState.currency || 'EUR')}
+                        </Text>
+                        <TouchableOpacity
+                          testID={`correction-edit-item-${item.draftId}`}
+                          activeOpacity={0.72}
+                          onPress={() => openEditDraftItem(item)}
+                          style={[
+                            styles.rowDeleteBtn,
+                            { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+                          ]}
+                          accessibilityLabel={t('correctionEditItemTitle', 'Edit item')}
+                        >
+                          <Pencil size={12.5} color={colors.textSecondary} strokeWidth={2.1} />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          testID={`correction-delete-item-${item.draftId}`}
+                          activeOpacity={0.72}
+                          disabled={draftState.items.length <= 1}
+                          onPress={() => handleDeleteDraftItem(item)}
+                          style={[
+                            styles.rowDeleteBtn,
+                            {
+                              backgroundColor: colors.surface,
+                              borderColor: colors.borderSubtle,
+                              opacity: draftState.items.length > 1 ? 0.85 : 0.3,
+                            },
+                          ]}
+                          accessibilityLabel={t('deleteItemA11y', { name: item.name })}
+                        >
+                          <Trash2
+                            size={12.5}
+                            color={draftState.items.length > 1 ? colors.crimson : colors.textTertiary}
+                            strokeWidth={2.1}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  )}
+                />
+              </View>
+
+              <View style={styles.pinnedCardBottom}>
+                <TouchableOpacity
+                  testID="correction-add-item-btn"
+                  activeOpacity={0.78}
+                  onPress={openAddItemModal}
+                  style={[
+                    styles.addMissingItemBtn,
+                    {
+                      borderColor: isDark
+                        ? 'rgba(255, 107, 44, 0.45)'
+                        : 'rgba(255, 90, 31, 0.35)',
+                      backgroundColor: isDark
+                        ? 'rgba(255, 107, 44, 0.08)'
+                        : 'rgba(255, 90, 31, 0.05)',
+                    },
+                  ]}
+                >
+                  <PlusCircle size={15} color={colors.accent} strokeWidth={2.4} />
+                  <Text style={[styles.addMissingItemBtnText, { color: colors.accent }]}>
+                    {t('addItemModalTitle')}
+                  </Text>
+                </TouchableOpacity>
+
+                <View style={styles.correctionFooterActions}>
+                  {onRetry ? (
+                    <TouchableOpacity
+                      testID="correction-retry-btn"
+                      activeOpacity={0.8}
+                      onPress={onRetry}
+                      style={[
+                        styles.correctionSecondaryBtn,
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      <RotateCcw size={14} color={colors.textPrimary} />
+                      <Text style={[styles.correctionSecondaryText, { color: colors.textPrimary }]} numberOfLines={1}>
+                        {t('ocrRetryBtn')}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  <TouchableOpacity
+                    testID="correction-confirm-btn"
+                    activeOpacity={0.85}
+                    disabled={!draftReconciliation.valid}
+                    onPress={handleConfirmDraftCorrection}
+                    style={[
+                      styles.correctionPrimaryBtn,
+                      {
+                        backgroundColor: draftReconciliation.valid ? colors.accent : colors.border,
+                        opacity: draftReconciliation.valid ? 1 : 0.6,
+                      },
+                    ]}
+                  >
+                    <Check size={15} color="#FFFFFF" strokeWidth={2.6} />
+                    <Text style={styles.correctionPrimaryText} numberOfLines={1}>
+                      {t('correctionConfirmSplitBtn', 'Confirm & Split')}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          ) : !isReviewStage ? (
             <View style={styles.analyzerCenterWrap}>
               <ReceiptOcrSplitVisualizer
                 receiptImageUri={receiptImageUri}
                 parsedBill={parsedBill}
                 isComplete={isComplete}
                 errorMessage={errorMessage}
+                scanStage={scanStage}
+                isRetrying={isRetrying}
                 onRevealComplete={transitionToReview}
                 onSkipHold={transitionToReview}
                 onRetry={onRetry}
@@ -1440,7 +2001,37 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
 
         {/* FIXED BOTTOM SAFE-AREA FOOTER: Undo Toast OR Helper Caption */}
         <View style={[styles.footerSection, { maxWidth: stageWidth }]}>
-          {undoSnapshot ? (
+          {draftUndoItem ? (
+            <View
+              testID="correction-undo-toast"
+              style={[
+                styles.undoToastBar,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.accent,
+                },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                style={[styles.undoToastText, { color: colors.textPrimary }]}
+              >
+                {t('itemRemovedToast', { name: draftUndoItem.item.name })}
+              </Text>
+              <TouchableOpacity
+                testID="correction-undo-btn"
+                activeOpacity={0.78}
+                onPress={handleUndoDraftDelete}
+                style={[styles.undoActionBtn, { backgroundColor: colors.accent }]}
+                accessibilityRole="button"
+                accessibilityLabel={t('undoAction')}
+              >
+                <RotateCcw size={12} color="#FFFFFF" strokeWidth={2.4} />
+                <Text style={styles.undoActionBtnText}>{t('undoAction')}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : undoSnapshot ? (
             <View
               testID="scanning-hud-undo-toast"
               style={[
@@ -1476,7 +2067,11 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
               style={[styles.footerExplanation, { color: colors.textSecondary }]}
               numberOfLines={2}
             >
-              {isReviewStage ? t('verificationSubtitle') : t('processingExplanation')}
+              {isCorrectionMode
+                ? t('correctionBannerSubtitle', 'Adjust items or the printed total until everything balances.')
+                : isReviewStage
+                ? t('verificationSubtitle')
+                : t('processingExplanation')}
             </Text>
           )}
         </View>
@@ -1726,6 +2321,172 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
             </TouchableOpacity>
           </View>
         </ScrollView>
+      </FloatingBottomModal>
+
+      {/* Currency Picker Modal for Guided Correction Mode */}
+      <FloatingBottomModal
+        visible={isCurrencyPickerOpen}
+        onClose={() => setIsCurrencyPickerOpen(false)}
+        maxWidth={340}
+      >
+        <View style={styles.categoryModalBody}>
+          <View style={styles.addModalHeader}>
+            <Text style={[styles.addModalTitle, { color: colors.textPrimary }]}>
+              {t('correctionCurrencyLabel', 'Currency')}
+            </Text>
+            <TouchableOpacity
+              onPress={() => setIsCurrencyPickerOpen(false)}
+              style={[styles.addModalCloseBtn, { backgroundColor: colors.surfaceElevated }]}
+            >
+              <X size={17} color={colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.currencyGrid}>
+            {CORRECTION_CURRENCIES.map((code) => {
+              const selected = (draftState?.currency || '') === code;
+              return (
+                <TouchableOpacity
+                  key={code}
+                  testID={`correction-currency-option-${code}`}
+                  activeOpacity={0.78}
+                  onPress={() => {
+                    lightImpact();
+                    setDraftState((prev) => (prev ? { ...prev, currency: code } : prev));
+                    setIsCurrencyPickerOpen(false);
+                  }}
+                  style={[
+                    styles.currencyGridPill,
+                    {
+                      backgroundColor: selected ? colors.accentLight : colors.surfaceElevated,
+                      borderColor: selected ? colors.accent : colors.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.currencyGridPillText,
+                      { color: selected ? colors.accent : colors.textPrimary },
+                    ]}
+                  >
+                    {code}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      </FloatingBottomModal>
+
+      {/* Edit Item Modal for Guided Correction Mode */}
+      <FloatingBottomModal
+        visible={Boolean(editingDraftItem)}
+        onClose={() => setEditingDraftItem(null)}
+        maxWidth={400}
+      >
+        <View>
+          <View style={styles.addModalHeader}>
+            <View style={styles.addModalTitleRow}>
+              <Pencil size={18} color={colors.accent} />
+              <Text style={[styles.addModalTitle, { color: colors.textPrimary }]}>
+                {t('correctionEditItemTitle', 'Edit item')}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setEditingDraftItem(null)}
+              style={[styles.addModalCloseBtn, { backgroundColor: colors.surfaceElevated }]}
+            >
+              <X size={17} color={colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.formGroup}>
+            <Text style={[styles.formLabel, { color: colors.textSecondary }]}>
+              {t('itemNameLabel')}
+            </Text>
+            <TextInput
+              testID="correction-edit-name-input"
+              value={editItemName}
+              onChangeText={(txt) => {
+                setEditItemName(txt);
+                if (editItemError) setEditItemError(null);
+              }}
+              style={[
+                styles.formInput,
+                { backgroundColor: colors.surfaceElevated, borderColor: colors.border, color: colors.textPrimary },
+              ]}
+            />
+          </View>
+          <View style={styles.formRowTwoCol}>
+            <View style={[styles.formGroup, { flex: 1 }]}>
+              <Text style={[styles.formLabel, { color: colors.textSecondary }]}>
+                {t('itemQuantityLabel')}
+              </Text>
+              <View
+                style={[
+                  styles.stepperContainer,
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                ]}
+              >
+                <TouchableOpacity
+                  onPress={() => setEditItemQuantity((q) => Math.max(1, q - 1))}
+                  style={[styles.stepperBtn, { backgroundColor: colors.surface }]}
+                >
+                  <Minus size={14} color={colors.textPrimary} />
+                </TouchableOpacity>
+                <Text style={[styles.stepperValue, { color: colors.textPrimary }]}>
+                  {editItemQuantity}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setEditItemQuantity((q) => q + 1)}
+                  style={[styles.stepperBtn, { backgroundColor: colors.surface }]}
+                >
+                  <Plus size={14} color={colors.textPrimary} />
+                </TouchableOpacity>
+              </View>
+            </View>
+            <View style={[styles.formGroup, { flex: 1.25 }]}>
+              <Text style={[styles.formLabel, { color: colors.textSecondary }]}>
+                {t('correctionEditTotalLabel', 'Line total')}
+              </Text>
+              <TextInput
+                testID="correction-edit-total-input"
+                value={editItemTotal}
+                onChangeText={(txt) => {
+                  setEditItemTotal(txt);
+                  if (editItemError) setEditItemError(null);
+                }}
+                keyboardType="decimal-pad"
+                style={[
+                  styles.formInput,
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border, color: colors.textPrimary },
+                ]}
+              />
+            </View>
+          </View>
+          {editItemError ? (
+            <Text style={[styles.inlineErrorText, { color: colors.crimson }]}>{editItemError}</Text>
+          ) : null}
+          <View style={styles.addModalActions}>
+            <TouchableOpacity
+              onPress={() => setEditingDraftItem(null)}
+              style={[
+                styles.addModalCancelBtn,
+                { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.addModalCancelText, { color: colors.textPrimary }]}>
+                {t('cancel')}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="correction-edit-save-btn"
+              onPress={handleSaveDraftItem}
+              style={[styles.addModalSubmitBtn, { backgroundColor: colors.accent }]}
+            >
+              <Check size={16} color="#FFFFFF" strokeWidth={2.6} />
+              <Text style={styles.addModalSubmitText}>{t('save')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </FloatingBottomModal>
     </Modal>
   );
@@ -2321,5 +3082,147 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     flexShrink: 1,
+  },
+  // Guided Correction Mode styles
+  correctionBanner: {
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    gap: 7,
+    flexShrink: 0,
+  },
+  correctionBannerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  correctionBannerText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    flex: 1,
+  },
+  correctionMetricsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  correctionMetricCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  correctionMetricLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  correctionMetricVal: {
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  correctionInputsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  correctionTotalInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  correctionInput: {
+    height: 38,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    fontSize: 13,
+  },
+  correctionCurrencyBtn: {
+    height: 38,
+    minWidth: 74,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+  },
+  correctionCurrencyText: {
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  correctionUseCalcBtn: {
+    height: 38,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  correctionUseCalcText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  correctionFooterActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  correctionSecondaryBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+  },
+  correctionSecondaryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  correctionPrimaryBtn: {
+    flex: 1.4,
+    minHeight: 42,
+    borderRadius: RADIUS.full,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  correctionPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  currencyGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  currencyGridPill: {
+    minWidth: 74,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  currencyGridPillText: {
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

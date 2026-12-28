@@ -17,6 +17,7 @@ import { useLanguageStore } from '../../store/useLanguageStore';
 import { FONT_FAMILIES, RADIUS, SPACING } from '../../config/theme';
 import { QuotaLogo } from '../common/QuotaLogo';
 import type { BillDiscount, ReceiptCategory } from '../../types/bill';
+import type { ScanPipelineStage } from '../../utils/scanLifecycle';
 
 export interface ParsedOcrLinePreview {
   id: string;
@@ -50,6 +51,8 @@ interface ReceiptOcrSplitVisualizerProps {
   parsedBill?: ParsedOcrBillSummary | null;
   isComplete?: boolean;
   errorMessage?: string | null;
+  scanStage?: ScanPipelineStage;
+  isRetrying?: boolean;
   onRevealComplete?: () => void;
   onSkipHold?: () => void;
   onRetry?: () => void;
@@ -117,6 +120,8 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
   parsedBill,
   isComplete = false,
   errorMessage = null,
+  scanStage,
+  isRetrying = false,
   onRevealComplete,
   onSkipHold,
   onRetry,
@@ -482,14 +487,17 @@ export const ReceiptOcrSplitVisualizer: React.FC<ReceiptOcrSplitVisualizerProps>
     return phase === k;
   };
 
-  const statusText =
-    phase === 'error'
-      ? t('aiErrorTitle')
-      : phase === 'complete'
-      ? t('ocrStatusReady')
-      : phase === 'split' || phase === 'items'
-      ? t('ocrStatusExtracting')
-      : t('ocrStatusScanning');
+  const statusText = (() => {
+    if (phase === 'error' || errorMessage) return t('aiErrorTitle');
+    if (phase === 'complete') return t('ocrStatusReady');
+    if (isRetrying) return t('ocrStatusRetrying', 'Connection hiccup — retrying…');
+    if (scanStage === 'preparing') return t('ocrStatusPreparing', 'Preparing photo…');
+    if (scanStage === 'uploading') return t('ocrStatusUploading', 'Uploading receipt…');
+    if (scanStage === 'reconciling') return t('ocrStatusReconciling', 'Verifying totals…');
+    if (scanStage === 'analyzing') return t('ocrStatusExtracting');
+    if (phase === 'split' || phase === 'items') return t('ocrStatusExtracting');
+    return t('ocrStatusScanning');
+  })();
 
   const showDualToneBadge = Boolean(parsedBill && !errorMessage && (phase === 'split' || phase === 'complete'));
 
