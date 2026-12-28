@@ -319,7 +319,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
         quantity: newItemQuantity,
         unitPrice,
         totalPrice: parsedPrice,
-        vatRate: 10,
+        vatRate: null,
         isCoperto: newItemIsCoperto,
         assignedParticipantIds: newItemIsCoperto ? bill.participants.map((p) => p.id) : [],
       },
@@ -329,6 +329,7 @@ export const BillVerificationScreen: React.FC<BillVerificationScreenProps> = ({
         name: newItemName.trim(),
         quantity: newItemQuantity,
         unitPrice,
+        totalPrice: parsedPrice,
         isCoperto: isRestaurantBill && newItemIsCoperto,
       });
       successNotification();

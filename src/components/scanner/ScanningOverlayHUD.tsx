@@ -40,7 +40,7 @@ import { useThemeStore } from '../../store/useThemeStore';
 import { useBillStore } from '../../store/useBillStore';
 import { FONT_FAMILIES, RADIUS, SPACING } from '../../config/theme';
 import { useHaptics } from '../../hooks/useHaptics';
-import { formatCurrency } from '../../utils/formatCurrency';
+import { formatCurrency, parseMonetaryInput, roundToCurrency } from '../../utils/formatCurrency';
 import {
   VALID_RECEIPT_CATEGORIES,
   resolveBillReceiptCategory,
@@ -58,6 +58,7 @@ export interface ScanningHudNewItemPayload {
   name: string;
   quantity: number;
   unitPrice: number;
+  totalPrice: number;
   isCoperto?: boolean;
 }
 
@@ -649,60 +650,59 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
     return raw.filter((d) => Number.isFinite(d.amount) && d.amount > 0);
   }, [storeBill?.billDiscounts, parsedBill?.billDiscounts]);
 
+  const currency = storeBill?.currency || parsedBill?.currency || 'EUR';
   const billDiscountTotal = useMemo(() => {
     if (billDiscounts.length > 0) {
-      return Math.round(billDiscounts.reduce((sum, d) => sum + d.amount, 0) * 100) / 100;
+      return roundToCurrency(billDiscounts.reduce((sum, d) => sum + d.amount, 0), currency);
     }
     const rawTotal =
       storeBill?.discountTotal ??
       storeBill?.taxSummary?.discount ??
       parsedBill?.discountTotal ??
       0;
-    return Math.max(0, Math.round(rawTotal * 100) / 100);
-  }, [billDiscounts, storeBill?.discountTotal, storeBill?.taxSummary?.discount, parsedBill?.discountTotal]);
-
-  const currency = storeBill?.currency || parsedBill?.currency || 'EUR';
+    return Math.max(0, roundToCurrency(rawTotal, currency));
+  }, [currency, billDiscounts, storeBill?.discountTotal, storeBill?.taxSummary?.discount, parsedBill?.discountTotal]);
 
   const liveCopertoTotal = useMemo(() => {
     if (!isRestaurantReceipt) return 0;
     if (storeBill) {
-      return Math.max(0, Math.round((storeBill.taxSummary?.copertoTotal || 0) * 100) / 100);
+      return Math.max(0, roundToCurrency((storeBill.taxSummary?.copertoTotal || 0), currency));
     }
     const fromItems = allReviewItems
       .filter((it) => it.isCoperto)
       .reduce((sum, it) => sum + (it.totalPrice || 0), 0);
-    if (fromItems > 0) return Math.round(fromItems * 100) / 100;
-    return Math.max(0, Math.round((parsedBill?.copertoTotal || 0) * 100) / 100);
-  }, [isRestaurantReceipt, storeBill, allReviewItems, parsedBill?.copertoTotal]);
+    if (fromItems > 0) return roundToCurrency(fromItems, currency);
+    return Math.max(0, roundToCurrency((parsedBill?.copertoTotal || 0), currency));
+  }, [currency, isRestaurantReceipt, storeBill, allReviewItems, parsedBill?.copertoTotal]);
 
   const liveServiceFee = useMemo(() => {
     const raw = storeBill?.taxSummary?.serviceCharge ?? parsedBill?.serviceFee ?? 0;
-    return Math.max(0, Math.round(raw * 100) / 100);
-  }, [storeBill?.taxSummary?.serviceCharge, parsedBill?.serviceFee]);
+    return Math.max(0, roundToCurrency(raw, currency));
+  }, [currency, storeBill?.taxSummary?.serviceCharge, parsedBill?.serviceFee]);
 
   const liveVatAmount = useMemo(() => {
     // Only show explicit VAT row if parsedBill reported a positive VAT amount
-    const raw = parsedBill?.vatAmount ?? 0;
-    return Math.max(0, Math.round(raw * 100) / 100);
-  }, [parsedBill?.vatAmount]);
+    const raw = storeBill?.taxSummary.totalVat ?? parsedBill?.vatAmount ?? 0;
+    return Math.max(0, roundToCurrency(raw, currency));
+  }, [currency, storeBill?.taxSummary.totalVat, parsedBill?.vatAmount]);
 
   const regularItemsSubtotal = useMemo(() => {
     const sum = allReviewItems
       .filter((it) => !(isRestaurantReceipt && it.isCoperto))
       .reduce((acc, it) => acc + (it.totalPrice || 0), 0);
-    return Math.round(sum * 100) / 100;
-  }, [allReviewItems, isRestaurantReceipt]);
+    return roundToCurrency(sum, currency);
+  }, [currency, allReviewItems, isRestaurantReceipt]);
 
   const liveTotal = useMemo(() => {
     if (storeBill) {
-      return Math.max(0, Math.round((storeBill.taxSummary?.grandTotal || 0) * 100) / 100);
+      return Math.max(0, roundToCurrency((storeBill.taxSummary?.grandTotal || 0), currency));
     }
     const itemsSum = allReviewItems.reduce((acc, it) => acc + (it.totalPrice || 0), 0);
     return Math.max(
       0,
-      Math.round((itemsSum + liveServiceFee - billDiscountTotal) * 100) / 100
+      roundToCurrency((itemsSum + liveServiceFee - billDiscountTotal), currency)
     );
-  }, [storeBill, allReviewItems, liveServiceFee, billDiscountTotal]);
+  }, [currency, storeBill, allReviewItems, liveServiceFee, billDiscountTotal]);
 
   const totalItemsCount = displayListItems.length;
   const canDeleteRegularItem = displayListItems.length > 1;
@@ -717,7 +717,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
         hasCoperto ||
         hasServiceFee ||
         hasVat ||
-        Math.abs(regularItemsSubtotal - liveTotal) > 0.01)
+        regularItemsSubtotal !== liveTotal)
   );
 
   const openAddItemModal = useCallback(() => {
@@ -738,15 +738,15 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
 
   const handleConfirmAddItem = useCallback(() => {
     const trimmedName = newItemName.trim();
-    const parsedPrice = parseFloat(newItemPrice.replace(',', '.'));
-    if (!trimmedName || isNaN(parsedPrice) || parsedPrice <= 0) {
+    const parsedPrice = parseMonetaryInput(newItemPrice, { currency });
+    if (!trimmedName || parsedPrice === null || parsedPrice <= 0) {
       setAddItemError(t('invalidItemError'));
       return;
     }
 
     const qty = Math.max(1, newItemQuantity);
-    const roundedTotal = Math.round(parsedPrice * 100) / 100;
-    const unitPrice = Math.round((roundedTotal / qty) * 100) / 100;
+    const roundedTotal = parsedPrice;
+    const unitPrice = roundToCurrency(roundedTotal / qty, currency);
     const effectiveIsCoperto = isRestaurantReceipt && newItemIsCoperto;
 
     const targetBillId = billId || useBillStore.getState().activeBillId;
@@ -762,6 +762,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
         name: trimmedName,
         quantity: qty,
         unitPrice,
+        totalPrice: roundedTotal,
         isCoperto: effectiveIsCoperto,
       });
     } else if (targetBillId) {
@@ -769,6 +770,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
         name: trimmedName,
         quantity: qty,
         unitPrice,
+        totalPrice: roundedTotal,
         isCoperto: effectiveIsCoperto,
       });
     }
@@ -807,6 +809,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   }, [
     newItemName,
     newItemPrice,
+    currency,
     newItemQuantity,
     newItemIsCoperto,
     isRestaurantReceipt,
@@ -1398,7 +1401,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                     {hasServiceFee && (
                       <View style={styles.reviewSubRow}>
                         <Text style={[styles.reviewSubLabel, { color: colors.textSecondary }]}>
-                          {t('serviceFeeLabel')}
+                          {parsedBill?.serviceFee ? t('serviceFeeLabel') : t('receiptAdjustments')}
                         </Text>
                         <Text style={[styles.reviewSubVal, { color: colors.textSecondary }]}>
                           {formatCurrencyAmount(liveServiceFee, currency)}

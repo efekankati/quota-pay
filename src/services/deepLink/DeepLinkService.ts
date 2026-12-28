@@ -368,7 +368,7 @@ export class DeepLinkService {
         );
         const grandTotal =
           itemsGrandTotal > 0 ? itemsGrandTotal : Number(raw.mt) || 0;
-        const totalVat = Math.round((grandTotal - grandTotal / 1.1) * 100) / 100;
+        const totalVat = 0;
 
         const restoredCategory = normalizeReceiptCategory(raw.rc);
         const restored: BillSession = {
@@ -400,12 +400,13 @@ export class DeepLinkService {
           ...(restoredDiscounts.length > 0 ? { billDiscounts: restoredDiscounts } : {}),
           ...(restoredDiscountTotal > 0 ? { discountTotal: restoredDiscountTotal } : {}),
           taxSummary: {
-            subtotal: runningSubtotal > 0 ? runningSubtotal : Math.round((grandTotal / 1.1) * 100) / 100,
+            subtotal: runningSubtotal > 0 ? runningSubtotal : grandTotal,
             copertoTotal: runningCopertoTotal,
             totalVat,
             grandTotal,
             serviceCharge: 0,
             discount: restoredDiscountTotal,
+            taxPrinted: false,
           },
         };
         if (

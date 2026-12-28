@@ -259,14 +259,28 @@ export function convertBillAmounts(
 
   const sourceVat = bill.taxSummary?.totalVat || 0;
   const sourceGrand = bill.taxSummary?.grandTotal || 0;
-  const nextTotalVat =
-    sourceVat > 0 && sourceVat <= sourceGrand
-      ? Math.min(nextGrandTotal, convert(sourceVat))
-      : roundTarget(nextGrandTotal - nextGrandTotal / 1.1, targetCurrency);
+  const hasPrintedVat = bill.taxSummary?.taxPrinted !== false && sourceVat > 0 && sourceVat <= sourceGrand;
+  const nextTotalVat = hasPrintedVat ? Math.min(nextGrandTotal, convert(sourceVat)) : 0;
   const nextSubtotal = fromScaledMinorUnits(
     Math.max(0, baseGrandMinor - toScaledMinorUnits(nextTotalVat, targetCurrency)),
     targetCurrency
   );
+  const nextIncludedTax =
+    typeof bill.taxSummary?.includedTax === 'number' && bill.taxSummary.includedTax >= 0
+      ? convert(bill.taxSummary.includedTax)
+      : undefined;
+  const nextAdditionalTax =
+    typeof bill.taxSummary?.additionalTax === 'number' && bill.taxSummary.additionalTax >= 0
+      ? convert(bill.taxSummary.additionalTax)
+      : undefined;
+  const nextVatBreakdown = Array.isArray(bill.taxSummary?.vatBreakdown)
+    ? bill.taxSummary.vatBreakdown.map((entry) => ({
+        ...entry,
+        taxAmount: convert(entry.taxAmount),
+        ...(entry.netAmount !== undefined ? { netAmount: convert(entry.netAmount) } : {}),
+        ...(entry.grossAmount !== undefined ? { grossAmount: convert(entry.grossAmount) } : {}),
+      }))
+    : undefined;
 
   const copertoTotalQty = nextItems
     .filter((it) => it.isCoperto)
@@ -317,6 +331,10 @@ export function convertBillAmounts(
       serviceCharge: nextServiceCharge,
       discount: nextDiscount,
       grandTotal: nextGrandTotal,
+      ...(bill.taxSummary?.taxPrinted !== undefined ? { taxPrinted: bill.taxSummary.taxPrinted } : {}),
+      ...(nextIncludedTax !== undefined ? { includedTax: nextIncludedTax } : {}),
+      ...(nextAdditionalTax !== undefined ? { additionalTax: nextAdditionalTax } : {}),
+      ...(nextVatBreakdown && nextVatBreakdown.length > 0 ? { vatBreakdown: nextVatBreakdown } : {}),
     },
   };
 }

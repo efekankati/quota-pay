@@ -55,10 +55,27 @@ export interface Participant {
 }
 
 export interface BillDiscount {
+  sharing?: 'equal';
   id: string;
   label: string;
   amount: number; // Positive discount magnitude in bill currency (e.g. 2.50 for -€2.50)
   rawText?: string;
+}
+
+export interface LineItemMeasurement {
+  value: number;
+  unit: string;
+  unitPrice: number;
+  rawUnit?: string;
+  precision?: number;
+}
+
+export interface VatBreakdownEntry {
+  rate: number;
+  taxAmount: number;
+  netAmount?: number;
+  grossAmount?: number;
+  inclusive?: boolean;
 }
 
 export interface LineItem {
@@ -72,7 +89,9 @@ export interface LineItem {
   originalPrice?: number;
   discountAmount?: number;
   discountLabel?: string;
-  vatRate: number; // e.g. 10 for 10% IVA
+  promotionGroup?: string;
+  measurement?: LineItemMeasurement;
+  vatRate?: number | null; // e.g. 10 for 10% IVA
   isCoperto: boolean; // Italian cover charge
   assignedParticipantIds: string[]; // List of participant IDs sharing this item
   claimedQuantities?: Record<string, number>; // participantId -> count of units claimed (e.g. { 'user_me': 1, 'p_marco': 1 })
@@ -85,6 +104,10 @@ export interface ItalianTaxSummary {
   serviceCharge: number;
   discount: number;
   grandTotal: number;
+  taxPrinted?: boolean;
+  includedTax?: number;
+  additionalTax?: number;
+  vatBreakdown?: VatBreakdownEntry[];
 }
 
 export interface BillGroup {
@@ -105,6 +128,7 @@ export interface BillSession {
   title: string; // e.g. "Osteria da Fortunata - Roma"
   restaurantName: string;
   receiptCategory?: ReceiptCategory;
+  receiptDate?: string; // Verified receipt date in YYYY-MM-DD format
   createdAt: string;
   currency: string; // "EUR", "USD", "GBP", "CHF", "TRY", "PLN", "CAD", "AUD", "JPY"
   originalCurrency?: string;

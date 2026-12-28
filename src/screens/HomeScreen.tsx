@@ -426,6 +426,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       setAnalyzingImageUri(cleanUri);
 
       const parsed = await GeminiReceiptService.parseReceipt(cleanBase64, 'image/jpeg');
+      if (!parsed.reconciliation || parsed.reconciliation.issues.length) {
+        throw new Error(t('receiptNeedsReview'));
+      }
       const detectedCurrency =
         normalizeCurrencyCode(parsed.currency) ||
         detectCurrencyFromText(
@@ -455,10 +458,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {
           currency: detectedCurrency,
           receiptCategory: parsed.receiptCategory,
+          receiptDate: parsed.receiptDate,
+          taxPrinted: parsed.taxPrinted,
+          vatBreakdown: parsed.vatBreakdown,
           initialAmount: parsed.total,
           initialItems: lineItems,
           billDiscounts: parsed.billDiscounts,
           discountTotal: parsed.discountTotal,
+          scan: parsed.reconciliation,
           copertoTotal: parsed.copertoTotal,
           grandTotal: parsed.total,
         }
@@ -470,13 +477,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       setItems(newBillId, lineItems, parsed.copertoTotal, parsed.total, {
         receiptCategory: parsed.receiptCategory,
+        receiptDate: parsed.receiptDate,
+        taxPrinted: parsed.taxPrinted,
+        vatBreakdown: parsed.vatBreakdown,
         billDiscounts: parsed.billDiscounts,
         discountTotal: parsed.discountTotal,
+        scan: parsed.reconciliation,
       });
       updateBillMetadata(newBillId, {
         restaurantName: parsed.restaurantName,
         title: billTitle,
         receiptCategory: parsed.receiptCategory,
+        receiptDate: parsed.receiptDate,
         currency: detectedCurrency,
         receiptImageUrl: managedBlobUrl || undefined,
         receiptImageWidth: processed.width,
@@ -492,7 +504,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         receiptCategory: normalizedBill?.receiptCategory || parsed.receiptCategory,
         currency: detectedCurrency,
         subtotal: parsed.subtotal,
-        vatAmount: parsed.vatAmount,
+        vatAmount: normalizedBill?.taxSummary.totalVat ?? parsed.vatAmount,
         total: normalizedBill?.taxSummary?.grandTotal ?? parsed.total,
         copertoTotal: normalizedBill?.taxSummary?.copertoTotal ?? parsed.copertoTotal,
         discountTotal: normalizedBill?.discountTotal ?? parsed.discountTotal,
@@ -509,6 +521,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         })),
       });
       setIsAnalysisComplete(true);
+      // Older proxies can substitute a computed total without evidence.
+      if (parsed.printedTotalPresent === undefined) {
+        showAppAlert(t('receiptNeedsReview'), t('checkPrintedTotal'), [{ text: t('acknowledge') }], 'info');
+      }
     } catch (err: any) {
       setIsAnalysisComplete(false);
       if (createdBillId) {

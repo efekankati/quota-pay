@@ -1,4 +1,4 @@
-import { BillDiscount, ReceiptCategory } from './bill';
+import { BillDiscount, LineItemMeasurement, ReceiptCategory, VatBreakdownEntry } from './bill';
 
 export interface BoundingBox {
   x: number;
@@ -23,12 +23,17 @@ export interface ParsedItemCandidate {
   originalPrice?: number;
   discountAmount?: number;
   discountLabel?: string;
-  vatRate: number;
+  promotionGroup?: string;
+  measurement?: LineItemMeasurement;
+  vatRate?: number | null;
   isCoperto: boolean;
   confidence: number;
 }
 
 export interface ParsedReceiptData {
+  reconciliation?: import('../utils/receiptReconciliation').Reconciliation;
+  tableNumber?: number;
+  guestCount?: number;
   merchantName?: string;
   receiptCategory?: ReceiptCategory;
   vatNumber?: string; // Partita IVA (11 digits in Italy)
@@ -42,6 +47,10 @@ export interface ParsedReceiptData {
   copertoCount: number;
   subtotal: number;
   vatAmount: number;
+  taxPrinted?: boolean;
+  includedTax?: number;
+  additionalTax?: number;
+  vatBreakdown?: VatBreakdownEntry[];
   total: number;
   rawLines: string[];
 }
