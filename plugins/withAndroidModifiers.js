@@ -103,12 +103,14 @@ function withAndroidModifiers(config) {
 
   config = withAppBuildGradle(config, (modConfig) => {
     let contents = modConfig.modResults.contents;
-    if (process.platform === 'win32' && !contents.includes('CMAKE_OBJECT_PATH_MAX')) {
+    if (!contents.includes('CMAKE_OBJECT_PATH_MAX')) {
       // Ask CMake to shorten long codegen object paths before Ninja creates them.
       contents = contents.replace(/(defaultConfig\s*\{)/, `$1
-        externalNativeBuild {
-            cmake {
-                arguments "-DCMAKE_OBJECT_PATH_MAX=200"
+        if (System.getProperty('os.name').toLowerCase(java.util.Locale.ROOT).contains('windows')) {
+            externalNativeBuild {
+                cmake {
+                    arguments "-DCMAKE_OBJECT_PATH_MAX=240"
+                }
             }
         }`);
     }
@@ -124,7 +126,14 @@ function withAndroidModifiers(config) {
         '$1    packaging {\n        jniLibs {\n            useLegacyPackaging = false\n        }\n    }\n'
       );
     }
-    // Keep AGP's per-project .cxx directory. Shared staging corrupts concurrent builds.
+    if (!contents.includes('buildStagingDirectory')) {
+      contents = contents.replace(
+        /(android\s*\{[^\n]*\n)/,
+        `$1    if (System.getProperty('os.name').toLowerCase(java.util.Locale.ROOT).contains('windows')) {\n        externalNativeBuild {\n            cmake {\n                buildStagingDirectory new File(projectDir.toPath().root.toFile(), "c/" + Integer.toHexString(projectDir.canonicalPath.toLowerCase(java.util.Locale.ROOT).hashCode()))\n            }\n        }\n    }\n`
+      );
+    }
+    // Windows uses a per-project hashed staging directory under <drive>:/c/<hash> plus
+    // CMAKE_OBJECT_PATH_MAX=240 to avoid both MAX_PATH failures and shared-staging collisions.
     if (!contents.includes('verifyQuotaReleaseSigning')) {
       const releaseSigning = /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?signingConfig\s+)signingConfigs\.debug\b/;
       if (!releaseSigning.test(contents) || !/signingConfigs\s*\{/.test(contents)) {
