@@ -39,6 +39,7 @@ const ALLOWED_IDENTICAL_TO_EN = new Set<string>([
   'pdfColStatus',
   'pdfSectionParticipants',
   'pdfColParticipant',
+  'pdfPageLabel',
 ]);
 
 function walkSourceFiles(dir: string, out: string[] = []): string[] {

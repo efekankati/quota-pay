@@ -414,10 +414,25 @@ function computeLineItemAllocationMap(
     });
 
     if (matchedParticipants.length > 0) {
+      // Rotate tied remainders only within the same newly identified offer and
+      // identical sharing set. Individual shares and the bill use this same path.
+      let offset = 0;
+      if (item.promotionGroup && matchedParticipants.length > 1) {
+        for (const previous of bill.items) {
+          if (previous.id === item.id) break;
+          if (previous.promotionGroup !== item.promotionGroup ||
+              Object.values(previous.claimedQuantities ?? {}).some(q => q > 0)) continue;
+          const prior = new Set(previous.assignedParticipantIds);
+          if (prior.size === assignedSet.size && assignedIds.every(id => prior.has(id))) {
+            offset = (offset + getNetLineTotalMinor(previous, currency)) % matchedParticipants.length;
+          }
+        }
+      }
+      const orderedIds = matchedParticipants.map(p => p.id).sort(compareCodePoints);
       const buckets = matchedParticipants.map((p) => ({
         id: p.id,
         weight: 1,
-        sortPriority: 0,
+        sortPriority: offset ? (orderedIds.indexOf(p.id) + orderedIds.length - offset) % orderedIds.length : 0,
       }));
       const alloc = allocateProportionalMinorUnits(itemTotalMinor, buckets);
       let allocated = 0;
@@ -647,14 +662,7 @@ export function calculateBillAllocation(
       0,
       toScaledMinorUnits(bill.taxSummary?.totalVat || 0, currency)
     );
-    const billVatMinor =
-      printedVatMinor > 0 && printedVatMinor <= receiptTotalMinor
-        ? printedVatMinor
-        : Math.max(
-            0,
-            receiptTotalMinor -
-              toScaledMinorUnits(fromScaledMinorUnits(receiptTotalMinor, currency) / 1.1, currency)
-          );
+    const billVatMinor = printedVatMinor <= receiptTotalMinor ? printedVatMinor : 0;
     if (billVatMinor > 0 && receiptTotalMinor > 0) {
       const vatBuckets = includedIds.map((pid, idx) => ({
         id: pid,
@@ -834,7 +842,25 @@ export function calculateBillAllocation(
 
     const totalItemsWeight = sumClaimedItemsMinor + unclaimedItemsMinor;
     const itemDiscountPool = Math.min(effectiveDiscountMinor, totalItemsWeight);
-    const itemDiscountAlloc = allocateProportionalMinorUnits(itemDiscountPool, itemBuckets);
+    // New loyalty rows share equally across active claims, capped at each
+    // participant's available amount. Unmarked historical discounts retain
+    // the original proportional policy, including the unclaimed bucket.
+    const loyalty = Math.min(itemDiscountPool, (bill.billDiscounts ?? []).reduce(
+      (sum, d) => d.sharing === 'equal' ? sum + toScaledMinorUnits(d.amount, currency) : sum, 0
+    ));
+    const itemDiscountAlloc = allocateProportionalMinorUnits(itemDiscountPool - loyalty, itemBuckets);
+    let remaining = loyalty;
+    let eligible = itemBuckets.filter(b => b.sortPriority === 0);
+    while (remaining > 0 && eligible.length) {
+      const shares = allocateProportionalMinorUnits(remaining, eligible.map(b => ({ id: b.id, weight: 1 })));
+      eligible = eligible.filter(b => {
+        const used = itemDiscountAlloc.get(b.id) ?? 0;
+        const applied = Math.min(b.weight - used, shares.get(b.id) ?? 0);
+        itemDiscountAlloc.set(b.id, used + applied);
+        remaining -= applied;
+        return used + applied < b.weight;
+      });
+    }
 
     for (const p of canonicalParticipants) {
       const entry = byParticipantId[p.id];
@@ -897,14 +923,7 @@ export function calculateBillAllocation(
     0,
     toScaledMinorUnits(bill.taxSummary?.totalVat || 0, currency)
   );
-  const billVatMinor =
-    printedVatMinor > 0 && printedVatMinor <= receiptTotalMinor
-      ? printedVatMinor
-      : Math.max(
-          0,
-          receiptTotalMinor -
-            toScaledMinorUnits(fromScaledMinorUnits(receiptTotalMinor, currency) / 1.1, currency)
-        );
+  const billVatMinor = printedVatMinor <= receiptTotalMinor ? printedVatMinor : 0;
   if (billVatMinor > 0 && receiptTotalMinor > 0) {
     const vatBuckets: Array<{ id: string; weight: number; sortPriority: number }> = [];
     for (const p of canonicalParticipants) {
@@ -1056,9 +1075,16 @@ export function recalculateBillTotalsFromItems(
       : 0;
 
   const grandTotal = fromScaledMinorUnits(grandTotalMinor, currency);
-  const subtotal = roundToCurrency(grandTotal / 1.1, currency);
-  const totalVat = fromScaledMinorUnits(
-    Math.max(0, grandTotalMinor - toScaledMinorUnits(subtotal, currency)),
+  // Participant changes retain printed tax. A changed receipt or unprinted manual bill never invents a 10% rate.
+  const preserveVerifiedVat =
+    grandTotal === bill.taxSummary.grandTotal &&
+    bill.taxSummary.taxPrinted !== false &&
+    Number.isFinite(bill.taxSummary.totalVat) &&
+    bill.taxSummary.totalVat >= 0 &&
+    bill.taxSummary.totalVat <= grandTotal;
+  const totalVat = preserveVerifiedVat ? roundToCurrency(bill.taxSummary.totalVat, currency) : 0;
+  const subtotal = fromScaledMinorUnits(
+    Math.max(0, grandTotalMinor - toScaledMinorUnits(totalVat, currency)),
     currency
   );
 
@@ -1073,6 +1099,8 @@ export function recalculateBillTotalsFromItems(
       grandTotal,
       subtotal,
       totalVat,
+      taxPrinted: preserveVerifiedVat,
+      ...(preserveVerifiedVat ? {} : { includedTax: undefined, additionalTax: undefined, vatBreakdown: undefined }),
     },
   };
 }

@@ -1,4 +1,4 @@
-import { BillDiscount, BillSession, ReceiptCategory } from '../types/bill';
+import { BillDiscount, BillSession, LineItemMeasurement, ReceiptCategory } from '../types/bill';
 import {
   formatRawDecimal,
   fromScaledMinorUnits,
@@ -60,7 +60,7 @@ const GROCERY_MERCHANT_RE =
   /\b(?:SUPERMERCATO|SUPERMERCATI|IPERMERCATO|IPERMERCATI|MINIMARKET|SUPERMARKET|HYPERMARKET|GROCERY|GROCERIES|ESSELUNGA|CARREFOUR|LIDL|CONAD|COOP|IPERCOOP|UNICOOP|EUROSPIN|PENNY\s*MARKET|ALDI|TIGROS|BENNET|DESPAR|EUROSPAR|INTERSPAR|SPAR|FAMILA|CRAI|SIGMA|PAM\s+PANORAMA|PAM\s+LOCAL|PUNTO\s+SMA|AUCHAN|TODIS|NATURASI|NATURAS[IÌ]|MD\s+S\.?P\.?A|MIGROS|MACROCENTER|B[Iİ]M|A101|ŞOK\s+MARKET|SOK\s+MARKET|FILE\s+MARKET|REWE|EDEKA|KAUFLAND|NETTO|MERCADONA|MONOPRIX|FRANPRIX|INTERMARCH[EÉ]|LECLERC|TESCO|SAINSBURY|WAITROSE|ASDA|WHOLE\s+FOODS|TRADER\s+JOE|WALMART|COSTCO|ALIMENTARI|ORTOFRUTTA|MACELLERIA|PANETTERIA|PANIFICIO|SALUMERIA|MARKET)\b/i;
 
 const FUEL_TRAVEL_MERCHANT_RE =
-  /\b(?:ENI|AGIP|Q8|KUWAIT\s+PETROLEUM|TAMOIL|ESSO|SHELL|TOTALENERGIES|ARAL|OMV|PETROL\s*OF[Iİ]S[Iİ]|OPET|AYTEM[Iİ]Z|STAZIONE\s+DI\s+SERVIZIO|AREA\s+DI\s+SERVIZIO|DISTRIBUTORE|CARBURANTE|CARBURANTI|BENZINA|GASOLIO|FUEL|GAS\s+STATION|PETROL\s+STATION|AUTOSTRADE|TELEPASS|PEDAGGIO|TRENITALIA|ITALO\s+TRENO|FLIXBUS|RYANAIR|EASYJET|ITA\s+AIRWAYS|LUFTHANSA|AUTORIMESSA|PARCHEGGIO|PARKING)\b/i;
+  /\b(?:ENI|AGIP|Q8|KUWAIT\s+PETROLEUM|TAMOIL|ESSO|SHELL|TOTALENERGIES|ARAL|OMV|PETROL\s*OF[Iİ]S[Iİ]|OPET|AYTEM[Iİ]Z|ALPET|LUKOIL|TURKUAZ|TP\s+PETROL|MO[Iİ]L|KADO[Iİ]L|REPSOL|CEPSA|AVIA|STAZIONE\s+DI\s+SERVIZIO|AREA\s+DI\s+SERVIZIO|DISTRIBUTORE|CARBURANTE|CARBURANTI|AKARYAKIT|BENZINA|BENZ[Iİ]N|GASOLIO|GAZOLE|GASOLEO|MOTOR[Iİ]N|D[Iİ]ZEL|FUEL|GAS\s+STATION|PETROL\s+STATION|AUTOSTRADE|TELEPASS|PEDAGGIO|TRENITALIA|ITALO\s+TRENO|FLIXBUS|RYANAIR|EASYJET|ITA\s+AIRWAYS|LUFTHANSA|AUTORIMESSA|PARCHEGGIO|PARKING)\b/i;
 
 const FUEL_SHORT_BRAND_MERCHANT_RE = /\b(?:IP|BP)\b/;
 
@@ -80,7 +80,7 @@ const GROCERY_PACK_WEIGHT_RE =
   /\b\d+(?:[.,]\d+)?\s*(?:G|GR|KG|ML|CL|PZ|ROTOLI)\b|\b\d+\s*[xX]\s*\d+\s*(?:G|GR|ML|L)\b/i;
 
 const FUEL_ITEM_SIGNAL_RE =
-  /\b(?:BENZINA|GASOLIO|DIESEL|SENZA\s+PIOMBO|SUPER\s+95|SUPER\s+98|UNLEADED|CARBURANTE|GPL|METANO|LITRI\s+EROGATI|POMPA\s+\d|PEDAGGIO)\b/i;
+  /\b(?:BENZINA|BENZ[Iİ]N|GASOLIO|GAZOLE|GASOLEO|DIESEL|D[Iİ]ZEL|EURO\s*D[Iİ]ESEL|MOTOR[Iİ]N|KUR[ŞS]UNSUZ|SENZA\s+PIOMBO|SUPER\s+95|SUPER\s+98|SP\s*95|SP\s*98|UNLEADED|CARBURANTE|AKARYAKIT|LPG|GPL|OTOGAZ|ADBLUE|METANO|LITRI\s+EROGATI|POMPA\s+\d|UTTS|PEDAGGIO)\b/i;
 
 const ACTIVITY_ITEM_SIGNAL_RE =
   /\b(?:BIGLIETTO|BIGLIETTI|TICKET|TICKETS|INGRESSO|ADMISSION|ENTRANCE\s+FEE|AUDIOGUIDA|GUIDED\s+TOUR|ESCURSIONE|SKIPASS|NOLEGGIO\s+SCI|TASSA\s+DI\s+SOGGIORNO|CITY\s+TAX|CAMERA\s+DOPPIA|PERNOTTAMENTO)\b/i;
@@ -252,7 +252,7 @@ export function isExplicitCoverOrServiceFee(
   }
   const name = (rawName || '').trim();
   if (!name) return false;
-  if (FORBIDDEN_SERVICE_CONTEXT_RE.test(name)) {
+  if (/\b(?:inclus[oa]|included|compris)\b/i.test(name) || FORBIDDEN_SERVICE_CONTEXT_RE.test(name)) {
     return false;
   }
   return EXPLICIT_COPERTO_OR_SERVICE_RE.test(name);
@@ -266,13 +266,13 @@ const INFORMATIONAL_DISCOUNT_SUMMARY_RE =
   /\b(?:HAI\s+RISPARMIATO|YOU\s+SAVED|TOTALE\s+SCONTI|TOTALE\s+RISPARMIO|RISPARMIO\s+TOTALE|SCONTI\s+APPLICATI|TOTALE\s+PROMOZIONI|GESAMTERSPARNIS)\b/i;
 
 const EXPLICIT_DISCOUNT_KEYWORD_RE =
-  /\b(?:SCONTO|SCONTI|DISCOUNT|DISCOUNTS|RABATT|REMISE|R[ÉE]DUCTION|DESCUENTO|İNDİRİM|INDIRIM|BUONO\s+SCONTO|COUPON\s+SCONTO|CARTA\s+FIDELITY|SCONTO\s+GRUPPO)\b/i;
+  /\b(?:ABBUONO|SCONTO|SCONTI|DISCOUNT|DISCOUNTS|RABATT|REMISE|R[ÉE]DUCTION|DESCUENTO|İNDİRİM|INDIRIM|BUONO\s+SCONTO|COUPON\s+SCONTO|CARTA\s+FIDELITY|SCONTO\s+GRUPPO)\b/i;
 
 const SECONDARY_DISCOUNT_PREFIX_RE =
   /^(?:PROMO|PROMOZIONE|OFFERTA|COUPON|VOUCHER|FIDELITY|BUONO)\b/i;
 
 const SECONDARY_DISCOUNT_CONTEXT_RE =
-  /\b(?:SCONTO|SCONTI|DISCOUNT|OFF|COUPON|VOUCHER|FIDELITY|FEDELT[AÀ]|GRUPPO|RABATT|REMISE|İNDİRİM|INDIRIM)\b|\b\d{1,2}(?:[.,]\d{1,2})?\s*%/i;
+  /\b(?:ABBUONO|SCONTO|SCONTI|DISCOUNT|OFF|COUPON|VOUCHER|FIDELITY|FEDELT[AÀ]|GRUPPO|RABATT|REMISE|İNDİRİM|INDIRIM)\b|\b\d{1,2}(?:[.,]\d{1,2})?\s*%/i;
 
 const PERCENT_OFF_RE = /\b\d{1,2}(?:[.,]\d{1,2})?\s*%\s*OFF\b/i;
 
@@ -386,6 +386,7 @@ export function isDiscountLineCandidate(
   if (!name || isInformationalDiscountSummary(name)) {
     return false;
   }
+  if (/^(?:PROMO(?:ZIONE)?\s+\d+\s*(?:PEZZI|PCS|STÜCK|PI[EÈ]CES|UNIDADES|ADET)|MULTI[ -]?BUY|BUY \d+ SAVE|BUY ONE GET ONE|BOGO|\d+\s*[x×]\s*\d+$)/i.test(name)) return true;
   if (EXPLICIT_DISCOUNT_KEYWORD_RE.test(name) || PERCENT_OFF_RE.test(name)) {
     return true;
   }
@@ -420,7 +421,7 @@ export function extractDiscountMultiplier(
   if (m1) return parseInt(m1[1], 10);
   const m2 = folded.match(/(?:^|\b)[X*]\s*([2-9]|1[0-9])\b/);
   if (m2) return parseInt(m2[1], 10);
-  const m3 = folded.match(/\b([2-9]|1[0-9])\s*(?:PZ|PEZZI|PCS)\b/);
+  const m3 = folded.match(/\b([2-9]|1[0-9])\s+(?:PZ|PEZZI|PCS)\b/);
   if (m3) return parseInt(m3[1], 10);
   if (typeof fallbackQty === 'number' && fallbackQty >= 2 && fallbackQty <= 20) {
     return Math.round(fallbackQty);
@@ -474,16 +475,7 @@ function formatCleanDiscountLabel(rawLabel: string): string {
     .replace(/\s+/g, ' ')
     .trim();
   if (!cleaned) return 'Discount';
-  // If label is ALL CAPS (from thermal receipt), title-case cleanly while keeping 2X/3X crisp
-  if (cleaned === cleaned.toUpperCase() && /[A-Z]/.test(cleaned)) {
-    return cleaned
-      .split(' ')
-      .map((w) => {
-        if (/^\d+[xX]$/.test(w)) return w.toLowerCase();
-        return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
-      })
-      .join(' ');
-  }
+  // Retain original receipt spelling across languages.
   return cleaned;
 }
 
@@ -554,6 +546,167 @@ export function allocateProportionalCents(
 
 export const allocateProportionalMinorUnits = allocateProportionalCents;
 
+export const MEASUREMENT_UNIT_MAP: Record<string, string> = {
+  l: 'L',
+  lt: 'L',
+  ltr: 'L',
+  litre: 'L',
+  litres: 'L',
+  liter: 'L',
+  liters: 'L',
+  litri: 'L',
+  litro: 'L',
+  ml: 'mL',
+  cl: 'cL',
+  gal: 'gal',
+  kg: 'kg',
+  kgs: 'kg',
+  kilogram: 'kg',
+  g: 'g',
+  gr: 'g',
+  m: 'm',
+  mt: 'm',
+  metre: 'm',
+  meter: 'm',
+  cm: 'cm',
+  kwh: 'kWh',
+  lb: 'lb',
+  lbs: 'lb',
+  oz: 'oz',
+};
+
+/**
+ * Normalizes a raw measurement unit token (e.g. "LT", "LİTRE", "kg", "mt", "kWh")
+ * to its canonical short SI/display unit symbol.
+ */
+export function normalizeMeasurementUnit(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const key = raw.trim().toLocaleLowerCase('tr-TR').replace(/[./]/g, '');
+  if (!key) return null;
+  if (key === 'li̇tre' || key === 'litre') return 'L';
+  return MEASUREMENT_UNIT_MAP[key] || MEASUREMENT_UNIT_MAP[raw.trim().toLowerCase().replace(/[./]/g, '')] || null;
+}
+
+/**
+ * Parses a measurement quantity string with locale-aware decimal handling.
+ * Crucial for fuel/weight/length receipts: "10,000" -> { value: 10, precision: 3 },
+ * "12,456" -> { value: 12.456, precision: 3 }, "0,850" -> { value: 0.85, precision: 3 }.
+ */
+export function parseMeasurementNumber(raw: string | null | undefined): { value: number; precision: number } | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/\s+/g, '');
+  if (!cleaned) return null;
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+  let normalized = cleaned;
+  let precision = 0;
+
+  if (hasComma && hasDot) {
+    const lastComma = cleaned.lastIndexOf(',');
+    const lastDot = cleaned.lastIndexOf('.');
+    if (lastComma > lastDot) {
+      normalized = cleaned.replace(/\./g, '').replace(',', '.');
+      precision = cleaned.length - lastComma - 1;
+    } else {
+      normalized = cleaned.replace(/,/g, '');
+      precision = cleaned.length - lastDot - 1;
+    }
+  } else if (hasComma) {
+    const parts = cleaned.split(',');
+    if (parts.length !== 2 || !/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) return null;
+    normalized = `${parts[0]}.${parts[1]}`;
+    precision = parts[1].length;
+  } else if (hasDot) {
+    const parts = cleaned.split('.');
+    if (parts.length !== 2 || !/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) return null;
+    normalized = cleaned;
+    precision = parts[1].length;
+  } else if (!/^\d+$/.test(cleaned)) {
+    return null;
+  }
+
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || value <= 0 || value > 100000) return null;
+  return { value, precision: Math.min(4, Math.max(0, precision)) };
+}
+
+/**
+ * Parses common receipt date formats (YYYY-MM-DD, DD-MM-YYYY, DD.MM.YYYY, DD/MM/YYYY)
+ * into a validated ISO date string `YYYY-MM-DD`.
+ */
+export function normalizeReceiptDateIso(raw: string | null | undefined): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+
+  let year = 0;
+  let month = 0;
+  let day = 0;
+
+  const isoMatch = trimmed.match(/\b(20\d{2}|19\d{2})-(\d{2})-(\d{2})\b/);
+  if (isoMatch) {
+    year = Number(isoMatch[1]);
+    month = Number(isoMatch[2]);
+    day = Number(isoMatch[3]);
+  } else {
+    const dmyMatch = trimmed.match(/\b(\d{1,2})[./-](\d{1,2})[./-](20\d{2}|19\d{2})\b/);
+    if (!dmyMatch) return undefined;
+    day = Number(dmyMatch[1]);
+    month = Number(dmyMatch[2]);
+    year = Number(dmyMatch[3]);
+  }
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return undefined;
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+const UNRELIABLE_MERCHANT_EXACT_RE =
+  /^(?:UTTS|TTBS|TSI|TTS|ULUSAL\s+TA[ŞS]IT\s+TANIMA(?:\s+S[Iİ]STEM[Iİ])?|TA[ŞS]IT\s+TANIMA(?:\s+S[Iİ]STEM[Iİ])?|E[\s-]*AR[ŞS][Iİ]V(?:\s+FATURA)?|E[\s-]*FATURA|B[Iİ]LG[Iİ]\s+F[Iİ][ŞS][Iİ]|MAL[Iİ]\s+DE[ĞG]ER[Iİ]\s+YOKTUR|SCONTRINO(?:\s+FISCALE)?|DOCUMENTO\s+COMMERCIALE|RICEVUTA(?:\s+FISCALE)?|RECEIPT|EXPENSE|NEW\s+EXPENSE|BILL|INVOICE|UNKNOWN|N\/A|MERCHANT|STORE|RESTAURANT|VENUE|HOST|OTHER|F[Iİ][ŞS]|FATURA)$/i;
+
+const LICENSE_PLATE_RE = /^\d{2}\s*[A-ZÇĞİÖŞÜ]{1,3}\s*\d{2,4}$/i;
+const SENSITIVE_MERCHANT_RE = /(?:https?:\/\/|quota:\/\/|[?&](?:token|claim|seat)=|\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+
+/**
+ * Returns true if a candidate merchant string is empty, a vehicle/fiscal label
+ * (e.g. UTTS), a generic placeholder, a license plate, or sensitive metadata.
+ */
+export function isUnreliableMerchantName(name: string | null | undefined): boolean {
+  if (typeof name !== 'string') return true;
+  const cleaned = stripRedundantBillPrefixes(name);
+  if (!cleaned || cleaned.length < 2) return true;
+  if (!/[a-zA-ZÀ-žĞğİıŞşÖöÜüÇç]/.test(cleaned)) return true;
+  if (UNRELIABLE_MERCHANT_EXACT_RE.test(cleaned)) return true;
+  if (/\b(?:UTTS|ULUSAL\s+TA[ŞS]IT\s+TANIMA|MAL[Iİ]\s+DE[ĞG]ER[Iİ]\s+YOKTUR)\b/i.test(cleaned) && cleaned.length <= 40) return true;
+  if (LICENSE_PLATE_RE.test(cleaned)) return true;
+  if (SENSITIVE_MERCHANT_RE.test(cleaned)) return true;
+  return false;
+}
+
+const REDUNDANT_BILL_PREFIX_RE =
+  /^(?:bill|expense|receipt|conto|spesa|ricevuta|hesap|harcama|fi[şs]|factura|gasto|rechnung|ausgabe|addition|d[eé]pense)\s*:\s*/i;
+
+/**
+ * Iteratively strips redundant app-generated prefixes like "Bill: Expense:".
+ */
+export function stripRedundantBillPrefixes(raw: string | null | undefined): string {
+  if (typeof raw !== 'string') return '';
+  let current = raw.trim().replace(/\s+/g, ' ');
+  for (let i = 0; i < 4; i++) {
+    const next = current.replace(REDUNDANT_BILL_PREFIX_RE, '').trim();
+    if (next === current) break;
+    current = next;
+  }
+  return current;
+}
+
 export interface NormalizableReceiptItemInput {
   name: string;
   quantity: number;
@@ -563,7 +716,9 @@ export interface NormalizableReceiptItemInput {
   originalPrice?: number;
   discountAmount?: number;
   discountLabel?: string;
-  vatRate?: number;
+  promotionGroup?: string;
+  measurement?: LineItemMeasurement;
+  vatRate?: number | null;
   isCoperto?: boolean;
   rawLine?: string;
   confidence?: number;
@@ -578,7 +733,9 @@ export interface NormalizedReceiptItemOutput {
   originalPrice?: number;
   discountAmount?: number;
   discountLabel?: string;
-  vatRate: number;
+  promotionGroup?: string;
+  measurement?: LineItemMeasurement;
+  vatRate?: number | null;
   isCoperto: boolean;
   rawLine: string;
   confidence: number;
@@ -659,7 +816,7 @@ export function normalizeReceiptItemsAndDiscounts(input: {
 
       const isAfterSubtotal =
         afterSubtotalIdx !== undefined && rawIdx >= afterSubtotalIdx;
-      const isExplicitBillWide = EXPLICIT_BILL_WIDE_DISCOUNT_RE.test(name);
+      const isExplicitBillWide = isAfterSubtotal || EXPLICIT_BILL_WIDE_DISCOUNT_RE.test(name);
       const productTokens = extractDiscountProductTokens(name);
       const multiplier = extractDiscountMultiplier(name, cand.quantity);
 
@@ -762,7 +919,7 @@ export function normalizeReceiptItemsAndDiscounts(input: {
             pct > 0 &&
             pct <= 100 &&
             discountCents <= prevCents &&
-            Math.abs(expectedCents - discountCents) <= 2
+            expectedCents === discountCents
           ) {
             const prevOriginalPrice =
               prevItem.originalPrice !== undefined ? prevItem.originalPrice : prevItem.totalPrice;
@@ -799,18 +956,17 @@ export function normalizeReceiptItemsAndDiscounts(input: {
     // Positive regular item
     const qty = Math.max(1, Math.round(Number(cand.quantity) || 1));
     const posTotal =
-      Number.isFinite(rawTotal) && rawTotal > 0
+      Number.isFinite(rawTotal) && rawTotal >= 0
         ? roundToCurrency(rawTotal, currency)
         : Number.isFinite(rawUnit) && rawUnit > 0
         ? roundToCurrency(rawUnit * qty, currency)
         : 0;
-    if (posTotal <= 0) continue;
+    if (posTotal === 0 && rawTotal !== 0) continue;
 
-    const unitTol = fromScaledMinorUnits(2 * qty, currency);
-    const posUnit =
-      Number.isFinite(rawUnit) && rawUnit > 0 && Math.abs(rawUnit * qty - posTotal) <= unitTol
-        ? roundToCurrency(rawUnit, currency)
-        : roundToCurrency(posTotal / qty, currency);
+    // Contradictions belong in review. Keep the printed unit as evidence.
+    const posUnit = Number.isFinite(rawUnit) && rawUnit >= 0
+      ? roundToCurrency(rawUnit, currency)
+      : roundToCurrency(posTotal / qty, currency);
 
     const genuineCoperto =
       allowCoperto && isExplicitCoverOrServiceFee(name, category);
@@ -830,7 +986,9 @@ export function normalizeReceiptItemsAndDiscounts(input: {
         ? { discountAmount: roundToCurrency(cand.discountAmount, currency) }
         : {}),
       ...(cand.discountLabel ? { discountLabel: cand.discountLabel } : {}),
-      vatRate: Number(cand.vatRate) > 0 ? Number(cand.vatRate) : 10,
+      ...(cand.promotionGroup ? { promotionGroup: cand.promotionGroup } : {}),
+      ...(cand.measurement ? { measurement: { ...cand.measurement } } : {}),
+      vatRate: cand.vatRate,
       isCoperto: genuineCoperto,
       rawLine: cand.rawLine || `${qty > 1 ? `${qty}x ` : ''}${name} ${formatRawDecimal(posTotal, decimals)}`,
       confidence: typeof cand.confidence === 'number' ? cand.confidence : 0.92,
@@ -852,7 +1010,7 @@ export function normalizeReceiptItemsAndDiscounts(input: {
     if (isInformationalDiscountSummary(cleanLabel)) continue;
     const sig = `${foldAsciiAccentsUpper(cleanLabel)}::${amtCents}`;
     if (seenSignatures.has(sig)) continue;
-    seenSignatures.add(sig);
+    // Repeated printed coupons in the same source are distinct.
     extractedBillDiscounts.push({
       id: d.id || `disc_${extractedBillDiscounts.length + 1}`,
       label: cleanLabel,

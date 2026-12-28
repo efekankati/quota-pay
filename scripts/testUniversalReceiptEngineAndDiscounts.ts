@@ -203,6 +203,108 @@ async function runSuite(): Promise<void> {
     });
 
     // =========================================================================
+    // Offline integration through the real proxy response decoder, scan adapter and store.
+    const { parseReceiptResponse } = await import('../server/src/geminiProxy');
+    const { calculateBillAllocation } = await import('../src/utils/settlementIntegrity');
+    const meal = { name: 'Soup', quantity: 1, unitPrice: 10, totalPrice: 10, vatRate: 0 };
+    const structured = {
+      restaurantName: 'Cafe',
+      currency: 'USD',
+      items: [meal],
+      total: 10.8,
+      additionalTax: 0.8,
+    };
+    const decode = (data: unknown) =>
+      GeminiReceiptService.normalizeReceiptResult(parseReceiptResponse(JSON.stringify(data)));
+    for (const bad of ['{', 'null', '{"items":[null]}', '{"items":[{"name":"bad","quantity":0}]}']) {
+      let rejected = false;
+      try {
+        parseReceiptResponse(bad);
+      } catch {
+        rejected = true;
+      }
+      assert(rejected, 'Proxy rejects malformed or incomplete input');
+    }
+    const missing = decode({ ...structured, total: null });
+    assertEq(missing.reconciliation?.printedTotal, null, 'No synthetic grand total');
+    assert(missing.reconciliation?.issues.includes('missing_total'), 'Missing total requires review');
+    const mismatch = decode({ ...structured, total: 8, additionalTax: 0 });
+    assertEq(mismatch.discountTotal, 0, 'No manufactured discount');
+    let blocked = false;
+    try {
+      GeminiReceiptService.toLineItems(mismatch);
+    } catch {
+      blocked = true;
+    }
+    assert(blocked, 'Unresolved receipts cannot enter allocation');
+    const weighted = decode({
+      ...structured,
+      items: [{ ...meal, quantity: 0.75, unitPrice: 12, totalPrice: 9, vatRate: null }],
+      total: 9,
+      additionalTax: 0,
+    });
+    const weightItem = GeminiReceiptService.toLineItems(weighted)[0];
+    assertEq(weightItem.quantity, 1, 'Weight uses a single claimable line');
+    assertEq(weightItem.totalPrice, 9, 'Weight preserves extended amount');
+    assertEq(weightItem.vatRate, null, 'Explicit unknown VAT preserved');
+    assert(weightItem.rawText.includes('0.75'), 'Printed weight evidence retained');
+    const net = decode({
+      ...structured,
+      items: [{ ...meal, originalPrice: 12, discountAmount: 2, discountLabel: 'Coupon' }],
+      billDiscounts: [{ label: 'Coupon', amount: 2 }],
+      additionalTax: 0,
+      total: 10,
+    });
+    assert(
+      net.reconciliation?.issues.includes('ambiguous_discount'),
+      'Duplicate item and bill reduction requires review'
+    );
+    const repeated = decode({
+      ...structured,
+      billDiscounts: [
+        { label: 'Coupon', amount: 1 },
+        { label: 'Coupon', amount: 1 },
+      ],
+      total: 8,
+      additionalTax: 0,
+    });
+    assertEq(repeated.discountTotal, 2, 'Two printed coupons preserved');
+    const scanResult = decode({
+      ...structured,
+      items: [meal, { ...meal, name: 'CONTANTI' }, { ...meal, name: 'IVA' }],
+    });
+    const imported = GeminiReceiptService.toLineItems(scanResult);
+    assertEq(imported.length, 1, 'Exclude payment and VAT rows');
+    assertEq(imported[0].vatRate, 0, 'Zero survives the proxy and conversion');
+    const opts = {
+      currency: 'USD',
+      initialItems: imported,
+      grandTotal: 10.8,
+      scan: scanResult.reconciliation,
+    };
+    const owner = {
+      id: organizerUser.id,
+      name: organizerUser.fullName,
+      isOrganizer: true,
+      status: 'pending' as const,
+    };
+    const id = useBillStore.getState().createBill('Tax test', 'Cafe', owner, opts);
+    useBillStore.getState().setItems(id, imported, 0, 10.8, opts);
+    const current = () => useBillStore.getState().bills.find((b) => b.id === id)!;
+    assertEq(current().taxSummary.totalVat, 0.8, 'Exclusive tax stored once');
+    useBillStore.getState().toggleItemAssignment(id, imported[0].id, owner.id);
+    assertEq(
+      calculateBillAllocation(current()).byParticipantId[owner.id].totalDueMinor,
+      1080,
+      'Exclusive tax allocated once'
+    );
+    useBillStore
+      .getState()
+      .addItemToBill(id, { name: 'Tea', quantity: 3, unitPrice: 3.33, totalPrice: 10 });
+    assertEq(current().taxSummary.grandTotal, 20.8, 'Manual line total survives indivisible price');
+    useBillStore.getState().updateLineItem(id, current().items[1].id, { name: 'Green tea' });
+    assertEq(current().taxSummary.grandTotal, 20.8, 'Renaming keeps extended amount');
+
     // SUITE 1: SUPERMERCATO PORTA ROMANA S.R.L. (37-line Grocery Fixture)
     // =========================================================================
     console.log('=== 1. SUPERMERCATO PORTA ROMANA S.R.L. (37-Line Grocery Receipt) ===');

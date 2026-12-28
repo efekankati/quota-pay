@@ -47,7 +47,7 @@ import { NudgeDrawer } from '../components/summary/NudgeDrawer';
 import { DeepLinkService } from '../services/deepLink/DeepLinkService';
 import { BillSyncService } from '../services/sync/BillSyncService';
 import { ShareService } from '../services/share/ShareService';
-import { exportBillToPrintablePdf } from '../utils/exportBillSummary';
+import { exportBillToNamedPdf, printBillSummary } from '../utils/exportBillSummary';
 import { Participant } from '../types/bill';
 import { showAppAlert } from '../store/useAlertStore';
 import {
@@ -1035,7 +1035,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                       testID="summary-export-pdf-btn"
                       onPress={() => {
                         lightImpact();
-                        void exportBillToPrintablePdf(bill, { language, t });
+                        void exportBillToNamedPdf(bill, { language, t });
                       }}
                       onHoverIn={() => setHoveredUtility('pdf')}
                       onHoverOut={() =>
@@ -1047,7 +1047,7 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                         pressed && { opacity: 0.75 },
                       ]}
                     >
-                      <Printer
+                      <FileText
                         size={13}
                         color={
                           hoveredUtility === 'pdf'
@@ -1067,9 +1067,34 @@ export const SessionSummaryScreen: React.FC<SessionSummaryScreenProps> = ({
                           },
                         ]}
                       >
-                        {t('printPdfBtn')}
+                        {t('savePdfBtn')}
                       </Text>
                     </Pressable>
+                    {Platform.OS !== 'web' && (
+                      <Pressable
+                        testID="summary-print-pdf-btn"
+                        onPress={() => {
+                          lightImpact();
+                          void printBillSummary(bill, { language, t });
+                        }}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          styles.ghostUtilityLink,
+                          pressed && { opacity: 0.75 },
+                        ]}
+                      >
+                        <Printer size={13} color={colors.textSecondary} />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.ghostUtilityText,
+                            { color: colors.textSecondary },
+                          ]}
+                        >
+                          {t('printOnlyBtn')}
+                        </Text>
+                      </Pressable>
+                    )}
                   </View>
                 </View>
               </View>

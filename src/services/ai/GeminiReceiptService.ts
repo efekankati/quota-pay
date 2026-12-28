@@ -1,20 +1,26 @@
+import { resolvePromotions, multiOffer, markLoyalty } from '../../utils/receiptPromotions';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import { BillDiscount, LineItem, ReceiptCategory } from '../../types/bill';
+import { BillDiscount, LineItem, LineItemMeasurement, ReceiptCategory, VatBreakdownEntry } from '../../types/bill';
 import { ENV } from '../../config/env';
 import {
-  fromScaledMinorUnits,
+  SUPPORTED_ISO_CURRENCIES,
   getCurrencyDecimals,
   getCurrencySymbol,
   roundToCurrency,
-  toScaledMinorUnits,
 } from '../../utils/formatCurrency';
 import { detectCurrencyFromText, normalizeCurrencyCode } from '../../utils/currencyDetection';
 import {
   detectReceiptCategory,
   isDiscountLineCandidate,
+  isUnreliableMerchantName,
+  normalizeMeasurementUnit,
+  normalizeReceiptDateIso,
   normalizeReceiptItemsAndDiscounts,
+  parseMeasurementNumber,
 } from '../../utils/receiptEngine';
+
+import { checkRow, informational, Issue, reconcile, Reconciliation, roundingLine, summary, tax, validMoney } from '../../utils/receiptReconciliation';
 
 export interface GeminiParsedItem {
   name: string;
@@ -25,12 +31,22 @@ export interface GeminiParsedItem {
   originalPrice?: number;
   discountAmount?: number;
   discountLabel?: string;
+  promotionGroup?: string;
+  measurement?: LineItemMeasurement;
+  weightText?: string;
   isCoperto: boolean;
-  vatRate?: number;
+  vatRate?: number | null;
 }
 
 export interface GeminiReceiptResult {
+  reconciliation?: Reconciliation;
+  additionalTax?: number;
+  rounding?: number;
+  incomplete?: boolean;
+  taxPrinted?: boolean;
+  printedTotalPresent?: boolean;
   restaurantName: string;
+  receiptDate?: string;
   receiptCategory?: ReceiptCategory;
   currency: string;
   items: GeminiParsedItem[];
@@ -39,6 +55,7 @@ export interface GeminiReceiptResult {
   copertoTotal: number;
   subtotal: number;
   vatAmount: number;
+  vatBreakdown?: VatBreakdownEntry[];
   total: number;
 }
 
@@ -153,7 +170,10 @@ export class GeminiReceiptService {
         (Constants as any).manifest2?.extra?.expoClient?.hostUri ||
         (Constants as any).manifest?.debuggerHost;
       if (hostUri && typeof hostUri === 'string') {
-        const hostPart = hostUri.replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+        const hostPart = hostUri
+          .replace(/^https?:\/\//, '')
+          .split('/')[0]
+          .split(':')[0];
         if (
           hostPart &&
           hostPart !== 'localhost' &&
@@ -196,9 +216,7 @@ export class GeminiReceiptService {
     }
 
     const uniqueCandidates = Array.from(new Set(candidates));
-    return isHttpsWeb
-      ? uniqueCandidates.filter((u) => u.startsWith('https://'))
-      : uniqueCandidates;
+    return isHttpsWeb ? uniqueCandidates.filter((u) => u.startsWith('https://')) : uniqueCandidates;
   }
 
   /**
@@ -298,8 +316,7 @@ export class GeminiReceiptService {
 
         if (!response.ok) {
           const payload = await response.json().catch(() => null);
-          const errMessage =
-            payload?.error || `HTTP ${response.status} from AI proxy (${endpoint})`;
+          const errMessage = payload?.error || `HTTP ${response.status} from AI proxy (${endpoint})`;
           throw new Error(errMessage);
         }
 
@@ -342,8 +359,7 @@ export class GeminiReceiptService {
     }
 
     throw (
-      lastError ||
-      new Error('Impossibile contattare il server proxy Gemini AI (/api/ai/parse-receipt).')
+      lastError || new Error('Impossibile contattare il server proxy Gemini AI (/api/ai/parse-receipt).')
     );
   }
 
@@ -356,100 +372,236 @@ export class GeminiReceiptService {
    *    items ever appear as claimable BillItems).
    */
   public static normalizeReceiptResult(raw: GeminiReceiptResult): GeminiReceiptResult {
-    const rawItems = Array.isArray(raw.items) ? raw.items : [];
-    const hintText = [
-      raw.restaurantName,
-      ...rawItems.map((it) => it?.name || ''),
-    ]
-      .filter(Boolean)
-      .join(' ');
-    const normalizedCurrency =
-      normalizeCurrencyCode(raw.currency) || detectCurrencyFromText(hintText);
-
-    const positiveNames = rawItems
-      .filter(
-        (it) =>
-          it &&
-          Number(it.totalPrice) > 0 &&
-          !isDiscountLineCandidate(it.name, Number(it.totalPrice))
-      )
-      .map((it) => it.name || '');
-
-    const receiptCategory = detectReceiptCategory({
-      merchantName: raw.restaurantName,
-      itemNames: positiveNames.length > 0 ? positiveNames : rawItems.map((it) => it?.name || ''),
-      hintCategory: raw.receiptCategory,
-    });
-
-    const discountNormalized = normalizeReceiptItemsAndDiscounts({
-      items: rawItems.map((it) => ({
-        name: it.name,
-        quantity: it.quantity,
-        unitPrice: it.unitPrice,
-        totalPrice: it.totalPrice,
-        originalUnitPrice: it.originalUnitPrice,
-        originalPrice: it.originalPrice,
-        discountAmount: it.discountAmount,
-        discountLabel: it.discountLabel,
-        vatRate: it.vatRate,
-        isCoperto: it.isCoperto,
-      })),
-      existingBillDiscounts: raw.billDiscounts,
-      receiptCategory,
-      currency: normalizedCurrency,
-    });
-
-    const normalizedItems: GeminiParsedItem[] = discountNormalized.items.map((it) => ({
-      name: it.name,
-      quantity: it.quantity,
-      unitPrice: it.unitPrice,
-      totalPrice: it.totalPrice,
-      ...(it.originalUnitPrice !== undefined ? { originalUnitPrice: it.originalUnitPrice } : {}),
-      ...(it.originalPrice !== undefined ? { originalPrice: it.originalPrice } : {}),
-      ...(it.discountAmount !== undefined ? { discountAmount: it.discountAmount } : {}),
-      ...(it.discountLabel ? { discountLabel: it.discountLabel } : {}),
-      isCoperto: it.isCoperto,
-      vatRate: it.vatRate,
-    }));
-
-    const itemsNetMinor = normalizedItems.reduce(
-      (sum, it) => sum + toScaledMinorUnits(it.totalPrice || 0, normalizedCurrency),
-      0
-    );
-    const explicitDiscountMinor = toScaledMinorUnits(
-      discountNormalized.discountTotal,
-      normalizedCurrency
-    );
-    const computedNetMinor = Math.max(0, itemsNetMinor - explicitDiscountMinor);
-    const rawTotal = Number(raw.total);
-    const effectiveTotalMinor =
-      Number.isFinite(rawTotal) && rawTotal > 0
-        ? toScaledMinorUnits(rawTotal, normalizedCurrency)
-        : computedNetMinor;
-
-    // F04: Preserve authoritative printed total when items exceed net receipt total
-    // by recording the signed balancing receipt discount exactly once.
-    const nextBillDiscounts = [...discountNormalized.billDiscounts];
-    let finalDiscountMinor = explicitDiscountMinor;
-    if (effectiveTotalMinor > 0 && computedNetMinor > effectiveTotalMinor) {
-      const gapMinor = computedNetMinor - effectiveTotalMinor;
-      nextBillDiscounts.push({
-        id: `disc_reconcile_${nextBillDiscounts.length + 1}`,
-        label: 'Receipt Discount',
-        amount: fromScaledMinorUnits(gapMinor, normalizedCurrency),
-      });
-      finalDiscountMinor += gapMinor;
+    const issues: Issue[] = [];
+    if (Array.isArray(raw?.reconciliation?.issues)) {
+      for (const issue of raw.reconciliation.issues) issues.push(issue);
     }
-
-    return {
-      ...raw,
+    const rawRestaurantName = typeof raw?.restaurantName === 'string' ? raw.restaurantName.trim() : '';
+    const restaurantName = isUnreliableMerchantName(rawRestaurantName) ? '' : rawRestaurantName;
+    const receiptDate = normalizeReceiptDateIso(raw?.receiptDate);
+    const explicit = raw?.currency === '₩' ? 'KRW' : normalizeCurrencyCode(raw?.currency);
+    const currency =
+      explicit && SUPPORTED_ISO_CURRENCIES.has(explicit)
+        ? explicit
+        : detectCurrencyFromText(restaurantName);
+    if (currency !== explicit) issues.push('ambiguous_currency');
+    if (
+      raw?.incomplete ||
+      (raw?.printedTotalPresent != null && typeof raw.printedTotalPresent !== 'boolean')
+    )
+      issues.push('incomplete_extraction');
+    const money = (v: unknown) => validMoney(v, currency);
+    const items: GeminiParsedItem[] = [];
+    for (const it of Array.isArray(raw?.items) ? raw.items : []) {
+      if (it?.promotionGroup != null && typeof it.promotionGroup !== 'string') issues.push('ambiguous_discount');
+      if (typeof it?.name !== 'string' || !it.name.trim()) {
+        issues.push('invalid_item');
+        continue;
+      }
+      let name = it.name.trim().replace(/\s+/g, ' ');
+      if (informational(name) || summary.test(name) || tax.test(name) || roundingLine.test(name))
+        continue;
+      if (/^PROMOZIONE\b/i.test(name) && !multiOffer(name) && it.totalPrice > 0) issues.push('ambiguous_discount');
+      if (/^Conto /i.test(name) && raw?.printedTotalPresent === undefined && raw.items.length === 1)
+        issues.push('incomplete_extraction');
+      if (
+        [it.discountAmount, it.originalPrice, it.originalUnitPrice].some(
+          (v) => v != null && (!money(v) || v < 0)
+        ) ||
+        (it.discountLabel != null && typeof it.discountLabel !== 'string')
+      ) {
+        issues.push('ambiguous_discount');
+        continue;
+      }
+      if (!isDiscountLineCandidate(name, it.totalPrice)) {
+        const prefix = name.match(/^(\d+)\s*[x×]\s+/i);
+        if (prefix && Number(prefix[1]) !== it.quantity) issues.push('ambiguous_quantity');
+        name = name
+          .replace(/^(\d+)\s*[x×]\s+/i, (prefix, n) => (Number(n) === it.quantity ? '' : prefix))
+          .replace(/\s+(?:IVA|VAT|KDV)\s*\d+%$/i, '');
+      }
+      let normalizedMeasurement: LineItemMeasurement | undefined;
+      if (it.measurement && typeof it.measurement === 'object') {
+        const unit = normalizeMeasurementUnit(it.measurement.unit);
+        const value = Number(it.measurement.value);
+        const mUnitPrice = Number(it.measurement.unitPrice);
+        if (unit && Number.isFinite(value) && value > 0 && value <= 100000 && money(mUnitPrice) && mUnitPrice >= 0) {
+          normalizedMeasurement = {
+            value,
+            unit,
+            unitPrice: mUnitPrice,
+            ...(typeof it.measurement.rawUnit === 'string' && it.measurement.rawUnit.trim()
+              ? { rawUnit: it.measurement.rawUnit.trim() }
+              : {}),
+            ...(typeof it.measurement.precision === 'number' && Number.isInteger(it.measurement.precision)
+              ? { precision: Math.min(4, Math.max(0, it.measurement.precision)) }
+              : {}),
+          };
+        }
+      } else if (typeof it.weightText === 'string') {
+        const wm = it.weightText.match(
+          /(\d+(?:[.,]\d+)?)\s*(LT|LTR|L[Iİ]TRE(?:S|LER)?|LITERS?|LITRI|KG|KGS|GR?|ML|CL|MT|METRE|METER|CM|KWH|GAL|LBS?|OZ|L|M)\s*[x×*]\s*([\d.,]+)/i
+        );
+        if (wm) {
+          const parsedQty = parseMeasurementNumber(wm[1]);
+          const unit = normalizeMeasurementUnit(wm[2]);
+          const parsedUnit = Number(wm[3].replace(',', '.'));
+          if (parsedQty && unit && Number.isFinite(parsedUnit) && money(parsedUnit) && parsedUnit >= 0) {
+            normalizedMeasurement = {
+              value: parsedQty.value,
+              unit,
+              unitPrice: parsedUnit,
+              rawUnit: wm[2].toUpperCase(),
+              precision: parsedQty.precision,
+            };
+          }
+        }
+      }
+      const checked = checkRow(
+        {
+          ...it,
+          name,
+          ...(normalizedMeasurement
+            ? { measurement: normalizedMeasurement, quantity: 1, unitPrice: it.totalPrice }
+            : {}),
+          rawLine: typeof it.weightText === 'string' ? it.weightText : undefined,
+        },
+        currency,
+        issues
+      );
+      if (checked) items.push({ ...checked, isCoperto: it.isCoperto === true });
+    }
+    const receiptCategory = detectReceiptCategory({
+      merchantName: restaurantName,
+      itemNames: items.filter((i) => !isDiscountLineCandidate(i.name, i.totalPrice)).map((i) => i.name),
+      hintCategory: typeof raw?.receiptCategory === 'string' ? raw.receiptCategory : undefined,
+    });
+    if (raw?.billDiscounts != null && !Array.isArray(raw.billDiscounts))
+      issues.push('ambiguous_discount');
+    const discounts = (Array.isArray(raw?.billDiscounts) ? raw.billDiscounts : []).filter((d) => {
+      if (
+        !d ||
+        (d.id != null && typeof d.id !== 'string') ||
+        typeof d.label !== 'string' ||
+        !d.label.trim() ||
+        !money(d.amount) ||
+        d.amount <= 0 ||
+        /^disc_reconcile_/.test(String(d.id)) ||
+        d.label === 'Receipt Discount' ||
+        /refund|rimborso|reso\b/i.test(d.label)
+      ) {
+        issues.push('ambiguous_discount');
+        return false;
+      }
+      return true;
+    });
+    const offers = resolvePromotions(items, currency);
+    const normalized = normalizeReceiptItemsAndDiscounts({
+      items: offers.items,
+      existingBillDiscounts: discounts.filter(d=>!(/^SCONTO$/i.test(d.label.trim()) &&
+        discounts.some(detail=>/^SCONTO (?:GRUPPO|TOTALE)$/i.test(detail.label.trim()) && detail.amount===d.amount))),
       receiptCategory,
-      currency: normalizedCurrency,
-      items: normalizedItems,
-      billDiscounts: nextBillDiscounts,
-      discountTotal: fromScaledMinorUnits(finalDiscountMinor, normalizedCurrency),
-      copertoTotal: discountNormalized.copertoTotal,
-      total: fromScaledMinorUnits(effectiveTotalMinor, normalizedCurrency),
+      currency,
+    });
+    if (offers.unresolved.length) issues.push('ambiguous_discount');
+    for (const d of normalized.billDiscounts) {
+      if (multiOffer(d.label)) issues.push('ambiguous_discount');
+      markLoyalty(d);
+      if (
+        normalized.items.some(
+          (i) => i.discountAmount === d.amount && i.discountLabel?.trim() === d.label.trim()
+        )
+      ) {
+        issues.push('ambiguous_discount');
+      }
+    }
+    if (raw?.discountTotal != null && raw.discountTotal !== normalized.discountTotal)
+      issues.push('ambiguous_discount');
+    if (
+      raw?.copertoTotal != null &&
+      receiptCategory === 'restaurant' &&
+      raw.copertoTotal !== normalized.copertoTotal
+    )
+      issues.push('ambiguous_charge');
+    if (raw?.subtotal != null && (!money(raw.subtotal) || raw.subtotal < 0))
+      issues.push('invalid_amount');
+    const optional = (value: number | undefined) => {
+      if (value == null) return 0;
+      if (money(value)) return value;
+      issues.push('invalid_amount');
+      return 0;
+    };
+    const vat = raw?.taxPrinted === false || raw?.vatAmount == null ? null : optional(raw.vatAmount);
+    const additionalTax = optional(raw?.additionalTax);
+    const rounding = optional(raw?.rounding);
+    if (
+      rounding < 0 ||
+      (rounding + additionalTax > 0 && !normalized.items.some((i) => !i.isCoperto && i.totalPrice > 0))
+    )
+      issues.push('ambiguous_charge'); // Existing proportional fee pool is nonnegative.
+    const reconciliation = reconcile(
+      normalized,
+      currency,
+      issues,
+      raw?.printedTotalPresent === false ? null : raw?.total,
+      vat,
+      additionalTax,
+      rounding
+    );
+    if (offers.unresolved.length) reconciliation.unresolvedPromotions = offers.unresolved;
+    else if (raw?.reconciliation?.unresolvedPromotions) reconciliation.unresolvedPromotions=raw.reconciliation.unresolvedPromotions;
+    const vatBreakdown = Array.isArray(raw?.vatBreakdown)
+      ? raw.vatBreakdown
+          .filter(
+            (e) =>
+              e &&
+              typeof e.rate === 'number' &&
+              Number.isFinite(e.rate) &&
+              e.rate >= 0 &&
+              e.rate <= 100 &&
+              money(e.taxAmount) &&
+              e.taxAmount >= 0
+          )
+          .map((e) => ({
+            rate: e.rate,
+            taxAmount: e.taxAmount,
+            ...(e.netAmount != null && money(e.netAmount) ? { netAmount: e.netAmount } : {}),
+            ...(e.grossAmount != null && money(e.grossAmount) ? { grossAmount: e.grossAmount } : {}),
+            ...(typeof e.inclusive === 'boolean' ? { inclusive: e.inclusive } : {}),
+          }))
+      : undefined;
+    return {
+      restaurantName,
+      ...(receiptDate ? { receiptDate } : {}),
+      currency,
+      receiptCategory,
+      printedTotalPresent: reconciliation.printedTotal === null ? false : raw?.printedTotalPresent,
+      taxPrinted: vat !== null || additionalTax > 0,
+      items: normalized.items.map((i) => ({
+        name: i.name,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        totalPrice: i.totalPrice,
+        weightText: i.rawLine.includes(' × ') ? i.rawLine : undefined,
+        originalUnitPrice: i.originalUnitPrice,
+        originalPrice: i.originalPrice,
+        discountAmount: i.discountAmount,
+        discountLabel: i.discountLabel,
+        promotionGroup: i.promotionGroup,
+        ...(i.measurement ? { measurement: { ...i.measurement } } : {}),
+        isCoperto: i.isCoperto,
+        vatRate: i.vatRate,
+      })),
+      billDiscounts: normalized.billDiscounts,
+      discountTotal: normalized.discountTotal,
+      copertoTotal: normalized.copertoTotal,
+      subtotal: optional(raw?.subtotal),
+      vatAmount: vat ?? 0,
+      ...(vatBreakdown && vatBreakdown.length > 0 ? { vatBreakdown } : {}),
+      total: reconciliation.printedTotal ?? 0,
+      additionalTax,
+      rounding,
+      reconciliation,
     };
   }
 
@@ -458,13 +610,17 @@ export class GeminiReceiptService {
    */
   public static toLineItems(rawParsed: GeminiReceiptResult): LineItem[] {
     const parsed = this.normalizeReceiptResult(rawParsed);
+    if (parsed.reconciliation?.issues.length || rawParsed.reconciliation?.issues.length)
+      throw new Error('Receipt requires review');
     const normalizedCur = normalizeCurrencyCode(parsed.currency) || 'EUR';
     const symbol = getCurrencySymbol(normalizedCur);
     const decimals = getCurrencyDecimals(normalizedCur);
     return parsed.items.map((item, idx) => ({
       id: `item_${Date.now()}_${idx}`,
       name: item.name,
-      rawText: `${item.quantity > 1 ? `${item.quantity}x ` : ''}${item.name} ${symbol}${roundToCurrency(item.totalPrice, normalizedCur).toFixed(decimals)}`,
+      rawText:
+        item.weightText ??
+        `${item.quantity > 1 ? `${item.quantity}x ` : ''}${item.name} ${symbol}${roundToCurrency(item.totalPrice, normalizedCur).toFixed(decimals)}`,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       totalPrice: item.totalPrice,
@@ -472,7 +628,9 @@ export class GeminiReceiptService {
       ...(item.originalPrice !== undefined ? { originalPrice: item.originalPrice } : {}),
       ...(item.discountAmount !== undefined ? { discountAmount: item.discountAmount } : {}),
       ...(item.discountLabel ? { discountLabel: item.discountLabel } : {}),
-      vatRate: item.vatRate || 10,
+      promotionGroup: item.promotionGroup,
+      ...(item.measurement ? { measurement: { ...item.measurement } } : {}),
+      vatRate: item.vatRate,
       isCoperto: item.isCoperto,
       assignedParticipantIds: [],
     }));
