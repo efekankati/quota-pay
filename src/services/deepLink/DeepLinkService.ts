@@ -1,3 +1,4 @@
+import { roundToCurrency } from '../../utils/formatCurrency';
 import { remoteReceiptUrl } from '../../utils/receiptUrl';
 import { Platform, NativeModules } from 'react-native';
 import Constants from 'expo-constants';
@@ -183,7 +184,7 @@ export class DeepLinkService {
         tp: bill.tipPercentage || 0,
         ...(bill.tipCustomAmount && bill.tipCustomAmount > 0 ? { tc: bill.tipCustomAmount } : {}),
         ...(bill.billDiscounts && bill.billDiscounts.length > 0
-          ? { bd: bill.billDiscounts.map((d) => [d.label, d.amount]) }
+          ? { bd: bill.billDiscounts.map((d) => [d.label, d.amount, d.sharing === 'equal' ? 1 : 0]) }
           : billDiscountTotal > 0
           ? { dt: billDiscountTotal }
           : {}),
@@ -215,6 +216,7 @@ export class DeepLinkService {
             it.unitPrice,
             it.isCoperto ? 1 : 0,
             orgClaimed,
+            it.totalPrice,
           ];
         }),
       };
@@ -292,6 +294,7 @@ export class DeepLinkService {
           });
         }
 
+        const rounded = (n: number) => roundToCurrency(n, raw.cur || 'EUR');
         let runningSubtotal = 0;
         let runningCopertoTotal = 0;
         let runningOrgSubtotal = 0;
@@ -303,7 +306,7 @@ export class DeepLinkService {
           const unitPrice = Number(arr[2]) || 0;
           const isCoperto = Boolean(arr[3]);
           const orgClaimed = Number(arr[4]) || 0;
-          const totalPrice = Math.round(quantity * unitPrice * 100) / 100;
+          const totalPrice = rounded(Number.isFinite(arr[5]) && arr[5] >= 0 ? arr[5] : quantity * unitPrice);
 
           if (isCoperto) {
             runningCopertoTotal += totalPrice;
@@ -325,7 +328,7 @@ export class DeepLinkService {
             quantity,
             unitPrice,
             totalPrice,
-            vatRate: 10,
+            vatRate: null,
             isCoperto,
             assignedParticipantIds: assigned,
             claimedQuantities: claimedMap,
@@ -351,20 +354,21 @@ export class DeepLinkService {
               .map((arr: any, idx: number) => ({
                 id: `disc_${idx + 1}`,
                 label: String(arr?.[0] || 'Discount'),
-                amount: Math.max(0, Math.round(Number(arr?.[1] || 0) * 100) / 100),
+                amount: Math.max(0, rounded(Number(arr?.[1] || 0))),
+                ...(arr?.[2] === 1 ? { sharing: 'equal' as const } : {}),
               }))
               .filter((d: BillDiscount) => d.amount > 0)
           : [];
         const restoredDiscountTotal =
           restoredDiscounts.length > 0
-            ? Math.round(restoredDiscounts.reduce((s, d) => s + d.amount, 0) * 100) / 100
+            ? rounded(restoredDiscounts.reduce((s, d) => s + d.amount, 0))
             : raw.dt !== undefined
-            ? Math.max(0, Math.round(Number(raw.dt) * 100) / 100)
+            ? Math.max(0, rounded(Number(raw.dt)))
             : 0;
 
         const itemsGrandTotal = Math.max(
           0,
-          Math.round((runningSubtotal + runningCopertoTotal - restoredDiscountTotal) * 100) / 100
+          rounded(runningSubtotal + runningCopertoTotal - restoredDiscountTotal)
         );
         const grandTotal =
           itemsGrandTotal > 0 ? itemsGrandTotal : Number(raw.mt) || 0;
@@ -450,7 +454,7 @@ export class DeepLinkService {
             quantity: it.q,
             unitPrice: it.u,
             totalPrice: it.t,
-            vatRate: 10,
+            vatRate: null,
             isCoperto: Boolean(it.c),
             assignedParticipantIds: it.p || [],
             claimedQuantities: it.cq || {},

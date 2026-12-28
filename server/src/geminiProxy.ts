@@ -483,7 +483,7 @@ IMPORTANT EXTRACTION RULES:
         }
         lastError = err;
         const errMsg = String(err?.message || err);
-        console.warn(`[ServerGeminiProxy] Model "${model}" attempt failed:`, errMsg);
+        console.warn('[ServerGeminiProxy] Provider attempt failed');
 
         if (
           errMsg.includes('API_KEY_INVALID') ||
@@ -560,6 +560,7 @@ IMPORTANT EXTRACTION RULES:
       let response: Response;
       try {
         response = await fetch(url, {
+          redirect: 'error',
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(requestBody),

@@ -30,6 +30,7 @@ export interface AffectedSettlement {
 export interface ParticipantAllocation extends UserShareBreakdown {
   itemsMinor: number;
   copertoMinor: number;
+  receiptAdjustmentMinor?: number;
   discountMinor: number;
   vatMinor: number;
   tipMinor: number;
@@ -549,6 +550,23 @@ function settleShares(
   return { totalSettledMinor, totalOutstandingMinor, isFullySettled };
 }
 
+// Assignment, participant and payment edits never change this tax basis.
+export function sameReceiptRows(before: LineItem[], after: LineItem[]): boolean {
+  const basis = (items: LineItem[]) => items.map(i => JSON.stringify([
+    i.name, i.quantity, i.unitPrice, i.totalPrice, i.vatRate, !!i.isCoperto,
+    i.originalPrice, i.discountAmount, i.promotionGroup,
+    i.measurement?.value, i.measurement?.unit, i.measurement?.unitPrice,
+  ])).sort();
+  return JSON.stringify(basis(before)) === JSON.stringify(basis(after));
+}
+
+export function allocationFees(bill: BillSession, currency: string) {
+  const t = bill.taxSummary;
+  const minor = (value?: number) => toScaledMinorUnits(value ?? 0, currency);
+  return Math.max(0, minor(t?.serviceCharge) + (t?.receiptRounding !== undefined
+    ? minor(t.additionalTax ?? t.unverifiedAdjustment) + minor(t.receiptRounding) : 0));
+}
+
 /**
  * Single canonical source of truth for whole-bill allocation, fees, discounts,
  * included VAT, organizer-only tips, prior payments, and remaining dues.
@@ -596,10 +614,7 @@ export function calculateBillAllocation(
 
   const items = Array.isArray(bill.items) ? bill.items : [];
   const allowCoperto = !bill.receiptCategory || bill.receiptCategory === 'restaurant';
-  const serviceChargeMinor = Math.max(
-    0,
-    toScaledMinorUnits(bill.taxSummary?.serviceCharge || 0, currency)
-  );
+  const serviceChargeMinor = allocationFees(bill, currency);
   const itemsTotalMinor = items.reduce(
     (sum, it) => sum + getNetLineTotalMinor(it, currency),
     0
@@ -724,7 +739,7 @@ export function calculateBillAllocation(
       effectiveDiscountMinor: explicitDiscountMinor,
       effectiveDiscount: fromScaledMinorUnits(explicitDiscountMinor, currency),
       copertoTotalMinor: 0,
-      serviceChargeMinor,
+      serviceChargeMinor: toScaledMinorUnits(bill.taxSummary.serviceCharge || 0, currency),
       isFullySettled,
     };
   }
@@ -809,7 +824,9 @@ export function calculateBillAllocation(
       for (const p of canonicalParticipants) {
         const svcShare = svcAlloc.get(p.id) || 0;
         if (svcShare > 0) {
-          byParticipantId[p.id].copertoMinor += svcShare;
+          if (bill.taxSummary.receiptRounding !== undefined)
+            byParticipantId[p.id].receiptAdjustmentMinor = svcShare;
+          else byParticipantId[p.id].copertoMinor += svcShare;
         }
       }
     }
@@ -905,7 +922,7 @@ export function calculateBillAllocation(
     const entry = byParticipantId[p.id];
     entry.netPreTipMinor = Math.max(
       0,
-      entry.itemsMinor + entry.copertoMinor - entry.discountMinor
+      entry.itemsMinor + entry.copertoMinor + (entry.receiptAdjustmentMinor ?? 0) - entry.discountMinor
     );
     allocatedPreTipMinor += entry.netPreTipMinor;
   }
@@ -982,7 +999,7 @@ export function calculateBillAllocation(
     effectiveDiscountMinor,
     effectiveDiscount: fromScaledMinorUnits(effectiveDiscountMinor, currency),
     copertoTotalMinor,
-    serviceChargeMinor,
+    serviceChargeMinor: toScaledMinorUnits(bill.taxSummary.serviceCharge || 0, currency),
     isFullySettled,
   };
 }
@@ -1058,10 +1075,8 @@ export function recalculateBillTotalsFromItems(
     }
   });
 
-  const serviceChargeMinor = Math.max(
-    0,
-    toScaledMinorUnits(bill.taxSummary?.serviceCharge || 0, currency)
-  );
+  const unchanged = sameReceiptRows(bill.items, items);
+  const serviceChargeMinor = allocationFees(bill, currency);
   const previousItemsMinor = bill.items.reduce((sum, item) => sum + getNetLineTotalMinor(item, currency), 0);
   const discountMinor = getEffectiveBillDiscountMinor(bill, previousItemsMinor, serviceChargeMinor, currency);
   const grandTotalMinor = Math.max(0, itemsTotalMinor + serviceChargeMinor - discountMinor);
@@ -1076,9 +1091,9 @@ export function recalculateBillTotalsFromItems(
 
   const grandTotal = fromScaledMinorUnits(grandTotalMinor, currency);
   // Participant changes retain printed tax. A changed receipt or unprinted manual bill never invents a 10% rate.
-  const preserveVerifiedVat =
+  const preserveVerifiedVat = unchanged &&
     grandTotal === bill.taxSummary.grandTotal &&
-    bill.taxSummary.taxPrinted !== false &&
+    (bill.taxSummary.taxPrinted === true || (bill.taxSummary.taxPrinted == null && bill.taxSummary.totalVat > 0)) &&
     Number.isFinite(bill.taxSummary.totalVat) &&
     bill.taxSummary.totalVat >= 0 &&
     bill.taxSummary.totalVat <= grandTotal;
@@ -1094,7 +1109,12 @@ export function recalculateBillTotalsFromItems(
     taxSummary: {
       ...bill.taxSummary,
       copertoTotal: fromScaledMinorUnits(copertoTotalMinor, currency),
-      serviceCharge: fromScaledMinorUnits(serviceChargeMinor, currency),
+      serviceCharge: bill.taxSummary.serviceCharge,
+      ...(!unchanged ? {
+        totalSource: undefined,
+        unverifiedAdjustment: bill.taxSummary.receiptRounding !== undefined
+          ? bill.taxSummary.additionalTax ?? bill.taxSummary.unverifiedAdjustment : undefined,
+      } : {}),
       discount: fromScaledMinorUnits(discountMinor, currency),
       grandTotal,
       subtotal,

@@ -29,6 +29,7 @@ credentials.json
 .env
 .env.local
 .env.production
+.env.production.local
 .env.placement
 docker/.env.placement
 
@@ -53,4 +54,5 @@ __pycache__/
 Thumbs.db
 
 *.apk
+*.aab
 supabase/.temp/

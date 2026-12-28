@@ -4,6 +4,7 @@ import Module from 'node:module';
 (globalThis as any).__DEV__ = false;
 const origResolve = (Module as any)._resolveFilename;
 (Module as any)._resolveFilename = function (request: string, parent: any, isMain: boolean, options: any) {
+  if (request === 'expo/fetch') return '__mock_expo__';
   if (request === 'react-native') return '__mock_rn__';
   if (request === 'expo-print') return '__mock_print__';
   if (request === 'expo-file-system/legacy' || request === 'expo-file-system') return '__mock_fs__';
@@ -34,7 +35,7 @@ require.cache['__mock_const__'] = {
   loaded: true,
   exports: { default: { expoConfig: {} } },
 } as any;
-require.cache['__mock_expo__'] = { id: '__mock_expo__', filename: '__mock_expo__', loaded: true, exports: { requireNativeModule: () => ({}) } } as any;
+require.cache['__mock_expo__'] = { id: '__mock_expo__', filename: '__mock_expo__', loaded: true, exports: { get fetch() { return globalThis.fetch; }, requireNativeModule: () => ({}) } } as any;
 require.cache['__mock_lang__'] = { id: '__mock_lang__', filename: '__mock_lang__', loaded: true, exports: { useLanguageStore: { getState: () => ({ language: 'en' }) } } } as any;
 
 const {
@@ -182,8 +183,13 @@ async function run() {
       (e: any) => e instanceof ScanPipelineError && e.code === 'invalid_image' && !e.retryable
     );
 
+    // Explicitly enable the one local origin used in this failover simulation.
+    (globalThis as any).__DEV__ = true;
+    const { ENV } = require('../src/config/env');
+    ENV.ENABLE_LOCAL_OCR = true;
+    ENV.AI_PROXY_URL = 'http://p1.local';
     // 4d. Mid-flight abort stops immediately without proxy failover
-    GeminiReceiptService.resolveOrderedProxyUrls = async () => ['http://p1.local', 'http://p2.local'];
+    GeminiReceiptService.resolveOrderedProxyUrls = async () => ['http://p1.local', 'https://api.quotapay.me'];
     let fetchCalls = 0;
     const midCtrl = new AbortController();
     globalThis.fetch = (async (_url: any, init: any) => {
@@ -253,7 +259,7 @@ async function run() {
     assert.ok(stages.includes('uploading') && stages.includes('analyzing') && stages.includes('reconciling'));
 
     // 4h. Single-proxy transient 503 recovers on retry attempt 2
-    GeminiReceiptService.resolveOrderedProxyUrls = async () => ['http://single.local'];
+    GeminiReceiptService.resolveOrderedProxyUrls = async () => ['https://api.quotapay.me'];
     fetchCalls = 0;
     const retryFlags: boolean[] = [];
     globalThis.fetch = (async () => {
@@ -299,6 +305,7 @@ async function run() {
     else process.env.GEMINI_API_KEY = prevKey;
     console.log('PASS 5: ServerGeminiProxy honors AbortSignal without fallback storms');
   } finally {
+    (globalThis as any).__DEV__ = false;
     globalThis.fetch = originalFetch;
     GeminiReceiptService.resolveOrderedProxyUrls = origResolve;
   }
@@ -386,7 +393,9 @@ async function run() {
   assert.strictEqual(resolvedMissing.valid, true);
   assert.strictEqual(resolvedMissing.result.total, 5);
   assert.strictEqual(resolvedMissing.result.currency, 'EUR');
-  assert.strictEqual(resolvedMissing.result.printedTotalPresent, true);
+  assert.strictEqual(resolvedMissing.result.printedTotalPresent, false);
+  assert.equal(resolvedMissing.reconciliation.printedTotal, null);
+  assert.equal(resolvedMissing.reconciliation.totalSource, 'accepted_calculation');
   assert.deepStrictEqual(
     describeReconciliationIssues(['unexplained_difference', 'ambiguous_currency', 'missing_total', 'ambiguous_currency']),
     ['ambiguous_currency', 'missing_total', 'unexplained_difference']

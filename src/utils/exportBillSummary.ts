@@ -610,6 +610,13 @@ export function buildBillPrintableHtml(bill: BillSession, options?: PdfLocaleOpt
       `<div class="bd-row"><span>${escapeHtml(t('pdfServiceCharges', 'Service Charges'))}</span><span class="num">${escapeHtml(fmtMinor(serviceChargeMinor))}</span></div>`
     );
   }
+  const adjustments = toScaledMinorUnits(bill.taxSummary?.receiptRounding ?? 0, billCurrency)
+    + toScaledMinorUnits(bill.taxSummary?.unverifiedAdjustment ?? 0, billCurrency);
+  if (adjustments) {
+    breakdownRows.push(
+      `<div class="bd-row"><span>${escapeHtml(t('receiptAdjustments', 'Added tax and rounding'))}</span><span class="num">${escapeHtml(fmtMinor(adjustments))}</span></div>`
+    );
+  }
   if (hasVerifiedVat) {
     const vatEntries = Array.isArray(bill.taxSummary?.vatBreakdown) ? bill.taxSummary.vatBreakdown : [];
     if (vatEntries.length > 0) {

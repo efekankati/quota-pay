@@ -1230,3 +1230,290 @@ test('1,200 seeded randomized financial scenarios satisfy conservation, oracle p
     }
   }
 });
+
+test('5C.2 corrected evidence through scan, store, persistence, merge, allocation and HTML', () => {
+  const { GeminiReceiptService: service } = require('../src/services/ai/GeminiReceiptService');
+  const { createCorrectionDraft, reconcileCorrectionDraft, acceptCalculatedTotal } = require('../src/utils/scanLifecycle');
+  const { recalculateBillTotalsFromItems } = require('../src/utils/settlementIntegrity');
+  const store = useBillStore.getState();
+  const fuel = {restaurantName:'Synthetic',currency:'TRY',total:410,vatAmount:68.34,taxPrinted:true,
+    items:[{name:'MOTORİN',quantity:1,unitPrice:410,totalPrice:410,isCoperto:false,
+      measurement:{value:10,unit:'L',unitPrice:41,precision:3}}]};
+  for (const mode of ['unchanged','corrected','calculated','additional','zero','unknown']) {
+    const input = mode==='additional' ? {...fuel,additionalTax:1,rounding:0.01,total:411.01} :
+      mode==='calculated' ? {...fuel,total:0,printedTotalPresent:false} :
+      mode==='corrected' ? {...fuel,total:420} :
+      mode==='zero'||mode==='unknown' ? {...fuel,vatAmount:0,taxPrinted:mode==='zero'} : fuel;
+    const raw = service.normalizeReceiptResult(input);
+    let draft = createCorrectionDraft(raw);
+    if(mode==='corrected') {
+      draft.printedTotal=410;
+      assert.deepEqual(reconcileCorrectionDraft(draft).warnings,['ambiguous_tax']);
+      draft=require('../src/utils/scanLifecycle').reviewCorrectionIssue(draft,'ambiguous_tax');
+    }
+    if(mode==='calculated') draft=acceptCalculatedTotal(draft);
+    const checked=reconcileCorrectionDraft(draft);
+    assert.ok(checked.valid, mode+JSON.stringify(checked.reconciliation.issues));
+    const r=mode==='unchanged'?raw:checked.result;
+    const rows=service.toLineItems(r);
+    const opts={currency:r.currency,initialItems:rows,initialAmount:r.total,grandTotal:r.total,scan:r.reconciliation};
+    const id=store.createBill('Synthetic','Synthetic',{id:'host_1',name:'Host',isOrganizer:true,status:'pending'},opts);
+    const current=()=>useBillStore.getState().bills.find(b=>b.id===id)!;
+    store.setItems(id,rows,0,r.total,{scan:r.reconciliation});
+    const tax=current().taxSummary;
+    assert.equal(tax.serviceCharge,0);
+    assert.equal(tax.totalSource,mode==='calculated'?'accepted_calculation':mode==='corrected'?'corrected':'printed');
+    assert.equal(tax.taxPrinted,mode!=='unknown');
+    assert.equal(tax.totalVat,mode==='additional'?69.34:mode==='zero'||mode==='unknown'?0:68.34);
+    assert.equal(current().items[0].measurement?.value,10);
+    assert.equal(calculateBillAllocation(current()).receiptTotalMinor,mode==='additional'?41101:41000);
+    persistentStorage.setPersistentItemSync('phase5c2',JSON.stringify(current()),true);
+    persistentStorage.clearMemoryStorageCacheForTests();
+    const restored=JSON.parse(persistentStorage.getPersistentItemSync('phase5c2'));
+    const merged=BillSyncService.mergeBillSessions(current(),restored);
+    assert.equal(merged.taxSummary.totalVat,tax.totalVat);
+    assert.equal(merged.taxSummary.totalSource,tax.totalSource);
+    const claimed=rows.map((row:LineItem)=>({...row,assignedParticipantIds:['host_1']}));
+    assert.equal(recalculateBillTotalsFromItems(merged,claimed).taxSummary.totalVat,tax.totalVat);
+    assert.equal(recalculateBillTotalsFromItems(merged,[{...claimed[0],vatRate:4}]).taxSummary.taxPrinted,false);
+    if(mode==='corrected'){
+      assert.equal(tax.subtotal,341.66);
+      assert.match(buildBillPrintableHtml(merged,{language:'en'}),/68[.,]34/);
+      store.markParticipantPaid(id,'host_1','revolut',82);
+      assert.equal(current().taxSummary.totalVat,68.34);
+    }
+  }
+});
+
+test('5C.2 guest serialization, stale snapshots and partial payments', () => {
+  const full = makeBill({
+    currency:'TRY', splitMode:'by_item',
+    items:[{id:'p',name:'Tea',rawText:'Tea',quantity:10,unitPrice:41,totalPrice:410,
+      isCoperto:false,assignedParticipantIds:['p_a'],claimedQuantities:{p_a:2}}],
+    taxSummary:{subtotal:341.66,totalVat:68.34,taxPrinted:true,includedTax:68.34,receiptRounding:0,
+      serviceCharge:0,discount:0,copertoTotal:0,grandTotal:410},
+  });
+  const guest=full.participants.find(p=>p.id==='p_a')!;
+  Object.assign(guest,{status:'paid',paidAmount:82,paidCurrency:'TRY'});
+  const partial=calculateBillAllocation(full);
+  assert.equal(partial.byParticipantId.p_a.totalDueMinor,8200);
+  assert.equal(partial.unallocatedPreTipMinor,32800);
+  assert.equal(partial.isFullySettled,false);
+  const old=JSON.parse(JSON.stringify(full));
+  delete old.taxSummary.taxPrinted;
+  old.taxSummary.totalVat=0;
+  delete old.taxSummary.includedTax;
+  assert.equal(BillSyncService.mergeBillSessions(old,full).taxSummary.totalVat,68.34);
+  for(const rows of [[],null,undefined]){
+    const cleared={...full,billDiscounts:rows,discountTotal:0,structuralUpdatedAt:'2026-02-01T00:00:00Z'};
+    const stale={...old,structuralUpdatedAt:'2026-01-01T00:00:00Z',billDiscounts:[{label:'Coupon',amount:2}],discountTotal:2};
+    const m=BillSyncService.mergeBillSessions(cleared as any,stale);
+    assert.deepEqual(m.billDiscounts,[]);
+    assert.equal(m.discountTotal,0);
+    assert.equal(m.taxSummary.totalVat,68.34);
+  }
+  const {DeepLinkService}=require('../src/services/deepLink/DeepLinkService');
+  const compact=DeepLinkService.decodeBillData(DeepLinkService.encodeBillData({...full,currency:'KWD',
+    items:[{...full.items[0],quantity:3,unitPrice:1.111,totalPrice:3.334}],
+    billDiscounts:[{id:'d',label:'Loyalty',amount:0.123,sharing:'equal'}]}));
+  assert.equal(compact.items[0].totalPrice,3.334);
+  assert.equal(compact.items[0].vatRate,null);
+  assert.equal(compact.billDiscounts[0].sharing,'equal');
+  assert.equal(compact.taxSummary.grandTotal,3.211);
+});
+
+test('5C.2 P2 sync, hydration, legacy fee preservation, negative rounding rejection, and rescan recovery', () => {
+  const { GeminiReceiptService: service } = require('../src/services/ai/GeminiReceiptService');
+  const { convertBillAmounts } = require('../src/services/currency/ExchangeRateService');
+  const { recalculateBillTotalsFromItems } = require('../src/utils/settlementIntegrity');
+  const store = useBillStore.getState();
+
+  // 1. Historical legacy bill (no receiptRounding/totalSource/unverifiedAdjustment/taxPrinted, folded serviceCharge)
+  const legacyBill = makeBill({
+    id: 'legacy_fee_bill',
+    currency: 'EUR',
+    splitMode: 'by_item',
+    items: [
+      { id: 'l1', name: 'Pasta', rawText: 'Pasta', quantity: 1, unitPrice: 10, totalPrice: 10, isCoperto: false, assignedParticipantIds: ['p_a'] },
+      { id: 'l2', name: 'Salad', rawText: 'Salad', quantity: 1, unitPrice: 10, totalPrice: 10, isCoperto: false, assignedParticipantIds: ['p_b'] },
+    ],
+    taxSummary: {
+      subtotal: 23.5,
+      totalVat: 0,
+      copertoTotal: 0,
+      serviceCharge: 3.5,
+      discount: 0,
+      grandTotal: 23.5,
+    },
+  });
+  persistentStorage.setPersistentItemSync('phase5c2_legacy', JSON.stringify(legacyBill), true);
+  persistentStorage.clearMemoryStorageCacheForTests();
+  const hydratedLegacy: BillSession = JSON.parse(persistentStorage.getPersistentItemSync('phase5c2_legacy'));
+  const mergedLegacy = BillSyncService.mergeBillSessions(hydratedLegacy, legacyBill);
+  assert.equal(mergedLegacy.taxSummary.receiptRounding, undefined);
+  assert.equal(mergedLegacy.taxSummary.totalSource, undefined);
+  assert.equal(mergedLegacy.taxSummary.unverifiedAdjustment, undefined);
+  const legacyAlloc = calculateBillAllocation(mergedLegacy);
+  assert.equal(legacyAlloc.serviceChargeMinor, 350);
+  assert.equal(legacyAlloc.receiptTotalMinor, 2350);
+  // Historically folded serviceCharge goes into copertoMinor (175 each), never receiptAdjustmentMinor
+  assert.equal(legacyAlloc.byParticipantId.p_a.copertoMinor, 175);
+  assert.equal(legacyAlloc.byParticipantId.p_b.copertoMinor, 175);
+  assert.equal(legacyAlloc.byParticipantId.p_a.receiptAdjustmentMinor ?? 0, 0);
+  assert.equal(legacyAlloc.byParticipantId.p_a.totalDueMinor, 1175);
+  assert.equal(legacyAlloc.byParticipantId.p_b.totalDueMinor, 1175);
+  const legacyRecalc = recalculateBillTotalsFromItems(mergedLegacy, mergedLegacy.items);
+  assert.equal(legacyRecalc.taxSummary.serviceCharge, 3.5);
+  assert.equal(legacyRecalc.taxSummary.grandTotal, 23.5);
+  assert.equal(legacyRecalc.taxSummary.receiptRounding, undefined);
+
+  // 2. Sync preservation when an older client echoes same structural snapshot without receiptRounding/totalSource
+  const modernScan = service.normalizeReceiptResult({
+    restaurantName: 'Modern Bistro',
+    currency: 'EUR',
+    total: 21.02,
+    additionalTax: 1,
+    rounding: 0.02,
+    vatAmount: 2,
+    taxPrinted: true,
+    items: [{ name: 'Dish', quantity: 1, unitPrice: 20, totalPrice: 20, isCoperto: false }],
+  });
+  const modernItems = service.toLineItems(modernScan);
+  const modernId = store.createBill('Modern Bistro', 'Modern Bistro',
+    { id: 'host_1', name: 'Host', isOrganizer: true, status: 'pending' },
+    { currency: 'EUR', initialItems: modernItems, initialAmount: 21.02, grandTotal: 21.02, scan: modernScan.reconciliation }
+  );
+  const modernBill = useBillStore.getState().bills.find(b => b.id === modernId)!;
+  const oldEcho = JSON.parse(JSON.stringify(modernBill));
+  delete oldEcho.taxSummary.receiptRounding;
+  delete oldEcho.taxSummary.totalSource;
+  delete oldEcho.taxSummary.taxPrinted;
+  delete oldEcho.taxSummary.additionalTax;
+  delete oldEcho.taxSummary.includedTax;
+  oldEcho.taxSummary.totalVat = 0;
+  oldEcho.structuralUpdatedAt = modernBill.structuralUpdatedAt;
+  const preserved = BillSyncService.mergeBillSessions(oldEcho, modernBill);
+  assert.equal(preserved.taxSummary.receiptRounding, 0.02);
+  assert.equal(preserved.taxSummary.additionalTax, 1);
+  assert.equal(preserved.taxSummary.totalSource, 'printed');
+  assert.equal(preserved.taxSummary.taxPrinted, true);
+  assert.equal(preserved.taxSummary.totalVat, 3);
+
+  // 3. Currency switch & FX conversion preserve optional separated tax/adjustment fields
+  const fxConverted = convertBillAmounts(modernBill, 'USD', 1.1, '2026-12-28T00:00:00Z');
+  assert.equal(fxConverted.taxSummary.totalSource, 'printed');
+  assert.equal(fxConverted.taxSummary.receiptRounding, 0.02);
+  assert.equal(fxConverted.taxSummary.additionalTax, 1.1);
+  assert.equal(fxConverted.taxSummary.taxPrinted, true);
+  store.setBillCurrency(modernId, 'KWD');
+  const kwdBill = useBillStore.getState().bills.find(b => b.id === modernId)!;
+  assert.equal(kwdBill.taxSummary.receiptRounding, 0.02);
+  assert.equal(kwdBill.taxSummary.totalSource, 'printed');
+  assert.equal(kwdBill.taxSummary.additionalTax, 1);
+  store.setBillCurrency(modernId, 'EUR');
+
+  // 4. Negative rounding & negative net fees rejected by Gemini normalizer and store
+  const badNeg = service.normalizeReceiptResult({
+    restaurantName: 'Neg',
+    currency: 'EUR',
+    total: 10.98,
+    additionalTax: 1,
+    rounding: -0.02,
+    items: [{ name: 'Tea', quantity: 1, unitPrice: 10, totalPrice: 10, isCoperto: false }],
+  });
+  assert.ok(badNeg.reconciliation!.issues.includes('ambiguous_charge'));
+  assert.throws(() => service.toLineItems(badNeg), /Receipt requires review/);
+  assert.throws(() => store.createBill('Neg', 'Neg',
+    { id: 'host_1', name: 'Host', isOrganizer: true, status: 'pending' },
+    {
+      currency: 'EUR',
+      initialItems: [{ id: 'n1', name: 'Tea', rawText: 'Tea', quantity: 1, unitPrice: 10, totalPrice: 10, isCoperto: false, assignedParticipantIds: [] }],
+      initialAmount: 10.98,
+      grandTotal: 10.98,
+      scan: { ...modernScan.reconciliation!, roundingMinor: -2, additionalTaxMinor: 100, calculatedMinor: 1098, printedTotal: 10.98, issues: [] },
+    }
+  ), /Receipt requires review/);
+  assert.throws(() => store.setItems(modernId, modernItems, 0, 10.98, {
+    scan: { ...modernScan.reconciliation!, roundingMinor: -2, additionalTaxMinor: 100, calculatedMinor: 1098, printedTotal: 10.98, issues: [] },
+  }), /Receipt requires review/);
+
+  // 5. Tax & promotion recovery via rescan (dirty bill -> clean no-tax/no-discount rescan -> fuel VAT + loyalty rescan)
+  const initialRescan = service.normalizeReceiptResult({
+    restaurantName: 'Market A',
+    receiptDate: '2026-01-10',
+    currency: 'EUR',
+    total: 17.5,
+    vatAmount: 1.59,
+    vatBreakdown: [{ rate: 10, taxAmount: 1.59, inclusive: true }],
+    taxPrinted: true,
+    items: [{ name: 'Pasta', quantity: 2, unitPrice: 10, totalPrice: 20, isCoperto: false }],
+    billDiscounts: [{ id: 'loy_1', label: 'SCONTO CARTA FIDELITY', amount: 2.5 }],
+  });
+  const rescanBillId = store.createBill('Market A', 'Market A',
+    { id: 'host_1', name: 'Host', isOrganizer: true, status: 'pending' },
+    {
+      currency: 'EUR',
+      receiptDate: initialRescan.receiptDate,
+      vatBreakdown: initialRescan.vatBreakdown,
+      billDiscounts: initialRescan.billDiscounts,
+      discountTotal: initialRescan.discountTotal,
+      initialItems: service.toLineItems(initialRescan),
+      initialAmount: initialRescan.total,
+      grandTotal: initialRescan.total,
+      scan: initialRescan.reconciliation,
+    }
+  );
+  // Rescan #1: clean receipt with NO tax, NO discounts, NO receiptDate
+  const plainRescan = service.normalizeReceiptResult({
+    restaurantName: 'Cafe B',
+    currency: 'EUR',
+    total: 12,
+    vatAmount: 0,
+    taxPrinted: false,
+    items: [{ name: 'Coffee', quantity: 2, unitPrice: 6, totalPrice: 12, isCoperto: false }],
+  });
+  store.setItems(rescanBillId, service.toLineItems(plainRescan), 0, 12, {
+    scan: plainRescan.reconciliation,
+    taxPrinted: false,
+  });
+  const afterPlain = useBillStore.getState().bills.find(b => b.id === rescanBillId)!;
+  assert.equal(afterPlain.billDiscounts, undefined);
+  assert.equal(afterPlain.discountTotal, undefined);
+  assert.equal(afterPlain.receiptDate, undefined);
+  assert.equal(afterPlain.taxSummary.discount, 0);
+  assert.equal(afterPlain.taxSummary.totalVat, 0);
+  assert.equal(afterPlain.taxSummary.taxPrinted, false);
+  assert.equal(afterPlain.taxSummary.includedTax, undefined);
+  assert.equal(afterPlain.taxSummary.additionalTax, undefined);
+  assert.equal(afterPlain.taxSummary.vatBreakdown, undefined);
+  assert.equal(afterPlain.taxSummary.grandTotal, 12);
+
+  // Rescan #2: exact VAT bands + loyalty equal sharing recovered cleanly
+  const fullRescan = service.normalizeReceiptResult({
+    restaurantName: 'Market C',
+    receiptDate: '2026-02-20',
+    currency: 'EUR',
+    total: 97.5,
+    vatAmount: 8.86,
+    vatBreakdown: [{ rate: 10, taxAmount: 8.86, inclusive: true }],
+    taxPrinted: true,
+    items: [{ name: 'Olive Oil', quantity: 10, unitPrice: 10, totalPrice: 100, isCoperto: false }],
+    billDiscounts: [{ id: 'loy_2', label: 'SCONTO CARTA FIDELITY', amount: 2.5 }],
+  });
+  store.setItems(rescanBillId, service.toLineItems(fullRescan), 0, fullRescan.total, {
+    receiptDate: fullRescan.receiptDate,
+    taxPrinted: fullRescan.taxPrinted,
+    vatBreakdown: fullRescan.vatBreakdown,
+    billDiscounts: fullRescan.billDiscounts,
+    discountTotal: fullRescan.discountTotal,
+    scan: fullRescan.reconciliation,
+  });
+  const afterFull = useBillStore.getState().bills.find(b => b.id === rescanBillId)!;
+  assert.equal(afterFull.receiptDate, '2026-02-20');
+  assert.equal(afterFull.taxSummary.taxPrinted, true);
+  assert.equal(afterFull.taxSummary.totalVat, 8.86);
+  assert.equal(afterFull.taxSummary.vatBreakdown?.[0].rate, 10);
+  assert.equal(afterFull.billDiscounts?.[0].sharing, 'equal');
+  assert.equal(afterFull.taxSummary.totalSource, 'printed');
+  assert.equal(afterFull.taxSummary.grandTotal, 97.5);
+});

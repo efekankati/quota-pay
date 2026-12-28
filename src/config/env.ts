@@ -4,11 +4,12 @@ export const ENV = {
   APP_ENV: process.env.EXPO_PUBLIC_APP_ENV || 'production',
   APP_NAME: process.env.EXPO_PUBLIC_APP_NAME || 'Quota Pay',
   APP_VERSION: expo.version,
-  BYPASS_AUTH:
+  ENABLE_LOCAL_OCR: process.env.EXPO_PUBLIC_ENABLE_LOCAL_OCR === 'true',
+  BYPASS_AUTH: typeof __DEV__ !== 'undefined' && __DEV__ === true && (
     process.env.EXPO_PUBLIC_BYPASS_AUTH === 'true' ||
     process.env.EXPO_PUBLIC_BYPASS_AUTH === '1' ||
     process.env.EXPO_PUBLIC_DISABLE_AUTH === 'true' ||
-    process.env.EXPO_PUBLIC_DISABLE_AUTH === '1',
+    process.env.EXPO_PUBLIC_DISABLE_AUTH === '1'),
   DEFAULT_CURRENCY: process.env.EXPO_PUBLIC_DEFAULT_CURRENCY || 'EUR',
   DEFAULT_LOCALE: process.env.EXPO_PUBLIC_DEFAULT_LOCALE || 'en-US',
   

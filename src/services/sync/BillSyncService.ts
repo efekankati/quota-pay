@@ -4,7 +4,7 @@ import { billPayout, organizerPayoutFields, payoutOrganizerId } from '../payment
 import { remoteReceiptUrl } from '../../utils/receiptUrl';
 import {
   applySettlementInvalidation,
-  calculateBillAllocation,
+  calculateBillAllocation, sameReceiptRows,
   clearRejoinRemovalFlags,
   projectBillSplit,
 } from '../../utils/settlementIntegrity';
@@ -719,7 +719,19 @@ export class BillSyncServiceImpl {
       };
     });
 
-    const winningTaxSummary = structuralWinner.taxSummary || localBill.taxSummary || cloudBill.taxSummary;
+    const primaryTax = structuralWinner.taxSummary;
+    const priorTax = otherSnapshot.taxSummary;
+    const missingTaxEvidence =
+      localStructTs === cloudStructTs &&
+      structuralWinner.currency === otherSnapshot.currency &&
+      primaryTax?.grandTotal === priorTax?.grandTotal &&
+      primaryTax?.discount === priorTax?.discount &&
+      sameReceiptRows(structuralWinner.items, otherSnapshot.items) &&
+      ((primaryTax?.taxPrinted === undefined && !primaryTax?.totalVat && priorTax?.taxPrinted === true) ||
+        (primaryTax?.receiptRounding === undefined &&
+          priorTax?.receiptRounding !== undefined &&
+          primaryTax?.serviceCharge === priorTax.serviceCharge));
+    const winningTaxSummary = missingTaxEvidence ? priorTax : primaryTax || priorTax;
     const winningManualTotal = structuralWinner.manualTotalAmount ?? localBill.manualTotalAmount ?? cloudBill.manualTotalAmount;
     const winningSplitMode = structuralWinner.splitMode ?? localBill.splitMode ?? cloudBill.splitMode;
     const winningCurrency = structuralWinner.currency || localBill.currency || cloudBill.currency || 'EUR';
@@ -734,14 +746,17 @@ export class BillSyncServiceImpl {
       structuralWinner.receiptCategory ??
       localBill.receiptCategory ??
       cloudBill.receiptCategory;
-    const winningBillDiscounts =
-      structuralWinner.billDiscounts ??
-      localBill.billDiscounts ??
-      cloudBill.billDiscounts;
-    const winningDiscountTotal =
-      structuralWinner.discountTotal ??
-      localBill.discountTotal ??
-      cloudBill.discountTotal;
+    // Explicit null, zero or an empty row set clears discounts. Do not mix
+    // old rows into the winning financial snapshot via object spread.
+    const hasRows = structuralWinner.billDiscounts !== undefined;
+    const cleared = (hasRows && !structuralWinner.billDiscounts?.length) ||
+      structuralWinner.discountTotal === 0 || structuralWinner.discountTotal === null;
+    const sameDiscount = localStructTs === cloudStructTs && structuralWinner.currency === otherSnapshot.currency &&
+      primaryTax?.discount === priorTax?.discount && primaryTax?.grandTotal === priorTax?.grandTotal &&
+      sameReceiptRows(structuralWinner.items, otherSnapshot.items);
+    const winningBillDiscounts = cleared ? [] : structuralWinner.billDiscounts ??
+      (sameDiscount ? otherSnapshot.billDiscounts : undefined);
+    const winningDiscountTotal = cleared ? 0 : structuralWinner.discountTotal ?? winningTaxSummary?.discount;
 
     // Recalculate copertoPerPerson based on covers or seated participants
     const copertoItem = mergedItems.find((it) => it.isCoperto);
@@ -766,7 +781,7 @@ export class BillSyncServiceImpl {
       participants: mergedParticipants,
       includedParticipantIds: Array.from(includedSet),
       items: mergedItems,
-      ...(winningBillDiscounts !== undefined ? { billDiscounts: winningBillDiscounts } : {}),
+      billDiscounts: winningBillDiscounts,
       ...(winningDiscountTotal !== undefined ? { discountTotal: winningDiscountTotal } : {}),
     });
     const mergedStatus = winningAllocation.isFullySettled
@@ -815,7 +830,7 @@ export class BillSyncServiceImpl {
       participants: mergedParticipants,
       includedParticipantIds: Array.from(includedSet),
       items: mergedItems,
-      ...(winningBillDiscounts !== undefined ? { billDiscounts: winningBillDiscounts } : {}),
+      billDiscounts: winningBillDiscounts,
       ...(winningDiscountTotal !== undefined ? { discountTotal: winningDiscountTotal } : {}),
       copertoPerPerson,
     };

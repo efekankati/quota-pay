@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { promote } from './android-release.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -66,11 +67,6 @@ function main() {
     process.exit(1);
   }
 
-  if (path.resolve(sourcePath) === DEFAULT_OUTPUT) {
-    console.log(`[apk:rename] Artifact already named ${path.relative(ROOT, DEFAULT_OUTPUT)}.`);
-    process.exit(0);
-  }
-
   if (isDryRun) {
     console.log(
       `[apk:rename] Would ${shouldCopy ? 'copy' : 'rename'} ${path.relative(ROOT, sourcePath)} -> ${path.relative(ROOT, DEFAULT_OUTPUT)}`
@@ -78,18 +74,8 @@ function main() {
     process.exit(0);
   }
 
-  fs.mkdirSync(path.dirname(DEFAULT_OUTPUT), { recursive: true });
-  if (shouldCopy) {
-    fs.copyFileSync(sourcePath, DEFAULT_OUTPUT);
-    console.log(
-      `[apk:rename] Copied ${path.relative(ROOT, sourcePath)} -> ${path.relative(ROOT, DEFAULT_OUTPUT)}`
-    );
-  } else {
-    fs.renameSync(sourcePath, DEFAULT_OUTPUT);
-    console.log(
-      `[apk:rename] Renamed ${path.relative(ROOT, sourcePath)} -> ${path.relative(ROOT, DEFAULT_OUTPUT)}`
-    );
-  }
+  promote(sourcePath, DEFAULT_OUTPUT, shouldCopy);
+  console.log('[apk:rename] Verified upload certificate and artifact.');
 }
 
 main();

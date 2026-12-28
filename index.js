@@ -19,9 +19,10 @@ if (errorUtils && typeof errorUtils.setGlobalHandler === 'function') {
       ? errorUtils.getGlobalHandler()
       : undefined;
   errorUtils.setGlobalHandler((error, isFatal) => {
-    console.error('[GlobalErrorHandler]', { isFatal, error });
+    const diagnostic = __DEV__ ? error : new Error('Application failure');
+    console.error('[GlobalErrorHandler]', { isFatal, error: diagnostic });
     if (previousHandler && !isFatal) {
-      previousHandler(error, isFatal);
+      previousHandler(diagnostic, isFatal);
     }
   });
 }

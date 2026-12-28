@@ -7,7 +7,7 @@ import {
 } from './formatCurrency';
 import { normalizeCurrencyCode } from './currencyDetection';
 import {
-  detectReceiptCategory,
+  detectReceiptCategory, normalizeMeasurementUnit,
   normalizeReceiptItemsAndDiscounts,
 } from './receiptEngine';
 import { resolvePromotions, markLoyalty } from './receiptPromotions';
@@ -16,7 +16,7 @@ import {
   Reconciliation,
   checkRow,
   reconcile,
-  validMoney,
+  validMoney, validTaxBands,
 } from './receiptReconciliation';
 
 export type ScanPipelineStage =
@@ -376,6 +376,13 @@ export interface ScanCorrectionDraft {
   additionalTax: number;
   rounding: number;
   sourceIssues: Issue[];
+  originalPrintedTotal: number | null;
+  detectedCurrency: string;
+  initialBasis: string;
+  initialPromotions: string;
+  unresolvedPromotion: boolean;
+  reviewed?: Partial<Record<Issue, string>>;
+  acceptedBasis?: string;
 }
 
 const ISSUE_PRIORITY: Issue[] = [
@@ -419,27 +426,32 @@ export function createCorrectionDraft(parsed: ScanCorrectionReceiptInput): ScanC
         parsed.total >= 0 &&
         !sourceIssues.includes('missing_total');
 
-  const printedTotal =
+  const printedTotal = parsed.printedTotalPresent === false || sourceIssues.includes('missing_total') ? null :
     parsed.reconciliation?.printedTotal !== undefined
       ? parsed.reconciliation.printedTotal
       : hasPrintedTotal
         ? parsed.total
         : null;
 
-  return {
+  if (parsed.incomplete && !sourceIssues.includes('incomplete_extraction')) sourceIssues.push('incomplete_extraction');
+  const draft: ScanCorrectionDraft = {
+    originalPrintedTotal: printedTotal,
+    detectedCurrency: normalizedCurrency,
+    initialBasis: '',
+    initialPromotions: '',
+    unresolvedPromotion: !!parsed.reconciliation?.unresolvedPromotions?.length,
     restaurantName: parsed.restaurantName || '',
     ...(parsed.receiptDate ? { receiptDate: parsed.receiptDate } : {}),
     ...(parsed.receiptCategory ? { receiptCategory: parsed.receiptCategory } : {}),
     currency:
-      normalizedCurrency && SUPPORTED_ISO_CURRENCIES.has(normalizedCurrency)
-        ? normalizedCurrency
-        : parsed.currency || 'EUR',
+      !sourceIssues.includes('ambiguous_currency') && SUPPORTED_ISO_CURRENCIES.has(normalizedCurrency)
+        ? normalizedCurrency : '',
     printedTotal,
     useCalculatedTotal: false,
     items: (parsed.items || []).map((item, idx) => ({
       draftId: `draft_item_${idx}_${Date.now().toString(36)}`,
       name: item.name,
-      quantity: item.quantity,
+      quantity: item.quantity === undefined ? 1 : item.quantity,
       unitPrice: item.unitPrice,
       totalPrice: item.totalPrice,
       ...(item.originalUnitPrice !== undefined ? { originalUnitPrice: item.originalUnitPrice } : {}),
@@ -454,15 +466,39 @@ export function createCorrectionDraft(parsed: ScanCorrectionReceiptInput): ScanC
     })),
     billDiscounts: (parsed.billDiscounts || []).map((d) => ({ ...d })),
     copertoTotal: Number.isFinite(parsed.copertoTotal) ? parsed.copertoTotal : 0,
-    vatAmount: Number.isFinite(parsed.vatAmount) ? parsed.vatAmount : 0,
+    vatAmount: parsed.vatAmount ?? 0,
     taxPrinted: parsed.taxPrinted === true,
     ...(parsed.vatBreakdown && parsed.vatBreakdown.length > 0
       ? { vatBreakdown: parsed.vatBreakdown.map((e) => ({ ...e })) }
       : {}),
-    additionalTax: Number.isFinite(parsed.additionalTax) ? (parsed.additionalTax as number) : 0,
-    rounding: Number.isFinite(parsed.rounding) ? (parsed.rounding as number) : 0,
+    additionalTax: parsed.additionalTax ?? 0,
+    rounding: parsed.rounding ?? 0,
     sourceIssues,
   };
+  draft.initialBasis = financialBasis(draft);
+  draft.initialPromotions = promotionBasis(draft);
+  return draft;
+}
+
+// Draft-only evidence. Never serialize the review keys into a bill.
+function financialBasis(d: ScanCorrectionDraft) {
+  return JSON.stringify([d.currency, d.items.map(i => [i.draftId, i.quantity, i.totalPrice,
+    i.measurement, i.vatRate, i.isCoperto, i.discountAmount]), d.billDiscounts, d.additionalTax, d.rounding]);
+}
+function promotionBasis(d: ScanCorrectionDraft) {
+  return JSON.stringify(d.items.filter(i => i.promotionGroup || i.discountAmount).map(i =>
+    [i.draftId, i.name, i.quantity, i.totalPrice, i.originalPrice, i.discountAmount, i.promotionGroup, i.discountLabel]));
+}
+function reviewKey(d: ScanCorrectionDraft) {
+  return JSON.stringify([financialBasis(d), d.items.map(i => i.name), d.printedTotal,
+    d.taxPrinted, d.vatAmount, d.vatBreakdown, d.useCalculatedTotal]);
+}
+export function reviewCorrectionIssue(d: ScanCorrectionDraft, issue: Issue): ScanCorrectionDraft {
+  if (!reconcileCorrectionDraft(d).warnings.includes(issue)) return d;
+  return { ...d, reviewed: { ...d.reviewed, [issue]: reviewKey(d) } };
+}
+export function acceptCalculatedTotal(d: ScanCorrectionDraft): ScanCorrectionDraft {
+  return { ...d, useCalculatedTotal: true, acceptedBasis: financialBasis(d) };
 }
 
 export interface ReconcileCorrectionDraftResult<T extends ScanCorrectionReceiptInput = ScanCorrectionReceiptInput> {
@@ -471,6 +507,7 @@ export interface ReconcileCorrectionDraftResult<T extends ScanCorrectionReceiptI
   reconciliation: Reconciliation;
   calculatedTotal: number;
   validCurrency: boolean;
+  warnings: Issue[];
 }
 
 /**
@@ -489,6 +526,11 @@ export function reconcileCorrectionDraft(
     issues.push('ambiguous_currency');
   }
 
+  const money = (n: unknown): n is number => validMoney(n, currency) && n >= 0;
+  const minor = (n: number) => toScaledMinorUnits(n, currency);
+  const basis = financialBasis(draft);
+  const pending = new Set(draft.sourceIssues);
+  if (draft.unresolvedPromotion || promotionBasis(draft) !== draft.initialPromotions) issues.push('ambiguous_discount');
   const checkedItems: ScanCorrectionItemInput[] = [];
   for (const item of draft.items || []) {
     const trimmedName = (item.name || '').trim();
@@ -496,12 +538,34 @@ export function reconcileCorrectionDraft(
       issues.push('invalid_item');
       continue;
     }
-    const cleanQty = Number.isFinite(item.quantity) && item.quantity > 0 ? item.quantity : 1;
-    const cleanTotal = roundToCurrency(item.totalPrice, currency);
-
-    // Keep measured items (e.g. Turkish fuel 10.000 L × ₺41.00/L) intact when total unchanged
-    const keepMeasurement =
-      item.measurement && cleanQty === 1 ? item.measurement : undefined;
+    const cleanQty = item.quantity;
+    const cleanTotal = item.totalPrice;
+    if (!Number.isSafeInteger(cleanQty) || cleanQty < 1 || cleanQty > 10000) {
+      issues.push('ambiguous_quantity');
+      continue;
+    }
+    if (!money(cleanTotal)) {
+      issues.push('invalid_amount');
+      continue;
+    }
+    if (/^(RESO|REFUND|RETURN|RIMBORSO|STORNO|RETOUR|DEVOLUCI[ÓO]N)\b/i.test(trimmedName)) issues.push('negative_adjustment');
+    if (item.vatRate != null && (!Number.isFinite(item.vatRate) || item.vatRate < 0 || item.vatRate > 100))
+      issues.push('ambiguous_tax');
+    if ((item.discountAmount !== undefined || item.originalPrice !== undefined || item.promotionGroup) &&
+        (!money(item.discountAmount) || !money(item.originalPrice) ||
+         minor(item.originalPrice) - minor(item.discountAmount) !== minor(cleanTotal))) {
+      issues.push('ambiguous_discount');
+      continue;
+    }
+    if (item.measurement) {
+      const m = item.measurement;
+      if (cleanQty !== 1 || !normalizeMeasurementUnit(m.unit) || !money(m.unitPrice) ||
+          (m.precision !== undefined && (!Number.isInteger(m.precision) || m.precision < 0 || m.precision > 9))) {
+        issues.push('ambiguous_quantity');
+        continue;
+      }
+    }
+    const keepMeasurement = item.measurement;
 
     if (keepMeasurement) {
       const checked = checkRow(
@@ -527,18 +591,9 @@ export function reconcileCorrectionDraft(
       continue;
     }
 
-    const effectiveUnit =
-      Number.isInteger(cleanQty) && cleanQty > 0
-        ? roundToCurrency(cleanTotal / cleanQty, currency)
-        : cleanTotal;
-    // Validate extended amount directly; avoid false mismatch from repeating decimals like 10.00 / 3
-    if (!validMoney(cleanTotal, currency) || cleanTotal < 0) {
-      issues.push('invalid_amount');
-      continue;
-    }
-    if (!Number.isFinite(cleanQty) || cleanQty <= 0 || cleanQty > 10000) {
-      issues.push('ambiguous_quantity');
-      continue;
+    const effectiveUnit = roundToCurrency(cleanTotal / cleanQty, currency);
+    if (!money(item.unitPrice) || minor(item.unitPrice) !== minor(effectiveUnit)) {
+      issues.push('line_total_mismatch');
     }
     checkedItems.push({
       name: trimmedName,
@@ -565,9 +620,15 @@ export function reconcileCorrectionDraft(
     hintCategory: draft.receiptCategory,
   });
 
-  const cleanDiscounts = (draft.billDiscounts || []).filter(
-    (d) => d && typeof d.label === 'string' && d.label.trim() && validMoney(d.amount, currency) && d.amount > 0
-  );
+  let requestedDiscount = 0;
+  const cleanDiscounts = (draft.billDiscounts || []).filter(d => {
+    if (!d || typeof d.label !== 'string' || !d.label.trim() || /\b(refund|return|reso|rimborso|storno)\b/i.test(d.label) || !money(d.amount)) {
+      issues.push('ambiguous_discount');
+      return false;
+    }
+    requestedDiscount += minor(d.amount);
+    return d.amount > 0;
+  });
   const offers = resolvePromotions(checkedItems, currency);
   const normalized = normalizeReceiptItemsAndDiscounts({
     items: offers.items,
@@ -585,27 +646,47 @@ export function reconcileCorrectionDraft(
     0
   );
   const discountMinor = toScaledMinorUnits(normalized.discountTotal, currency);
-  const additionalMinor = toScaledMinorUnits(draft.additionalTax || 0, currency);
-  const roundingMinor = toScaledMinorUnits(draft.rounding || 0, currency);
-  const calculatedMinor = Math.max(0, itemsMinor - discountMinor + additionalMinor + roundingMinor);
+  if (draft.items.some(item => item.discountAmount && cleanDiscounts.some(d =>
+        d.label.trim() === item.discountLabel?.trim() && d.amount === item.discountAmount)))
+    issues.push('ambiguous_discount');
+  if (requestedDiscount !== discountMinor || requestedDiscount > itemsMinor ||
+      normalized.items.length !== draft.items.length) issues.push('ambiguous_discount');
+  const additional = money(draft.additionalTax) ? draft.additionalTax : 0;
+  const rounding = validMoney(draft.rounding, currency) ? draft.rounding : 0;
+  if (additional !== draft.additionalTax || !money(draft.vatAmount) ||
+      (!draft.taxPrinted && draft.vatAmount !== 0)) issues.push('ambiguous_tax');
+  if (additional + rounding > 0 && !normalized.items.some(i => !i.isCoperto && i.totalPrice > 0))
+    issues.push('ambiguous_charge');
+  if (rounding !== draft.rounding || rounding < 0) issues.push('invalid_amount');
+  const vat = draft.taxPrinted && money(draft.vatAmount) ? draft.vatAmount : null;
+  if (!validTaxBands(draft.vatBreakdown, currency, vat, additional)) issues.push('ambiguous_tax');
+  if (basis !== draft.initialBasis && (draft.taxPrinted || additional || draft.vatBreakdown?.length))
+    pending.add('ambiguous_tax');
+
+  const calculatedMinor = itemsMinor - discountMinor + minor(additional) + minor(rounding);
   const calculatedTotal = fromScaledMinorUnits(calculatedMinor, currency);
-
-  const effectivePrintedTotal = draft.useCalculatedTotal
-    ? calculatedTotal
-    : draft.printedTotal !== null && validMoney(draft.printedTotal, currency) && draft.printedTotal >= 0
-      ? draft.printedTotal
-      : null;
-
-  const vat = draft.taxPrinted ? draft.vatAmount : null;
-  const reconciliation = reconcile(
-    normalized,
-    currency,
-    issues,
-    effectivePrintedTotal,
-    vat,
-    draft.additionalTax || 0,
-    draft.rounding || 0
-  );
+  const accepted = draft.useCalculatedTotal && draft.originalPrintedTotal === null &&
+    draft.printedTotal === null && (!draft.acceptedBasis || draft.acceptedBasis === basis);
+  const effectivePrintedTotal = draft.printedTotal;
+  if (draft.originalPrintedTotal !== null && effectivePrintedTotal === null) issues.push('missing_total');
+  const reconciliation = reconcile(normalized, currency, issues, effectivePrintedTotal, vat, additional, rounding);
+  if (accepted) reconciliation.issues = reconciliation.issues.filter(i => i !== 'missing_total');
+  if (accepted) reconciliation.totalSource = 'accepted_calculation';
+  else if (reconciliation.printedTotal !== null)
+    reconciliation.totalSource = draft.originalPrintedTotal === effectivePrintedTotal ? 'printed' : 'corrected';
+  reconciliation.originalPrintedTotal = draft.originalPrintedTotal;
+  const warnings: Issue[] = [];
+  for (const issue of pending) {
+    if (issue === 'missing_total' || issue === 'ambiguous_currency') continue;
+    if (issue === 'unexplained_difference' &&
+        (draft.originalPrintedTotal !== draft.printedTotal || basis !== draft.initialBasis)) continue;
+    if (['incomplete_extraction','ambiguous_discount','ambiguous_tax','ambiguous_charge',
+         'duplicate_candidate','ambiguous_quantity','line_total_mismatch'].includes(issue)) {
+      if (reconciliation.issues.includes(issue) || draft.reviewed?.[issue] === reviewKey(draft)) continue;
+      warnings.push(issue);
+    }
+    reconciliation.issues.push(issue);
+  }
   reconciliation.issues = describeReconciliationIssues(reconciliation.issues);
 
   const result: ScanCorrectionReceiptInput = {
@@ -613,7 +694,7 @@ export function reconcileCorrectionDraft(
     ...(draft.receiptDate ? { receiptDate: draft.receiptDate } : {}),
     receiptCategory,
     currency,
-    printedTotalPresent: effectivePrintedTotal !== null,
+    printedTotalPresent: reconciliation.printedTotal !== null,
     taxPrinted: draft.taxPrinted === true || (draft.additionalTax || 0) > 0,
     items: normalized.items.map((i) => ({
       name: i.name,
@@ -634,21 +715,22 @@ export function reconcileCorrectionDraft(
     discountTotal: normalized.discountTotal,
     copertoTotal: receiptCategory === 'restaurant' ? normalized.copertoTotal : 0,
     subtotal: fromScaledMinorUnits(
-      Math.max(0, itemsMinor - (vat !== null ? toScaledMinorUnits(vat, currency) : 0)),
+      Math.max(0, calculatedMinor - minor(additional) - (vat !== null ? toScaledMinorUnits(vat, currency) : 0)),
       currency
     ),
     vatAmount: vat ?? 0,
     ...(draft.vatBreakdown && draft.vatBreakdown.length > 0
       ? { vatBreakdown: draft.vatBreakdown.map((e) => ({ ...e })) }
       : {}),
-    total: effectivePrintedTotal ?? 0,
+    total: accepted ? calculatedTotal : reconciliation.printedTotal ?? 0,
     additionalTax: draft.additionalTax || 0,
     rounding: draft.rounding || 0,
-    incomplete: false,
+    incomplete: reconciliation.issues.includes('incomplete_extraction'),
     reconciliation,
   };
 
   return {
+    warnings,
     valid: validCurrency && normalized.items.length > 0 && reconciliation.issues.length === 0,
     result,
     reconciliation,

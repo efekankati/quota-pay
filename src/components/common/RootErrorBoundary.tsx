@@ -39,8 +39,8 @@ export class RootErrorBoundary extends React.Component<
   static getDerivedStateFromError(error: Error): RootErrorBoundaryState {
     return {
       hasError: true,
-      errorMessage: error?.message || String(error) || useLanguageStore.getState().t('startupUnknown'),
-      errorStack: error?.stack || '',
+      errorMessage: (__DEV__ && (error?.message || String(error))) || useLanguageStore.getState().t('startupUnknown'),
+      errorStack: __DEV__ ? error?.stack || '' : '',
     };
   }
 
