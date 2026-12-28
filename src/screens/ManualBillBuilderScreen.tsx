@@ -612,7 +612,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
           quantity: qty,
           unitPrice: priceNum,
           totalPrice: total,
-          vatRate: 10,
+          vatRate: null,
           isCoperto: false,
           assignedParticipantIds: bill.participants.map((p) => p.id),
         },
@@ -1428,7 +1428,7 @@ export const ManualBillBuilderScreen: React.FC<ManualBillBuilderScreenProps> = (
                         quantity: dinerCount,
                         unitPrice,
                         totalPrice: roundToCurrency(dinerCount * unitPrice, bill.currency),
-                        vatRate: 10,
+                        vatRate: null,
                         isCoperto: true,
                         assignedParticipantIds: bill.participants.map((p) => p.id),
                       };

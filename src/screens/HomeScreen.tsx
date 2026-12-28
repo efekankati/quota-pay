@@ -662,7 +662,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         deleteBill(createdBillId);
       }
       setPendingBillId(null);
-      console.error('Gallery AI parsing error:', err);
+      console.error('Gallery AI parsing error');
       setAnalyzingError(getLocalizedScanErrorMessage(err, t));
     } finally {
       scanCoordinatorRef.current.finishRun(runId);
@@ -706,7 +706,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       setAnalyzingParsedBill(null);
       setAnalyzingError(null);
       setPendingBillId(null);
-      console.error('Gallery picker error:', err);
+      console.error('Gallery picker error');
       showAppAlert(
         t('aiErrorTitle'),
         t('galleryOpenFailed'),

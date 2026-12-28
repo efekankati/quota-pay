@@ -432,3 +432,18 @@ assert.deepEqual(
   packets.map((i: any) => i.id)
 );
 console.log('Owner receipt transcriptions, attribution, A-F, rehydration and settlement checks passed');
+
+// Phase 5C.2 active membership, caps and independent one-cent remainder.
+for (const [prices, amount, expected] of [
+  [[5,15],2.5,[125,125,0]],
+  [[5,15,7],2.5,[84,83,83]],
+  [[0.2,15],2.5,[20,230,0]],
+  [[3],2.5,[250,0,0]],
+  [[1,1.5],2.5,[100,150,0]],
+] as const) {
+  const input=bill(prices.map((price,i)=>({...row('Item',price),id:String(i),assignedParticipantIds:['ABC'[i]]})),
+    ['A','B','C'],prices.reduce<number>((s,n)=>s+n,0)-amount,g.billDiscounts);
+  const a=allocate(input);
+  assert.deepEqual(['A','B','C'].map(id=>a.byParticipantId[id].discountMinor),expected);
+  assert.ok(Object.values(a.byParticipantId).every(p=>p.totalDueMinor>=0));
+}

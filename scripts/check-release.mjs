@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { checkLocalRelease, checkProductionEnv } from './check-production-env.mjs';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -222,7 +223,9 @@ function validateAndroidReleaseConfig() {
     );
   }
 
+  checkLocalRelease(ROOT);
   for (const profile of Object.values(easJson.build ?? {})) {
+    if (!profile.developmentClient) checkProductionEnv(profile.env ?? {});
     if (profile.env?.EXPO_PUBLIC_APP_VERSION !== undefined) {
       throw new Error('Use expo.version for displayed metadata in every profile.');
     }

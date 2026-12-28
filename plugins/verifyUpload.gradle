@@ -1,0 +1,53 @@
+def releaseType = android.buildTypes.release
+def debugStore = android.signingConfigs.debug.storeFile
+// Quota Pay upload guard v2. Only a managed EAS worker may supply its own config.
+def quotaManagedEas = System.getenv("EAS_BUILD") == "true" &&
+    System.getenv("EAS_BUILD_PLATFORM") == "android" &&
+    System.getenv("EAS_BUILD_ID") && System.getenv("EAS_BUILD_RUNNER") == "eas-build" &&
+    !rootProject.file("key.properties").exists()
+def quotaVerify = { List arguments ->
+    def command = ["node", "scripts/android-release.mjs"] + arguments
+    def process = new ProcessBuilder(command).directory(rootProject.projectDir.parentFile).inheritIO().start()
+    if (process.waitFor() != 0) throw new GradleException("Quota Pay upload verification failed.")
+}
+def signingCheck = tasks.register("verifyQuotaReleaseSigning") {
+    doLast {
+        def config = releaseType.signingConfig
+        if (!config || config.name == "debug" || !config.storeFile?.isFile() ||
+            config.storeFile.canonicalFile == debugStore?.canonicalFile ||
+            config.keyAlias?.equalsIgnoreCase("androiddebugkey") ||
+            !config.storePassword?.trim() || !config.keyAlias?.trim() || !config.keyPassword?.trim()) {
+            throw new GradleException("Release signing requires a non-debug upload keystore and complete credentials via EAS or android/key.properties.")
+        }
+        if (!quotaManagedEas) {
+            def propsFile = rootProject.file("key.properties")
+            if (!propsFile.isFile()) throw new GradleException("Missing android/key.properties")
+            def props = new Properties()
+            propsFile.withInputStream { props.load(it) }
+            if (project.properties.keySet().any { it.startsWith("android.injected.signing.") } ||
+                !props.storeFile?.trim() || config.storeFile.canonicalFile != project.file(props.storeFile).canonicalFile ||
+                config.keyAlias != props.keyAlias || config.keyPassword != props.keyPassword ||
+                config.storePassword != props.storePassword) {
+                throw new GradleException("Local signing configuration differs from android/key.properties.")
+            }
+            quotaVerify(["preflight"])
+        }
+    }
+}
+tasks.configureEach {
+    if (name in ["validateSigningRelease", "packageRelease", "packageReleaseBundle",
+                 "signReleaseBundle", "assembleRelease", "bundleRelease"]) {
+        dependsOn(signingCheck)
+    }
+    if (!quotaManagedEas && name in ["assembleRelease", "bundleRelease"]) {
+        def apk = name == "assembleRelease"
+        def output = project.layout.buildDirectory.dir(apk ? "outputs/apk/release" : "outputs/bundle/release")
+        doLast {
+            def files = project.fileTree(output.get().asFile).matching {
+                include(apk ? "**/*.apk" : "**/*.aab")
+            }.files
+            if (files.empty) throw new GradleException("Missing release output to verify.")
+            files.each { artifact -> quotaVerify(["verify", artifact.absolutePath]) }
+        }
+    }
+}

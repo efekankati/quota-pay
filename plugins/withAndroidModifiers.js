@@ -41,27 +41,27 @@ const SIGNING_CONFIG = `signingConfigs {
 
 // EAS populates signingConfigs.release after prebuild. Check the effective
 // signing configuration only for artifact tasks, including direct packaging.
-const RELEASE_SIGNING_CHECK = `
-def releaseType = android.buildTypes.release
-def debugStore = android.signingConfigs.debug.storeFile
-def signingCheck = tasks.register("verifyQuotaReleaseSigning") {
-    doLast {
-        def config = releaseType.signingConfig
-        if (!config || config.name == "debug" || !config.storeFile?.isFile() ||
-            config.storeFile.canonicalFile == debugStore?.canonicalFile ||
-            config.keyAlias?.equalsIgnoreCase("androiddebugkey") ||
-            !config.storePassword?.trim() || !config.keyAlias?.trim() || !config.keyPassword?.trim()) {
-            throw new GradleException("Release signing requires a non-debug upload keystore and complete credentials via EAS or android/key.properties.")
-        }
+const RELEASE_SIGNING_CHECK = "\n" + fs.readFileSync(path.join(__dirname, 'verifyUpload.gradle'), 'utf8');
+
+function installSigningGuard(contents) {
+  const marker = 'def releaseType = android.buildTypes.release';
+  if (!contents.includes('verifyQuotaReleaseSigning')) {
+    const releaseSigning = /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?signingConfig\s+)signingConfigs\.debug\b/;
+    if (!releaseSigning.test(contents) || !/signingConfigs\s*\{/.test(contents)) {
+      throw new Error('Unrecognized Android signing template. Review release signing without removing key.properties.');
     }
+    contents = contents.replace(releaseSigning, '$1signingConfigs.release');
+    contents = contents.replace(/signingConfigs\s*\{/, SIGNING_CONFIG);
+    return contents + RELEASE_SIGNING_CHECK;
+  }
+  // Update the generated guard only. Leave user configuration and other plugins intact.
+  const start = contents.indexOf(marker);
+  const end = contents.indexOf('\n}', contents.indexOf('tasks.configureEach {', start));
+  if (start < 0 || end < 0 || !contents.slice(start, end).includes('dependsOn(signingCheck)')) {
+    throw new Error('Unrecognized release signing guard. Review generated Gradle file.');
+  }
+  return contents.slice(0, start) + RELEASE_SIGNING_CHECK.trim() + contents.slice(end + 2);
 }
-tasks.configureEach {
-    if (name in ["validateSigningRelease", "packageRelease", "packageReleaseBundle",
-                 "signReleaseBundle", "assembleRelease", "bundleRelease"]) {
-        dependsOn(signingCheck)
-    }
-}
-`;
 
 /**
  * Configures Android build properties during Expo Continuous Native Generation (CNG / prebuild):
@@ -134,15 +134,7 @@ function withAndroidModifiers(config) {
     }
     // Windows uses a per-project hashed staging directory under <drive>:/c/<hash> plus
     // CMAKE_OBJECT_PATH_MAX=240 to avoid both MAX_PATH failures and shared-staging collisions.
-    if (!contents.includes('verifyQuotaReleaseSigning')) {
-      const releaseSigning = /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?signingConfig\s+)signingConfigs\.debug\b/;
-      if (!releaseSigning.test(contents) || !/signingConfigs\s*\{/.test(contents)) {
-        throw new Error('Unrecognized Android signing template. Run a clean prebuild and review release signing.');
-      }
-      contents = contents.replace(releaseSigning, '$1signingConfigs.release');
-      contents = contents.replace(/signingConfigs\s*\{/, SIGNING_CONFIG);
-      contents += RELEASE_SIGNING_CHECK;
-    }
+    contents = installSigningGuard(contents);
     modConfig.modResults.contents = contents;
     return modConfig;
   });
@@ -237,3 +229,5 @@ function withAndroidModifiers(config) {
 }
 
 module.exports = withAndroidModifiers;
+
+module.exports.installSigningGuard = installSigningGuard;

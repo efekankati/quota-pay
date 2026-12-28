@@ -154,6 +154,7 @@ export function consumeWebPostLoginPath(fallbackPath = '/profile'): string {
 purgeLegacyPreResetSessionsOnce();
 
 export function isTestAuthBypassActive(): boolean {
+  if (typeof __DEV__ === 'undefined' || __DEV__ !== true) return false;
   const envBypass =
     ENV.BYPASS_AUTH ||
     process.env.EXPO_PUBLIC_BYPASS_AUTH === 'true' ||

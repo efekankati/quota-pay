@@ -98,6 +98,11 @@ export interface LineItem {
 }
 
 export interface ItalianTaxSummary {
+  // Presence identifies separate adjustments. Legacy scans folded these into serviceCharge.
+  receiptRounding?: number;
+  // Fixed charge retained after a structural edit invalidates its VAT classification.
+  unverifiedAdjustment?: number;
+  totalSource?: 'printed' | 'corrected' | 'accepted_calculation';
   subtotal: number;
   totalVat: number;
   copertoTotal: number;

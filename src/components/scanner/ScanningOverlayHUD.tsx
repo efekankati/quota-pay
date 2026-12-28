@@ -58,7 +58,7 @@ import {
   type ScanCorrectionDraft,
   type ScanCorrectionDraftItem,
   type ScanPipelineStage,
-  createCorrectionDraft,
+  createCorrectionDraft, acceptCalculatedTotal, reviewCorrectionIssue,
   reconcileCorrectionDraft,
 } from '../../utils/scanLifecycle';
 import type { Issue } from '../../utils/receiptReconciliation';
@@ -564,6 +564,10 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
 
   // Seed Guided Correction draft when a flagged scan arrives
   useEffect(() => {
+    if (undoTimerRef.current) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
     if (!isScanning || !correctionDraft) {
       setDraftState(null);
       setDraftTotalInput('');
@@ -763,9 +767,12 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
   }, [currency, isRestaurantReceipt, storeBill, allReviewItems, parsedBill?.copertoTotal]);
 
   const liveServiceFee = useMemo(() => {
-    const raw = storeBill?.taxSummary?.serviceCharge ?? parsedBill?.serviceFee ?? 0;
+    const summary = storeBill?.taxSummary;
+    const raw = summary?.receiptRounding !== undefined
+      ? summary.receiptRounding + (summary.additionalTax ?? summary.unverifiedAdjustment ?? 0)
+      : summary?.serviceCharge ?? parsedBill?.serviceFee ?? 0;
     return Math.max(0, roundToCurrency(raw, currency));
-  }, [currency, storeBill?.taxSummary?.serviceCharge, parsedBill?.serviceFee]);
+  }, [currency, storeBill?.taxSummary, parsedBill?.serviceFee]);
 
   const liveVatAmount = useMemo(() => {
     // Only show explicit VAT row if parsedBill reported a positive VAT amount
@@ -956,7 +963,11 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
       setEditItemError(t('invalidItemError'));
       return;
     }
-    const qty = Math.max(1, editItemQuantity);
+    const qty = editItemQuantity;
+    if (!Number.isInteger(qty) || qty < 1 || qty > 10000) {
+      setEditItemError(t('invalidItemError'));
+      return;
+    }
     const effCur = draftState.currency || 'EUR';
     const unit = roundToCurrency(parsedTotal / qty, effCur);
     setDraftState((prev) => {
@@ -971,19 +982,6 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                 quantity: qty,
                 unitPrice: unit,
                 totalPrice: parsedTotal,
-                // Clear stale pre-edit promotion/measurement metadata when user overrides amount
-                measurement:
-                  row.measurement && row.totalPrice === parsedTotal && qty === 1
-                    ? row.measurement
-                    : undefined,
-                originalPrice:
-                  row.discountAmount && row.totalPrice === parsedTotal
-                    ? row.originalPrice
-                    : undefined,
-                discountAmount:
-                  row.discountAmount && row.totalPrice === parsedTotal
-                    ? row.discountAmount
-                    : undefined,
               }
             : row
         ),
@@ -1431,6 +1429,16 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                   </Text>
                 </View>
 
+                {draftReconciliation.warnings.map(issue => (
+                  <TouchableOpacity key={issue} accessibilityRole="button"
+                    onPress={() => setDraftState(prev => prev ? reviewCorrectionIssue(prev, issue) : prev)}>
+                    <Text style={{ color: colors.accent, paddingVertical: 8 }}>
+                      {t('confirmPaidBtn')} · {mapIssueToLabel(issue, t)}
+                      {issue === 'ambiguous_tax' && ' · ' + formatCurrencyAmount(draftState.vatAmount + draftState.additionalTax, draftState.currency || 'EUR')}
+                      {issue === 'ambiguous_discount' && ' · ' + formatCurrencyAmount(draftReconciliation.result.discountTotal || 0, draftState.currency || 'EUR')}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
                 <View style={styles.correctionMetricsRow}>
                   <View style={styles.correctionMetricCol}>
                     <Text style={[styles.correctionMetricLabel, { color: colors.textTertiary }]}>
@@ -1509,7 +1517,7 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                   ]}
                 >
                   <Text style={[styles.correctionCurrencyText, { color: colors.textPrimary }]}>
-                    {draftState.currency || 'EUR'}
+                    {draftState.currency || '—'}
                   </Text>
                   <ChevronDown size={12} color={colors.textTertiary} />
                 </TouchableOpacity>
@@ -1550,20 +1558,11 @@ export const ScanningOverlayHUD: React.FC<ScanningOverlayHUDProps> = ({
                 />
                 <TouchableOpacity
                   testID="correction-use-calculated-btn"
+                  disabled={draftState.originalPrintedTotal !== null || draftState.printedTotal !== null}
                   activeOpacity={0.8}
                   onPress={() => {
                     lightImpact();
-                    const calc = draftReconciliation.calculatedTotal;
-                    setDraftTotalInput(String(calc));
-                    setDraftState((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            printedTotal: calc,
-                            useCalculatedTotal: true,
-                          }
-                        : prev
-                    );
+                    setDraftState(prev => prev ? acceptCalculatedTotal(prev) : prev);
                   }}
                   style={[
                     styles.correctionUseCalcBtn,

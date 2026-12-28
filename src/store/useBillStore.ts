@@ -39,7 +39,7 @@ import {
   isBillHost,
   isOrganizerParticipant,
   isParticipantEffectivelySettled,
-  recalculateBillTotalsFromItems,
+  recalculateBillTotalsFromItems, sameReceiptRows, allocationFees,
 } from '../utils/settlementIntegrity';
 import { useAuthStore } from './useAuthStore';
 import { generateBillId } from '../utils/billId';
@@ -108,11 +108,11 @@ export function recomputeManualBillDerivedState(bill: BillSession): BillSession 
     toScaledMinorUnits(getEffectiveBillDiscountTotal(bill), currency)
   );
   const billDiscountTotal = fromScaledMinorUnits(billDiscountMinor, currency);
-  const serviceMinor = Math.max(
-    0,
-    toScaledMinorUnits(bill.taxSummary?.serviceCharge || 0, currency)
+  const serviceMinor = allocationFees(bill, currency);
+  const serviceCharge = fromScaledMinorUnits(
+    Math.max(0, toScaledMinorUnits(bill.taxSummary?.serviceCharge || 0, currency)),
+    currency
   );
-  const serviceCharge = fromScaledMinorUnits(serviceMinor, currency);
   let grandTotalMinor = 0;
   let copertoTotalMinor = 0;
   let copertoPerPerson = bill.copertoPerPerson || 0;
@@ -836,7 +836,7 @@ export const useBillStore = create<BillStoreState>()(
 
     const scan = options?.scan;
     const fees = (scan?.additionalTaxMinor ?? 0) + (scan?.roundingMinor ?? 0);
-    if (scan && (scan.issues.length || fees < 0 || netItemsMinor + fees !== grandTotalMinor || scan.calculatedMinor !== grandTotalMinor)) {
+    if (scan && (scan.issues.length || (scan.printedTotal === null && scan.totalSource !== 'accepted_calculation') || (scan.roundingMinor ?? 0) < 0 || fees < 0 || netItemsMinor + fees !== grandTotalMinor || scan.calculatedMinor !== grandTotalMinor)) {
       throw new Error('Receipt requires review');
     }
 
@@ -914,7 +914,11 @@ export const useBillStore = create<BillStoreState>()(
           ? { vatBreakdown: options.vatBreakdown }
           : {}),
         copertoTotal,
-        serviceCharge: fromScaledMinorUnits(fees, billCurrency),
+        serviceCharge: 0,
+        ...(scan ? {
+          receiptRounding: fromScaledMinorUnits(scan.roundingMinor, billCurrency),
+          totalSource: scan.totalSource ?? 'printed',
+        } : {}),
         discount: resolvedDiscountTotal,
         grandTotal,
       },
@@ -1184,7 +1188,7 @@ export const useBillStore = create<BillStoreState>()(
                 quantity: 1,
                 unitPrice: amount,
                 totalPrice: amount,
-                vatRate: 10,
+                vatRate: null,
                 isCoperto: false,
                 assignedParticipantIds: includedIds,
                 claimedQuantities: {},
@@ -1217,7 +1221,7 @@ export const useBillStore = create<BillStoreState>()(
           0
         );
         const discountMinor = toScaledMinorUnits(getEffectiveBillDiscountTotal(bill), currency);
-        const serviceMinor = toScaledMinorUnits(bill.taxSummary?.serviceCharge || 0, currency);
+        const serviceMinor = allocationFees(bill, currency);
         const netItemsMinor = Math.max(0, totalItemsMinor + serviceMinor - discountMinor);
         const netItemsSum = fromScaledMinorUnits(netItemsMinor, currency);
         const newManualTotal =
@@ -1228,8 +1232,8 @@ export const useBillStore = create<BillStoreState>()(
             : newManualTotal || bill.taxSummary?.grandTotal || 0;
         const newGrandMinor = toScaledMinorUnits(newGrandTotal, currency);
         const preserveVerifiedVat =
-          newGrandTotal === bill.taxSummary.grandTotal &&
-          bill.taxSummary.taxPrinted !== false &&
+          sameReceiptRows(bill.items, updatedItems) && newGrandTotal === bill.taxSummary.grandTotal &&
+          (bill.taxSummary.taxPrinted === true || (bill.taxSummary.taxPrinted == null && bill.taxSummary.totalVat > 0)) &&
           Number.isFinite(bill.taxSummary.totalVat) &&
           bill.taxSummary.totalVat >= 0 &&
           bill.taxSummary.totalVat <= newGrandTotal;
@@ -1523,6 +1527,32 @@ export const useBillStore = create<BillStoreState>()(
             serviceCharge: roundToCurrency(bill.taxSummary?.serviceCharge || 0, normalized),
             discount: roundToCurrency(bill.taxSummary?.discount || 0, normalized),
             grandTotal: roundToCurrency(bill.taxSummary?.grandTotal || 0, normalized),
+            ...(bill.taxSummary?.receiptRounding !== undefined
+              ? { receiptRounding: roundToCurrency(bill.taxSummary.receiptRounding, normalized) }
+              : {}),
+            ...(bill.taxSummary?.unverifiedAdjustment !== undefined
+              ? { unverifiedAdjustment: roundToCurrency(bill.taxSummary.unverifiedAdjustment, normalized) }
+              : {}),
+            ...(bill.taxSummary?.additionalTax !== undefined
+              ? { additionalTax: roundToCurrency(bill.taxSummary.additionalTax, normalized) }
+              : {}),
+            ...(bill.taxSummary?.includedTax !== undefined
+              ? { includedTax: roundToCurrency(bill.taxSummary.includedTax, normalized) }
+              : {}),
+            ...(Array.isArray(bill.taxSummary?.vatBreakdown)
+              ? {
+                  vatBreakdown: bill.taxSummary.vatBreakdown.map((entry) => ({
+                    ...entry,
+                    taxAmount: roundToCurrency(entry.taxAmount, normalized),
+                    ...(entry.netAmount !== undefined
+                      ? { netAmount: roundToCurrency(entry.netAmount, normalized) }
+                      : {}),
+                    ...(entry.grossAmount !== undefined
+                      ? { grossAmount: roundToCurrency(entry.grossAmount, normalized) }
+                      : {}),
+                  })),
+                }
+              : {}),
           },
           ...(resetConversion
             ? { originalCurrency: undefined, exchangeRate: undefined, convertedAt: undefined }
@@ -2004,6 +2034,8 @@ export const useBillStore = create<BillStoreState>()(
           ? [...normalizedPass.billDiscounts]
           : extra?.billDiscounts !== undefined
           ? extra.billDiscounts.filter((d) => d && Number.isFinite(d.amount) && d.amount > 0)
+          : extra?.scan
+          ? []
           : bill.billDiscounts
           ? [...bill.billDiscounts]
           : [];
@@ -2013,8 +2045,11 @@ export const useBillStore = create<BillStoreState>()(
                 (s, d) => s + toScaledMinorUnits(d.amount, billCurrency),
                 0
               )
+            : extra?.billDiscounts?.length === 0 ? 0
             : extra?.discountTotal !== undefined
             ? Math.max(0, toScaledMinorUnits(extra.discountTotal, billCurrency))
+            : extra?.scan
+            ? Math.max(0, extra.scan.discountMinor)
             : toScaledMinorUnits(getEffectiveBillDiscountTotal(bill), billCurrency);
 
         const sanitizedItems = cleanSourceItems.map((item) => {
@@ -2065,8 +2100,12 @@ export const useBillStore = create<BillStoreState>()(
           grandTotal > 0 ? toScaledMinorUnits(grandTotal, billCurrency) : netItemsGrandMinor;
 
         const scan = extra?.scan;
+        const retain = !scan && sameReceiptRows(bill.items, sanitizedItems) &&
+          bill.taxSummary.grandTotal === grandTotal &&
+          toScaledMinorUnits(bill.taxSummary.discount || 0, billCurrency) === resolvedDiscountMinor &&
+          extra?.taxPrinted === undefined && extra?.vatBreakdown === undefined;
         const fees = (scan?.additionalTaxMinor ?? 0) + (scan?.roundingMinor ?? 0);
-        if (scan && (scan.issues.length || fees < 0 || netItemsGrandMinor + fees !== effectiveGrandMinor || scan.calculatedMinor !== effectiveGrandMinor)) {
+        if (scan && (scan.issues.length || (scan.printedTotal === null && scan.totalSource !== 'accepted_calculation') || (scan.roundingMinor ?? 0) < 0 || fees < 0 || netItemsGrandMinor + fees !== effectiveGrandMinor || scan.calculatedMinor !== effectiveGrandMinor)) {
           throw new Error('Receipt requires review');
         }
 
@@ -2081,7 +2120,7 @@ export const useBillStore = create<BillStoreState>()(
         const nextDraft: BillSession = {
           ...bill,
           receiptCategory: resolvedCategory,
-          ...(extra?.receiptDate ? { receiptDate: extra.receiptDate } : {}),
+          ...(extra?.receiptDate ? { receiptDate: extra.receiptDate } : scan ? { receiptDate: undefined } : {}),
           status: 'itemizing' as const,
           splitMode: 'by_item' as const,
           isManual: false,
@@ -2090,8 +2129,12 @@ export const useBillStore = create<BillStoreState>()(
           billDiscounts: resolvedBillDiscounts.length > 0 ? resolvedBillDiscounts : undefined,
           discountTotal: resolvedDiscountTotal > 0 ? resolvedDiscountTotal : undefined,
           copertoPerPerson,
-          taxSummary: {
+          taxSummary: retain ? bill.taxSummary : {
             ...bill.taxSummary,
+            serviceCharge: scan ? 0 : bill.taxSummary.serviceCharge,
+            unverifiedAdjustment: undefined,
+            receiptRounding: scan ? fromScaledMinorUnits(scan.roundingMinor, billCurrency) : undefined,
+            totalSource: scan ? scan.totalSource ?? 'printed' : undefined,
             copertoTotal: effectiveCopertoTotal,
             discount: resolvedDiscountTotal,
             grandTotal: effectiveGrandTotal,

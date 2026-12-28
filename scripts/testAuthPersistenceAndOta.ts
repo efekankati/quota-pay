@@ -263,9 +263,13 @@ async function runSuite(): Promise<void> {
     console.log('[TEST 7] UI/E2E bypass flag skips Sign-In instantly without polluting disk...');
     assertCondition(!isTestAuthBypassActive(), 'Bypass must be OFF by default');
 
+    (globalThis as any).__DEV__ = true;
     // 7a. Device marker file (`quota_bypass_auth.flag` written by run_android_e2e)
     const flagPath = path.join(tempDir, 'quota_bypass_auth.flag');
     fs.writeFileSync(flagPath, '1', 'utf-8');
+    (globalThis as any).__DEV__ = false;
+    assertCondition(!isTestAuthBypassActive(), 'Device marker must be inert in production');
+    (globalThis as any).__DEV__ = true;
     assertCondition(isTestAuthBypassActive(), 'Device marker file must activate bypass');
     const bypassedSlice = reconcilePersistedAuthSlice({});
     assertCondition(
@@ -278,6 +282,8 @@ async function runSuite(): Promise<void> {
     // 7b. Environment variable (`EXPO_PUBLIC_BYPASS_AUTH=true`)
     process.env.EXPO_PUBLIC_BYPASS_AUTH = 'true';
     assertCondition(isTestAuthBypassActive(), 'EXPO_PUBLIC_BYPASS_AUTH=true must activate bypass');
+    (globalThis as any).__DEV__ = false;
+    assertCondition(!isTestAuthBypassActive(), 'Environment bypass must be inert in production');
     process.env.EXPO_PUBLIC_BYPASS_AUTH = 'false';
     assertCondition(
       reconcilePersistedAuthSlice({}).isAuthenticated === false,

@@ -1,6 +1,6 @@
 import { resolvePromotions, multiOffer, markLoyalty } from '../../utils/receiptPromotions';
 import { Platform } from 'react-native';
-import Constants from 'expo-constants';
+import { ocrPolicy, PRODUCTION_OCR_ORIGIN } from './ocrEndpointPolicy';
 import { BillDiscount, LineItem, LineItemMeasurement, ReceiptCategory, VatBreakdownEntry } from '../../types/bill';
 import { ENV } from '../../config/env';
 import {
@@ -20,9 +20,9 @@ import {
   parseMeasurementNumber,
 } from '../../utils/receiptEngine';
 
-import { checkRow, informational, Issue, reconcile, Reconciliation, roundingLine, summary, tax, validMoney } from '../../utils/receiptReconciliation';
+import { validTaxBands, checkRow, informational, Issue, reconcile, Reconciliation, roundingLine, summary, tax, validMoney } from '../../utils/receiptReconciliation';
 import {
-  ScanPipelineError,
+  ScanPipelineError, createCorrectionDraft, reconcileCorrectionDraft, acceptCalculatedTotal,
   delayWithAbort,
   throwIfAborted,
 } from '../../utils/scanLifecycle';
@@ -76,34 +76,50 @@ export interface GeminiReceiptResult {
   total: number;
 }
 
-export interface LastAiParseTelemetry {
-  proxyBaseUrl: string;
-  endpoint: string;
-  modelUsed: string;
-  responseTimeMs: number;
-  parsedItemCount: number;
-  nonCopertoItemCount: number;
-  copertoTotal: number;
-  total: number;
-  restaurantName: string;
-  receiptCategory?: ReceiptCategory;
-  currency: string;
-  usage: Record<string, any> | null;
-  timestamp: string;
+function policy() {
+  return ocrPolicy(
+    typeof __DEV__ !== 'undefined' && __DEV__ === true,
+    ENV.ENABLE_LOCAL_OCR === true,
+    ENV.AI_PROXY_URL
+  );
+}
+
+// RN's legacy global fetch may follow redirects despite RequestInit.redirect.
+// Use Expo's native no-follow implementation and never downgrade on failure.
+async function guardedFetch(url: string, init: RequestInit): Promise<Response> {
+  const send: typeof fetch = Platform.OS === 'web' ? fetch : require('expo/fetch').fetch;
+  const response = await send(url, { ...init, credentials: 'omit', redirect: 'error' });
+  if (response.redirected || (response.url && response.url !== url) ||
+      (response.status >= 300 && response.status < 400)) {
+    throw new ScanPipelineError('network', 'Scanning destination unavailable.', { retryable: false });
+  }
+  return response;
+}
+
+function requestProxy(base: string, path: '/api/health' | '/api/ai/parse-receipt', init: RequestInit) {
+  const origin = policy().approve(base);
+  if (!origin) throw new ScanPipelineError('network', 'Scanning destination unavailable.', { retryable: false });
+  return guardedFetch(origin + path, init);
 }
 
 export class GeminiReceiptService {
   private static fastestProxyBaseUrl: string | null = null;
   private static dynamicOrchestratorUrls: string[] = [];
   private static lastDynamicRefreshAt: number = 0;
-  public static lastParseTelemetry: LastAiParseTelemetry | null = null;
+  public static lastParseTelemetry: {
+    responseTimeMs: number;
+    attempt: number;
+    stage: 'reconciled' | 'request_failed';
+    code?: string;
+    statusCode?: number;
+  } | null = null;
 
-  /**
-   * Fetches active Cloud/Edge URLs published to Supabase `orchestrator_endpoints`
-   * after Terraform applies, so APKs discover new Spot IPs dynamically without rebuilding.
-   */
+  // Discovery is an ordering hint for explicitly enabled local testing only.
   public static async refreshDynamicEndpointsFromSupabase(signal?: AbortSignal): Promise<string[]> {
     throwIfAborted(signal);
+    const trust = policy();
+    if (!trust.localOrigin) return [];
+    this.dynamicOrchestratorUrls = trust.filter(this.dynamicOrchestratorUrls);
     const now = Date.now();
     if (now - this.lastDynamicRefreshAt < 30000 && this.dynamicOrchestratorUrls.length > 0) {
       return this.dynamicOrchestratorUrls;
@@ -130,7 +146,7 @@ export class GeminiReceiptService {
 
     try {
       const endpoint = `${supabaseUrl.replace(/\/+$/, '')}/rest/v1/orchestrator_endpoints?id=eq.active&select=edge_url,cloud_url`;
-      const res = await fetch(endpoint, {
+      const res = await guardedFetch(endpoint, {
         method: 'GET',
         headers: {
           apikey: supabaseKey,
@@ -144,12 +160,7 @@ export class GeminiReceiptService {
         const rows = await res.json();
         if (Array.isArray(rows) && rows.length > 0) {
           const row = rows[0] || {};
-          const discovered: string[] = [];
-          for (const candidate of [row.edge_url, row.cloud_url]) {
-            if (typeof candidate === 'string' && candidate.trim().startsWith('http')) {
-              discovered.push(candidate.trim().replace(/\/+$/, ''));
-            }
-          }
+          const discovered = trust.filter([row.edge_url, row.cloud_url]);
           if (discovered.length > 0) {
             this.dynamicOrchestratorUrls = Array.from(new Set(discovered));
             this.lastDynamicRefreshAt = now;
@@ -170,87 +181,14 @@ export class GeminiReceiptService {
     return this.dynamicOrchestratorUrls;
   }
 
-  /**
-   * Resolves candidate backend proxy URLs for `/api/ai/*` endpoints.
-   * Never includes `localhost` on physical mobile devices (where `localhost` is the phone itself).
-   */
   public static getProxyCandidateBaseUrls(): string[] {
-    const isHttpsWeb =
-      Platform.OS === 'web' &&
-      typeof window !== 'undefined' &&
-      window.location?.protocol === 'https:' &&
-      window.location.hostname !== 'localhost' &&
-      window.location.hostname !== '127.0.0.1';
-
-    const candidates: string[] = [];
-
-    if (this.fastestProxyBaseUrl) {
-      candidates.push(this.fastestProxyBaseUrl);
-    }
-
-    for (const url of this.dynamicOrchestratorUrls) {
-      candidates.push(url);
-    }
-
-    const configuredProxyUrl = ENV.AI_PROXY_URL?.trim().replace(/\/+$/, '') || '';
-    if (configuredProxyUrl.startsWith('https://')) {
-      candidates.push(configuredProxyUrl);
-    }
-
-    // Dynamically detect Metro host LAN IP if connected over Wi-Fi
-    try {
-      const hostUri: string | undefined =
-        Constants.expoConfig?.hostUri ||
-        (Constants as any).manifest2?.extra?.expoClient?.hostUri ||
-        (Constants as any).manifest?.debuggerHost;
-      if (hostUri && typeof hostUri === 'string') {
-        const hostPart = hostUri
-          .replace(/^https?:\/\//, '')
-          .split('/')[0]
-          .split(':')[0];
-        if (
-          hostPart &&
-          hostPart !== 'localhost' &&
-          hostPart !== '127.0.0.1' &&
-          !hostPart.endsWith('.exp.direct') &&
-          !hostPart.endsWith('.ngrok-free.app') &&
-          !hostPart.endsWith('.ngrok.io')
-        ) {
-          candidates.push(`http://${hostPart}:3000`);
-        }
-      }
-    } catch {}
-
-    if (ENV.LOCAL_DEV_IP) {
-      candidates.push(`http://${ENV.LOCAL_DEV_IP}:3000`);
-    }
-
-    // Proxmox Edge Container candidate
-    candidates.push('http://192.168.178.128:3000');
-    candidates.push('http://192.168.178.128');
-
-    if (configuredProxyUrl.length > 0) {
-      candidates.push(configuredProxyUrl);
-    }
-
-    // AWS Milan Spot fallback
-    candidates.push('http://15.160.125.0:3000');
-
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
-      candidates.push(window.location.origin.replace(/\/+$/, ''));
-      if (window.location.port === '8081' || window.location.port === '19006') {
-        candidates.push(`http://${window.location.hostname || 'localhost'}:3000`);
-      }
-      candidates.push('http://localhost:3000');
-    }
-
-    if (typeof __DEV__ !== 'undefined' && __DEV__ && Platform.OS === 'android') {
-      candidates.push('http://127.0.0.1:3000');
-      candidates.push('http://10.0.2.2:3000');
-    }
-
-    const uniqueCandidates = Array.from(new Set(candidates));
-    return isHttpsWeb ? uniqueCandidates.filter((u) => u.startsWith('https://')) : uniqueCandidates;
+    const trust = policy();
+    return trust.filter([
+      this.fastestProxyBaseUrl,
+      trust.localOrigin,
+      ...(trust.localOrigin ? this.dynamicOrchestratorUrls : []),
+      PRODUCTION_OCR_ORIGIN,
+    ]);
   }
 
   /**
@@ -262,7 +200,7 @@ export class GeminiReceiptService {
     throwIfAborted(signal);
     await this.refreshDynamicEndpointsFromSupabase(signal);
     throwIfAborted(signal);
-    const candidates = this.getProxyCandidateBaseUrls();
+    const candidates = policy().filter(this.getProxyCandidateBaseUrls());
     if (candidates.length <= 1) return candidates;
 
     try {
@@ -279,7 +217,7 @@ export class GeminiReceiptService {
         }
         const timer = setTimeout(() => controller.abort(), 1200);
         try {
-          const res = await fetch(`${baseUrl}/api/health`, {
+          const res = await requestProxy(baseUrl, '/api/health', {
             method: 'GET',
             signal: controller.signal,
           });
@@ -326,6 +264,7 @@ export class GeminiReceiptService {
     mimeType: string = 'image/jpeg',
     options?: ParseReceiptOptions
   ): Promise<GeminiReceiptResult> {
+    this.lastParseTelemetry = null;
     const signal = options?.signal;
     const timeoutMs = options?.timeoutMs ?? 28000;
     const maxTransientRetries = Math.max(0, options?.maxTransientRetries ?? 1);
@@ -356,7 +295,10 @@ export class GeminiReceiptService {
     }
 
     options?.onStageChange?.('uploading', { attempt: 1, retrying: false });
-    const baseUrls = await this.resolveOrderedProxyUrls(signal);
+    const baseUrls = policy().filter(await this.resolveOrderedProxyUrls(signal));
+    if (!baseUrls.length) {
+      throw new ScanPipelineError('network', 'Scanning destination unavailable.', { retryable: false });
+    }
     throwIfAborted(signal);
 
     let lastError: ScanPipelineError | null = null;
@@ -367,7 +309,6 @@ export class GeminiReceiptService {
 
       for (const baseUrl of baseUrls) {
         throwIfAborted(signal);
-        const endpoint = `${baseUrl}/api/ai/parse-receipt`;
         const controller = new AbortController();
         let timedOut = false;
         let externallyAborted = false;
@@ -396,7 +337,7 @@ export class GeminiReceiptService {
             attempt: attempt + 1,
             retrying: attempt > 0,
           });
-          const response = await fetch(endpoint, {
+          const response = await requestProxy(baseUrl, '/api/ai/parse-receipt', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -413,37 +354,31 @@ export class GeminiReceiptService {
           }
 
           if (response.status === 429) {
-            const payload = await response.json().catch(() => ({}));
             throw new ScanPipelineError(
               'quota_paused',
-              payload?.error || 'AI Quota Paused by Administrator',
+              'AI Quota Paused by Administrator',
               { retryable: false, statusCode: 429 }
             );
           }
 
           if (response.status === 413) {
-            const payload = await response.json().catch(() => ({}));
             throw new ScanPipelineError(
               'payload_too_large',
-              payload?.error || 'Receipt image is too large.',
+              'Receipt image is too large.',
               { retryable: false, statusCode: 413 }
             );
           }
 
           if (response.status === 400 || response.status === 422) {
-            const payload = await response.json().catch(() => ({}));
             throw new ScanPipelineError(
               'invalid_image',
-              payload?.error || `HTTP ${response.status} from AI proxy (${endpoint})`,
+              'Scanning server rejected the request.',
               { retryable: false, statusCode: response.status }
             );
           }
 
           if (!response.ok) {
-            const payload = await response.json().catch(() => null);
-            const errMessage =
-              payload?.error || `HTTP ${response.status} from AI proxy (${endpoint})`;
-            throw new ScanPipelineError('server_error', errMessage, {
+            throw new ScanPipelineError('server_error', 'Scanning server rejected the request.', {
               retryable: response.status >= 500,
               statusCode: response.status,
             });
@@ -470,25 +405,18 @@ export class GeminiReceiptService {
           const parsed = this.normalizeReceiptResult(rawParsed);
 
           this.fastestProxyBaseUrl = baseUrl;
-          const telemetry: LastAiParseTelemetry = {
-            proxyBaseUrl: baseUrl,
-            endpoint,
-            modelUsed: String(data?.modelUsed || 'unknown'),
-            responseTimeMs: Date.now() - reqStart,
-            parsedItemCount: parsed.items.length,
-            nonCopertoItemCount: parsed.items.filter((it) => !it.isCoperto).length,
-            copertoTotal: parsed.copertoTotal,
-            total: parsed.total,
-            restaurantName: parsed.restaurantName,
-            receiptCategory: parsed.receiptCategory,
-            currency: parsed.currency,
-            usage: data?.usage || null,
-            timestamp: new Date().toISOString(),
-          };
-          this.lastParseTelemetry = telemetry;
-          (globalThis as any).__QUOTA_LAST_AI_PARSE__ = telemetry;
+          this.lastParseTelemetry = { responseTimeMs: Date.now() - reqStart, attempt: attempt + 1, stage: 'reconciled' };
           return parsed;
-        } catch (err: any) {
+        } catch (err: unknown) {
+          const status = err instanceof ScanPipelineError ? err.statusCode : undefined;
+          this.lastParseTelemetry = {
+            responseTimeMs: Date.now() - reqStart,
+            attempt: attempt + 1,
+            stage: 'request_failed',
+            code: externallyAborted || signal?.aborted ? 'cancelled' : timedOut ? 'timeout' :
+              err instanceof ScanPipelineError ? err.code : 'network',
+            ...(status && Number.isInteger(status) && status >= 100 && status <= 599 ? { statusCode: status } : {}),
+          };
           if (
             externallyAborted ||
             signal?.aborted ||
@@ -496,7 +424,6 @@ export class GeminiReceiptService {
           ) {
             throw new ScanPipelineError('cancelled', 'Scan cancelled', {
               retryable: false,
-              cause: err,
             });
           }
           if (err instanceof ScanPipelineError) {
@@ -508,23 +435,12 @@ export class GeminiReceiptService {
           } else if (timedOut) {
             lastError = new ScanPipelineError(
               'timeout',
-              `AI proxy request timed out after ${timeoutMs}ms (${endpoint}).`,
-              { retryable: true, cause: err }
+              `AI proxy request timed out after ${timeoutMs}ms.`,
+              { retryable: true }
             );
             hadRetryableFailure = true;
           } else {
-            const msg = String(err?.message || err);
-            if (msg.includes('AI Quota Paused by Administrator')) {
-              throw new ScanPipelineError('quota_paused', 'AI Quota Paused by Administrator', {
-                retryable: false,
-                statusCode: 429,
-                cause: err,
-              });
-            }
-            lastError = new ScanPipelineError('network', msg, {
-              retryable: true,
-              cause: err,
-            });
+            lastError = new ScanPipelineError('network', 'Scanning request failed.', { retryable: true });
             hadRetryableFailure = true;
           }
         } finally {
@@ -674,12 +590,12 @@ export class GeminiReceiptService {
         typeof d.label !== 'string' ||
         !d.label.trim() ||
         !money(d.amount) ||
-        d.amount <= 0 ||
+        d.amount < 0 ||
         /^disc_reconcile_/.test(String(d.id)) ||
         d.label === 'Receipt Discount' ||
         /refund|rimborso|reso\b/i.test(d.label)
       ) {
-        issues.push('ambiguous_discount');
+        issues.push('ambiguous_discount', 'invalid_amount');
         return false;
       }
       return true;
@@ -759,6 +675,11 @@ export class GeminiReceiptService {
             ...(typeof e.inclusive === 'boolean' ? { inclusive: e.inclusive } : {}),
           }))
       : undefined;
+    if (raw.vatBreakdown != null && (!Array.isArray(raw.vatBreakdown) ||
+        raw.vatBreakdown.length !== vatBreakdown?.length ||
+        !validTaxBands(vatBreakdown, currency, vat, additionalTax))) {
+      reconciliation.issues.push('ambiguous_tax', 'invalid_amount');
+    }
     return {
       restaurantName,
       ...(receiptDate ? { receiptDate } : {}),
@@ -798,7 +719,15 @@ export class GeminiReceiptService {
    * Converts Gemini parsed items into strongly typed Quota LineItem[]
    */
   public static toLineItems(rawParsed: GeminiReceiptResult): LineItem[] {
-    const parsed = this.normalizeReceiptResult(rawParsed);
+    // A user-accepted calculation is not a second OCR response.
+    let parsed = rawParsed;
+    if (rawParsed.reconciliation?.totalSource === 'accepted_calculation') {
+      const checked = reconcileCorrectionDraft(acceptCalculatedTotal(createCorrectionDraft(rawParsed)));
+      if (!checked.valid || checked.result.total !== rawParsed.total || rawParsed.printedTotalPresent !== false)
+        throw new Error('Receipt requires review');
+    } else {
+      parsed = this.normalizeReceiptResult(rawParsed);
+    }
     if (parsed.reconciliation?.issues.length || rawParsed.reconciliation?.issues.length)
       throw new Error('Receipt requires review');
     const normalizedCur = normalizeCurrencyCode(parsed.currency) || 'EUR';

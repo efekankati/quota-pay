@@ -100,7 +100,7 @@ async function resolveLatestApkRelease(): Promise<ApkReleaseCache | null> {
       }
     }
   } catch (err) {
-    console.warn('[QuotaPayServer] GitHub Releases lookup failed:', err);
+    console.warn('[QuotaPayServer] GitHub Releases lookup failed');
   }
 
   // Option B: EAS Build API fallback (server-side only; never exposes EXPO_TOKEN to client)
@@ -161,7 +161,7 @@ async function resolveLatestApkRelease(): Promise<ApkReleaseCache | null> {
         }
       }
     } catch (err) {
-      console.warn('[QuotaPayServer] EAS Build API lookup failed:', err);
+      console.warn('[QuotaPayServer] EAS Build API lookup failed');
     }
   }
 
@@ -668,13 +668,13 @@ export function createQuotaServer() {
     } catch (err: any) {
       if (err instanceof PayloadTooLargeError || err?.statusCode === 413) {
         sendJson(res, 413, {
-          error: err.message || 'Payload Too Large (max 10MB).',
+          error: 'Payload Too Large (max 10MB).',
         });
         return;
       }
-      console.error('[QuotaPayServer] Request error:', err);
+      console.error('[QuotaPayServer] Request failed', 500);
       sendJson(res, 500, {
-        error: err?.message || 'Internal Server Error',
+        error: 'Internal Server Error',
       });
     }
   });

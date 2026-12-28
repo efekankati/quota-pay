@@ -135,7 +135,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
               }
             }
           } catch (err) {
-            console.warn('[ScannerScreen] Shared receipt load error:', err);
+            console.warn('[ScannerScreen] Shared receipt load error');
           }
         })();
       }
@@ -202,7 +202,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         );
       }
     } catch (err) {
-      console.warn('Camera permission request error:', err);
+      console.warn('Camera permission request error');
     }
   };
 
@@ -469,7 +469,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       }
       setBillId('');
       setPendingBillId(null);
-      console.error('Gemini OCR parsing error:', err);
+      console.error('Gemini OCR parsing error');
       setAnalyzingError(getLocalizedScanErrorMessage(err, t));
     } finally {
       scanCoordinatorRef.current.finishRun(runId);
@@ -530,7 +530,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       });
     } catch (err: any) {
       setIsAiAnalyzing(false);
-      console.warn('Take picture error:', err);
+      console.warn('Take picture error');
       showAppAlert(
         t('captureFailedTitle'),
         err?.message || t('captureFailedDesc'),
@@ -574,7 +574,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         }
       }
     } catch (err: any) {
-      console.error('Gallery picker error:', err);
+      console.error('Gallery picker error');
       showAppAlert(
         t('aiErrorTitle'),
         err?.message || 'Errore durante la selezione della foto.',

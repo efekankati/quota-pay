@@ -193,6 +193,7 @@ export function convertBillAmounts(
     return {
       ...item,
       unitPrice: nextUnitPrice,
+      ...(item.measurement ? { measurement: { ...item.measurement, unitPrice: convert(item.measurement.unitPrice) } } : {}),
       totalPrice: nextTotalPrice,
       ...(item.originalUnitPrice !== undefined
         ? { originalUnitPrice: convert(item.originalUnitPrice) }
@@ -244,7 +245,15 @@ export function convertBillAmounts(
       ? convert(bill.taxSummary?.grandTotal || 0)
       : bill.manualTotalAmount;
 
-  const nextServiceMinor = toScaledMinorUnits(nextServiceCharge, targetCurrency);
+  const nextRounding = bill.taxSummary?.receiptRounding === undefined ? undefined : convert(bill.taxSummary.receiptRounding);
+  const nextServiceMinor = Math.max(
+    0,
+    toScaledMinorUnits(nextServiceCharge, targetCurrency) +
+      (nextRounding === undefined
+        ? 0
+        : toScaledMinorUnits(nextRounding, targetCurrency) +
+          toScaledMinorUnits(convert(bill.taxSummary?.additionalTax ?? bill.taxSummary?.unverifiedAdjustment ?? 0), targetCurrency))
+  );
   const baseGrandMinor = isEvenMode
     ? toScaledMinorUnits(Math.max(0, nextManualTotal || 0), targetCurrency)
     : Math.max(
@@ -259,7 +268,7 @@ export function convertBillAmounts(
 
   const sourceVat = bill.taxSummary?.totalVat || 0;
   const sourceGrand = bill.taxSummary?.grandTotal || 0;
-  const hasPrintedVat = bill.taxSummary?.taxPrinted !== false && sourceVat > 0 && sourceVat <= sourceGrand;
+  const hasPrintedVat = (bill.taxSummary?.taxPrinted === true || (bill.taxSummary?.taxPrinted == null && sourceVat > 0)) && sourceVat >= 0 && sourceVat <= sourceGrand;
   const nextTotalVat = hasPrintedVat ? Math.min(nextGrandTotal, convert(sourceVat)) : 0;
   const nextSubtotal = fromScaledMinorUnits(
     Math.max(0, baseGrandMinor - toScaledMinorUnits(nextTotalVat, targetCurrency)),
@@ -329,6 +338,13 @@ export function convertBillAmounts(
       totalVat: nextTotalVat,
       copertoTotal: nextCopertoTotal,
       serviceCharge: nextServiceCharge,
+      ...(nextRounding !== undefined ? { receiptRounding: nextRounding } : {}),
+      ...(bill.taxSummary?.unverifiedAdjustment !== undefined
+        ? { unverifiedAdjustment: convert(bill.taxSummary.unverifiedAdjustment) }
+        : {}),
+      ...(bill.taxSummary?.totalSource !== undefined
+        ? { totalSource: bill.taxSummary.totalSource }
+        : {}),
       discount: nextDiscount,
       grandTotal: nextGrandTotal,
       ...(bill.taxSummary?.taxPrinted !== undefined ? { taxPrinted: bill.taxSummary.taxPrinted } : {}),

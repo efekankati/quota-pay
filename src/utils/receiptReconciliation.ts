@@ -26,6 +26,8 @@ export type Issue =
   | 'ambiguous_charge'
   | 'incomplete_extraction';
 export interface Reconciliation {
+  totalSource?: 'printed' | 'corrected' | 'accepted_calculation';
+  originalPrintedTotal?: number | null;
   unresolvedPromotions?: { label: string; amount: number }[];
   printedTotal: number | null;
   itemsMinor: number;
@@ -101,7 +103,7 @@ export function checkRow(item: NormalizableReceiptItemInput, currency: string, i
     }
     const measuredExtended = roundDecimalRatio(value, minor(mUnitPrice));
     const expectedGross = item.discountAmount && item.originalPrice != null ? minor(item.originalPrice) : minor(totalPrice);
-    if (measuredExtended !== expectedGross) {
+    if (Math.abs(measuredExtended - expectedGross) > 1) {
       issues.push('line_total_mismatch');
     }
     if (
@@ -149,6 +151,28 @@ export function checkRow(item: NormalizableReceiptItemInput, currency: string, i
       };
 }
 
+export function validTaxBands(bands: import('../types/bill').VatBreakdownEntry[] | undefined,
+  currency: string, vat: number | null, additional: number) {
+  if (!bands?.length) return true;
+  const minor = (value: number) => toScaledMinorUnits(value, currency);
+  let included = 0, extra = 0;
+  for (const band of bands) {
+    if (!band || !Number.isFinite(band.rate) || band.rate < 0 || band.rate > 100 ||
+        !validMoney(band.taxAmount, currency) || band.taxAmount < 0 ||
+        (band.rate === 0 && band.taxAmount !== 0) ||
+        (band.inclusive !== undefined && typeof band.inclusive !== 'boolean') ||
+        [band.netAmount, band.grossAmount].some(n => n !== undefined && (!validMoney(n,currency) || n < 0))) return false;
+    if (band.grossAmount !== undefined && band.netAmount !== undefined &&
+        minor(band.grossAmount) !== minor(band.netAmount) + minor(band.taxAmount)) return false;
+    if (band.inclusive === false) extra += minor(band.taxAmount);
+    else {
+      if (vat === null) return false;
+      included += minor(band.taxAmount);
+    }
+  }
+  return included === minor(vat ?? 0) && extra === minor(additional);
+}
+
 export function reconcile(
   result: NormalizeReceiptItemsResult,
   currency: string,
@@ -177,6 +201,8 @@ export function reconcile(
     additionalTaxMinor < 0
   )
     issues.push('ambiguous_tax');
+  if (roundingMinor < 0 || additionalTaxMinor + roundingMinor < 0)
+    issues.push('ambiguous_charge');
   const differenceMinor = printedTotal === null ? null : minor(printedTotal) - calculatedMinor;
   if (differenceMinor) {
     issues.push('unexplained_difference');
